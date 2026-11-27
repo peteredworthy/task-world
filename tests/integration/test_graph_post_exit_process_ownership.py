@@ -38,8 +38,14 @@ from orchestrator.graph_runtime.process_ownership import (
     observe_runner_process,
     read_runner_process_identity,
     signal_exact_runner_process,
+    stop_exact_runner_process,
 )
-from orchestrator.runners import CLIAgent, SubmissionAcknowledgement
+from orchestrator.runners import (
+    CLIAgent,
+    SubmissionAcknowledgement,
+    ExecutionContext,
+    AgentExecutionError,
+)
 from orchestrator.workflow import GraphRunnerRuntimeObserved
 
 pytestmark = pytest.mark.slow
@@ -93,6 +99,167 @@ async def _noop_checklist(
 
 async def _noop_output(_lines: list[str]) -> None:
     return None
+
+
+@pytest.mark.graph_qualification
+async def test_bounded_cli_metadata_refusal_stops_child_before_any_submission(
+    tmp_path: Path,
+) -> None:
+    """A mandatory ownership observer is admission, not best-effort telemetry."""
+    identity: RunnerProcessIdentity | None = None
+    submitted = False
+
+    async def permit_start() -> None:
+        return None
+
+    async def refuse_identity(metadata: dict[str, object]) -> None:
+        nonlocal identity
+        pid = metadata["pid"]
+        assert isinstance(pid, int)
+        identity = read_runner_process_identity(pid)
+        assert identity is not None
+        raise ProcessQuiescenceError("mandatory process identity refused")
+
+    async def submit() -> None:
+        nonlocal submitted
+        submitted = True
+
+    agent = CLIAgent(
+        command=sys.executable,
+        args=[
+            "-c",
+            "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)",
+        ],
+        parser=None,
+        poll_interval=0.01,
+    )
+    context = ExecutionContext(
+        run_id="metadata-refusal",
+        execution_id="one-turn",
+        task_id="task",
+        working_dir=str(tmp_path),
+        prompt="Do no work without ownership.",
+        requirements=[],
+        before_model_start=permit_start,
+    )
+    try:
+        with pytest.raises(AgentExecutionError, match="mandatory process identity refused"):
+            await asyncio.wait_for(
+                agent.execute(
+                    context,
+                    _noop_checklist,
+                    submit,
+                    on_agent_metadata=refuse_identity,
+                ),
+                timeout=2,
+            )
+        assert not submitted
+        assert identity is not None
+        assert observe_runner_process(identity) is RunnerProcessState.GONE
+    finally:
+        if identity is not None:
+            await stop_exact_runner_process(identity)
+
+
+@pytest.mark.graph_qualification
+async def test_bounded_cli_cancellation_during_identity_observation_joins_child(
+    tmp_path: Path,
+) -> None:
+    ready = tmp_path / "reported-child-ready"
+    observed = asyncio.Event()
+    identity: RunnerProcessIdentity | None = None
+
+    async def blocked_observer(metadata: dict[str, object]) -> None:
+        nonlocal identity
+        pid = metadata["pid"]
+        assert isinstance(pid, int)
+        identity = read_runner_process_identity(pid)
+        assert identity is not None
+        async with asyncio.timeout(2):
+            while not ready.exists():
+                await asyncio.sleep(0.01)
+        observed.set()
+        await asyncio.Future()
+
+    async def submit() -> None:
+        raise AssertionError("cancelled identity observation must never submit")
+
+    agent = CLIAgent(
+        command=sys.executable,
+        parser=None,
+        poll_interval=0.01,
+        args=[
+            "-c",
+            "import pathlib,signal,sys,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); pathlib.Path(sys.argv[1]).write_text('ready'); time.sleep(30)",
+            str(ready),
+        ],
+    )
+    context = ExecutionContext(
+        run_id="metadata-cancel",
+        execution_id="one-turn",
+        task_id="task",
+        working_dir=str(tmp_path),
+        prompt="Wait for ownership.",
+        requirements=[],
+        require_process_identity=True,
+    )
+    task = asyncio.create_task(
+        agent.execute(context, _noop_checklist, submit, on_agent_metadata=blocked_observer)
+    )
+    try:
+        await asyncio.wait_for(observed.wait(), 3)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert identity is not None
+        assert observe_runner_process(identity) is RunnerProcessState.GONE
+    finally:
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        if identity is not None:
+            await stop_exact_runner_process(identity)
+
+
+@pytest.mark.graph_qualification
+async def test_same_birth_execv_command_drift_is_unknown_until_actual_root_exit(
+    tmp_path: Path,
+) -> None:
+    ready = tmp_path / "execv-ready"
+    replacement = (
+        "import pathlib,sys,time; pathlib.Path(sys.argv[1]).write_text('ready'); time.sleep(30)"
+    )
+    launcher = "import os,sys; sys.stdin.readline(); os.execv(sys.executable, [sys.executable, '-c', sys.argv[1], sys.argv[2]])"
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        launcher,
+        replacement,
+        str(ready),
+        stdin=asyncio.subprocess.PIPE,
+    )
+    try:
+        identity = read_runner_process_identity(process.pid)
+        assert identity is not None
+        assert process.stdin is not None
+        process.stdin.write(b"continue\n")
+        await process.stdin.drain()
+        async with asyncio.timeout(3):
+            while not ready.exists():
+                await asyncio.sleep(0.01)
+        changed = read_runner_process_identity(process.pid)
+        assert changed is not None
+        assert changed.pid == identity.pid and changed.create_time == identity.create_time
+        assert changed.command_sha256 != identity.command_sha256
+        assert observe_runner_process(identity) is RunnerProcessState.UNKNOWN
+        with pytest.raises(ProcessQuiescenceError, match="cannot inspect exact"):
+            signal_exact_runner_process(identity, force=True)
+        assert process.returncode is None
+    finally:
+        if process.returncode is None:
+            process.kill()
+        await process.wait()
+    assert observe_runner_process(identity) is RunnerProcessState.GONE
 
 
 async def _run_post_exit_probe(

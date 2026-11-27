@@ -1,0 +1,81 @@
+{
+  "status": "passed_independent_and_full_gate",
+  "owner": "orchestrator protected decision evidence and isolated SQL replay",
+  "model_calls": 0,
+  "observed_failure": {
+    "run_id": "2f128f26-ca29-46ec-9533-c17cfb5285f9",
+    "prefix_position": 341,
+    "rejection_positions": [
+      346,
+      349
+    ],
+    "original_receipts_replayable": false,
+    "original_receipts_unchanged": true
+  },
+  "five_whys": [
+    {
+      "why": "Why could the late corrective rejections not be exactly replayed from their protected receipts?",
+      "answer": "Both receipts honestly marked graph_prefix_incomplete. The frozen question and raw answer were retained, but the complete accepted graph prefix was absent."
+    },
+    {
+      "why": "Why was the complete prefix absent?",
+      "answer": "Normal late graph history exceeded the raw inline evidence ceiling. Capturing an abbreviated prefix preserved bounded artifacts but removed required replay authority."
+    },
+    {
+      "why": "Why did the bound become a correctness gap?",
+      "answer": "Replay needs all canonical predecessor events, not a recent runtime tail. A 512KiB artifact ceiling had no separate bounded compact representation for complete histories."
+    },
+    {
+      "why": "Why was adding compressed storage alone insufficient?",
+      "answer": "Fresh isolated replay also hit the runtime tail limit, and SQL projection rebuild dropped the DecisionAnswerRecord schema version and VerificationReport judgment artifact link."
+    },
+    {
+      "why": "Why had these interactions escaped the tests?",
+      "answer": "Earlier tests exercised small histories or existing projections. A real late prefix and a fresh SQLite rebuild exposed distinct capture, replay and retained-field boundaries. This is inferred from the observed counterexamples and source, not a claim about authors intent."
+    }
+  ],
+  "fixes": [
+    "Small raw prefixes retain their existing format and seals. Large complete decision prefixes use sealed zlib-base64 storage.",
+    "Finite bounds:512KiB containing artifact,384KiB encoded prefix,8MiB expanded prefix,4096events. Validate exact expanded size, canonical bytes, hash, count, run, positions and supported typed envelopes before isolated import.",
+    "Reject corrupt, concatenated, trailing, truncated and oversized compressed streams; bounded decompression happens before JSON parsing.",
+    "Preserve opaque event IDs even if an ID repeats at different canonical positions. Canonical positions and frames must remain complete and contiguous.",
+    "Replay rebuild uses existing fixed-size keyset batches in one fresh isolated transaction; ordinary live runtime tail caps are unchanged.",
+    "Retain outer schema version only for DecisionAnswerRecord in SQL projection reads, and preserve the canonical VerificationReport judgment artifact reference.",
+    "Source identity, protected seal and explicit owner authorization are checked before target mutation; nonempty targets refuse."
+  ],
+  "compatibility": {
+    "old_v1_absent_compression_field": "validated original seal and isolated replay",
+    "mixed_raw_and_compressed": "refused",
+    "generic_patch_rejection_artifacts": "unchanged raw-prefix contract; compression is specific to DecisionAnswerReceipt",
+    "historical_incomplete_receipts": "remain incomplete and non-replayable"
+  },
+  "independent_historical_proof": {
+    "method": "read-only lossless secondary journal, exact before-source fresh-process semantic reproduction",
+    "canonical_events": 361,
+    "complete_prefix": 341,
+    "source_diff_sha256": "b5effc02f22522dc91a5dda75c845251a624e0ddcd4bed1f4315730c21d95e46",
+    "both_original_rejection_messages_reproduced": true,
+    "is_original_receipt_replay": false,
+    "evidence": "audit-repair-independent-2026-11-13.json"
+  },
+  "verification": {
+    "focused_root_regression": {
+      "passed": 134,
+      "seconds": 180.81
+    },
+    "independent": "audit-repair-independent-2026-11-13.json",
+    "fresh_five_case_api": {
+      "cases": 5,
+      "decision_receipts": 43,
+      "compressed_receipts": 6,
+      "latest_receipt_fresh_sqlite_replays": 5,
+      "model_calls": 0
+    },
+    "full_gate": "/Users/peter/code/task-world/.orchestrator/evaluations/audit-repair-20261113T054025Z/validation-results.json"
+  },
+  "limitations": [
+    "The original incomplete historical receipts cannot be made complete retroactively.",
+    "Scripted native-pipe and five-case API proof establish infrastructure behavior; paid model reliability is measured separately.",
+    "Prefixes beyond explicit finite bounds are honestly marked incomplete rather than truncated and relabeled replayable."
+  ]
+}

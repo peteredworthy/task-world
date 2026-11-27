@@ -228,6 +228,8 @@ class CLIAgent:
         # Each spawned CLI process (initial turn and repair turns) reports its
         # PID so a restarted server can stop one that outlived it.
         self._on_agent_metadata: AgentMetadataCallback | None = None
+        self._before_model_start: Callable[[], Awaitable[None]] | None = None
+        self._mandatory_process_observer = False
         self._parser = parser
         self._bare = bare
         # Injectable so execute() is testable without a real subprocess (no mocks).
@@ -389,7 +391,7 @@ class CLIAgent:
                 "Return only the authored answer; the runtime owns graph construction and "
                 "completion bookkeeping.\n"
                 + submission_prompt_instruction(context.submission_contract)
-                + "\nUse the orchestrator-graph MCP submit tool once. No constructor, raw "
+                + "\nUse the orchestrator-graph MCP submit tool for the answer. No constructor, raw "
                 "patch, checklist, or separate finalization call is required."
             )
 
@@ -699,6 +701,10 @@ class CLIAgent:
         self._terminal_answer_stop_owned = False
         self._terminal_answer_stop_timed_out = False
         self._active_execution_id = context.execution_id
+        self._before_model_start = context.before_model_start
+        self._mandatory_process_observer = (
+            context.require_process_identity or context.before_model_start is not None
+        )
         self._close_request_id = None
         self._close_delivery = None
         self._terminal_answer_stop_task = None
@@ -739,6 +745,8 @@ class CLIAgent:
 
             cmd = [path, *self._args_with_mcp_config(mcp_json_path, context.available_tools)]
 
+            if self._before_model_start is not None:
+                await self._before_model_start()
             self._process = await self._subprocess_factory(
                 *cmd,
                 stdin=asyncio.subprocess.PIPE,
@@ -885,7 +893,10 @@ class CLIAgent:
         finally:
             # Ensure the subprocess is terminated so it doesn't become an orphan
             # when the asyncio task is cancelled (e.g. server shutdown/reload).
-            if self._process is not None and self._process.returncode is None:
+            stop_interrupted = False
+            if self._process is not None and self._mandatory_process_observer:
+                stop_interrupted = await self._join_mandatory_process(self._process)
+            elif self._process is not None and self._process.returncode is None:
                 try:
                     self._process.terminate()
                 except Exception:
@@ -902,6 +913,29 @@ class CLIAgent:
                 self._terminal_answer_stop_task = None
             self._process = None
             self._on_agent_metadata = None
+            if stop_interrupted:
+                raise asyncio.CancelledError
+
+    async def _join_mandatory_process(self, process: asyncio.subprocess.Process) -> bool:
+        """Kill and join this owned handle even if cleanup is cancelled again."""
+        try:
+            if process.returncode is None:
+                process.kill()
+        except ProcessLookupError:
+            pass
+        except OSError as exc:
+            raise AgentExecutionError(
+                "cli_subprocess", "cannot stop the owned CLI process"
+            ) from exc
+        waiter = asyncio.create_task(process.wait())
+        interrupted = False
+        while not waiter.done():
+            try:
+                await asyncio.shield(waiter)
+            except asyncio.CancelledError:
+                interrupted = True
+        waiter.result()
+        return interrupted
 
     async def _report_process_metadata(self, process: asyncio.subprocess.Process) -> None:
         """Tell the caller which PID is doing this execution's work now."""
@@ -910,6 +944,13 @@ class CLIAgent:
         try:
             await self._on_agent_metadata({"pid": process.pid})
         except Exception as e:
+            if self._mandatory_process_observer:
+                # Mandatory observation is admission. Do not feed the prompt
+                # or leave the just-spawned child alive after its refusal.
+                interrupted = await self._join_mandatory_process(process)
+                if interrupted:
+                    raise asyncio.CancelledError
+                raise
             logger.warning(f"Failed to call on_agent_metadata callback: {e}")
 
     async def _run_commit_fix_pass(
@@ -927,6 +968,8 @@ class CLIAgent:
         and feeds lines through ``self._parser`` so token usage accumulates across
         passes. Returns the readable lines produced by the fix pass.
         """
+        if self._before_model_start is not None:
+            await self._before_model_start()
         proc = await self._subprocess_factory(
             *cmd,
             stdin=asyncio.subprocess.PIPE,

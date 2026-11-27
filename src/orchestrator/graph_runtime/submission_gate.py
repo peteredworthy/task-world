@@ -804,7 +804,12 @@ async def _run_command(
     stderr_task = asyncio.create_task(_bounded_stream_tail(proc.stderr))
     timed_out = False
     try:
-        await asyncio.wait_for(proc.wait(), timeout=gate.timeout_seconds)
+        # The command owns inherited output pipes as well as its leader. A
+        # leader may exit while a descendant still holds either pipe open.
+        async with asyncio.timeout(gate.timeout_seconds):
+            await proc.wait()
+            await asyncio.shield(stdout_task)
+            await asyncio.shield(stderr_task)
     except TimeoutError:
         timed_out = True
         await _terminate_gate_process(proc, stdout_task, stderr_task)
@@ -912,7 +917,7 @@ async def _start_gate_process_cancellation_safe(
     try:
         return await asyncio.shield(start_task)
     except asyncio.CancelledError:
-        proc = await start_task
+        proc = await _finish_owned_task(start_task)
         assert proc.stdout is not None
         assert proc.stderr is not None
         await _terminate_gate_process(
@@ -923,21 +928,47 @@ async def _start_gate_process_cancellation_safe(
         raise
 
 
+async def _finish_owned_task[T](task: asyncio.Task[T]) -> T:
+    """Drain ownership after cancellation, including further cancel requests."""
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            continue
+    return task.result()
+
+
 async def _terminate_gate_process(
     proc: asyncio.subprocess.Process,
     stdout_task: asyncio.Task[tuple[bytes, int, str, bool]],
     stderr_task: asyncio.Task[tuple[bytes, int, str, bool]],
 ) -> None:
-    """Terminate an exact gate process group and drain it before returning."""
+    """Retain the exact process group until its leader and pipes settle."""
+    task = asyncio.create_task(_kill_and_drain_gate_process(proc, stdout_task, stderr_task))
     try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    wait_task = asyncio.create_task(proc.wait())
-    try:
-        await asyncio.shield(wait_task)
+        await asyncio.shield(task)
     except asyncio.CancelledError:
-        await wait_task
+        await _finish_owned_task(task)
+        raise
+
+
+async def _kill_and_drain_gate_process(
+    proc: asyncio.subprocess.Process,
+    stdout_task: asyncio.Task[tuple[bytes, int, str, bool]],
+    stderr_task: asyncio.Task[tuple[bytes, int, str, bool]],
+) -> None:
+    wait_task = asyncio.create_task(proc.wait())
+    pending: set[asyncio.Future[Any]] = {wait_task, stdout_task, stderr_task}
+    while pending:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        # One group signal can leave a concurrently created descendant alive.
+        # Keep signalling the owned group while inherited pipes remain open;
+        # process returncode alone does not prove group settlement.
+        _, pending = await asyncio.wait(pending, timeout=0.01)
+    wait_task.result()
     await asyncio.gather(stdout_task, stderr_task, return_exceptions=True)
 
 
@@ -960,7 +991,7 @@ async def _prepare_workspace_cancellation_safe(
     try:
         return await asyncio.shield(task)
     except asyncio.CancelledError:
-        workspace = await task
+        workspace = await _finish_owned_task(task)
         await _cleanup_workspace_cancellation_safe(source_worktree, workspace)
         raise
 
@@ -975,7 +1006,7 @@ async def _cleanup_workspace_cancellation_safe(
     try:
         await asyncio.shield(task)
     except asyncio.CancelledError:
-        await task
+        await _finish_owned_task(task)
         raise
 
 

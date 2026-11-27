@@ -1,0 +1,329 @@
+{
+  "snapshot_at": "2026-11-13T21:05:32.651117+00:00",
+  "source_ledger": "final-lineage-repair-requirements-2026-11-13.json",
+  "current_full_gate": {
+    "command": "make test",
+    "started_at": "2026-11-13T20:49:17.936223+00:00",
+    "finished_at": "2026-11-13T21:03:07.542193+00:00",
+    "seconds": 829.57,
+    "exit_code": 0,
+    "log": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/make-test-final.log",
+    "scope": "Full default suite, deterministic graph qualification and UI gates; real local sockets and process inspection enabled.",
+    "functional_manifest_sha256": "4cd4d5bdff759f969f6d224b900880321eebdbb42df5ba89884466c2de523d6e",
+    "source_changed_during_gate": []
+  },
+  "fresh_five_case_API_and_20_replays": "pending",
+  "new_real_model_qualification": "not_started",
+  "ledger": {
+    "at": "2026-11-13T20:10:20.854107+00:00",
+    "evidence_root": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z",
+    "failed_batch": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T185108Z",
+    "previous_failure": "Final audit correctly refused absent historical base receipt; subsequent approved rework expected singular batch metadata on whole-feature verifier, then historical completed-prefix plan authority needs explicit verified inheritance.",
+    "rows": [
+      {
+        "id": "L1",
+        "requirement": "Whole-feature final audit receives exact historical prerequisite check receipts with proven causal applicability.",
+        "acceptance": "Captured434 actualF for unavailablebasecheck reproduces before; finalauditor cancite exactbaseproof after, whole-feature obligations and currentchecks unchanged, foreign/stale/mutated snapshots refused; packet <=36000 with losslessnativefacts.",
+        "status": "validated",
+        "implementation": {
+          "files": [
+            "src/orchestrator/graph/verification_decision.py",
+            "src/orchestrator/graph_runtime/prompts.py"
+          ],
+          "behavior": "Final audit derives dependency history only from its directly bound passing report for the exact current candidate producer. Exact causal prior report/check receipts retain original candidate/snapshot identity; canonical inspection mode/blob preservation and acceptance-before-worker-lease order are validated. Public batch_assessment remains None with complete whole-feature obligations; current mandatory checks remain exact-current-snapshot. Typed historical evidence is offered through aliases, accepted evaluation evidence and compiler readset. Lossless JSON compaction preserves full native facts within the unchanged 36000-character limit."
+        },
+        "product_proof": {
+          "independent_review": "docs/reviews/real-model-qualification/final-lineage-independent-2026-11-13.json",
+          "proof": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/independent-native-v2/proof.json",
+          "claim_scope": "L1-L3 are independently validated deterministic runtime behavior. Native CodexServerAgent used injected scripted JSON-RPC; the fresh ordinary recovery had no frozen qualification budget and its 16 native starts do not establish frozen-budget paid-model qualification. Root full gates, fresh five-case API/replay, real-model results and final HTML remain pending.",
+          "actual_prefix": 434,
+          "behavior": "Original exact base check/report offered as historical causal evidence; final batch_assessment remains None and assessment_subject remains completed_implementation_candidate; historical base check is excluded from current mandatory check receipts; actual native submit compiler readset and accepted report contain exact base receipt.",
+          "native_thread_turn_submit": true,
+          "controller_accepted": true,
+          "native_packet_chars": 36000,
+          "native_schema_exact": true,
+          "source_canonical_records_unchanged": true
+        },
+        "regression_evidence": {
+          "unit_tests": [
+            "tests/unit/test_final_receipt_lineage.py",
+            "tests/unit/test_packet_repair_native.py",
+            "tests/unit/test_amendment_rework_policy.py"
+          ],
+          "integration_tests": [
+            "tests/integration/test_final_receipt_lineage.py",
+            "tests/integration/test_verification_packet_native_admission.py"
+          ],
+          "focused_units": "40 passed in 8.23s",
+          "independent_negative_controls": {
+            "proof": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/independent-negative-controls.json",
+            "passed": 17
+          },
+          "native_corpus": {
+            "proof": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/independent-corpus/proof.json",
+            "receipt_views": 91,
+            "ordinary_dispatch_renders": 17,
+            "extra_actual_prefixes": [
+              407,
+              437,
+              458
+            ],
+            "maximum_packet_chars": 36000,
+            "semantic_inverse_and_canonical_roundtrip_exact": true
+          },
+          "root_full_gate": "Pending L4; focused evidence does not replace the root gate."
+        },
+        "remaining_gap": null
+      },
+      {
+        "id": "L2",
+        "requirement": "Final-audit failure can enter independently verified bounded amendment rework using exact candidate/plan authority.",
+        "acceptance": "Captured542 guard mismatch before; derive selectedbatch/horizon from exactfailedcandidateproducer and verifiedrefinement, validate whole-audit plan/candidate/pluraldeclaredscope and retain all ownership/foreign/stalerejections. No fake singularauditmetadata.",
+        "status": "validated",
+        "implementation": {
+          "files": [
+            "src/orchestrator/graph/decision_support.py",
+            "src/orchestrator/graph/reliable_plan_amendment.py"
+          ],
+          "behavior": "Whole-feature failure recovery derives batch/horizon from the failed candidate producer, its exact bound original plan and approved independently verified conservative refinement. The original plural audit scope remains unchanged. Exact failed report/candidate, plan lineage, region and quiescence guards remain mandatory. Correction construction selects only checks for the exact failed candidate; historical predecessor receipts remain causal proof rather than foreign current corrective checks."
+        },
+        "product_proof": {
+          "independent_review": "docs/reviews/real-model-qualification/final-lineage-independent-2026-11-13.json",
+          "proof": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/independent-native-v2/proof.json",
+          "claim_scope": "L1-L3 are independently validated deterministic runtime behavior. Native CodexServerAgent used injected scripted JSON-RPC; the fresh ordinary recovery had no frozen qualification budget and its 16 native starts do not establish frozen-budget paid-model qualification. Root full gates, fresh five-case API/replay, real-model results and final HTML remain pending.",
+          "actual_prefix": 542,
+          "behavior": "Exact failed whole-feature audit plural plan scope enters independently verified same-dependent-batch rework; original plural auditor preserved without synthetic singular fields; real native proceed compiled and controller callback accepted.",
+          "native_thread_turn_submit": true,
+          "controller_accepted": true,
+          "native_packet_chars": 19487,
+          "native_schema_exact": true,
+          "source_canonical_records_unchanged": true
+        },
+        "regression_evidence": {
+          "unit_tests": [
+            "tests/unit/test_final_receipt_lineage.py",
+            "tests/unit/test_packet_repair_native.py",
+            "tests/unit/test_amendment_rework_policy.py"
+          ],
+          "integration_tests": [
+            "tests/integration/test_final_receipt_lineage.py",
+            "tests/integration/test_verification_packet_native_admission.py"
+          ],
+          "focused_units": "40 passed in 8.23s",
+          "independent_negative_controls": {
+            "proof": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/independent-negative-controls.json",
+            "passed": 17
+          },
+          "native_corpus": {
+            "proof": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/independent-corpus/proof.json",
+            "receipt_views": 91,
+            "ordinary_dispatch_renders": 17,
+            "extra_actual_prefixes": [
+              407,
+              437,
+              458
+            ],
+            "maximum_packet_chars": 36000,
+            "semantic_inverse_and_canonical_roundtrip_exact": true
+          },
+          "root_full_gate": "Pending L4; focused evidence does not replace the root gate."
+        },
+        "remaining_gap": null
+      },
+      {
+        "id": "L3",
+        "requirement": "Verified future-only amendment preserves exact completed-prefix predecessor authority through full recovery.",
+        "acceptance": "Realcanonical two-batch finalF/amendPASS/rework/check/verifier/finalPASS flow succeeds with unchanged historicalbase; onlyindependently verified successor lineage with byte-exact completedprefix/requirementmapping accepted. Ordinarylargerbudget is separate from frozen16; frozenbudget-stop unchanged.",
+        "status": "validated",
+        "implementation": {
+          "files": [
+            "src/orchestrator/graph/decision_support.py",
+            "src/orchestrator/graph/verification_decision.py"
+          ],
+          "behavior": "Historical predecessor authority crosses only the explicitly requested independently passed controller-compiled successor chain. Reconstruction of the accepted conservative amendment, exact requirement mapping, JSON-type-aware unchanged completed prefix, canonical independent PASS identity and chronological order are required. Original and active plan identities remain distinct. Plan authority stays in the compiler readset; physical receipt/candidate/FileState evidence alone enters candidate evaluation closure."
+        },
+        "product_proof": {
+          "independent_review": "docs/reviews/real-model-qualification/final-lineage-independent-2026-11-13.json",
+          "proof": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/independent-ordinary/proof.json",
+          "claim_scope": "L1-L3 are independently validated deterministic runtime behavior. Native CodexServerAgent used injected scripted JSON-RPC; the fresh ordinary recovery had no frozen qualification budget and its 16 native starts do not establish frozen-budget paid-model qualification. Root full gates, fresh five-case API/replay, real-model results and final HTML remain pending.",
+          "workspace": "/private/tmp/final-lineage-independent-ordinary-b7eq29a3",
+          "run_id": "ordinary-two-batch-final-audit-lineage",
+          "api_status": "completed",
+          "canonical_events": 758,
+          "native_model_phase_starts": 16,
+          "budget_scope": "ordinary task without frozen qualification budget; not a frozen qualification result",
+          "full_flow": [
+            "native two-batch plan",
+            "base worker/check/verifier PASS",
+            "dependent worker/check/verifier PASS",
+            "final audit F",
+            "bounded dependent amendment",
+            "independent plan verifier PASS",
+            "successor proceed",
+            "corrective worker/two exact checks/verifier PASS",
+            "final check/audit PASS",
+            "finalization receipt and public API completed"
+          ],
+          "base_reexecutions": 0,
+          "base_mode_blob_unchanged": {
+            "file_type": "file",
+            "mode": "100644",
+            "blob_oid": "ef9f22d873533d4da1caadd8b3859e0239fb49d5"
+          },
+          "historical_predecessor_plan_id": "semantic-artifact-exec-89-semantic_artifact",
+          "active_plan_id": "semantic-artifact-amendment-fe31273d5d58496dbc1d39ee",
+          "exact_lineage_evidence": [
+            "semantic-artifact-amendment-fe31273d5d58496dbc1d39ee",
+            "verification-cb049045657a4fd72c77dfb7",
+            "decision-answer-fe31273d5d58496dbc1d39ee",
+            "semantic-artifact-exec-89-semantic_artifact",
+            "verification-3dd8d014e0cfc59832909bad"
+          ],
+          "candidate_count": 3,
+          "passed_check_count": 6,
+          "all_leases_settled": true,
+          "committed_output_modes_and_bytes_exact": true,
+          "all_committed_inputs_preserved": true,
+          "strict_api_lifespan_reopen": true,
+          "models_invoked": 0,
+          "live_mutations": 0,
+          "fixture_reopen_evidence": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/builder-ordinary-api-reopen-report.json"
+        },
+        "regression_evidence": {
+          "unit_tests": [
+            "tests/unit/test_final_receipt_lineage.py",
+            "tests/unit/test_packet_repair_native.py",
+            "tests/unit/test_amendment_rework_policy.py"
+          ],
+          "integration_tests": [
+            "tests/integration/test_final_receipt_lineage.py",
+            "tests/integration/test_verification_packet_native_admission.py"
+          ],
+          "focused_units": "40 passed in 8.23s",
+          "independent_negative_controls": {
+            "proof": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/independent-negative-controls.json",
+            "passed": 17
+          },
+          "native_corpus": {
+            "proof": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/independent-corpus/proof.json",
+            "receipt_views": 91,
+            "ordinary_dispatch_renders": 17,
+            "extra_actual_prefixes": [
+              407,
+              437,
+              458
+            ],
+            "maximum_packet_chars": 36000,
+            "semantic_inverse_and_canonical_roundtrip_exact": true
+          },
+          "root_full_gate": "Pending L4; focused evidence does not replace the root gate."
+        },
+        "remaining_gap": null
+      },
+      {
+        "id": "L4",
+        "requirement": "Pass all native packet, independent product/replay and required regression/static gates on unchanged source.",
+        "acceptance": "Captured434/542 plus all43frozen/actualreceiptvariants/ordinarynative corpus satisfysemantic/inverse/schema/36k bounds; freshfiveAPI/Git/meta proof+5receipts\u00d74seeds afterdisposablecheckoutdeletion; fullmake+11static; allprotected/card/schema/deps unchanged.",
+        "status": "awaiting_independent_scoped_validation_then_full_gate_and_fresh_API_replay",
+        "implementation": {
+          "behavior": "Current native packets reconstruct complete semantic/schema/canonical evidence across captured434/542, 91 retained receipt variants, 17 ordinary dispatches and three earlier failure prefixes. Test consumers decode actual JSON rather than assuming pretty-print whitespace. Exact full question/schema/choices/plan/requirements and receipt-by-ID/value/candidate/FileState/mandatory-receipt assertions retain prior mutation/restart/callback/replay/readset guards.",
+          "test_alignment": {
+            "status": "validated",
+            "evidence": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/compact-json-test-alignment-builder.json",
+            "files": {
+              "tests/unit/test_decision_schema_consumers.py": "9fa201bdd5052b5a7c0f5e174bd3b55fd5ec3834c5ec24c10001e49e8a447beb",
+              "tests/integration/test_graph_decision_runtime.py": "ca52abe5c1afdbe8ea0f8c8c94aac8434b82441966d92abddd0838d74ca5eb77"
+            },
+            "exact_six": "6 passed in18.86s",
+            "broader_four_files": "42 passed,9 default slow deselected in66.06s",
+            "independent_source379_bytes_unchanged": true,
+            "independent_review": "Whitespace-dependent checks replaced with actual native JSON decoding and exact full semantic schema/question/choices/plan/requirements/receipt-by-ID/receipt.value/candidate/FileState/status/stdout/typed mandatory receipt comparisons. Existing mutation, restart, callback, report, readset and replay guards retained; no cap, deadline or suppression changes."
+          },
+          "unchanged_source_core_sha256": "2dacfdf0a071dad7432113a1cf1c853035ff18ccd73a1e9dd1178d5d8cee35c2",
+          "source_core_files": 379
+        },
+        "product_proof": {
+          "completed": {
+            "native_prefixes": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/independent-corpus/proof.json",
+            "receipt_views": 91,
+            "ordinary_recovery": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/independent-ordinary/proof.json"
+          },
+          "pending": "Fresh final-source five-case API/Git/metadata proof and five new receipts replayed across four seeds after authorized disposable checkout deletion."
+        },
+        "regression_evidence": {
+          "test_alignment_builder": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/compact-json-test-alignment-builder.json",
+          "exact_six": "6 passed in 18.86s",
+          "broader_four_files": "42 passed, 9 default slow deselected in 66.06s",
+          "ruff": "PASS",
+          "pyright": "zero errors",
+          "historical_failed_root_gate": {
+            "status": "failed",
+            "passed": 6819,
+            "failed": 6,
+            "skipped": 4,
+            "suite_seconds": 187.29,
+            "graph_and_ui": "not reached",
+            "evidence": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/make-test-final-exit-compact-json-test-alignment.json",
+            "cause": "Production lossless compact JSON changed whitespace; two unit string checks and one shared integration helper string check must parse full semantic native packet. Production source unchanged."
+          },
+          "failed_gate_receipt": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/make-test-final-exit-compact-json-test-alignment.json",
+          "failed_gate_log": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/make-test-final-compact-json-test-alignment.log",
+          "root_rerun": "Pending; full make is currently owned by root. Earlier failed-six gate remains preserved and is not represented as a pass."
+        },
+        "remaining_gap": "Independent old/new semantic and native equivalence plus fresh ordinary API/Git; then unchanged fullmake and fresh five-case API/Git/meta with20 receipt replays after disposable checkout deletion; no model launch until all pass.",
+        "schema_validation_work_repair": {
+          "builder_report": "docs/reviews/real-model-qualification/schema-preparation-builder-2026-11-13.json",
+          "before_exact_source": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/independent-before-source-reconstruction.json",
+          "after_exact_source": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/worktree-tested-source-snapshot.json",
+          "observed_counts": {
+            "before_check_schema": 1484,
+            "after_check_schema": 208,
+            "before_authority_queries": 265,
+            "after_authority_queries": 188
+          },
+          "profile_wall_seconds": {
+            "before": 134.81204341701232,
+            "after": 139.09771816711873,
+            "end_to_end_speedup_claimed": false
+          },
+          "unchanged_180_second_full_ordinary_test": {
+            "passed": true,
+            "seconds": 79.86
+          },
+          "scope": "Operation-local declaration and plan-resolution work reuse; full content and refusal checks remain. No global cache or deadline/budget change."
+        }
+      },
+      {
+        "id": "L5",
+        "requirement": "Run fresh five-case real-model qualification with the same model arm, budgets and first-failure stop rules.",
+        "acceptance": "Originalwholelivecard exact, new single-useauthority, noautomaticretries/resumes; report actualfive-case denominator, nativeusage and ownership; do notchangefrozen budgets.",
+        "status": "pending_real_model_qualification",
+        "implementation": null,
+        "product_proof": null,
+        "regression_evidence": null,
+        "remaining_gap": "Root must perform fresh five-case real-model qualification with the original frozen model arm/card, limits and first-failure stop rules, then report the actual five-case denominator, usage and settled ownership. Deterministic ordinary recovery and native scripted probes are not paid-model qualification."
+      },
+      {
+        "id": "L6",
+        "requirement": "Deliver a verified HTML guide showing problems, causes, fixes and responsibility with actual latest results.",
+        "acceptance": "No pending/fabricatedqualification; allhistoricalfailures preserved, routine/model/orchestrator/harness ownership clear; desktop/mobile/print/navigation/evidence/data-state QA passes.",
+        "status": "pending_final_html",
+        "implementation": null,
+        "product_proof": null,
+        "regression_evidence": null,
+        "remaining_gap": "Root must publish the verified final HTML using actual latest qualification results and retained historical failures, with responsibility, desktop/mobile/print/navigation/evidence/data-state QA complete."
+      }
+    ],
+    "claim_scope": "L1-L3 are independently validated deterministic runtime behavior. Native CodexServerAgent used injected scripted JSON-RPC; the fresh ordinary recovery had no frozen qualification budget and its 16 native starts do not establish frozen-budget paid-model qualification. Root full gates, fresh five-case API/replay, real-model results and final HTML remain pending.",
+    "historical_full_gate_attempts": [
+      {
+        "receipt": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/make-test-final-exit-schema-revalidation-timeout.json",
+        "log": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/make-test-final-schema-revalidation-timeout.log",
+        "functional_manifest_sha256": "3913715912b291692b3411f6df26c73711a3ae01acf4a797345f349d4d4b38d8",
+        "outcome": "6825 default and 8 serial passed; graph471 passed1failed at180second fullordinary recovery watchdog; UI not reached",
+        "power_control": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/awake-gate-20261113T200454Z.json",
+        "cause_observed": "Canonical plan lookup repeatedly entered JSON Schema metaschema validation at corrective-verifier callback; profiling underway. No budget changed."
+      }
+    ]
+  }
+}

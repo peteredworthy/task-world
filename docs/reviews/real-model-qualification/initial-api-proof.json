@@ -1,0 +1,108 @@
+{
+  "evidence_kind": "scripted-infrastructure-only",
+  "status": "intermediate, superseded by final protocol-v2 verification",
+  "source_workspace": "/private/tmp/qualification-five-case-probe-20261112-3",
+  "model_transport_calls": 0,
+  "runner_start_reservations": 43,
+  "cases": [
+    {
+      "case_id": "single-batch",
+      "run_id": "a4b69894-825f-4aac-822e-57eb6918719f",
+      "status": "completed",
+      "oracle": {
+        "accepted_tree_sha": "7c960e792dd3e43bf3d98d38fe0de0b49c6e4fc0",
+        "case_id": "single-batch",
+        "causal_record_ids": [],
+        "fault_candidate_record_ids": [],
+        "oracle_sha256": "sha256:a5cb9a9fe003c4bfbadc3a81f9a9cc7945b6fb7ff7bf570cf83105ba90438dd0",
+        "passed": true,
+        "violations": []
+      },
+      "runner_start_reservations": 7,
+      "rejected_answers": 0
+    },
+    {
+      "case_id": "dependent-batches",
+      "run_id": "6c3f88f8-b075-47f1-9c87-4e86b694202c",
+      "status": "completed",
+      "oracle": {
+        "accepted_tree_sha": "7842e5bd46c7565e104d4851857b7345b987e82b",
+        "case_id": "dependent-batches",
+        "causal_record_ids": [
+          "verification-a410771b578bcef18ccfbee7"
+        ],
+        "fault_candidate_record_ids": [],
+        "oracle_sha256": "sha256:a5cb9a9fe003c4bfbadc3a81f9a9cc7945b6fb7ff7bf570cf83105ba90438dd0",
+        "passed": true,
+        "violations": []
+      },
+      "runner_start_reservations": 10,
+      "rejected_answers": 0
+    },
+    {
+      "case_id": "correction",
+      "run_id": "2af25292-4b2d-47cb-8120-a16dfe644e7a",
+      "status": "completed",
+      "oracle": {
+        "accepted_tree_sha": "1862a7651ed3fb89367f712140990b154a3e405d",
+        "case_id": "correction",
+        "causal_record_ids": [
+          "candidate-corrective-decision-e6d8c4558834b64-e0316f2c8d28f7ee",
+          "classified-gap-exec-1918",
+          "decision-answer-e6d8c4558834b64569d87b26",
+          "verification-748ea05d086ac1e5003cd46b"
+        ],
+        "fault_candidate_record_ids": [
+          "candidate-corrected"
+        ],
+        "oracle_sha256": "sha256:a5cb9a9fe003c4bfbadc3a81f9a9cc7945b6fb7ff7bf570cf83105ba90438dd0",
+        "passed": true,
+        "violations": []
+      },
+      "runner_start_reservations": 10,
+      "rejected_answers": 0
+    },
+    {
+      "case_id": "plan-amendment",
+      "run_id": "62fced65-686e-4206-9194-3414031a64f0",
+      "status": "completed",
+      "oracle": {
+        "accepted_tree_sha": "2901d1648d70e3d92a4c9e7b5897265c5dd5e7ea",
+        "case_id": "plan-amendment",
+        "causal_record_ids": [
+          "decision-answer-a8ce5e12ab223a98a543c356",
+          "semantic-artifact-amendment-a8ce5e12ab223a98a543c356",
+          "verification-12cace32c0ccced8f3ccde57"
+        ],
+        "fault_candidate_record_ids": [],
+        "oracle_sha256": "sha256:a5cb9a9fe003c4bfbadc3a81f9a9cc7945b6fb7ff7bf570cf83105ba90438dd0",
+        "passed": true,
+        "violations": []
+      },
+      "runner_start_reservations": 9,
+      "rejected_answers": 0
+    },
+    {
+      "case_id": "verifier-negative",
+      "run_id": "cf4b0bf3-e2e5-4a71-adca-c0c82b0cc19f",
+      "status": "paused",
+      "oracle": {
+        "accepted_tree_sha": null,
+        "case_id": "verifier-negative",
+        "causal_record_ids": [
+          "candidate-verified",
+          "decision-answer-91d3355d913746b0824847cf",
+          "verification-7ecc00599e10a9e93d54624d"
+        ],
+        "fault_candidate_record_ids": [
+          "candidate-verified"
+        ],
+        "oracle_sha256": "sha256:a5cb9a9fe003c4bfbadc3a81f9a9cc7945b6fb7ff7bf570cf83105ba90438dd0",
+        "passed": true,
+        "violations": []
+      },
+      "runner_start_reservations": 7,
+      "rejected_answers": 0
+    }
+  ]
+}

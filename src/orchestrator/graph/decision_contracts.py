@@ -33,13 +33,13 @@ from orchestrator.graph.command_bindings import (
 DECISION_PLAN_SCHEMA_ID = "orchestrator.reliable-plan.decision-plan"
 DECISION_PLAN_SCHEMA_VERSION = 1
 BATCH_DECISION_SCHEMA_ID = "orchestrator.reliable-plan.batch-decision"
-BATCH_DECISION_SCHEMA_VERSION = 1
+BATCH_DECISION_SCHEMA_VERSION = 2
 CORRECTION_DECISION_SCHEMA_ID = "orchestrator.reliable-plan.correction-decision"
-CORRECTION_DECISION_SCHEMA_VERSION = 1
+CORRECTION_DECISION_SCHEMA_VERSION = 3
 VERIFICATION_DECISION_SCHEMA_ID = "orchestrator.reliable-plan.verification-decision"
 VERIFICATION_DECISION_SCHEMA_VERSION = 1
 DISCOVERY_BRIEF_SCHEMA_ID = "orchestrator.reliable-plan.discovery-brief"
-DISCOVERY_BRIEF_SCHEMA_VERSION = 1
+DISCOVERY_BRIEF_SCHEMA_VERSION = 3
 WORK_RESULT_SCHEMA_ID = "orchestrator.reliable-plan.work-result"
 WORK_RESULT_SCHEMA_VERSION = 1
 
@@ -47,6 +47,7 @@ WORK_RESULT_SCHEMA_VERSION = 1
 RequirementAlias: TypeAlias = Annotated[str, Field(pattern=r"^r[1-9][0-9]*$")]
 EvidenceAlias: TypeAlias = Annotated[str, Field(pattern=r"^e[1-9][0-9]*$")]
 ObligationAlias: TypeAlias = Annotated[str, Field(pattern=r"^o[1-9][0-9]*$")]
+ScopeItemAlias: TypeAlias = Annotated[str, Field(pattern=r"^s[1-9][0-9]*$")]
 BatchKey: TypeAlias = Annotated[
     str,
     Field(min_length=1, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$"),
@@ -240,16 +241,31 @@ class ImplementationPlan(_DecisionModel):
 
 
 class DiscoveryBrief(_DecisionModel):
-    questions: Annotated[list[NonEmptyText], Field(min_length=1)]
+    questions: list[NonEmptyText] = Field(
+        description=(
+            "Unanswered facts needed to decide a safe implementation plan. These become "
+            "mandatory discovery obligations; the read-only discovery worker must record "
+            "their answers in the plan summary. Supply [] when the provided facts suffice "
+            "and explain why in rationale; do not invent uncertainty or require future "
+            "implementation results."
+        )
+    )
     rationale: NonEmptyText
-    focus: list[NonEmptyText] = Field(default_factory=list)
+    paths_to_inspect: list[NonEmptyText] = Field(
+        default_factory=list,
+        description=(
+            "Select exact paths from available_choices to inspect before planning. "
+            "Use paths, not requirement descriptions or topics. Omit this field or use [] "
+            "to inspect all supplied paths; when none are supplied, use []."
+        ),
+    )
 
     @field_validator("rationale")
     @classmethod
     def rationale_is_substantive(cls, value: str) -> str:
         return _require_non_whitespace(value, "rationale")
 
-    @field_validator("questions", "focus")
+    @field_validator("questions", "paths_to_inspect")
     @classmethod
     def lists_are_substantive(cls, values: list[str], info: Any) -> list[str]:
         return _require_unique(
@@ -259,13 +275,26 @@ class DiscoveryBrief(_DecisionModel):
 
 
 class BatchRefinement(_DecisionModel):
+    """Refine a pending batch conservatively; omitted fields retain their existing values."""
+
     batch: BatchKey
     objective: NonEmptyText | None = None
-    scope: Annotated[list[NonEmptyText], Field(min_length=1)] | None = None
-    acceptance: list[NonEmptyText] = Field(default_factory=list)
-    checks: list[CheckChoice] = Field(default_factory=lambda: cast(list[CheckChoice], []))
-    review_points: list[NonEmptyText] = Field(default_factory=list)
-    depends_on: list[BatchKey] = Field(default_factory=list)
+    scope: Annotated[list[NonEmptyText], Field(min_length=1)] | None = Field(
+        default=None, description="Optional narrowing of the existing batch scope; never widen it."
+    )
+    acceptance: list[NonEmptyText] = Field(
+        default_factory=list, description="Additions only; omit existing acceptance obligations."
+    )
+    checks: list[CheckChoice] = Field(
+        default_factory=lambda: cast(list[CheckChoice], []),
+        description="Additions only; omit checks already present in the batch.",
+    )
+    review_points: list[NonEmptyText] = Field(
+        default_factory=list, description="Additions only; omit existing review points."
+    )
+    depends_on: list[BatchKey] = Field(
+        default_factory=list, description="Additions only, naming preceding batches."
+    )
 
     @field_validator("objective")
     @classmethod
@@ -302,10 +331,19 @@ class BatchRefinement(_DecisionModel):
 
 
 class PlanAmendment(_DecisionModel):
+    """Preserve accepted authority and the completed prefix; propose only conservative changes."""
+
     refinements: list[BatchRefinement] = Field(
-        default_factory=lambda: cast(list[BatchRefinement], [])
+        default_factory=lambda: cast(list[BatchRefinement], []),
+        description="Refine existing pending batch keys without dropping requirements or checks.",
     )
-    additional_batches: list[Batch] = Field(default_factory=lambda: cast(list[Batch], []))
+    additional_batches: list[Batch] = Field(
+        default_factory=lambda: cast(list[Batch], []),
+        description=(
+            "Append new unique batch keys only; never replace an existing batch. "
+            "Stay within the existing authorized scope and frozen batch budget."
+        ),
+    )
 
     @model_validator(mode="after")
     def contains_unique_changes(self) -> "PlanAmendment":
@@ -369,7 +407,18 @@ class CorrectiveWorkDecision(_DecisionModel):
     disposition: Literal["corrective_work"]
     diagnosis: NonEmptyText
     remedy: NonEmptyText
-    focus: Annotated[list[NonEmptyText], Field(min_length=1)]
+    scope_items_to_repair: Annotated[
+        list[ScopeItemAlias],
+        Field(
+            min_length=1,
+            json_schema_extra={"uniqueItems": True},
+            description=(
+                "Select aliases from the supplied scope_item_choices. Each alias retains "
+                "the exact meaning and constraints of its accepted scope item; describe "
+                "the corrective work in diagnosis and remedy, not in this selector."
+            ),
+        ),
+    ]
     evidence: Annotated[list[EvidenceAlias], Field(min_length=1)]
 
     @field_validator("diagnosis", "remedy")
@@ -377,10 +426,10 @@ class CorrectiveWorkDecision(_DecisionModel):
     def text_is_substantive(cls, value: str, info: Any) -> str:
         return _require_non_whitespace(value, info.field_name)
 
-    @field_validator("focus")
+    @field_validator("scope_items_to_repair")
     @classmethod
-    def focus_is_substantive(cls, values: list[str]) -> list[str]:
-        return _require_unique(_require_non_whitespace_items(values, "focus"), "focus")
+    def scope_items_are_unique(cls, values: list[str]) -> list[str]:
+        return _require_unique(values, "scope_items_to_repair")
 
     @field_validator("evidence")
     @classmethod
@@ -404,11 +453,49 @@ class EscalateCorrectionDecision(_DecisionModel):
     blocker: Blocker
 
 
+class ReplacePlanCorrectionDecision(_DecisionModel):
+    """Replace a rejected initial proposal before any plan acceptance or effectful work."""
+
+    disposition: Literal["replace_plan"]
+    reason: NonEmptyText
+    plan: ImplementationPlan = Field(
+        description=(
+            "Full corrected initial proposal, including unchanged batches and checks. "
+            "Cover all frozen requirement aliases within the supplied batch budget. "
+            "The replacement requires independent verification before any implementation."
+        )
+    )
+
+    @field_validator("reason")
+    @classmethod
+    def reason_is_substantive(cls, value: str) -> str:
+        return _require_non_whitespace(value, "reason")
+
+
 CorrectionDecision: TypeAlias = Annotated[
     NoGapCorrectionDecision
     | CorrectiveWorkDecision
     | PlanRevisionCorrectionDecision
+    | ReplacePlanCorrectionDecision
     | EscalateCorrectionDecision,
+    Field(discriminator="disposition"),
+]
+
+CorrectionPhase: TypeAlias = Literal["batch", "initial_plan", "plan_amendment"]
+
+InitialPlanCorrectionDecision: TypeAlias = Annotated[
+    ReplacePlanCorrectionDecision | EscalateCorrectionDecision,
+    Field(discriminator="disposition"),
+]
+AcceptedPlanCorrectionDecision: TypeAlias = Annotated[
+    NoGapCorrectionDecision
+    | CorrectiveWorkDecision
+    | PlanRevisionCorrectionDecision
+    | EscalateCorrectionDecision,
+    Field(discriminator="disposition"),
+]
+AmendmentCorrectionDecision: TypeAlias = Annotated[
+    PlanRevisionCorrectionDecision | EscalateCorrectionDecision,
     Field(discriminator="disposition"),
 ]
 
@@ -493,26 +580,60 @@ def batch_decision_schema_sha256() -> str:
     return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
 
 
-def discovery_brief_schema() -> dict[str, Any]:
-    """Return the schema generated from the sole DiscoveryBrief owner."""
-    return DiscoveryBrief.model_json_schema(mode="validation")
+def discovery_brief_schema(
+    supplied_paths: tuple[str, ...] | None = None,
+) -> dict[str, Any]:
+    """Bind the authored path selection to this question's exact supplied paths."""
+    schema = DiscoveryBrief.model_json_schema(mode="validation")
+    if supplied_paths is not None:
+        selection = schema["properties"]["paths_to_inspect"]
+        if supplied_paths:
+            selection["items"]["enum"] = list(supplied_paths)
+        else:
+            selection["maxItems"] = 0
+    return schema
 
 
-def discovery_brief_schema_sha256() -> str:
+def discovery_brief_schema_sha256(supplied_paths: tuple[str, ...] | None = None) -> str:
     encoded = json.dumps(
-        discovery_brief_schema(), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        discovery_brief_schema(supplied_paths),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
     ).encode("utf-8")
     return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
 
 
-def correction_decision_schema() -> dict[str, Any]:
+def correction_decision_schema(
+    phase: CorrectionPhase | None = None, *, scope_item_aliases: tuple[str, ...] | None = None
+) -> dict[str, Any]:
     """Return the schema generated from the canonical correction answer owner."""
-    return TypeAdapter(CorrectionDecision).json_schema(mode="validation")
+    if phase == "initial_plan":
+        schema = TypeAdapter(InitialPlanCorrectionDecision).json_schema(mode="validation")
+    elif phase == "batch":
+        schema = TypeAdapter(AcceptedPlanCorrectionDecision).json_schema(mode="validation")
+    elif phase == "plan_amendment":
+        schema = TypeAdapter(AmendmentCorrectionDecision).json_schema(mode="validation")
+    else:
+        schema = TypeAdapter(CorrectionDecision).json_schema(mode="validation")
+    corrective = schema.get("$defs", {}).get("CorrectiveWorkDecision")
+    if scope_item_aliases is not None and corrective is not None:
+        selector = corrective["properties"]["scope_items_to_repair"]
+        if scope_item_aliases:
+            selector["items"]["enum"] = list(scope_item_aliases)
+        else:
+            selector["maxItems"] = 0
+    return schema
 
 
-def correction_decision_schema_sha256() -> str:
+def correction_decision_schema_sha256(
+    phase: CorrectionPhase | None = None, *, scope_item_aliases: tuple[str, ...] | None = None
+) -> str:
     encoded = json.dumps(
-        correction_decision_schema(), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        correction_decision_schema(phase, scope_item_aliases=scope_item_aliases),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
     ).encode("utf-8")
     return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
 
@@ -624,9 +745,31 @@ def is_decision_family_name(value: object) -> bool:
 
 def decision_answer_schema(
     family: DecisionFamilyName,
+    *,
+    supplied_paths: tuple[str, ...] | None = None,
+    correction_phase: CorrectionPhase | None = None,
+    correction_scope_aliases: tuple[str, ...] | None = None,
 ) -> tuple[str, int, str, dict[str, Any]]:
     """Resolve schema identity through the immutable family catalog."""
     contract = next(item for item in DECISION_FAMILY_CATALOG if item.family == family)
+    if family == "discovery_brief":
+        return (
+            contract.schema_id,
+            contract.version,
+            discovery_brief_schema_sha256(supplied_paths),
+            discovery_brief_schema(supplied_paths),
+        )
+    if family == "correction_decision":
+        return (
+            contract.schema_id,
+            contract.version,
+            correction_decision_schema_sha256(
+                correction_phase, scope_item_aliases=correction_scope_aliases
+            ),
+            correction_decision_schema(
+                correction_phase, scope_item_aliases=correction_scope_aliases
+            ),
+        )
     return (
         contract.schema_id,
         contract.version,
@@ -660,7 +803,9 @@ __all__ = [
     "Finding",
     "ImplementationPlan",
     "ObligationAlias",
+    "ScopeItemAlias",
     "PlanAmendment",
+    "ReplacePlanCorrectionDecision",
     "ReliablePlanCheckDecision",
     "RequirementAlias",
     "VERIFICATION_DECISION_SCHEMA_ID",

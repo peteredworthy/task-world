@@ -66,6 +66,7 @@ from orchestrator.graph.projection_queries import (
     node_payload_view,
     node_roles_view,
     node_states_view,
+    output_record_payload_view,
     output_record_payloads_view,
     output_records_by_node_port_view,
     planner_generation_budget,
@@ -615,7 +616,7 @@ def _blocked_legacy_invalid_contract_repair_allowed(
     ):
         return False
     failure_record_id = deferred_reason.removeprefix("recovery_authorization_required:")
-    failure = output_record_payloads_view(projection).get(failure_record_id)
+    failure = output_record_payload_view(projection, failure_record_id)
     if not (
         isinstance(failure, FailureRecord)
         and failure.producer_node_id == node_id

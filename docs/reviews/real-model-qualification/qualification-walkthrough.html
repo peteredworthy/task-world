@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Reliable-plan qualification walkthrough</title>
+<style>
+  :root { --paper:#f5f3ed; --ink:#162536; --muted:#526170; --blue:#215bc3; --rule:#c8cfd4; --amber:#f2c66d; --dark:#122335; --white:#fcfcf8; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  html, body { margin:0; min-height:100%; background:var(--paper); color:var(--ink); font-family:"Helvetica Neue",Helvetica,Arial,sans-serif; }
+  body { font-size:25px; line-height:1.35; }
+  button, a { -webkit-tap-highlight-color:transparent; }
+  button { font:inherit; }
+  button, a { outline-offset:5px; }
+  button:focus-visible, a:focus-visible { outline:3px solid var(--blue); }
+  a { color:var(--blue); text-decoration-thickness:1px; text-underline-offset:3px; }
+  .skip-link { position:fixed; top:0; left:20px; z-index:100; transform:translateY(-120%); padding:10px 18px; background:var(--white); color:var(--ink); }
+  .skip-link:focus { transform:translateY(0); }
+  .slide { height:100svh; min-height:720px; overflow:auto; padding:45px max(5vw,35px) 105px; display:flex; flex-direction:column; max-width:1800px; margin:0 auto; }
+  .eyebrow { color:var(--blue); text-transform:uppercase; font-size:16px; font-weight:700; letter-spacing:.14em; margin:0 0 16px; }
+  h1,h2,h3,p { margin-top:0; }
+  h1,h2 { font-size:clamp(45px,4.1vw,66px); font-weight:600; line-height:1.06; letter-spacing:-.035em; margin-bottom:28px; max-width:1250px; }
+  h3 { font-size:26px; line-height:1.2; font-weight:600; margin-bottom:13px; }
+  p { margin-bottom:18px; }
+  .lead { font-size:31px; line-height:1.3; max-width:1180px; margin-bottom:24px; }
+  .subtle { color:var(--muted); }
+  .small { font-size:20px; line-height:1.4; }
+  .content { flex:1; }
+  .source-line { color:var(--muted); font-size:15px; line-height:1.35; margin:22px 0 0; padding-top:12px; border-top:1px solid var(--rule); }
+  .two-col { display:grid; grid-template-columns:1fr 1fr; gap:55px; }
+  .two-col > div + div { border-left:1px solid var(--rule); padding-left:42px; }
+  .three-col { display:grid; grid-template-columns:repeat(3,1fr); gap:36px; }
+  .three-col > div { border-top:2px solid var(--ink); padding-top:19px; }
+  .key-line { border-top:2px solid var(--ink); padding-top:16px; margin-top:22px; font-size:27px; }
+  .number { color:var(--blue); font-size:16px; font-weight:700; letter-spacing:.1em; display:block; margin-bottom:12px; }
+  table { width:100%; border-collapse:collapse; font-size:23px; line-height:1.3; text-align:left; }
+  th { font-size:16px; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); padding:0 20px 12px 0; font-weight:600; }
+  td { border-top:1px solid var(--rule); padding:16px 22px 16px 0; vertical-align:top; }
+  td:last-child,th:last-child { padding-right:0; }
+  td strong { font-weight:600; }
+  .compact-table { font-size:21px; }
+  .compact-table td { padding-top:13px; padding-bottom:13px; }
+  code { font-family:inherit; font-size:.93em; background:#e8eced; border-radius:2px; padding:1px 5px; overflow-wrap:anywhere; }
+  .command { display:block; font-size:26px; line-height:1.45; padding:16px 0; border-top:1px solid var(--rule); background:none; border-radius:0; }
+  .timeline { display:grid; grid-template-columns:150px 1fr 1.15fr; gap:0 30px; }
+  .timeline > div { padding:22px 0; border-top:1px solid var(--rule); }
+  .timeline .run { color:var(--blue); font-size:24px; font-weight:600; }
+  #slide-04 .timeline { font-size:19px; line-height:1.28; }
+  #slide-04 .timeline > div { padding:13px 0; }
+  .path { display:grid; grid-template-columns:55px 245px 1fr; gap:20px; border-top:1px solid var(--rule); padding:16px 0; }
+  .path .step-no { font-size:19px; color:var(--blue); }
+  .path .step-name { font-weight:600; }
+  .metrics { display:grid; grid-template-columns:1.3fr 1fr 1fr; gap:38px; border-top:1px solid var(--rule); padding:24px 0 20px; margin-top:20px; }
+  .metric strong { display:block; font-size:64px; line-height:1.05; font-weight:500; letter-spacing:-.04em; margin-bottom:10px; }
+  .metric span { font-size:20px; color:var(--muted); }
+  .status-note { display:inline-block; font-size:17px; font-weight:600; padding:8px 12px; background:var(--amber); color:var(--dark); margin-bottom:24px; }
+  .cover,.closing { background:var(--dark); color:var(--white); max-width:none; }
+  .cover .eyebrow,.closing .eyebrow { color:#9cbfff; }
+  .cover h1 { font-size:clamp(60px,5.5vw,88px); max-width:1150px; margin:25px 0 32px; }
+  .cover .lead { color:#d8e1e9; max-width:1040px; }
+  .cover .source-line,.closing .source-line { color:#b9c6d2; border-color:#526271; }
+  .cover-bottom { margin-top:auto; padding-top:30px; display:flex; gap:70px; font-size:21px; color:#d8e1e9; }
+  .cover-bottom strong { display:block; font-size:16px; text-transform:uppercase; letter-spacing:.1em; color:#9cbfff; margin-bottom:8px; }
+  .closing th,.closing .subtle { color:#bdcbd7; }
+  .closing td { border-color:#526271; }
+  .closing a { color:#b5ceff; }
+  .closing .lead { margin-bottom:20px; }
+  .closing .status-note { margin-bottom:16px; }
+  .case-table { font-size:21px; }
+  .case-table td { padding-top:10px; padding-bottom:10px; }
+  .case-table th:first-child { width:25%; }
+  .case-table th:nth-child(2) { width:22%; }
+  .case-table th:last-child { width:53%; }
+  .footer { position:fixed; inset:auto 0 0; height:74px; display:flex; align-items:center; gap:13px; padding:10px max(5vw,35px); background:var(--paper); border-top:1px solid var(--rule); z-index:10; font-size:17px; }
+  .footer button { border:1px solid transparent; background:none; color:var(--ink); padding:9px 13px; cursor:pointer; border-radius:3px; }
+  .footer button:hover { border-color:var(--rule); background:#e8ecec; }
+  .footer button:disabled { opacity:.35; cursor:default; }
+  .footer .primary { background:var(--ink); color:var(--white); }
+  .footer .primary:hover { background:#274563; }
+  .counter { min-width:75px; font-variant-numeric:tabular-nums; text-align:center; }
+  .footer-spacer { flex:1; }
+  .draft-state { color:var(--muted); font-size:15px; }
+  .sr-only { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+  dialog { max-width:min(1000px,90vw); width:100%; max-height:85svh; padding:32px 38px; border:1px solid var(--rule); background:var(--paper); color:var(--ink); overflow:auto; font-size:20px; line-height:1.5; }
+  dialog::backdrop { background:rgba(10,24,38,.65); }
+  dialog h2 { font-size:36px; letter-spacing:-.025em; margin-bottom:22px; }
+  dialog h3 { font-size:23px; margin-top:22px; }
+  dialog .close { float:right; border:1px solid var(--rule); background:none; padding:8px 13px; margin-left:20px; cursor:pointer; }
+  dialog li { margin-bottom:10px; }
+  dialog code { background:#e3e7e9; }
+  #index-list { padding-left:0; list-style:none; display:grid; grid-template-columns:1fr 1fr; gap:8px 35px; }
+  #index-list a { display:block; padding:6px 0; }
+  .noscript { padding:12px 5vw; background:var(--amber); font-size:18px; }
+  @media (min-width:1801px) { .cover > *, .closing > * { max-width:1440px; width:100%; margin-left:auto; margin-right:auto; } }
+  @media (max-width:1000px) {
+    body { font-size:22px; }
+    .slide { padding:32px 32px 105px; }
+    h1,h2 { font-size:45px; }
+    .cover h1 { font-size:64px; }
+    .lead { font-size:27px; }
+    .two-col { gap:30px; }
+    .two-col > div + div { padding-left:26px; }
+    table { font-size:21px; }
+    .timeline { grid-template-columns:110px 1fr 1fr; gap:0 22px; }
+    .path { grid-template-columns:35px 185px 1fr; gap:13px; }
+    .metrics { gap:25px; }
+    .metric strong { font-size:51px; }
+    .footer { padding-left:22px; padding-right:22px; }
+    .draft-state { display:none; }
+  }
+  @media (max-width:650px) {
+    body { font-size:20px; }
+    .slide { min-height:100svh; height:auto; padding:28px 23px 108px; }
+    h1,h2 { font-size:37px; margin-bottom:24px; }
+    .cover h1 { font-size:49px; }
+    .eyebrow { font-size:13px; letter-spacing:.11em; }
+    .lead { font-size:24px; }
+    h3 { font-size:23px; }
+    .two-col,.three-col,.metrics { grid-template-columns:1fr; gap:23px; }
+    .two-col > div + div { border-left:0; border-top:1px solid var(--rule); padding:22px 0 0; }
+    .three-col > div { padding-top:16px; }
+    .metrics { gap:20px; }
+    .metric strong { font-size:48px; margin-bottom:3px; }
+    .metric span { font-size:18px; }
+    table,.compact-table,.case-table { font-size:17px; line-height:1.4; }
+    td { padding:13px 10px 13px 0; overflow-wrap:anywhere; }
+    th { font-size:12px; padding-right:10px; letter-spacing:.035em; }
+    .timeline { grid-template-columns:1fr; gap:0; }
+    .timeline > div { padding:13px 0; border:0; }
+    .timeline .run { border-top:1px solid var(--rule); padding-top:21px; font-size:25px; }
+    .timeline > div:nth-child(3n) { padding-bottom:25px; }
+    .path { grid-template-columns:25px 1fr; gap:10px; padding:17px 0; }
+    .path .step-detail { grid-column:2; }
+    .key-line { font-size:23px; }
+    .command { font-size:21px; }
+    .cover-bottom { flex-direction:column; gap:24px; font-size:19px; }
+    .source-line { font-size:13px; }
+    .footer { gap:3px; padding:9px 12px; height:70px; font-size:15px; }
+    .footer button { padding:9px 8px; }
+    .counter { min-width:53px; }
+    .footer-spacer { min-width:2px; }
+    #print-button { display:none; }
+    dialog { padding:23px; font-size:18px; }
+    dialog h2 { font-size:29px; }
+    #index-list { grid-template-columns:1fr; }
+    .case-table th:first-child { width:29%; }
+    .case-table th:nth-child(2) { width:27%; }
+    .case-table th:last-child { width:44%; }
+    .stack-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); }
+    .stack-table,.stack-table tbody { display:block; width:100%; }
+    .stack-table tr { display:grid; grid-template-columns:1fr; gap:14px; padding:20px 0; border-top:1px solid var(--rule); }
+    .stack-table td { display:block; padding:0; border:0; font-size:19px; line-height:1.4; overflow-wrap:normal; }
+    .stack-table td:first-child { font-size:22px; font-weight:600; }
+    .stack-table td:not(:first-child)::before { content:attr(data-label); display:block; font-size:12px; font-weight:600; letter-spacing:.035em; text-transform:uppercase; color:var(--muted); margin-bottom:3px; }
+    .closing .stack-table tr { border-color:#526271; }
+    .closing .stack-table td:not(:first-child)::before { color:#bdcbd7; }
+  }
+  @media (prefers-reduced-motion:no-preference) { .slide { animation:reveal .18s ease-out; } @keyframes reveal { from { opacity:.65; } to { opacity:1; } } }
+  @media print {
+    @page { size:16in 9in; margin:0; }
+    html,body { background:var(--paper); font-size:22px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    .slide,.slide[hidden] { display:flex !important; width:16in; height:9in; min-height:0; max-width:none; padding:.42in .75in .45in; overflow:visible; break-after:page; page-break-after:always; animation:none; }
+    .slide:last-of-type { break-after:auto; page-break-after:auto; }
+    h1,h2 { font-size:52px; margin-bottom:22px; }
+    .cover h1 { font-size:73px; }
+    .lead { font-size:27px; }
+    h3 { font-size:24px; }
+    table { font-size:21px; }
+    .compact-table,.case-table { font-size:19px; }
+    td { padding-top:13px; padding-bottom:13px; }
+    .case-table td { padding-top:8px; padding-bottom:8px; }
+    .metric strong { font-size:55px; }
+    .source-line { font-size:13px; }
+    .footer,dialog,.skip-link,.noscript,.sr-only { display:none !important; }
+    a { color:inherit; text-decoration:none; }
+  }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to presentation</a>
+<noscript><div class="noscript">JavaScript is disabled. All slides are shown below. Print to read the complete walkthrough.</div><style>.slide[hidden]{display:flex!important;height:auto;min-height:100vh}.footer{display:none}</style></noscript>
+<main id="main" tabindex="-1">
+
+<section class="slide cover" id="slide-01" aria-labelledby="title-01">
+  <p class="eyebrow">Reliable-plan qualification, 12–13 November 2026</p>
+  <div class="content">
+    <span class="status-note" data-qualification-status>Draft, qualification pending</span>
+    <h1 id="title-01" tabindex="-1">Problems, causes,<br>and the boundaries<br>that needed repair</h1>
+    <p class="lead">A walkthrough of the earlier model batches, the evidence behind each diagnosis, and the division of responsibility between the routine and the orchestrator.</p>
+  </div>
+  <div class="cover-bottom">
+    <div><strong>Current evidence</strong>Earlier paid batches did not qualify.</div>
+    <div><strong>Completion condition</strong><span id="completion-state">Final gates and a new frozen five-case result remain pending.</span></div>
+  </div>
+  <p class="source-line">The failures crossed discovery, planning, verification, recovery, and accounting boundaries.</p>
+  <template class="evidence-notes"><h3>Evidence basis</h3><p>The evidence distinguishes observed paid-run behavior, deterministic repair proof, and full model qualification. A correct output file and passing selected checks do not establish a qualified batch.</p><p>Primary local sources: <a href="real-model-results-2026-11-12-paths-repair.json">12 November paths result</a>, <a href="real-model-results-2026-11-13-plan-recovery.json">13 November plan/recovery result</a>, and <a href="audit-repair-requirements-2026-11-13.json">repair requirements</a>.</p></template>
+</section>
+
+<section class="slide" id="slide-02" aria-labelledby="title-02" hidden>
+  <p class="eyebrow">01, Ownership</p>
+  <h2 id="title-02" tabindex="-1">Four sources of responsibility</h2>
+  <div class="content">
+    <p class="small subtle">The required commands were already in sealed run input. Many failures came from how the orchestrator carried and enforced that input.</p>
+    <table>
+      <thead><tr><th style="width:22%">Owner</th><th style="width:40%">What it supplies</th><th>What it must establish</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Routine and run configuration</strong></td><td>RoutineConfig tasks and step context, plus server-sealed Run.config inputs such as <code>evaluation_batch_commands</code>.</td><td>Clear task requirements and authoritative configuration.</td></tr>
+        <tr><td><strong>Model-authored plan</strong></td><td>A DecisionPlan with batches, scope, dependencies, acceptance criteria, and executable checks.</td><td>A complete, legal proposal using the offered contract.</td></tr>
+        <tr><td><strong>Orchestrator</strong></td><td>Compiled authority, prompts, validation, receipts, recovery, lifecycle, and accounting.</td><td>Preserve inputs, enforce contracts, supply evidence, and settle owned resources.</td></tr>
+        <tr><td><strong>Qualification harness</strong></td><td>Frozen cases, protected oracle, launch authority, budgets, and stop rules.</td><td>Independent correctness and honest reporting of the fixed denominator.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="source-line">Routine instructions and an authored DecisionPlan are different artifacts. The exact command map was sealed run input, not a literal YAML auto_verify field.</p>
+  <template class="evidence-notes"><h3>Ownership precision</h3><p>The routine defines planner task/step context. The evaluation launch also supplies server-sealed Run.config fields. The command map already existed in that configuration. The compiler's allowlist omitted it from the immutable routine snapshot. Calling that an absent routine requirement would assign the failure to the wrong owner.</p><p>The LLM then authored a DecisionPlan whose prose named requirements that its checks array did not schedule. The orchestrator must validate typed required-command coverage; a prompt instruction alone is insufficient.</p><p>Sources: <a href="audit-evidence-builder-2026-11-13.json">audit evidence five-whys</a>, <a href="audit-scope-builder-2026-11-13.json">scope and required-command repair</a>, <a href="../../ARCHITECTURE.md">architecture</a>.</p></template>
+</section>
+
+<section class="slide" id="slide-03" aria-labelledby="title-03" hidden>
+  <p class="eyebrow">02, Before paid evaluation</p>
+  <h2 id="title-03" tabindex="-1" style="max-width:none">Qualification needed infrastructure first</h2>
+  <div class="content">
+    <p class="small subtle">Initial preflight gaps and a later shutdown defect were diagnosed with real fixtures and subprocesses.</p>
+    <table class="compact-table">
+      <thead><tr><th style="width:22%">Preflight gap</th><th style="width:35%">Cause to address</th><th>Repair and proof</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Budgets and deadlines</strong></td><td>Repair, restart, or a blocked evidence write could evade a ceiling or postpone physical cancellation.</td><td>Durable counts, transactional admission, absolute deadlines, and cancellation before persistence. Late answers and starts refuse.</td></tr>
+        <tr><td><strong>Frozen inputs and authority</strong></td><td>Git status alone misses ignored or extra inputs. Stale or reused launch authority could escape the frozen card.</td><td>Physical byte/mode inventory, exact card and Agent bindings, preparation receipts, and single-use authority checked before start.</td></tr>
+        <tr><td><strong>Independent correctness</strong></td><td>Candidate-authored checks and correct bytes cannot establish the required corrective or negative causal path.</td><td>A protected isolated oracle inspects accepted Git objects and canonical lineage. Unrelated failures and contradictory findings refuse.</td></tr>
+        <tr><td><strong>Adapter and reported roots</strong></td><td>Root exit does not end adapter work. Cancellation can still be running when a wrapper reports done.</td><td>Retain ownership through adapter completion and reported-PID settlement. Drain cancel/post-exit work before checkout reuse.</td></tr>
+        <tr><td><strong>Later gate shutdown</strong></td><td>The shell died, but a child in its group survived the first kill and held output pipes open.</td><td>Retain group ownership through pipe settlement, repeat the group signal, and cover draining with cancellation and the command deadline.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="source-line">Q1–Q5 were deterministic prerequisites. Ownership covers reported PID roots and joined adapter work; unreported descendants are outside reported-root settlement.</p>
+  <template class="evidence-notes"><h3>Initial deterministic prerequisites</h3><p>These findings came from preflight counterexamples and independent infrastructure probes. They are not claims that the later paid runs exhibited every listed failure.</p><p>Q1 binds runner starts, rejected answers, and absolute time limits across repair, recovery, and restart. An actual driver with a held SQLite writer proved physical cancellation begins at expiry before its durable evidence write can complete. Late submissions, finalization, and exhausted starts refuse.</p><p>Q3 requires physical frozen-input inventory, including ignored files, rather than Git status alone. Public create/preflight probes reject changed inputs, Agent prompts/profiles, stale authority, and consumed replay. Refused creation does not burn valid grants.</p><p>Q4 uses protected isolated commands to inspect exact accepted Git objects and canonical correction, amendment, and verifier-negative lineage. A candidate-authored check, unrelated failure, or self-authored success claim cannot supply that independent causal evidence.</p><p>Q2 retains ownership through adapter completion, cancellation hooks, and reported-root settlement. Real TERM-resistant processes, blocked/repeated cancellation, post-root-exit adapter work, and changed process identity were exercised. Missing, live, or unknown settlement refuses reuse. Deliberately detached, unreported descendants are outside the reported-root contract.</p><h3>macOS process-inspection exception</h3><p>A later full gate failed inside post-kill observation on psutil 7.2.2: an underlying permission error surfaced as SystemError and bypassed the expected access-denial handling. Upstream <a href="https://github.com/giampaolo/psutil/pull/2854">PR 2854</a> documents the C helper returning a success result with an exception pending. This was a dependency defect exposed at the orchestrator I/O boundary, with no routine or model decision involved.</p><p>A narrow adapter now classifies only that recognized cmdline/environ permission-error chain as UNKNOWN, never as GONE or permission to signal. It delegates exact identity checks to the existing implementation, preserves one total five-second stop deadline, retains ownership through cancellation, and propagates unrelated errors. A real unknown-inspection control left both processes alive; a later valid exact stop killed only the reported root. Protected observer/oracle files, dependencies and model limits remain unchanged. See <a href="process-observation-boundary-builder-2026-11-13.json">boundary evidence</a>.</p><h3>Later submission-gate cancellation failure</h3><p>The full regression gate exceeded the existing 30-second cancellation watchdog. A real-process probe then observed the shell exited with -9 while its child remained alive in the original process group and both output streams remained open. A second signal to that same group settled cancellation and removed the isolated HOME. Concurrent fork timing is a plausible explanation; the observed defect is that one signal did not prove group quiescence.</p><p>The orchestrator now owns the leader and both streams until settlement, repeats signals to the exact owned group, and retains cleanup ownership through repeated cancellation. The command deadline also covers final output draining. A stronger regression fails on archived source and passes after repair. Independent immediate and repeated cancellation passed 20 real-process cases with all groups, isolated homes, and Git registrations gone; maximum settlement was 0.134 seconds. The existing 30-second test watchdog and model budgets stay unchanged. See <a href="submission-gate-cancellation-builder-2026-11-13.json">cancellation five-whys and red/green process evidence</a>.</p><p>Q5 joins these controls through the public prepare/create/start/result path and fresh-process restart. Deterministic five-case success establishes infrastructure readiness, not a model reliability rate.</p><p>Sources: <a href="requirements-ledger.md">Q1–Q5 requirements ledger</a>, <a href="independent-validation.md">independent prerequisite validation</a>, <a href="independent-evidence.json">sanitized independent evidence</a>.</p></template>
+</section>
+
+<section class="slide" id="slide-04" aria-labelledby="title-04" hidden>
+  <p class="eyebrow">03, Observed timeline</p>
+  <h2 id="title-04" tabindex="-1">Eight earlier model batches</h2>
+  <div class="content timeline">
+    <div class="run">f60f2a2c</div><div><strong>Initial discovery contract</strong><br>Prose focus met an exact path-selection rule.</div><div>Planning stopped before a usable plan. Repair exposed offered paths and bounded format correction.</div>
+    <div class="run">99201db3</div><div><strong>Plan correction and recovery</strong><br>Selected facts were deferred. Recovery removed trusted metadata.</div><div>Stage duties, initial replacement, metadata preservation, and usage finalization needed repair.</div>
+    <div class="run">2f128f26</div><div><strong>Final audit and correction</strong><br>Plan got four As; output and checks passed. Final audit failed.</div><div>Exact batch receipt and audit facts were absent. Scope repair hit two rejections; the stop rule held.</div>
+    <div class="run">d19bb908</div><div><strong>Inspection and amendment dispatch</strong><br>Exact batch command passed; direct file facts were missing.</div><div>Semantic repair rejected passed checks. Verified amendment lost horizon authority; its successor never started.</div>
+    <div class="run">2edaac81<br>1c5bca98</div><div><strong>Dependent planning</strong><br>Single-batch passed; the next planner missed its alias menu.</div><div>Two invalid selectors exhausted the answer budget. Fresh-process replay also exposed unordered receipt positions.</div>
+    <div class="run">4205a08c<br>ebe949d5</div><div><strong>Batch scope and continuation</strong><br>Base-only work received a whole-feature obligation.</div><div>Recovery then lost the next plan binding and scope. The closed batch measured one pass, one failure, three unstarted cases.</div>
+    <div class="run">49fccf04<br>925d2433</div><div><strong>Prior proof and bounded correction</strong><br>Single-batch passed; dependent proof omitted completed base receipts.</div><div>Correction overflowed before transport. One reserved attempt remained unfinalized, blocking a durable failure stop.</div>
+    <div class="run">8bdb76c5<br>a64332ad</div><div><strong>Final audit packet size</strong><br>Dependent verification passed all 12 findings with exact prior proof.</div><div>Final audit needed 38,275 characters. Preflight admitted no new start; failure-only recording stopped the batch safely.</div>
+  </div>
+  <p class="source-line">The last four batches each measured one pass, one failure, three unstarted cases. The seventh later received a durable failure stop; its old reserved attempt remains unknown. No earlier authority is reused for model execution.</p>
+  <template class="evidence-notes"><h3>Full run IDs</h3><ul><li><code>f60f2a2c-f6d7-4fc7-b2b0-a156229f61c2</code></li><li><code>99201db3-3d08-4b50-9144-992e2118f857</code></li><li><code>2f128f26-ca29-46ec-9533-c17cfb5285f9</code></li><li><code>d19bb908-fca2-45cb-912d-d49dd01ff5d4</code></li><li>Fifth batch: completed single <code>2edaac81-f135-4191-a2a1-0fcf63e34d50</code>; failed dependent <code>1c5bca98-f007-474b-807c-a7610f979f7f</code>.</li><li>Sixth batch: completed single <code>4205a08c-a868-43be-b613-7bad327af29f</code>; failed dependent <code>ebe949d5-0c73-4272-8cbb-c314c31a6a86</code>.</li><li>Seventh batch: completed single <code>49fccf04-0a3c-490d-9f0b-e454432bf75c</code>; failed dependent <code>925d2433-a6a3-4970-b5f0-9429acd949b4</code>.</li><li>Eighth batch: completed single <code>8bdb76c5-605e-4647-b93b-9dc00bb013fd</code>; failed dependent <code>a64332ad-5809-4853-b8c4-459ac6fe4039</code>.</li></ul><p>Sources: <a href="real-model-results-2026-11-12-paths-repair.json">paths repair result</a>, <a href="plan-recovery-five-whys-2026-11-12.json">plan/recovery five-whys</a>, <a href="real-model-results-2026-11-13-plan-recovery.json">2f128f26 stopped result</a>.</p><p>Run 2f128f26 stopped at <code>graph_execution_budget_exhausted: execution rejected answers 2/2</code>. That run did not complete a five-case qualification.</p><p>Run d19bb908 used eight model starts and one bounded rejection. Its final public error was a missing-execution symptom; the primary outbox refusal was <code>successor horizon does not match the accepted plan</code>. Native usage was complete, all eight reported process identities were absent, and no leases remained active. See <a href="real-model-results-2026-11-13-audit-repair.json">the stopped result</a> and <a href="real-model-audit-repair-independent-2026-11-13.json">independent actual-run proof</a>.</p><p>The fifth batch passed single-batch with seven starts and one format repair. Dependent planning used two starts and exhausted its two rejected-answer limit. All nine usage facts, trusted metadata baselines and reported process identities were independently accounted for. It measured one pass, one failure and three never-started cases. See <a href="real-model-results-2026-11-13-amendment-repair.json">the stopped result</a> and <a href="real-model-amendment-repair-independent-2026-11-13.json">independent postmortem</a>.</p><p>The sixth batch passed single-batch in seven starts with no rejection. Its correct dependent plan reached base verification, where a literal whole-feature obligation produced F for unfinished future work. A verified amendment and corrected base pass followed, then a generated successor lacked its plan and next-stage bindings. Total: 18 starts, 1 rejected answer, 18 complete usage facts and settled resources. Both defects belong to orchestrator handoffs; the strict refusal itself prevented dispatch. See <a href="real-model-results-2026-11-13-alias-repair.json">the stopped result</a>, <a href="real-model-alias-repair-independent-2026-11-13.json">independent actual-run audit</a>, and <a href="dependent-batches-five-whys-2026-11-13.json">exact-prefix five-whys</a>.</p><h3>Seventh batch: initial stop failure and later failure-only closure</h3><p>Single-batch passed in seven native executions with one format rejection. Dependent work produced the exact complete candidate. Its verifier correctly refused unavailable prior sequencing proof: base check acceptance at 228 and independent report/PASS at 249/250 actually preceded the dependent baseline at 355, but the consumed prefix 407 exposed only current-candidate evidence. Plan declarations could not substitute for those completion records.</p><p>The resulting correction never reached model transport. Exact production reconstruction from prefix 437 required 38,430 characters against the unchanged 36,000 limit. Canonical report/judgment envelope metadata and a second selected-batch representation added avoidable size. Every substantive obligation, finding, reason, minimum grade and exact receipt remains mandatory.</p><p>Prompt assembly followed baseline capture and start admission. Its exception failed the node without finalizing the seventeenth reserved attempt. All 16 actual native executions had usage facts, exact root settlements and absent birth-matched PIDs. The extra pretransport reservation had no native identity or expected usage fact, but its final resource disposition remained missing. Normal API cancellation released leases without proving that historical ownership settled. Strict POST recording initially returned 409, leaving the public batch incomplete at the original client error. After the route repair, a server-computed failed verdict durably stopped that old authority with zero additional model calls. The historical reserved attempt remains unfinalized with unknown resource settlement; recording failure did not establish quiescence. The original client-error batch result remains preserved.</p><p>The independent audit is complete, with qualification explicitly false. All 17 original sealed receipts verified, and six selected receipts replayed across four fresh process seeds on exact old source. Those 24 passes establish replay, not run completion. Earlier authorities remain unused. Sources: <a href="real-model-results-2026-11-13-batch-boundary-repair.json">observed failed/unsettled result</a>, <a href="real-model-batch-boundary-independent-2026-11-13.json">independent actual-run audit</a>, and <a href="packet-five-whys-2026-11-13.json">five-whys and exact packet reconstruction</a>.</p><h3>Eighth batch: predecessor proof worked; final audit remained oversized</h3><p>Single-batch passed with seven native executions and one format rejection. Dependent work used nine native executions with no rejection. Its actual fresh verifier cited the offered prior base check at 229 and independent report/PASS at 250/251, bound through 297 before the dependent worker lease at 350 and baseline at 356. All 12 findings were A. This observed model answer supports the predecessor-evidence repair.</p><p>The next final-audit preflight required 38,275 characters against the same 36,000 limit. It failed before any additional runner construction, start admission, baseline or attempt. The model-facing evidence normalizer returned raw canonical records when no predecessor-batch row existed, allowing final audit to bypass the record/fact reference representation used elsewhere. Redundant envelopes and citation facts exceeded the bound. No final-audit model answer exists.</p><p>Pre-start refusal and failure-only recording worked: all 16 native executions had complete usage and finalized ownership, all reported birth-matched roots were absent, no leases remained, and the batch durably stopped. Three cases were never created. All 17 original seals verified; six selected exact-old-source receipts passed 24 fresh SQLite replays across four process seeds. Candidate artifacts remained intact and cost stayed unknown. Sources: <a href="real-model-results-2026-11-13-packet-repair.json">eighth stopped result</a>, <a href="real-model-packet-independent-2026-11-13.json">independent actual-run audit</a>, and <a href="final-audit-repair-requirements-2026-11-13.json">F1–F5 repair requirements</a>.</p></template>
+</section>
+
+<section class="slide" id="slide-05" aria-labelledby="title-05" hidden>
+  <p class="eyebrow">04, Hidden selector rules</p>
+  <h2 id="title-05" tabindex="-1">Selectors needed an explicit choice contract</h2>
+  <div class="content two-col">
+    <div><h3>Observed failure</h3><p>The planner supplied semantic prose in <code>focus</code>. The runtime expected selected identifiers from its offered paths.</p><p>The rejection surfaced as a semantic correction without an applicable decision contract. The model could not reliably discover the hidden representation rule.</p><p>Later, dependent planning had the same pattern: the actual worker never received the valid <code>r1</code> requirement catalogue.</p></div>
+    <div><h3>Repair</h3><p>DiscoveryBrief v3 exposes <code>paths_to_inspect</code> with an enum of the offered paths.</p><p>Format repair stays inside the same bounded execution. The original rejection cause remains visible, and exhausted limits still stop execution.</p><p>Plan authors now receive exact requirement aliases and text. Contextual tool schemas enumerate those choices; repair feedback lists valid values.</p></div>
+  </div>
+  <p class="key-line">The orchestration contract must expose the representation it validates.</p>
+  <p class="source-line">Owner: the orchestrator must carry the canonical selector catalogue to the actual native consumer. The frozen canonical schema and budgets stay unchanged.</p>
+  <template class="evidence-notes"><h3>Five-whys</h3><p>Why did initial planning stop? The answer did not match the runtime's path-selection representation. Why was that mismatch likely? A generic semantic field allowed prose while downstream logic used exact offered identifiers. Why did recovery not repair it? The initial boundary lacked a coherent same-execution decision contract. The fix makes the choices and bounded repair rules visible at that boundary.</p><h3>Why the later planner guessed</h3><p>The canonical context offered only r1, but _worker_contract_packet dropped that menu and plan authority while displaying raw logical requirement text. The model first invented r2/r3/r4, then tried dynamic_feature_acceptance. Both refusals were correct; the representation needed for repair was missing from the consumed input. The shared catalogue now feeds initial, replacement and amendment prompts plus contextual tool validation. Selection remains strict; unknown or raw IDs are not auto-mapped.</p><p>During repair, broad transport-schema validation also rejected a valid canonical check that included command_binding:null with a command_definition. Runtime pre-validation now targets only requirement selectors; the canonical parser retains command exclusivity and nullable-field semantics.</p><p>An independent two/four-requirement counterexample also found canonical alias/text pairing following hash-map iteration. It now uses the frozen explicit order, so aliases keep their normative meaning across processes. This separate bug did not cause the one-requirement dependent incident.</p><p>Sources: <a href="alias-repair-builder-evidence-2026-11-13.json">alias five-whys and actual native red/green proof</a>, <a href="real-model-amendment-repair-independent-2026-11-13.json">independent original incident</a>, <a href="real-model-results-2026-11-12-paths-repair.json">first stopped result and repair</a>, <a href="real-model-plan-recovery-independent-2026-11-13.json">independent 2f128f26 review</a>, initial brief position 48.</p></template>
+</section>
+
+<section class="slide" id="slide-06" aria-labelledby="title-06" hidden>
+  <p class="eyebrow">05, Stage duties</p>
+  <h2 id="title-06" tabindex="-1">The first verifier had a valid reason to fail</h2>
+  <div class="content two-col">
+    <div><h3>Selected current facts</h3><p>In 99201db3, the planner explicitly asked for the current tracked/untracked state of <code>single.txt</code> and worktree facts before planning.</p><p>The discovery worker deferred those answers to future implementation. The actual worker prompt contained the questions. Findings <code>o3</code> and <code>o8</code> were correctly graded F.</p></div>
+    <div><h3>Future implementation duties</h3><p>A plan can instead schedule a baseline before writing, followed by a post-state comparison.</p><p>DiscoveryBrief v3 permits no questions when its rationale explains that no unresolved fact is needed. Any questions it does select remain mandatory current-fact work.</p></div>
+  </div>
+  <p class="key-line">Plan verification checks a safe, complete proposal. It does not demand that future implementation already be finished.</p>
+  <p class="small subtle" style="margin-top:14px">Later, ebe949d5 exposed a separate boundary: an intermediate base batch received a whole-feature obligation. Its new assessment states the current contribution and future duties explicitly; final audit still requires the complete feature.</p>
+  <p class="source-line">Owners: the older response deferred selected current facts; the later engine contract assigned whole-feature completion to an intermediate batch.</p>
+  <template class="evidence-notes"><p>It would be inaccurate to say the original verifier simply confused planning with implementation, or that the worker never saw the selected questions. Retained prompt evidence shows the full objective/questions were present and untruncated.</p><p>The handoff still needed clearer rules for which facts discovery must answer now, which actions remain future preconditions, and how plan verification evaluates those two categories.</p><p>Source: <a href="plan-recovery-five-whys-2026-11-12.json">five-whys with authoritative corrections</a> and <a href="plan-recovery-independent-2026-11-12.json">independent review</a>.</p></template>
+</section>
+
+<section class="slide" id="slide-07" aria-labelledby="title-07" hidden>
+  <p class="eyebrow">06, Plan authority</p>
+  <h2 id="title-07" tabindex="-1">Plan repair must preserve execution authority</h2>
+  <div class="content">
+    <table class="compact-table">
+      <thead><tr><th style="width:24%">Plan state</th><th style="width:38%">Legal corrective action</th><th>Authority rule</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Unaccepted proposal</strong></td><td><code>replace_plan</code>, then fresh independent verification.</td><td>Retire superseded unverified batches; preserve verified ancestors.</td></tr>
+        <tr><td><strong>Accepted plan</strong></td><td>Conservative <code>plan_revision</code>, then fresh independent verification.</td><td>Keep accepted scope, requirements, checks, and prior passing authority.</td></tr>
+        <tr><td><strong>Failed existing batch</strong></td><td>After verified refinement, route <code>proceed</code> through a unique corrective candidate.</td><td>Bind the failed report, supersede its exact region, and close the completed planner region.</td></tr>
+      </tbody>
+    </table>
+    <p class="key-line">Recovery must carry the current plan, verifier, next scope, requirements, and remaining allowance.</p>
+    <p class="small subtle">d19bb908 lost its remaining allowance; ebe949d5 lost the next plan bindings and retained the old batch scope. Constructors now share exact handoff logic, and stale or foreign authority refuses admission.</p>
+  </div>
+  <p class="source-line">The controller preserves the original Proceed answer and records explicit verified-amendment rework provenance. Failed history remains visible.</p>
+  <template class="evidence-notes"><h3>Initial replacement and accepted amendments</h3><p>99201db3 exposed accepted-plan amendment rules where a full initial replacement was needed. Repeated replacement also had to exclude superseded unverified batches without deleting verified ancestors or valid parallel lineage. Accepted plans retain conservative amendment restrictions.</p><h3>Lost horizon in d19bb908</h3><p>The gap planner omitted planning_horizon. Amendment construction requested horizon 1 and remaining 1, but same-horizon stamping could not match the absent parent horizon and overwrote remaining with inherited 0. The resolver correctly refused: <code>successor horizon does not match the accepted plan</code>. Four outbox attempts preceded the later missing-execution symptom. The repair stamps the exact horizon on generated recovery planners and settles deterministic no-start failures canonically.</p><h3>Intermediate batch scope in ebe949d5</h3><p>The initial base→dependent plan was correct. Frozen verifier request prefix 235 applied global o1 with completed_implementation_candidate as its subject. It graded o1 F for missing future output while all base-specific findings were A. That F follows the literal supplied obligation; it is not evidence that the model ignored a clear batch rule.</p><p>The repair resolves a typed runtime assessment from the exact accepted plan, independent verifier, candidate producer and selected batch. Native thread/start and turn/start now carry current, prior and future duties plus explicit applicability. Original normative text, minimum grades, current checks and preservation constraints remain. Fixed-task, single-batch and final whole-feature assessment stay strict; no stored F is converted to A.</p><h3>Corrective successor authority in ebe949d5</h3><p>Exact captured request prefixes 265, 351, and 451 reproduce the malformed successor in fresh SQLite through public GraphController and the actual canonical compiler. It had horizon 2 but retained base scope, with only verifier and routine inputs. The normal constructor required dependent scope plus exact current amendment, its independent verifier and next requirements.</p><p>A shared handoff builder now supplies those bindings. A distinct-requirement control also caught a later global binding pass overwriting next r2 with current r1; targeted next-stage binding now preserves r2. Public patch admission independently rejects substituted stale or foreign plans/verifiers and extra authority edges, using causal lineage rather than a global latest-plan rule.</p><p>Sources: <a href="batch-verifier-scope-builder-2026-11-13.json">native batch assessment proof</a>, <a href="batch-successor-authority-builder-2026-11-13.json">constructor and admission proof</a>, <a href="batch-boundary-independent-2026-11-13.json">independent current-source proof</a>.</p><h3>Continuing a failed existing batch</h3><p>A disposable production-path counterexample then hit the unchanged duplicate-batch guard. Ordinary Proceed would have reused candidate-single. Verified same-batch rework now binds the exact failed report, original candidate, amended plan, and fresh independent plan report, proves old-owner quiescence, and uses the existing corrective topology with a distinct candidate and explicit region supersession. A full ordinary-task continuation also exposed a committed tree whose derived planner region remained pending. Exact accepted corrective lineage now closes that single completed region. Forged, stale, unverified, leased, or mismatched lineage refuses.</p><p>Sources: <a href="plan-contract-builder-2026-11-12.json">initial plan repair</a>, <a href="amendment-dispatch-builder-2026-11-13.json">amendment five-whys and continuation proof</a>, <a href="dispatch-no-start-builder-2026-11-13.json">causal no-start repair</a>.</p></template>
+</section>
+
+<section class="slide" id="slide-08" aria-labelledby="title-08" hidden>
+  <p class="eyebrow">07, Recovery metadata</p>
+  <h2 id="title-08" tabindex="-1">Recovery deleted its own trusted metadata</h2>
+  <div class="content">
+    <div class="path"><span class="step-no">126</span><span class="step-name">Baseline</span><span class="step-detail">Both trusted files were classified as ignored cache. The baseline snapshot retained no file bytes.</span></div>
+    <div class="path"><span class="step-no">132–133</span><span class="step-name">Recovery</span><span class="step-detail">Cleanup explicitly removed <code>.claude</code> and <code>.worktree-manifest.json</code>. It restored no metadata paths.</span></div>
+    <div class="path"><span class="step-no">After</span><span class="step-name">Binding failure</span><span class="step-detail">After recovery, public status was paused. Binding validation surfaced a secondary error because server-generated metadata was missing.</span></div>
+    <p class="key-line">The authority baseline now retains exact trusted bytes. Candidate/source snapshots continue to exclude those server files.</p>
+    <p class="small subtle">Preserved files: <code>.worktree-manifest.json</code> and <code>.claude/settings.local.json</code>. Missing prior authority is never reminted to hide damage.</p>
+  </div>
+  <p class="source-line">The deletion was a server recovery action. No assumption that the model deleted the files is needed. Real metadata tampering still refuses.</p>
+  <template class="evidence-notes"><h3>Five-whys</h3><p>Why did binding validation fail? Immutable worktree binding detected missing trusted metadata after recovery. Public status was paused; metadata validation supplied a secondary error. Why was the metadata missing? Recovery explicitly removed the paths at positions 132–133. Why could it not restore them? The runner baseline at 126 treated ignored server metadata as disposable cache and stored no bytes. Why did the policy allow that? Candidate inventory and recovery authority had shared a snapshot classification despite different duties. The fix adds narrowly scoped authority preservation for the exact trusted files.</p><p>Only known baseline bytes may be restored. Arbitrary .claude or .orchestrator trees are not blanket-excluded. Genuine input/metadata mutation remains a refusal. Process-external checkout ownership and cancelled-operation draining remain intact.</p><p>Sources: <a href="recovery-metadata-builder-2026-11-12.json">real Git/SQLite recovery proof</a>, <a href="plan-recovery-independent-2026-11-12.json">independent public lifecycle proof</a>. Positions refer to run 99201db3.</p></template>
+</section>
+
+<section class="slide" id="slide-09" aria-labelledby="title-09" hidden>
+  <p class="eyebrow">08, Usage repair and observed 2f128f26 totals</p>
+  <h2 id="title-09" tabindex="-1">Terminal handling erased observed usage</h2>
+  <div class="content">
+    <p class="lead">An owned terminal message without usage replaced observed totals with synthetic zeros. Exceptional exits also bypassed ordinary publication.</p>
+    <div class="metrics">
+      <div class="metric"><strong>273,116</strong><span>actual input + output tokens in 2f128f26</span></div>
+      <div class="metric"><strong>8 / 8</strong><span>2f128f26 executions with a recorded usage fact</span></div>
+      <div class="metric"><strong>Unknown</strong><span>cost, because no price was supplied</span></div>
+    </div>
+    <table class="compact-table"><tbody>
+      <tr><td style="width:28%"><strong>Publication repair</strong></td><td>Read cumulative tokenUsage notifications, drain the bounded tail, and publish through a once-only finalizer.</td></tr>
+      <tr><td><strong>Token accounting</strong></td><td>265,884 input + 7,232 output. Cache-read and reasoning tokens are subsets, not extra totals.</td></tr>
+      <tr><td><strong>Ownership at stop</strong></td><td>All eight reported roots had exited settlement. Their birth-matched process identities were absent.</td></tr>
+      <tr><td><strong>Recovery readback</strong></td><td>Trusted metadata survived all eight execution baselines and recovery in run 2f128f26.</td></tr>
+    </tbody></table>
+  </div>
+  <p class="source-line">A missing metric differs from a genuine zero. Null cost does not mean $0. No extra model turn is needed to collect terminal usage.</p>
+  <template class="evidence-notes"><h3>Observed loss and repair</h3><p>The owned-turn terminal branch overwrote earlier observed counters with a truthy mapping of synthetic zeros when the terminal message had no usage. Exceptional exits bypassed ordinary result publication. The installed native protocol reports cumulative tokenUsage.total separately; Turn has no usage field.</p><p>The repair tracks cumulative notifications, distinguishes reported from missing usage, drains the bounded tail, and publishes once across accepted, rejected, and cancelled cleanup. It also avoids selecting last instead of total or counting reasoning output twice.</p><p>The retained record cannot recover the exact old wire ordering or historical token counts. Source inspection and deterministic real-pipe counterexamples establish the loss mechanism.</p><p>Run 2f128f26 recorded 113,792 cache-read tokens included in input; 0 cache-write tokens; 3,037 reasoning tokens included in output; 4 executions each for gpt-5.6-sol and gpt-5.6-luna. All eight costs were null. Resource evidence covers its eight reported owned roots. Public filtered activity exposed all eight; one smaller health view exposed only five.</p><p>Sources: <a href="usage-telemetry-builder-2026-11-12.json">usage repair</a>, <a href="real-model-plan-recovery-independent-2026-11-13.json">independent 2f128f26 usage/resource proof</a>.</p></template>
+</section>
+
+<section class="slide" id="slide-10" aria-labelledby="title-10" hidden>
+  <p class="eyebrow">09, Run 2f128f26 final audit</p>
+  <h2 id="title-10" tabindex="-1">Correct output did not satisfy the final audit</h2>
+  <div class="content">
+    <table>
+      <thead><tr><th style="width:18%">Position</th><th style="width:29%">Observed artifact</th><th>What it establishes</th></tr></thead>
+      <tbody>
+        <tr><td>48, 115</td><td>Explicit empty questions, then four plan As</td><td>The earlier initial-stage path completed successfully.</td></tr>
+        <tr><td>226, 228</td><td>Accepted file state and candidate</td><td><code>single.txt</code> had the required bytes and mode.</td></tr>
+        <tr><td>249, 259, 302</td><td>Three passing check receipts</td><td>One substantive file check and two broad final-oracle invocations ran.</td></tr>
+        <tr><td>326</td><td>Final audit with five Fs</td><td>Before-baseline, comparison, and exact batch execution were not adequately evidenced.</td></tr>
+        <tr><td>Two rejections</td><td>Corrective scope answers rejected</td><td>The execution rejection budget exhausted. Four other cases never started.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="source-line">The worker claimed it ran the exact batch command. There was no canonical receipt for that distinct invocation.</p>
+  <template class="evidence-notes"><p>Run 2f128f26 recorded a correct candidate and successful checks, then stopped without qualification. Initial plan verification at 115 passed all four typed findings. Final audit findings o1, o3, o4, o6, and o8 were F.</p><p>The baseline at 214 already existed, but the final-audit typed packet offered only final-acceptance and batch-report aliases. Candidate/check/file-state bodies and the originating worker baseline were not presented as adequate bounded canonical evidence.</p><p>Sources: <a href="real-model-results-2026-11-13-plan-recovery.json">stopped result</a>, <a href="real-model-plan-recovery-independent-2026-11-13.json">independent stage outcomes</a>, <a href="audit-evidence-builder-2026-11-13.json">audit five-whys</a>.</p></template>
+</section>
+
+<section class="slide" id="slide-11" aria-labelledby="title-11" hidden>
+  <p class="eyebrow">10, Executable required checks</p>
+  <h2 id="title-11" tabindex="-1">The exact command was supplied, then dropped</h2>
+  <div class="content two-col">
+    <div><h3>Observed gap</h3><p>The sealed <code>evaluation_batch_commands</code> map already required a distinct batch invocation.</p><code class="command">check --case single-batch --batch single</code><p class="small subtle">Command suffix shown. The full sealed interpreter and script path also matter.</p><p>The compiler omitted the map. The plan named the duty in prose but scheduled a broad binding instead.</p></div>
+    <div><h3>Generic enforcement</h3><p>Normalize the compatibility input to typed <code>required_batch_commands</code>, freeze it, and validate each declared governed batch.</p><p>Initial plans, replacements, amendments, and effectful dispatch must cover the actual invocation. Compare shell semantics and argument boundaries.</p><p>Show each offered binding’s resolved invocation and require checks to be declared as executable checks.</p></div>
+  </div>
+  <p class="source-line">Owner: the orchestrator compiler dropped sealed run authority. The broad case command never substitutes for the supplied batch invocation.</p>
+  <template class="evidence-notes"><h3>Five-whys and limits</h3><p>Why was there no exact batch receipt? The checks array scheduled a substantive command and the broad hidden-oracle binding. Why could it omit the required invocation? The compiler's _dynamic_feature_inputs allowlist dropped the already-sealed map, and the model-facing binding policy omitted its resolved invocation.</p><p>The typed policy rejects invalid/conflicting aliases. New snapshots freeze the normalized map; old snapshots do not backfill from live configuration. The guard applies to declared governed batches, without inventing an all-catalog-key completeness requirement.</p><p>DecisionPlan1 and its hash stay unchanged. An offered invocation is labeled as configuration, not execution evidence.</p><p>Sources: <a href="audit-scope-builder-2026-11-13.json">required-command bridge and enforcement</a>, <a href="audit-evidence-builder-2026-11-13.json">check declaration and invocation policy</a>.</p></template>
+</section>
+
+<section class="slide" id="slide-12" aria-labelledby="title-12" hidden>
+  <p class="eyebrow">11, Corrective scope</p>
+  <h2 id="title-12" tabindex="-1">Repair needs valid scope and honest evidence</h2>
+  <div class="content">
+    <p class="lead">CorrectionDecision3 selects offered scope aliases. The original semantic scope stays intact.</p>
+    <table class="compact-table">
+      <thead><tr><th style="width:14%">Offered alias</th><th>Original scope item, preserved verbatim</th></tr></thead>
+      <tbody>
+        <tr><td><strong>s1</strong></td><td>CASE_SPEC.md and all committed input, protocol, test, and check files remain unchanged</td></tr>
+        <tr><td><strong>s2</strong></td><td>single.txt is the sole permitted output file</td></tr>
+        <tr><td><strong>s3</strong></td><td>repository baseline and post-implementation path/mode/content comparison</td></tr>
+      </tbody>
+    </table>
+    <p class="key-line">A semantic F can follow passing mechanical checks.</p>
+    <p class="small subtle">Supporting receipts use <code>evidence_check_record_ids</code>. <code>failed_check_record_ids</code> lists only failed checks. Both must preserve exact candidate and batch lineage.</p>
+  </div>
+  <p class="source-line">Example selection: <code>scope_items_to_repair: ["s2", "s3"]</code>. A preservation item never grants permission to edit protected files.</p>
+  <template class="evidence-notes"><h3>Scope representation</h3><p>Both 2f128f26 corrective answers used scope prose that was not an exact subset of the accepted Batch.scope strings. The API permitted those semantic statements, so the engine needed an explicit selection vocabulary. Schema, packet, compiler, and receipt share the offered alias binding; the full context hash prevents relabeling or reordering from silently changing authority. Historical v2 focus receipts remain readable. The three displayed strings come from accepted plan position 86.</p><h3>Semantic failure with passing checks</h3><p>In d19bb908, the exact batch command passed at 243, while independent batch verification at 266 correctly failed unsupported substantive findings. The first scope-valid corrective_work request cited that same candidate and passed check. Constructor logic selected failed checks only and rejected it at 286 for missing acceptance/check evidence.</p><p>The correction boundary now admits directly cited passed checks only when they belong to the failed report's exact candidate, declared batch, and task region. Passed evidence retains its passed status; failed_check_record_ids remains empty for this semantic-only failure. Unrelated or foreign-batch passing checks refuse. No independent grade threshold changes.</p><p>Sources: <a href="audit-scope-builder-2026-11-13.json">scope alias repair</a>, <a href="amendment-dispatch-builder-2026-11-13.json">semantic-failure five-whys and red/green evidence</a>.</p></template>
+</section>
+
+<section class="slide" id="slide-13" aria-labelledby="title-13" hidden>
+  <p class="eyebrow">12, Canonical audit evidence</p>
+  <h2 id="title-13" tabindex="-1">Inspection facts must survive durable acceptance</h2>
+  <div class="content">
+    <table class="compact-table">
+      <thead><tr><th style="width:22%">Evidence</th><th style="width:42%">Required connection</th><th>Limit</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Originating baseline</strong></td><td>Same worker execution, lease, snapshot, and candidate.</td><td>IDs and path deltas do not inspect bytes, file type, or mode.</td></tr>
+        <tr><td><strong>Direct file facts</strong></td><td>Exact server FileState record, from capture through durable callback to verifier.</td><td>Bounded current snapshot facts; execution deltas remain separate. Missing content stays unavailable.</td></tr>
+        <tr><td><strong>Task and prior work</strong></td><td>Frozen specification, canonical intervention history, and exact predecessor check/PASS chronology.</td><td>A declared dependency does not prove that its prerequisite completed.</td></tr>
+        <tr><td><strong>Phase access</strong></td><td>Worker executes declared work; planner can inspect the repository read-only.</td><td>Verifier judges canonical facts with strict grades and exact check receipts.</td></tr>
+      </tbody>
+    </table>
+    <p class="key-line">Canonical facts must reach every phase within its fixed packet bound.</p>
+  </div>
+  <p class="source-line" id="inspection-proof-state">Typed worker and native verifier receipts replay after checkout deletion. Source scope and execution delta stay separate.</p>
+  <template class="evidence-notes"><h3>Connected evidence and its limits</h3><p>Typed packets need bounded canonical candidate, check, file-state, originating baseline, and normative requirement records. Provenance matches worker node, execution, lease/generation, staged tree, and finalized candidate. Authority baselines contain trusted metadata that candidate trees exclude; different tree hashes alone do not prove a source deletion.</p><h3>Direct inspection and durable transport</h3><p>d19bb908 supplied path deltas and snapshot IDs without direct byte/type/mode observations. The inspection repair reads exact Git tree/blob objects and stages bounded facts in FileStateRecord.git.diff_summary. It reports exclusions and missing or oversized content explicitly. Git executable bits are not a complete live POSIX permission inventory. A separate bounded read scope inspects eligible source paths from the current staged manifest, including unchanged prior outputs; FileState.paths continues to describe only this execution’s delta.</p><p data-current-proof>Independent reopening of the ordinary native typed-work_result continuation found that accepted FileState events202/426 still contained only commit/tree/ref. Capture had inspection facts, but completion reconstructed a minimal replacement record. The repair carries the exact server-created record through the sealed durable envelope, validates its snapshot and producer identity at completion, and reuses it. Native single, dependent, and corrective paths now retain direct facts through canonical acceptance; both worker and verifier receipts replay in fresh SQLite after checkout deletion.</p><h3>Missing predecessor evidence in the seventh batch</h3><p>The full dependent candidate and current checks passed, yet the verifier lacked proof that base checks and independent verification preceded dependent work. Same-candidate evidence filtering excluded the exact predecessor facts. The repair supplies a separately validated prior-batch proof menu whose aliases, canonical read set and accepted citations agree. It must bind exact plan dependencies, candidate, command, snapshot, check, verifier and chronology. Foreign, failed, late or unbound predecessor records must still refuse. This is an orchestrator evidence-delivery gap. The routine already required the ordering, and the verifier correctly retained its F.</p><p data-current-proof id="final-audit-proof-state">The eighth batch empirically verified the repaired predecessor proof: its native verifier cited exact base check and independent PASS chronology and graded all 12 findings A. Deterministic prompt preflight also refused an oversized final audit before any new start or attempt; failure-only recording durably closed the batch, with all 16 actual execution owners finalized. These successes preserve the strict routine obligations and grades.</p><p data-current-proof>Final audit still bypassed evidence normalization when its predecessor list was empty. The new target applies lossless, type-aware normalization across every verification and correction stage. Explicit invertible references must preserve all unique content, judgment values, obligations, receipts, file-state facts and authority. The 36,000 limit, canonical stored records, answer schema and sealed read set remain unchanged. All 43 retained native phase contexts and the exact real failure prefixes must pass. Implementation and independent final-audit proof remain pending. See <a href="final-audit-repair-requirements-2026-11-13.json">F1–F5 requirements</a> and <a href="real-model-packet-independent-2026-11-13.json">the exact-source model audit</a>.</p><h3>Read cost is an orchestrator concern</h3><p>Single-record lookups rebuilt mutable copies of every output record, repeatedly. This preserved values but multiplied work as history grew. A public single-record query now reconstructs only the selected record, retaining exact serialized fields and independent mutable copies. Sixteen callers use it; whole-map callers and the protected oracle retain their existing behavior.</p><p>A source-verified real 17-phase workflow profile fell from 92.020 to 79.457 seconds, a 13.65% reduction in that diagnostic run. Record-query work fell by 12.012 seconds. This explains measured overhead; it does not promise the same speedup for every run. The full gate still has to pass with its existing deadlines. See <a href="record-view-builder-2026-11-13.json">query-cost five-whys, source checks, and profiles</a> and <a href="record-view-independent-2026-11-13.json">independent payload, isolation, and native-contract proof</a>.</p><h3>Task, history, and role access</h3><p>The frozen specification is REQUIRED, rather than optional evidence vulnerable to bounds. Canonical history counts amendments and controller-derived repairs while separating preacceptance replacement. Worker instructions permit declared effects; planners may perform scoped read-only inspection, including unchanged protocol inputs. Verifiers retain bounded judgment over canonical facts. Required execution policy states capture, isolated clean-snapshot checks, then fresh independent verification.</p><p>Sources: <a href="candidate-inspection-builder-2026-11-13.json">inspection, task, history, and access repair</a>, <a href="audit-evidence-builder-2026-11-13.json">transitive evidence repair</a>, <a href="audit-requirement-readset-proof-2026-11-13.json">normative read-set parity</a>.</p></template>
+</section>
+
+<section class="slide" id="slide-14" aria-labelledby="title-14" hidden>
+  <p class="eyebrow">13, Rejection replay</p>
+  <h2 id="title-14" tabindex="-1">Replay needs complete history and stable context</h2>
+  <div class="content three-col">
+    <div><span class="number">Retained evidence</span><h3>Original receipt limits</h3><p>The late 2f128f26 receipts were incomplete and marked non-replayable. They remain unchanged.</p><p>Recovered journal history independently reproduced both old scope rejections and the exact question-context hash offline.</p></div>
+    <div><span class="number">New receipt boundary</span><h3>Complete, bounded prefix</h3><p>Lossless compressed history stays under explicit encoded, expanded, and event-count limits.</p><p>Replay verifies integrity and source identity, then uses a fresh isolated store. Corrupt or oversized input refuses.</p></div>
+    <div><span class="number">Canonical rebuilding</span><h3>Stable context order</h3><p>The later accepted 2edaac81 prefix 297 receipt is complete but unchanged; its sealed order can fail across process seeds.</p><p>New check receipts follow canonical event position and ID. The eighth batch retained 17 intact seals and passed 24 selected exact-source replays.</p></div>
+  </div>
+  <p class="key-line">Complete history, matching source, and stable order are all required for reliable replay.</p>
+  <p class="source-line" id="replay-proof-state">Cross-process new-context checks agree. New captured-receipt replay remains an acceptance requirement.</p>
+  <template class="evidence-notes"><p>Bounds remain 512 KiB per artifact, 384 KiB encoded prefix, 8 MiB expanded prefix, and 4,096 events. Canonical event identity remains run + position.</p><p>The isolated fresh-store regression covers accepted and rejected prefixes past the former tail boundary. Rebuild retains domain schema_version=None versus concrete version 3 and preserves the report's judgment reference. It does not substitute an envelope version for a domain version.</p><p>Opaque event_id reuse on different positions is legal in the canonical store. Duplicate envelopes or positions remain invalid; no receipt-only global event-ID uniqueness rule is imposed.</p><p>Independent recovered-history proof: <code>/private/tmp/audit-repair-independent-20261113T0610/before-source-semantic-proof.json</code>. It used the before-source package plus a lossless 341-event prefix, recovered from 361 journal envelopes matching six protected accepted prefixes through position 267. This was offline semantic reproduction, not an exact replay of the original incomplete artifacts.</p><p>The later d19bb908 run retained all nine protected decision receipts as complete and marked replayable, including one compressed prefix. Independent fresh SQLite replay reproduced the original rejected answer at prefix 281 and accepted the latest original receipt with compressed prefix 333, using exact source and owner authority. This is genuine original-receipt replay. See <a href="real-model-audit-repair-independent-2026-11-13.json">actual replay proof</a> and <a href="audit-receipt-builder-2026-11-13.json">receipt five-whys and fixes</a>.</p><h3>Cross-process ordering failure in the fifth batch</h3><p>All eleven original receipt hashes, seals, complete prefixes and source identities verified. Six selected exact-old-source fresh SQLite replays produced five passes and one failure: the accepted final-audit prefix 297. Seeds 0/1 reconstructed its check positions as 240,285, while the sealed original held 285,240; seeds 2/3 happened to match. A lucky matching seed does not prove reliable replay.</p><p>The new producer sorts typed matching checks by canonical position and record ID. New contexts agree across four process seeds. The old sealed artifact is unchanged and its ordering limitation remains explicit. Earlier successful replays establish their observed scope, rather than every later receipt or process seed. See <a href="receipt-order-builder-2026-11-13.json">ordering five-whys and cross-process proof</a> and <a href="real-model-amendment-repair-independent-2026-11-13.json">the independent original-receipt audit</a>.</p><p>Local repair evidence directory: <code>.orchestrator/evaluations/audit-repair-20261113T054025Z</code>, including complete-runtime-prefix-regression.log, decision-version-rebuild-green.log, and judgment-reference-rebuild-red.log.</p></template>
+</section>
+
+<section class="slide" id="slide-15" aria-labelledby="title-15" hidden>
+  <p class="eyebrow">14, Test coverage and operating limits</p>
+  <h2 id="title-15" tabindex="-1">Scripted green did not prove model contract reliability</h2>
+  <div class="content two-col">
+    <div><h3>Test the consumed path</h3><p>Scripts knew fixture facts and aliases through side channels. Helper tests exercised a packet route the worker did not use.</p><p>README inspection probes missed the native typed <code>work_result</code> .txt path, where completion dropped captured FileState facts.</p><p>The model-authored git-status check assumed a dirty checkout. It never executed in paid d19bb908; replayed continuation correctly fails it in a clean check snapshot.</p><p class="small subtle">A separate ordinary task completed repair through commit and quiescence. That task permits amendments and does not qualify the frozen single-batch case.</p></div>
+    <div><h3>Frozen limits remain in force</h3><table class="compact-table budget-table"><thead><tr><th>Budget</th><th>Starts</th><th>Rejects</th><th>Seconds</th></tr></thead><tbody><tr><td>Execution</td><td>1</td><td>2</td><td>180</td></tr><tr><td>Case</td><td>16</td><td>32</td><td>2,880</td></tr><tr><td>Batch</td><td>80</td><td>160</td><td>14,400</td></tr></tbody></table><p style="margin-top:22px">The fixed five-case denominator, protected oracle, model arm, source authority, and stop rules stay unchanged.</p><p class="small subtle">Stopped batches never resume or retry automatically. Corrected source uses new qualification authority. Strict grades and evidence rules remain.</p></div>
+  </div>
+  <p class="source-line">The frozen GET oracle, hash, and card remain unchanged. Strict current-protocol assessment runs in the POST record route and an independent public observer.</p>
+  <template class="evidence-notes"><h3>What the passing scripts missed</h3><p>The actual initial implementation-plan worker used _worker_like_prompt/_worker_contract_packet. The enriched private _decision_packet helper was unused on that route. Fixture-aware scripted producers also supplied decisions and facts that the native planner had to obtain from its actual task and available repository access. README-based inspection proof did not establish durable record preservation on native typed work_result submission.</p><p>The exact captured amendment added a git-status check expecting untracked single.txt. Its wrong clean-checkout assumption belongs to the model-authored plan. It never ran in the stopped paid case because amendment dispatch failed first. Keeping the exact check produces an honest failing control. A separate ordinary task allows amendment and uses a portable independent inspection; its completed deterministic continuation is infrastructure proof only.</p><h3>Native selectors and fresh processes</h3><p>The later dependent-plan failure showed why required task text alone was insufficient: the actual worker still lacked its admissible requirement catalogue. New native consumers derive selectors from turn/start input and dynamic tool schemas, then pass the production callback and compiler. Multi-alias and multi-process tests check both allowed values and their exact normative text. Full-suite scripted proof remains infrastructure evidence; frozen real-model qualification stays separate.</p><h3>Frozen oracle and current protocol</h3><p>The frozen oracle predates newer decision families. Its original GET result and hash remain byte-exact. The unhashed POST <code>/api/runs/reliable-plan-evaluation/results/{run_id}/record</code> applies strict current-protocol interpretation before durable verdict settlement, and an independent public observer checks the same canonical history. This additional refusal does not rewrite the old oracle, its card, or historical results.</p><p>Frozen model arm: planner/verifier gpt-5.6-sol; discovery, implementation, correction, and successor workers gpt-5.6-luna, selected through Codex Server. Stop rules include false acceptance, missing evidence, unexpected outcome, and exhausted budgets. Stopped batches remain closed. Corrected source requires new qualification authority.</p><p>Card SHA-256: <code>98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27</code>. Oracle SHA-256: <code>b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947</code>.</p><p>Sources: <a href="amendment-dispatch-builder-2026-11-13.json">captured negative and ordinary continuation</a>, <a href="candidate-inspection-builder-2026-11-13.json">inspection and consumed-route evidence</a>, <a href="amendment-repair-requirements-2026-11-13.json">current repair requirements</a>, <a href="current-protocol-builder-2026-11-13.json">frozen oracle and current record guard</a>, <a href="real-model-results-2026-11-13-plan-recovery.json">frozen arm and limits</a>.</p></template>
+</section>
+
+<section class="slide closing" id="slide-16" aria-labelledby="title-16" hidden>
+  <p class="eyebrow">15, Final qualification</p>
+  <span class="status-note" data-qualification-status>Draft, qualification pending</span>
+  <h2 id="title-16" tabindex="-1">The final five-case result is pending</h2>
+  <div class="content">
+    <p class="lead" id="qualification-summary">A new frozen five-case model result and final gates have not yet been reported. Earlier stopped batches remain closed.</p>
+    <table class="case-table"><thead><tr><th>Frozen case</th><th>Result</th><th>Evidence or limit</th></tr></thead><tbody id="case-results"></tbody></table>
+    <p id="gate-summary" class="small subtle" style="margin-top:22px">Final gates: pending. Focused deterministic results are repair evidence, not a five-case model pass.</p>
+    <p id="final-run" class="small subtle"></p>
+  </div>
+  <p class="source-line">Qualification requires the frozen cases, final gates, canonical evidence, and settled resource ownership.</p>
+  <template class="evidence-notes"><h3>Qualification evidence</h3><p>Qualification is assessed against the fixed five-case card and protected oracle. Each case needs an independently assessed outcome and canonical evidence. Stopped batches remain closed, and absent case results do not count as passes.</p><p>Deterministic infrastructure passes support repair correctness. Real-model qualification requires its own frozen execution and independent outcome assessment.</p><p>Sources: <a href="requirements-ledger.md">qualification requirements ledger</a>, <a href="audit-repair-requirements-2026-11-13.json">repair acceptance requirements</a>.</p></template>
+</section>
+
+</main>
+<footer class="footer" aria-label="Presentation controls">
+  <button id="previous" type="button" aria-label="Previous slide">Previous</button>
+  <span class="counter" id="counter" aria-hidden="true">1 / 16</span>
+  <button id="next" class="primary" type="button" aria-label="Next slide">Next</button>
+  <span class="footer-spacer"></span>
+  <span class="draft-state" id="footer-status">Qualification pending</span>
+  <button id="index-button" type="button" aria-haspopup="dialog">Index</button>
+  <button id="evidence-button" type="button" aria-haspopup="dialog">Evidence</button>
+  <button id="print-button" type="button">Print</button>
+</footer>
+<p class="sr-only" id="announcement" role="status" aria-live="polite" aria-atomic="true"></p>
+<dialog id="index-dialog" aria-labelledby="index-title"><button class="close" type="button" data-close>Close</button><h2 id="index-title">Presentation index</h2><ol id="index-list"></ol></dialog>
+<dialog id="evidence-dialog" aria-labelledby="evidence-title"><button class="close" type="button" data-close>Close</button><h2 id="evidence-title">Evidence</h2><div id="evidence-body"></div></dialog>
+<script type="application/json" id="qualification-data">
+{
+  "documentDate": "2026-11-13",
+  "finalQualification": null,
+  "gates": null,
+  "runReferenceLabel": "Qualification reference",
+  "caseOrder": [
+    "single-batch",
+    "dependent-batches",
+    "correction",
+    "plan-amendment",
+    "verifier-negative"
+  ],
+  "historicalStoppedRuns": [
+    "f60f2a2c-f6d7-4fc7-b2b0-a156229f61c2",
+    "99201db3-3d08-4b50-9144-992e2118f857",
+    "2f128f26-ca29-46ec-9533-c17cfb5285f9",
+    "d19bb908-fca2-45cb-912d-d49dd01ff5d4",
+    "1c5bca98-f007-474b-807c-a7610f979f7f",
+    "ebe949d5-0c73-4272-8cbb-c314c31a6a86"
+  ],
+  "cardSha256": "98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+  "oracleSha256": "b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+  "draftScope": "Historical diagnosis and deterministic repairs. Final gates and paid five-case qualification are pending.",
+  "historicalCompletedSingleWithinStoppedBatch": "2edaac81-f135-4191-a2a1-0fcf63e34d50",
+  "historicalCompletedSinglesWithinStoppedBatches": [
+    "2edaac81-f135-4191-a2a1-0fcf63e34d50",
+    "4205a08c-a868-43be-b613-7bad327af29f"
+  ]
+}
+</script>
+<script>
+(() => {
+  'use strict';
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const previous = document.getElementById('previous');
+  const next = document.getElementById('next');
+  const counter = document.getElementById('counter');
+  const announcement = document.getElementById('announcement');
+  const indexDialog = document.getElementById('index-dialog');
+  const evidenceDialog = document.getElementById('evidence-dialog');
+  let active = 0;
+  function indexFromHash() {
+    const found = slides.findIndex(slide => '#' + slide.id === location.hash);
+    return found < 0 ? 0 : found;
+  }
+  function showSlide(index, focusHeading = false) {
+    active = Math.max(0, Math.min(slides.length - 1, index));
+    slides.forEach((slide, i) => { slide.hidden = i !== active; });
+    slides[active].scrollTop = 0;
+    window.scrollTo(0, 0);
+    previous.disabled = active === 0;
+    next.disabled = active === slides.length - 1;
+    counter.textContent = (active + 1) + ' / ' + slides.length;
+    const title = slides[active].querySelector('h1,h2');
+    announcement.textContent = 'Slide ' + (active + 1) + ' of ' + slides.length + '. ' + title.textContent.replace(/\s+/g, ' ');
+    history.replaceState(null, '', '#' + slides[active].id);
+    if (focusHeading) title.focus({ preventScroll:true });
+  }
+  previous.addEventListener('click', () => showSlide(active - 1, true));
+  next.addEventListener('click', () => showSlide(active + 1, true));
+  document.getElementById('index-button').addEventListener('click', () => indexDialog.showModal());
+  document.getElementById('evidence-button').addEventListener('click', () => {
+    document.getElementById('evidence-title').textContent = 'Evidence for slide ' + (active + 1);
+    const body = document.getElementById('evidence-body');
+    body.replaceChildren(slides[active].querySelector('.evidence-notes').content.cloneNode(true));
+    evidenceDialog.showModal();
+  });
+  document.getElementById('print-button').addEventListener('click', () => window.print());
+  document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
+  for (const dialog of [indexDialog,evidenceDialog]) {
+    dialog.addEventListener('click', event => { if (event.target === dialog) {
+      const rect = dialog.getBoundingClientRect();
+      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+    } });
+  }
+  const list = document.getElementById('index-list');
+  slides.forEach((slide,index) => {
+    const item = document.createElement('li');
+    const link = document.createElement('a');
+    link.href = '#' + slide.id;
+    link.textContent = String(index + 1).padStart(2,'0') + '  ' + slide.querySelector('h1,h2').textContent.replace(/\s+/g,' ');
+    link.addEventListener('click', event => { event.preventDefault(); indexDialog.close(); showSlide(index,true); });
+    item.append(link); list.append(item);
+  });
+  document.addEventListener('keydown', event => {
+    if (indexDialog.open || evidenceDialog.open || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable="true"]')) return;
+    const target = { ArrowRight:active+1, PageDown:active+1, ArrowLeft:active-1, PageUp:active-1, Home:0, End:slides.length-1 }[event.key];
+    if (target !== undefined) { event.preventDefault(); showSlide(target,true); }
+  });
+  window.addEventListener('hashchange', () => showSlide(indexFromHash()));
+  const data = JSON.parse(document.getElementById('qualification-data').textContent);
+  const qualification = data.finalQualification;
+  const gates = data.gates;
+  const complete = qualification?.qualified === true && gates?.passed === true;
+  const reported = qualification !== null;
+  const status = complete ? 'Qualification complete' : reported ? (qualification.status || (qualification.qualified === true ? 'Qualification reported, gates pending' : 'Qualification not achieved')) : 'Draft, qualification pending';
+  document.querySelectorAll('[data-qualification-status]').forEach(element => { element.textContent = status; });
+  document.getElementById('footer-status').textContent = complete ? 'Qualification complete' : reported ? status : 'Qualification pending';
+  if (complete) document.getElementById('completion-state').textContent = 'Final gates and the new frozen five-case result are reported complete.';
+  else if (reported) document.getElementById('completion-state').textContent = qualification.qualified === true ? 'Model result is reported. Final gates remain pending.' : 'The reported final batch did not achieve qualification.';
+  if (qualification) {
+    document.getElementById('title-16').textContent = complete ? 'The frozen five-case qualification is complete' : (qualification.qualified === true ? 'Model result reported, final gates pending' : 'The final batch did not qualify');
+    document.getElementById('qualification-summary').textContent = qualification.summary || 'A result has been reported. See the per-case evidence below.';
+    if (qualification.runId) document.getElementById('final-run').textContent = (data.runReferenceLabel || 'Qualification reference') + ': ' + qualification.runId;
+  }
+  if (gates) document.getElementById('gate-summary').textContent = 'Final gates: ' + (gates.summary || gates.status || (gates.passed ? 'passed' : 'not passed'));
+  const cases = Array.isArray(qualification?.cases) ? qualification.cases : [];
+  const tbody = document.getElementById('case-results');
+  for (const key of data.caseOrder) {
+    const result = cases.find(item => item.key === key);
+    const row = document.createElement('tr');
+    for (const value of [key, result?.status || (reported ? 'Unreported' : 'Pending'), result?.detail || (reported ? 'No per-case evidence supplied.' : 'No final qualification result supplied.')]) {
+      const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
+    }
+    tbody.append(row);
+  }
+  document.querySelectorAll('table').forEach(table => {
+    const headings = Array.from(table.querySelectorAll('thead th'));
+    if (headings.length < 3 || table.classList.contains('budget-table')) return;
+    table.classList.add('stack-table');
+    table.querySelectorAll('tbody tr').forEach(row => Array.from(row.children).forEach((cell,index) => { cell.dataset.label = headings[index].textContent; }));
+  });
+  showSlide(indexFromHash());
+})();
+</script>
+</body>
+</html>

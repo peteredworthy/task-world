@@ -569,7 +569,7 @@ class _DecisionRecordingFactory(_RecordingFactory):
                 "decision": {
                     "questions": ["Which bounded implementation plan should be verified?"],
                     "rationale": "The runtime supplied the feature scope and requirement.",
-                    "focus": ["docs/dynamic-smoke.md"],
+                    "paths_to_inspect": ["docs/dynamic-smoke.md"],
                 }
             }
         if stage == "discovery":

@@ -19,6 +19,7 @@ from orchestrator.graph import (
     BoundaryValidationError,
     CacheAuthorityPolicy,
     EventEnvelope,
+    FileStateRecord,
     FileStatePolicy,
     Actor,
     ActorKind,
@@ -37,7 +38,8 @@ from orchestrator.graph import (
     canonical_decision_answer_hash,
     compile_decision,
     compile_implementation_plan,
-    decision_answer_schema,
+    decision_answer_schema_for_node,
+    validate_decision_requirement_aliases,
     is_decision_family_name,
     execution_attempts_view,
     resolve_decision_applicability,
@@ -389,8 +391,8 @@ class DecisionSubmissionOrchestrator[Context: DecisionSubmissionContext]:
             if applicability is None or not is_decision_family_name(applicability.family):
                 return None, "applicability-unavailable"
             resolved = resolve_decision_context(context.graph_projection, context.node_id)
-            schema_id, schema_version, schema_sha256, _schema = decision_answer_schema(
-                cast(Any, applicability.family)
+            schema_id, schema_version, schema_sha256, _schema = decision_answer_schema_for_node(
+                context.graph_projection, context.node_id
             )
             decision_request_id = (
                 "decision-request-"
@@ -650,6 +652,10 @@ class DecisionSubmissionOrchestrator[Context: DecisionSubmissionContext]:
         raw_decision = typed_outputs[output_port]
         if not isinstance(raw_decision, dict):
             raise ValueError(f"outputs.{output_port} must be an object")
+        if applicability.family in {"implementation_plan", "correction_decision", "batch_decision"}:
+            validate_decision_requirement_aliases(
+                context.graph_projection, context.node_id, cast(dict[str, Any], raw_decision)
+            )
         canonical = canonical_decision_answer(
             cast(Any, applicability.family), cast(dict[str, Any], raw_decision)
         )
@@ -695,8 +701,8 @@ class DecisionSubmissionOrchestrator[Context: DecisionSubmissionContext]:
         projection = context.graph_projection
         observed_position = context.graph_position
         resolved = resolve_decision_context(projection, context.node_id)
-        schema_id, schema_version, schema_sha256, _schema = decision_answer_schema(
-            cast(Any, applicability.family)
+        schema_id, schema_version, schema_sha256, _schema = decision_answer_schema_for_node(
+            projection, context.node_id
         )
         decision_request_id = (
             "decision-request-"
@@ -855,12 +861,16 @@ class DecisionSubmissionOrchestrator[Context: DecisionSubmissionContext]:
                         baseline=submission_gate_baseline,
                     ).model_dump(mode="json")
                 controller_output_records.append(
-                    file_state_output_record(
+                    await self.runtime.run_worktree_boundary(
+                        file_state_output_record,
                         boundary,
                         staged.snapshot,
                         node_id=context.node_id,
                         execution_id=context.execution_id,
                         base_snapshot_id=context.base_snapshot_id,
+                        worktree_path=context.worktree_path,
+                        inspection_boundary_entries=staged.entries,
+                        lock_held=True,
                     )
                 )
 
@@ -891,6 +901,14 @@ class DecisionSubmissionOrchestrator[Context: DecisionSubmissionContext]:
                         "answer_attempt_id": submission.answer_attempt_id,
                         "answer": answer,
                         "answer_sha256": answer_hash,
+                        "runtime_file_state": next(
+                            (
+                                FileStateRecord.model_validate(record)
+                                for record in controller_output_records or ()
+                                if record.get("record_type") == "file_state"
+                            ),
+                            None,
+                        ),
                     }
                 )
                 receipt = await capture_decision_answer_receipt(

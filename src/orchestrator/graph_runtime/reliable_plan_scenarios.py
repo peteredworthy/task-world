@@ -14,7 +14,7 @@ import os
 from concurrent.futures import ProcessPoolExecutor
 from hashlib import sha256
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
@@ -74,6 +74,7 @@ class ReliablePlanQualificationRun:
     projection: GraphProjection
     accepted_receipt_record_id: str
     receipt: ReliablePlanQualificationReceipt
+    joined_run: ReliablePlanJoinedCaseRun | None = None
 
 
 @dataclass(frozen=True)
@@ -165,7 +166,8 @@ class ReliablePlanProductPathRunner:
             )
             for scenario, observed in zip(manifest.scenarios, joined.observations, strict=True)
         )
-        return await self._qualify(manifest, observations)
+        result = await self._qualify(manifest, observations)
+        return replace(result, joined_run=joined)
 
     async def _qualify(
         self,

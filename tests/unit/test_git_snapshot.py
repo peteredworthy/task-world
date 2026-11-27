@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from orchestrator.git import (
+    GitCommandError,
     SnapshotPathLimitError,
     WorktreeError,
     delete_snapshot_ref,
@@ -96,6 +97,88 @@ def test_round_trip_untracked(tmp_path: Path) -> None:
     restore(repo, result.id)
 
     assert note.read_text(encoding="utf-8") == "capture me\n"
+
+
+def test_prepared_snapshot_captures_files_in_unborn_repository(tmp_path: Path) -> None:
+    repo = tmp_path / "unborn"
+    repo.mkdir()
+    _run_git(repo, "init", "-q")
+    _run_git(repo, "config", "user.email", "test@example.com")
+    _run_git(repo, "config", "user.name", "Test User")
+    (repo / "draft.txt").write_text("no commit yet\n", encoding="utf-8")
+
+    prepared = prepare_snapshot(repo, "unborn boundary", snapshot_id="unborn")
+
+    assert _run_git(repo, "show", f"{prepared.tree_sha}:draft.txt").stdout == "no commit yet\n"
+    assert _run_git(repo, "status", "--porcelain").stdout == "?? draft.txt\n"
+
+
+def test_prepared_snapshot_refuses_a_missing_tree_for_existing_head(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    tree_sha = _run_git(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
+    (repo / ".git" / "objects" / tree_sha[:2] / tree_sha[2:]).unlink()
+
+    with pytest.raises(GitCommandError, match="read-tree HEAD"):
+        prepare_snapshot(repo, "broken boundary", snapshot_id="broken")
+
+
+def test_recovery_baseline_keeps_exact_metadata_without_retaining_cache_siblings(
+    tmp_path: Path,
+) -> None:
+    repo = _make_repo(tmp_path)
+    (repo / ".claude").mkdir()
+    (repo / ".claude" / "settings.local.json").write_bytes(b'{"trusted":true}\n')
+    (repo / ".worktree-manifest.json").write_bytes(b'{"run_id":"metadata"}\n')
+    (repo / ".claude" / "arbitrary-cache").write_text("never retain this\n")
+    (repo / ".git" / "info" / "exclude").write_text(".claude/\n.worktree-manifest.json\n")
+    baseline = prepare_snapshot(
+        repo,
+        "authority baseline",
+        snapshot_id="metadata-baseline",
+        exclude_untracked_cache_paths=[".claude", ".worktree-manifest.json"],
+        force_include_paths=[".claude/arbitrary-cache"],
+        preserve_worktree_metadata=True,
+    )
+    candidate = prepare_snapshot(
+        repo,
+        "candidate source",
+        snapshot_id="metadata-candidate",
+        exclude_untracked_cache_paths=[".claude", ".worktree-manifest.json"],
+    )
+    baseline_paths = set(
+        _run_git(repo, "ls-tree", "-r", "--name-only", baseline.tree_sha).stdout.splitlines()
+    )
+    candidate_paths = set(
+        _run_git(repo, "ls-tree", "-r", "--name-only", candidate.tree_sha).stdout.splitlines()
+    )
+    assert baseline_paths == {"README.md", ".claude/settings.local.json", ".worktree-manifest.json"}
+    assert candidate_paths == {"README.md"}
+    assert (
+        _run_git(repo, "show", f"{baseline.tree_sha}:.claude/settings.local.json").stdout
+        == '{"trusted":true}\n'
+    )
+
+
+def test_recovery_metadata_capture_never_follows_symlinks_or_invents_missing_files(
+    tmp_path: Path,
+) -> None:
+    repo = _make_repo(tmp_path)
+    absent = prepare_snapshot(
+        repo, "no metadata", snapshot_id="metadata-absent", preserve_worktree_metadata=True
+    )
+    assert _run_git(repo, "ls-tree", "-r", "--name-only", absent.tree_sha).stdout == "README.md\n"
+    outside = tmp_path / "outside-settings"
+    outside.mkdir()
+    (outside / "settings.local.json").write_text("do not capture outside bytes\n")
+    (repo / ".claude").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(WorktreeError, match="metadata cannot contain symlinks"):
+        prepare_snapshot(
+            repo,
+            "unsafe metadata",
+            snapshot_id="metadata-unsafe",
+            exclude_untracked_cache_paths=[".claude"],
+            preserve_worktree_metadata=True,
+        )
 
 
 def test_restore_paths_restores_only_requested_paths_and_preserves_unrelated_dirt(

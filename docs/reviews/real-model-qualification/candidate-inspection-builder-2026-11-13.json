@@ -1,0 +1,251 @@
+{
+  "status": "source_and_tests_held_ready_for_independent_B3_validation",
+  "stopped_run": "d19bb908-fca2-45cb-912d-d49dd01ff5d4",
+  "evidence": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T073133Z",
+  "source_before": "/private/tmp/amendment-source-before-20261113T074046Z",
+  "five_whys": [
+    {
+      "why": "Why did the batch verifier fail after the exact batch command passed?",
+      "answer": "Canonical CheckResult243 proves that invocation. The candidate/file-state packet supplied a path delta and snapshot IDs but no direct type/mode/UTF8/exact-byte inspection. Findings at266 correctly refused unsupported content claims."
+    },
+    {
+      "why": "Why did the verifier not inspect the candidate independently?",
+      "answer": "Actual native decision integration says to answer using only the bounded evidence/choices in the packet. The runtime supplies only record aliases and has no sanctioned durable direct-inspection source. Abstract available_tools=[] does not itself prove native built-ins disabled."
+    },
+    {
+      "why": "Why was the missing evidence not fixed by the prior closure repair?",
+      "answer": "Transitive hydration retained canonical records, but existing FileStateRecord had no bounded immutable blob observations to hydrate. A candidate snapshot reference is not its file content."
+    },
+    {
+      "why": "Why could the model plan promise unsupported ordering or lack first-pass history proof?",
+      "answer": "The actual packet did not disclose capture/check/fresh-verifier order or a source-bound same-lineage protocol history. Attempt number alone cannot establish no correction/amendment/intervention."
+    },
+    {
+      "why": "Why did scripted proof miss the required task grounding?",
+      "answer": "Scripted producers already knew fixture details. Sampled paid verifiers did receive the full specification via OPTIONAL RoutineSnapshot hydration, while the correction packet omitted it. Structured frozen feature_spec_path/content must be REQUIRED so bounds cannot silently remove task/strict negative-diagnostic authority."
+    }
+  ],
+  "red_counterexample": {
+    "path": "tests/integration/test_verifier_candidate_inspection.py",
+    "boundary": "real Git+SQLite production dispatch through actual Codex turn/start via scripted JSON-RPC; no model calls",
+    "result": "FAILED expected assertion: actual native verifier needs direct canonical candidate inspection",
+    "elapsed_seconds": 4.75,
+    "conditions": "Authorized worker changes README to mode100755 and invalid UTF8 bytes; trivial command passes; canonical candidate accepted; actual native packet lacks candidate_inspections."
+  },
+  "implementation_target": [
+    "Canonical bounded typed Git observations in FileStateRecord.git.diff_summary before acceptance/publication; no ephemeral candidate repository dependency for fresh-store replay.",
+    "Only eligible classified changed source paths; preserve secret/cache/external/runtime metadata exclusions and explicit omission/availability.",
+    "Required frozen normative task, inspection facts, generic execution protocol, and narrow source-bound protocol history in consumed packets.",
+    "Keep strict grade thresholds, exact command receipt scope, protected inputs, budgets and first-pass requirements."
+  ],
+  "ownership": [
+    "graph/candidate_inspection.py",
+    "graph/task_evidence.py",
+    "graph/verification_decision.py",
+    "graph_runtime/candidate_inspection.py",
+    "graph_runtime/file_state.py",
+    "graph_runtime/general_submission.py",
+    "graph_runtime/decision_submission.py",
+    "graph_runtime/prompts.py",
+    "graph public exports",
+    "focused tests",
+    "graph/decisions.py internal runtime_file_state only",
+    "graph_runtime/completion.py exact sealed capture validation",
+    "graph_runtime/dispatch.py work_result controller-record/helper adapter seam only"
+  ],
+  "remaining": [
+    "Independent full frozen actual-route/current-file facts audit on this held source",
+    "Root full gates",
+    "Separately authorized fresh frozen paid qualification; no paid calls by this builder"
+  ],
+  "paid_model_calls": 0,
+  "protected8_changed": false,
+  "decision_plan1_schema_changed": false,
+  "implementation": {
+    "canonical_inspection": "Runtime reads exact prepared Git tree/blob objects off-loop under existing worktree ownership, and records bounded typed facts in FileStateRecord.git.diff_summary before staging/publication. Pure verifier resolution validates canonical snapshot/tree/path/blob/encoding identity, so isolated replay needs no candidate checkout.",
+    "inspection_limits": {
+      "paths": 16,
+      "per_blob_bytes": 4096,
+      "total_bytes": 8192,
+      "coverage": "Separate bounded classified staged-source scope, including prior dirty outputs in the exact current candidate; FileState.paths remains this execution delta. No full clean-file inventory.",
+      "omissions": "explicit path/byte counts and unavailable content; oversized bytes never imply UTF8 validity",
+      "exclusions": "cache, sensitive-name, secret/external classification and runtime metadata paths are not hydrated",
+      "mode_scope": "Git tree kind/executable bits, not every live POSIX permission bit",
+      "scope_binding": "Each disclosed staged-source authority includes current RunnerBoundaryEntry identity/fingerprint and source classification. Complete byte observations match both Git blob identity and staged fingerprint. Completion and pure verifier resolution compare to the canonical witnessed attempt manifest."
+    },
+    "required_grounding": "Exact bound RoutineSnapshot structured feature_specification is required in verifier/batch/correction packets and typed worker contract. Oversized required task refuses; optional snapshot extras omit first. No prose/case-name parsing or live config backfill.",
+    "capability_and_order": "Actual native worker wrapper performs declared read-only/effectful work. Planner wrapper allows scoped read-only repository inspection while retaining exact choices/aliases and prohibiting writes/effects. Verifier remains bounded judgment over direct canonical facts. Required execution protocol states capture -> isolated clean snapshot checks -> fresh independent verifier. Git capture before checks is not an earlier LLM judgment.",
+    "protocol_history": "Same candidate/plan canonical lineage, accepted decision spellings, rejected answers, retained governance inputs and root-owned lifecycle summary. Normal create/start authorization is separate. Benign runtime state changes do not change evidence; retained operator pause/resume does. Old missing lifecycle history remains unavailable. Current prefix observations are not future or out-of-band absence.",
+    "amendment_classification": "Exact revise_plan/plan_revision produces accepted-plan amendments. Exact replace_plan and its superseding artifact are preacceptance replacements. Unattributed superseding plan authority is unknown/partial, never false0. Controller-derived amendment Proceed rework counts as correction via canonical classified-gap/candidate supersedes lineage.",
+    "prompt_bounds": "Required worker contract is retained intact and optional JSON previews are sized after actual JSON escaping; no partial JSON/global tail cut hides required authority.",
+    "durable_typed_capture": "DecisionSubmissionEnvelope.runtime_file_state is internal, server-authored and payload-hash sealed. Absent values serialize identically to historical payloads. Completion validates the capture against exact witnessed stage identities and staged source manifest, then publishes it while recompiling decision/candidate authority for freshness."
+  },
+  "regression_evidence": {
+    "native_inspection_red": {
+      "result": "expected assertion failure after real Git/SQLite candidate+trivial passed check and actual Codex turn/start",
+      "elapsed_seconds": 4.75
+    },
+    "native_access_before_source": {
+      "source": "/private/tmp/amendment-source-before-20261113T074046Z/src/orchestrator/runners/agents/codex/common.py",
+      "method": "Force exact frozen source import before pytest startup; record loaded module path. Test-only scripted JSON-RPC, no model.",
+      "result": "4failed as expected for initialworker/effectfulworker/batchplanner/correctionplanner bounded-only wrapper",
+      "elapsed_seconds": 0.67
+    },
+    "broad_impacted_suite": {
+      "passed": 288,
+      "default_opt_in_slow_deselected": 18,
+      "elapsed_seconds": 82.13,
+      "loopback": "required escalation for two disposable localhost MCP transports; both also passed independently in4.36s"
+    },
+    "final_classification_and_packet_slice": {
+      "passed": 27,
+      "elapsed_seconds": 7.83,
+      "files": [
+        "tests/unit/test_verifier_protocol_history.py",
+        "tests/integration/test_verifier_candidate_inspection.py",
+        "tests/unit/test_required_verifier_task_evidence.py",
+        "tests/unit/test_verification_evidence_context.py"
+      ]
+    },
+    "new_acceptance_controls": [
+      "real Git binary/type/mode/exact bytes and immutable prepared-vs-live-tree difference",
+      "wrong tree; forged inconsistent bytes/path/digest/encoding/mode; sensitive/cache exclusions; internal symlink no-follow; oversize/path-limit omissions",
+      "actual native initial/effectful worker and batch/correction planner access boundaries",
+      "actual native verifier direct facts and positions; accepted receipt replay into fresh SQLite after deleting disposable candidate worktree",
+      "required normative task in effectful/finalaudit packets under optional oversize pressure; required oversize failclosed",
+      "zero/positive/unknown lifecycle and governance scope; accepted revision spellings; derived Proceed rework; replacement vs accepted-amendment classification; benign runtime event identity stability"
+    ],
+    "required_task_before_source": {
+      "source": "/private/tmp/amendment-source-before-20261113T074046Z/src/orchestrator/graph_runtime/prompts.py",
+      "method": "Explicit source import before pytest startup, same actual renderer tests.",
+      "result": "4failed as expected: missing REQUIRED feature_specification in effectful/finalaudit and no refusal for oversized required task.",
+      "elapsed_seconds": 0.55
+    }
+  },
+  "static_checks": {
+    "ruff_check_all": "PASS",
+    "ruff_format_owned17files": "PASS",
+    "pyright": "0errors0warnings",
+    "graph_projection_boundaries": "PASS"
+  },
+  "owned_files": [
+    "src/orchestrator/graph/candidate_inspection.py",
+    "src/orchestrator/graph/task_evidence.py",
+    "src/orchestrator/graph/verification_protocol.py",
+    "src/orchestrator/graph/verification_decision.py",
+    "src/orchestrator/graph/__init__.py (coordinated exports only)",
+    "src/orchestrator/graph_runtime/candidate_inspection.py",
+    "src/orchestrator/graph_runtime/file_state.py",
+    "src/orchestrator/graph_runtime/general_submission.py",
+    "src/orchestrator/graph_runtime/decision_submission.py",
+    "src/orchestrator/graph_runtime/prompts.py",
+    "src/orchestrator/runners/agents/codex/common.py",
+    "tests/integration/test_candidate_inspection_records.py",
+    "tests/integration/test_verifier_candidate_inspection.py",
+    "tests/integration/test_native_decision_work_access.py",
+    "tests/integration/test_graph_decision_runtime.py (optional worker_work DI seam)",
+    "tests/unit/test_candidate_inspection_validation.py",
+    "tests/unit/test_required_verifier_task_evidence.py",
+    "tests/unit/test_verifier_protocol_history.py",
+    "src/orchestrator/graph/decisions.py",
+    "src/orchestrator/graph_runtime/completion.py",
+    "src/orchestrator/graph_runtime/dispatch.py",
+    "tests/integration/test_native_work_result_inspection.py",
+    "tests/unit/test_staged_runtime_file_state.py",
+    "tests/integration/test_amendment_dispatch_authority.py (test-only corrective-verifier DI seam)"
+  ],
+  "product_boundary_proof": {
+    "actual_consumed_input": "Native Codex turn/start after real Git/SQLite dispatch contains direct candidate facts and authoritative task/protocol/history. Independent validator owns broader actual frozen route audit.",
+    "receipt_replay": "Accepted typed verification receipt recomputes in fresh isolated SQLite after candidate repository deletion; source authorization DB untouched.",
+    "limits": "Deterministic scripted infrastructure evidence, not real-model qualification. Strict grade thresholds and frozen negative diagnostic/oracle semantics unchanged.",
+    "typed_work_result_route": "Actual native typed worker staging/close/finalization publishes canonical inspection; actual native verifier consumes required current facts following real checks. Single and unchanged-base/dependent candidate conditions plus genuine corrective ordinary pipeline are exercised. Both phase receipts survive checkout deletion and fresh-SQL replay. This is deterministic infrastructure proof, not independent model reliability or a new paid five-case qualification."
+  },
+  "source_sha256": {
+    "src/orchestrator/graph/candidate_inspection.py": "8c0c9db6efd5df4ff301f37f6321c25ce2379b5085bb8a94327be3c5745dbf39",
+    "src/orchestrator/graph/task_evidence.py": "1679bb4b09039f6251b0f5972557670cf79da13885b90ab10ba409db4b2019ec",
+    "src/orchestrator/graph/verification_protocol.py": "095fdc95e6ed48bbcf94519a7406d3767d63f81b40dac9db8b0900d3a20144f1",
+    "src/orchestrator/graph/verification_decision.py": "57bd7c511445dfc28bc5b1cab5ccbb23a9e324bc4aba0f342b3168b5d5857859",
+    "src/orchestrator/graph_runtime/candidate_inspection.py": "6f3698af7c3de631ee9e873b7803ee56cfbecec086de4bc12757e5e645b0c0e2",
+    "src/orchestrator/graph_runtime/file_state.py": "ebf2e74a3ba57fb736f532e93789869f79280e76bf040883c8964be9fb640243",
+    "src/orchestrator/graph_runtime/general_submission.py": "de72b003951831304ac58f427a29e2d1fa6dfaba7b873186043a9732571be00a",
+    "src/orchestrator/graph_runtime/decision_submission.py": "1b7fafb72fc37511d4e8fac54830e6a145971bcc726ad5ed0f5c835f9585718f",
+    "src/orchestrator/graph_runtime/prompts.py": "9f3a130ef0d0973344ff118bc894dfeb0bde537ed0b38c509a62466983aa78d3",
+    "src/orchestrator/runners/agents/codex/common.py": "8725728b4b20180ae42a5dd84f23ef37c9b86664f0ecafa2004a01f3e39648d8",
+    "src/orchestrator/graph/decisions.py": "e1b1d7b89ac15bdcf92e984d75456e19f79f28da3b109015f789dd537d712cef",
+    "src/orchestrator/graph_runtime/completion.py": "e3a89d7e2f2ca688ef8c125f13f32f1c149989802ac79c320994f003805ad975",
+    "src/orchestrator/graph_runtime/dispatch.py": "fd52d764f0919ac9304587e14df79a2c454592314b9b7df4f0a50080a4bf6423"
+  },
+  "prior_acceptance_limit": "The earlier README/native-verifier proof used general submission. It did not cover typed work_result completion, which discarded stage-time facts. Independent raw canonical event inspection reopened B3 before paid execution.",
+  "B3_durable_finalization_five_whys": [
+    {
+      "why": "Why did raw accepted FileState events have no inspection although collection ran?",
+      "answer": "The typed work_result completion adapter rebuilt a minimal FileState literal containing only commit/tree/ref and boundary paths. It discarded the richer server-owned stage-time record before canonical acceptance."
+    },
+    {
+      "why": "Why could completion not reuse the captured record?",
+      "answer": "The stage command received controller_output_records only transiently for validation; the immutable DecisionSubmissionEnvelope stored request and answer but omitted runtime file-state facts."
+    },
+    {
+      "why": "Why did earlier integration proof pass?",
+      "answer": "The new README test used legacy/general submission, whose payload already retained the supplied record. Scripted typed work_result verifiers authored findings without independently asserting actual consumed candidate-inspection facts."
+    },
+    {
+      "why": "Why was preserving the phase delta alone insufficient?",
+      "answer": "A corrective or dependent worker can change only proof.txt or dependent.txt while the current candidate still contains prior outputs. Its phase delta cannot supply fresh single.txt/base.txt bytes. The actual ordinary corrective route demonstrated this second gap after the envelope fix."
+    },
+    {
+      "why": "What is the coherent authority-preserving repair?",
+      "answer": "Seal an optional typed server-owned FileState in the internal payload; validate execution, producer, base, snapshot/ref/commit/tree, inspection digest/type/blob facts and exact staged manifest scope before reuse. Capture a separate bounded current staged-source read scope from the full server classifier before phase-delta filtering, leaving FileState.paths honest. Old envelopes remain byte/hash compatible and inspection unavailable."
+    }
+  ],
+  "B3_durable_finalization_red_green": {
+    "first_red": {
+      "test": "tests/integration/test_native_work_result_inspection.py::test_native_txt_work_result_keeps_inspection_through_finalization",
+      "result": "Expected assertion FAILED on raw native typed work_result file_state_accepted position202: inspection None.",
+      "seconds": 54.53,
+      "retained": "/private/tmp/native-work-result-inspection-red-complete/test_native_txt_work_result_ke0",
+      "timeout_note": "Earlier default30s timeout was not counted as bug-red; complete run used120s."
+    },
+    "interacting_scope_red": {
+      "result": "After durable-envelope-only repair, both FileStates retained inspection, but genuine corrective current candidate inspected only proof.txt and omitted unchanged single.txt.",
+      "seconds": 55.35,
+      "retained": "/private/tmp/native-work-result-corrective-scope-red/test_native_txt_work_result_ke0"
+    },
+    "genuine_ordinary_corrective_green": {
+      "result": "Native ordinary task, amendment, bounded corrective work, checks, final audit and commit complete. Both canonical records preserve facts; corrective current inspection contains single.txt+proof.txt while its phase delta remains proof.txt.",
+      "seconds": 55.62,
+      "retained": "/private/tmp/native-work-result-inspection-green-scope/test_native_txt_work_result_ke0"
+    },
+    "native_single_and_prior_base_green": {
+      "result": "2passed: actual native typed worker -> sealed stage -> terminal close -> canonical acceptance -> real check -> native verifier turn/start. Current unchanged base.txt bytes are present beside new dependent.txt. Both work_result and verifier accepted receipts replay into separate fresh SQLite DBs after candidate checkout deletion.",
+      "seconds": 12.75,
+      "retained": "/private/tmp/native-work-result-complete-native-2"
+    },
+    "adversarial_unit_controls": {
+      "result": "21passed in0.28s: legacy batch and work_result envelope absence preserves bytes/hash/size; authored WorkResult rejects internal capture; exact execution/base/producer/snapshot/ref/tree/commit authority; missing/forged inspection; foreign path/fingerprint/sensitive staged scope refusal."
+    },
+    "preexisting_direct_git_and_general_route": {
+      "result": "24passed in9.12s across staged runtime unit controls, real Git inspection and general/native verifier route; this remains separate coverage from actual typed route."
+    },
+    "broad_regression": {
+      "passed": 216,
+      "default_slow_deselected": 9,
+      "seconds": 140.16,
+      "files": 12,
+      "retained": "/private/tmp/native-work-result-final-regression",
+      "scope": "Full typed graph decision runtime including disposable localhost ingress, legacy/general FileState path, task evidence, native access, direct Git/blob/bounds controls and envelope/scope compatibility controls."
+    },
+    "static": {
+      "ruff_check_all": "PASS",
+      "ruff_format_owned14": "PASS",
+      "pyright": "0errors0warnings",
+      "graph_projection_boundaries": "PASS"
+    },
+    "genuine_native_corrective_verifier_and_unchanged_default": {
+      "passed": 2,
+      "seconds": 121.41,
+      "retained": "/private/tmp/native-work-result-corrective-final",
+      "result": "The ordinary fixture now has a test-only optional corrective-verifier runner seam. The new test injects the production Codex native adapter and checks the actual turn/start packet has current single.txt+proof.txt exact bytes, type, mode and passed mandatory receipts before submitting findings. Actual ordinary failure/amendment/correction/check/audit/commit path completes. Both corrective work_result and native-verifier accepted receipts replay into separate fresh SQLite DBs after candidate checkout deletion. The existing default ordinary test also passes without changing its collaborator."
+    }
+  }
+}

@@ -8,6 +8,13 @@ from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
 from orchestrator.graph.contracts import binding_policy, merge_bound_record_ids
+from orchestrator.graph.batch_decision import resolve_batch_decision_context
+from orchestrator.graph.correction_decision import resolve_correction_decision_context
+from orchestrator.graph.decision_support import (
+    DecisionContractResolutionError,
+    resolve_decision_applicability,
+    verified_amendment_rework_failure,
+)
 from orchestrator.graph.models import (
     PatchEnvelope,
     SemanticArtifactRecord,
@@ -17,7 +24,7 @@ from orchestrator.graph.models import (
 from orchestrator.graph.projection_queries import (
     edges_view,
     effective_active_node_ids_view,
-    input_bindings_view,
+    input_bindings_for_node_view,
     leases_view,
     node_kinds_view,
     node_payload_view,
@@ -297,8 +304,21 @@ def validate_reliable_plan_topology(
         "incompatible_schemas": [],
     }
 
-    if parent.get("semantic_stage") == "successor_planning" and not (
-        reliable_plan_successor_horizon_materialized(projection, patch.proposed_by_node_id)
+    successor_authority_error = _decision_successor_authority_error(
+        projection, patch.proposed_by_node_id, created, edges
+    )
+    if successor_authority_error is not None:
+        return (
+            f"patch {patch.patch_id} {successor_authority_error}",
+            {**diagnostics, "violation": "invalid_decision_successor_authority"},
+        )
+
+    if (
+        parent.get("semantic_stage") == "successor_planning"
+        and verified_amendment_rework_failure(projection, patch.proposed_by_node_id) is None
+        and not (
+            reliable_plan_successor_horizon_materialized(projection, patch.proposed_by_node_id)
+        )
     ):
         human_gates = {
             node_id: node for node_id, node in created.items() if node.get("kind") == "human_gate"
@@ -420,7 +440,10 @@ def validate_reliable_plan_topology(
                 {**diagnostics, "violation": "invalid_successor_horizon"},
             )
 
-    if parent.get("role") == "gap_planner":
+    if (
+        parent.get("role") == "gap_planner"
+        or verified_amendment_rework_failure(projection, patch.proposed_by_node_id) is not None
+    ):
         corrective_workers = {
             node_id
             for node_id, node in created.items()
@@ -785,10 +808,8 @@ def validate_reliable_plan_topology(
                 "effectful_horizon": effectful_horizon,
             },
         )
-    verification_binding = (
-        input_bindings_view(projection)
-        .get(patch.proposed_by_node_id, {})
-        .get("verification_report")
+    verification_binding = input_bindings_for_node_view(projection, patch.proposed_by_node_id).get(
+        "verification_report"
     )
     record_ids = verification_binding.record_ids if verification_binding is not None else []
     records = record_payloads_view(projection)
@@ -923,6 +944,99 @@ def validate_reliable_plan_topology(
     )
 
 
+def _decision_successor_authority_error(
+    projection: GraphProjection,
+    proposed_by_node_id: str,
+    created: dict[str, dict[str, Any]],
+    edges: list[dict[str, Any]],
+) -> str | None:
+    """Validate continuation authority independently of its operation constructor."""
+    successors = {
+        node_id: node
+        for node_id, node in created.items()
+        if node.get("semantic_stage") == "successor_planning"
+    }
+    workers = [
+        node
+        for node in created.values()
+        if node.get("kind") == "worker"
+        and node.get("semantic_stage") in {"effectful_batch", "corrective_work"}
+    ]
+    if not successors or not workers:
+        return None
+    applicability = resolve_decision_applicability(projection, proposed_by_node_id)
+    if applicability is None:
+        return None
+    try:
+        if applicability.family == "batch_decision":
+            batch = resolve_batch_decision_context(projection, proposed_by_node_id)
+            plan = batch.accepted_plan
+            plan_id = batch.plan_record_id
+            verifier_id = batch.plan_verification_record_id
+            horizon = batch.planning_horizon
+            requirements = batch.plan_requirement_record_ids
+        elif applicability.family == "correction_decision":
+            correction = resolve_correction_decision_context(projection, proposed_by_node_id)
+            if correction.plan_verification_record_id is None:
+                return "decision successor lacks a verified baseline plan"
+            plan = correction.plan
+            plan_id = correction.plan_record_id
+            verifier_id = correction.plan_verification_record_id
+            horizon = correction.planning_horizon
+            requirements = correction.plan_requirement_record_ids
+        else:
+            return "decision successor lacks a batch judgment owner"
+    except DecisionContractResolutionError as exc:
+        return f"decision successor owner is invalid: {exc}"
+    if plan_id not in accepted_implementation_plan_records(projection):
+        return "decision successor owner selected a superseded or foreign plan"
+    if horizon >= len(plan.batches):
+        return "decision successor cannot advance beyond its exact plan"
+    selected = plan.batches[horizon]
+    records = output_record_payloads_view(projection)
+    expected = {
+        "semantic_artifact": plan_id,
+        "plan_verification_report": verifier_id,
+        **{
+            f"requirement_{index}": requirements[alias]
+            for index, alias in enumerate(selected.requirements, 1)
+        },
+    }
+    for node_id, node in successors.items():
+        if (
+            node.get("planning_horizon") != horizon + 1
+            or node.get("scope") != selected.key
+            or node.get("reliable_plan_remaining_horizons") != len(plan.batches) - horizon
+        ):
+            return "decision successor must retain its exact next-batch horizon and scope"
+        incoming = [edge for edge in edges if edge.get("to_node_id") == node_id]
+        requirement_ports = {
+            str(edge.get("to_port"))
+            for edge in incoming
+            if str(edge.get("to_port", "")).startswith("requirement_")
+        }
+        if requirement_ports != {port for port in expected if port.startswith("requirement_")}:
+            return "decision successor must retain its exact next-batch requirements"
+        for port, record_id in expected.items():
+            bound = [edge for edge in incoming if edge.get("to_port") == port]
+            record = records.get(record_id)
+            if len(bound) != 1 or record is None:
+                return "decision successor requires exactly one edge per authority input"
+            edge = bound[0]
+            selector = edge.get("accepted_record_selector")
+            if (
+                not isinstance(selector, dict)
+                or cast(dict[str, Any], selector).get("record_id") != record_id
+                or edge.get("from_node_id") != record.producer_node_id
+                or edge.get("from_port") != record.port
+                or edge.get("required") is False
+            ):
+                return (
+                    "decision successor must bind the owner's exact plan, verifier and requirements"
+                )
+    return None
+
+
 def _validate_reliable_plan_amendment_topology(
     *,
     patch: PatchEnvelope,
@@ -1011,11 +1125,9 @@ def _validate_reliable_plan_amendment_topology(
         and edge.get("to_port") == "plan_verification_report"
         and _selector_field(edge, "outcome") == "passed"
     ]
-    parent_horizon_binding = (
-        input_bindings_view(projection)
-        .get(patch.proposed_by_node_id, {})
-        .get("verification_report")
-    )
+    parent_horizon_binding = input_bindings_for_node_view(
+        projection, patch.proposed_by_node_id
+    ).get("verification_report")
     parent_horizon_record_ids = (
         parent_horizon_binding.record_ids if parent_horizon_binding is not None else []
     )
@@ -1341,7 +1453,9 @@ def _corrective_evidence_error(
         if payload is None and promised_current_gap:
             promised_cited_ids = [
                 record_id
-                for binding in input_bindings_view(projection).get(proposed_by_node_id, {}).values()
+                for binding in input_bindings_for_node_view(
+                    projection, proposed_by_node_id
+                ).values()
                 for record_id in binding.record_ids
             ]
             for cited_id in tuple(promised_cited_ids):
@@ -1376,7 +1490,7 @@ def _corrective_evidence_error(
     if len(gap_records) != 1:
         return "corrective worker requires one accepted gap analysis record"
     expected_report_id = node.get("failed_verification_record_id")
-    expected_check_ids = node.get("failed_check_record_ids")
+    expected_check_ids = node.get("evidence_check_record_ids", node.get("failed_check_record_ids"))
     expected_gap_id = node.get("classified_gap_record_id")
     if expected_report_id != failed_reports[0].get("record_id"):
         return "corrective worker verification binding does not match its immutable record ID"
@@ -1395,7 +1509,11 @@ def _corrective_evidence_error(
     expected_report_outcome = (
         "passed" if correction_trigger == "failed_final_acceptance" else "failed"
     )
-    expected_check_status = "passed" if correction_trigger == "failed_final_audit" else "failed"
+    expected_check_status = (
+        "passed"
+        if correction_trigger in {"failed_final_audit", "failed_semantic_verification"}
+        else "failed"
+    )
     if (
         failed_reports[0].get("record_type") != "verification_report"
         or _terminal_value(failed_reports[0], "outcome") != expected_report_outcome
@@ -1407,6 +1525,42 @@ def _corrective_evidence_error(
         for check in failed_checks
     ):
         return "corrective check records have the wrong terminal status"
+    if "evidence_check_record_ids" in node:
+        failed_check_ids = node.get("failed_check_record_ids")
+        actual_failed_ids = {
+            check.get("record_id")
+            for check in failed_checks
+            if _terminal_value(check, "status") == "failed"
+        }
+        if (
+            not isinstance(failed_check_ids, list)
+            or len(cast(list[Any], failed_check_ids)) != len(actual_failed_ids)
+            or set(cast(list[Any], failed_check_ids)) != actual_failed_ids
+        ):
+            return "corrective failed check IDs must identify only failed mechanical checks"
+    if correction_trigger == "failed_semantic_verification":
+        report = failed_reports[0]
+        verifier = node_payload_view(projection, cast(str, report.get("producer_node_id"))) or {}
+        if (
+            not {check.get("record_id") for check in failed_checks}.issubset(
+                set(report.get("evaluated_record_ids") or [])
+            )
+            or any(
+                (
+                    producer := node_payload_view(
+                        projection, cast(str, check.get("producer_node_id"))
+                    )
+                    or {}
+                ).get("declared_batch_id")
+                != node.get("declared_batch_id")
+                or producer.get("task_region_id") != verifier.get("task_region_id")
+                for check in failed_checks
+            )
+            or verifier.get("semantic_stage") not in {"effectful_batch", "corrective_work"}
+        ):
+            return (
+                "semantic correction requires exact same-batch checks cited by its failed verifier"
+            )
     if gap_records[0].get("record_type") not in {"gap_classification", "classified_gap"} or (
         _terminal_value(gap_records[0], "classification") != "corrective_work_required"
     ):

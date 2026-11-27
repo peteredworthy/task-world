@@ -1,0 +1,503 @@
+{
+  "title": "Routine defined contracts and graphs hardcoded assumption audit",
+  "created_at": "2026-11-13T23:12:42.786425-05:00",
+  "scope": "Read-only audit of held worktree. This is an implementation plan, not an implemented refactor or new model qualification.",
+  "source_identity": {
+    "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+    "status_sha256": "sha256:44d5c7cd06be3b7b9b17244e813d4dd53745e53f3accac1e79e4495ac0c96329",
+    "tracked_diff_sha256": "sha256:c21823073f9d1e0acfb911abc7c0f5ab94fa4325fce06535167739056a135dc6",
+    "untracked_content_sha256": "sha256:8b2b89dfae0f69341789ce0d68da51cb772538a8e39a80aa145126657f423701",
+    "complete": true
+  },
+  "core_manifest_sha256": "bdaec0d52d87e197da1c65d3f45c8d2aa1c8cc89db5820746e1d123ce170ece0",
+  "real_model_hold": {
+    "active": true,
+    "release": "Only a subsequent explicit user instruction can release this hold. No slice or passing gate releases it."
+  },
+  "findings": [
+    {
+      "id": "A01",
+      "title": "Authoring is steps and tasks, not a declared graph",
+      "observed": "RoutineConfig exposes steps and semantic artifact schemas, but no routine-authored graph/consumer-contract definition.",
+      "preserve_engine_guarantee": "Retain versioned routine loading, IDs and schema validation.",
+      "target_owner": "Routine definition and config compiler",
+      "vertical_slices": [
+        "V0"
+      ],
+      "sources": [
+        {
+          "path": "src/orchestrator/config/models.py",
+          "line": 748,
+          "symbol_or_text": "class RoutineConfig",
+          "sha256": "dfe2a2a81d925388945cfe676ce7da681d6d3c68e70ac45a6289cff34378e0b1"
+        },
+        {
+          "path": "src/orchestrator/config/models.py",
+          "line": 647,
+          "symbol_or_text": "class SemanticArtifactSchemaConfig",
+          "sha256": "dfe2a2a81d925388945cfe676ce7da681d6d3c68e70ac45a6289cff34378e0b1"
+        }
+      ],
+      "status": "audited; refactoring not implemented"
+    },
+    {
+      "id": "A02",
+      "title": "Ports and roles are application aware",
+      "observed": "The node registry lists workflow roles and fixed ports; dynamic ports are recognized by purpose-specific prefixes.",
+      "preserve_engine_guarantee": "Retain executable handler capabilities, record-carrier validity and authority checks.",
+      "target_owner": "Routine application ports; graph platform capability registry",
+      "vertical_slices": [
+        "V0",
+        "V2"
+      ],
+      "sources": [
+        {
+          "path": "src/orchestrator/graph/contracts.py",
+          "line": 48,
+          "symbol_or_text": "class PortContract",
+          "sha256": "b0f83e7c0abb45fc1209aa2c93ac94e92e83b92ddc8e9b100cdba904ce067281"
+        },
+        {
+          "path": "src/orchestrator/graph/contracts.py",
+          "line": 500,
+          "symbol_or_text": "def _dynamic_input_port",
+          "sha256": "b0f83e7c0abb45fc1209aa2c93ac94e92e83b92ddc8e9b100cdba904ce067281"
+        },
+        {
+          "path": "src/orchestrator/graph/contracts.py",
+          "line": 933,
+          "symbol_or_text": "roles=(\"builder\", \"discovery\"",
+          "sha256": "b0f83e7c0abb45fc1209aa2c93ac94e92e83b92ddc8e9b100cdba904ce067281"
+        }
+      ],
+      "status": "audited; refactoring not implemented"
+    },
+    {
+      "id": "A03",
+      "title": "Submission schema starts from the producer",
+      "observed": "_submission_contract chooses a decision family or the producer node semantic_schema_id; it does not generally resolve the receiving input contract.",
+      "preserve_engine_guarantee": "Retain SubmissionContract and the existing submit callback/record assembly.",
+      "target_owner": "Graph contract resolver; runtime supplies its resolved result",
+      "vertical_slices": [
+        "V0",
+        "V1"
+      ],
+      "sources": [
+        {
+          "path": "src/orchestrator/graph_runtime/dispatch.py",
+          "line": 541,
+          "symbol_or_text": "def _submission_contract",
+          "sha256": "d49838a10b16d4d919d3f29090171b228d0fff0903453816025e4985916f82d6"
+        }
+      ],
+      "status": "audited; refactoring not implemented"
+    },
+    {
+      "id": "A04",
+      "title": "Executable answer families are built in",
+      "observed": "Decision-v1 uses a fixed Python catalogue of discovery, implementation, batch, correction, verification and work-result answers.",
+      "preserve_engine_guarantee": "Keep generic transport/envelope models typed and strict. Preserve historical family semantics.",
+      "target_owner": "Routine contract data and explicit legacy compatibility",
+      "vertical_slices": [
+        "V5",
+        "V6"
+      ],
+      "sources": [
+        {
+          "path": "src/orchestrator/graph/decision_contracts.py",
+          "line": 665,
+          "symbol_or_text": "DecisionFamilyName: TypeAlias",
+          "sha256": "6a5ef6b396ec7fb2167055209fd5055a9541822ed7c90fcaaed1cf4e45c63339"
+        },
+        {
+          "path": "src/orchestrator/graph/decision_contracts.py",
+          "line": 687,
+          "symbol_or_text": "DECISION_FAMILY_CATALOG:",
+          "sha256": "6a5ef6b396ec7fb2167055209fd5055a9541822ed7c90fcaaed1cf4e45c63339"
+        }
+      ],
+      "status": "audited; refactoring not implemented"
+    },
+    {
+      "id": "A05",
+      "title": "Stage names select answer behavior",
+      "observed": "Kind/role/semantic_stage selects the answer family; unrecognized combinations fail rather than resolve routine-defined contracts.",
+      "preserve_engine_guarantee": "Retain fail-closed unknown protocol handling and exact routine provenance.",
+      "target_owner": "Routine node contract bindings; generic resolver",
+      "vertical_slices": [
+        "V0",
+        "V5",
+        "V6"
+      ],
+      "sources": [
+        {
+          "path": "src/orchestrator/graph/decision_support.py",
+          "line": 960,
+          "symbol_or_text": "def _decision_answer_target",
+          "sha256": "c2a6ff532d255bfc0041fc1cc8c55f46d8718b69ffc8211657c8179bf1fd1de1"
+        },
+        {
+          "path": "src/orchestrator/graph/decision_support.py",
+          "line": 1236,
+          "symbol_or_text": "def resolve_decision_applicability",
+          "sha256": "c2a6ff532d255bfc0041fc1cc8c55f46d8718b69ffc8211657c8179bf1fd1de1"
+        }
+      ],
+      "status": "audited; refactoring not implemented"
+    },
+    {
+      "id": "A06",
+      "title": "Prompt assembly contains workflow policy",
+      "observed": "The worker packet has implementation-plan branches and selected protected-context fields; other decision stages have specialized hydration.",
+      "preserve_engine_guarantee": "Retain bounded prompts, omission disclosure and complete mandatory facts.",
+      "target_owner": "Routine contract/policy definitions; runtime generic hydration",
+      "vertical_slices": [
+        "V0",
+        "V1",
+        "V3"
+      ],
+      "sources": [
+        {
+          "path": "src/orchestrator/graph_runtime/prompts.py",
+          "line": 1384,
+          "symbol_or_text": "def _worker_contract_packet",
+          "sha256": "5f32474900513d4d8620810cac575610ee870970e0beb499213cd42d1030175e"
+        },
+        {
+          "path": "src/orchestrator/graph_runtime/prompts.py",
+          "line": 300,
+          "symbol_or_text": "\"planning_stage_policy\",",
+          "sha256": "5f32474900513d4d8620810cac575610ee870970e0beb499213cd42d1030175e"
+        }
+      ],
+      "status": "audited; refactoring not implemented"
+    },
+    {
+      "id": "A07",
+      "title": "Compilation adds a particular execution pattern",
+      "observed": "The routine compiler orders steps, constructs task regions and has dynamic-feature and reliable-plan assignment branches.",
+      "preserve_engine_guarantee": "Retain deterministic IDs, explicit owners, valid edges and operator-selected runner resolution.",
+      "target_owner": "Routine graph/presets; generic graph compilation",
+      "vertical_slices": [
+        "V0",
+        "V2",
+        "V5"
+      ],
+      "sources": [
+        {
+          "path": "src/orchestrator/graph/compiler.py",
+          "line": 211,
+          "symbol_or_text": "    def compile(self)",
+          "sha256": "cf2a7aa55f94cbedce5efc7aadaae3ff20bd4c176c0483fc1e7eea8202df04be"
+        },
+        {
+          "path": "src/orchestrator/graph/compiler.py",
+          "line": 616,
+          "symbol_or_text": "def _compile_task",
+          "sha256": "cf2a7aa55f94cbedce5efc7aadaae3ff20bd4c176c0483fc1e7eea8202df04be"
+        },
+        {
+          "path": "src/orchestrator/graph/compiler.py",
+          "line": 178,
+          "symbol_or_text": "def _validated_reliable_plan_carrier",
+          "sha256": "cf2a7aa55f94cbedce5efc7aadaae3ff20bd4c176c0483fc1e7eea8202df04be"
+        }
+      ],
+      "status": "audited; refactoring not implemented"
+    },
+    {
+      "id": "A08",
+      "title": "Macro names are a fixed construction catalogue",
+      "observed": "Macro expansion switches over named constructors, including a privileged reliable-plan constructor. Raw graph operations also exist.",
+      "preserve_engine_guarantee": "Retain generic atomic patch admission, capability limits and local identity allocation.",
+      "target_owner": "Routine-owned templates over existing graph operations",
+      "vertical_slices": [
+        "V4",
+        "V5"
+      ],
+      "sources": [
+        {
+          "path": "src/orchestrator/graph/macros.py",
+          "line": 599,
+          "symbol_or_text": "def _expand_macro",
+          "sha256": "b7fbd3f90922bf51924e4facc11fc8a3276d4893913f5f920b1c5b7050208743"
+        },
+        {
+          "path": "src/orchestrator/graph/macros.py",
+          "line": 442,
+          "symbol_or_text": "def expand_patch_macros",
+          "sha256": "b7fbd3f90922bf51924e4facc11fc8a3276d4893913f5f920b1c5b7050208743"
+        }
+      ],
+      "status": "audited; refactoring not implemented"
+    },
+    {
+      "id": "A09",
+      "title": "Reliable-plan code builds its own topology",
+      "observed": "The horizon and finalization constructors choose batch/check/verifier/successor structure and append final acceptance, audit and gate nodes.",
+      "preserve_engine_guarantee": "Retain safe construction primitives and exact candidate/receipt relationships.",
+      "target_owner": "Optional reliable-plan routine/preset data",
+      "vertical_slices": [
+        "V5a",
+        "V5b",
+        "V5c"
+      ],
+      "sources": [
+        {
+          "path": "src/orchestrator/graph/reliable_plan_horizon.py",
+          "line": 65,
+          "symbol_or_text": "def compile_reliable_plan_horizon_ops",
+          "sha256": "72969dd740d4f9d63fc35cf56177e2db9872f051dd29a8daf934976444dac87f"
+        },
+        {
+          "path": "src/orchestrator/graph/reliable_plan_finalization.py",
+          "line": 23,
+          "symbol_or_text": "def compile_reliable_plan_finalization_ops",
+          "sha256": "5ff1d12dcb261e8560ed47c44217515f6e8dd3fa512e272ed50396ca575efa68"
+        }
+      ],
+      "status": "audited; refactoring not implemented"
+    },
+    {
+      "id": "A10",
+      "title": "Evidence meaning is inferred from stages",
+      "observed": "Verification context derives plan/batch/final-audit and historical predecessor applicability in specialized Python paths.",
+      "preserve_engine_guarantee": "Retain exact binding, candidate, snapshot, chronology and verified lineage checks.",
+      "target_owner": "Routine declares evidence relationships; graph checks generic relationships",
+      "vertical_slices": [
+        "V3",
+        "V5b",
+        "V5c"
+      ],
+      "sources": [
+        {
+          "path": "src/orchestrator/graph/verification_decision.py",
+          "line": 1378,
+          "symbol_or_text": "def resolve_verification_decision_context",
+          "sha256": "46e95665a2545fea72c7aa4cface1a70f8b5385a0576a987e86e011e5a778074"
+        },
+        {
+          "path": "src/orchestrator/graph/verification_decision.py",
+          "line": 947,
+          "symbol_or_text": "def _verification_batch_assessment",
+          "sha256": "46e95665a2545fea72c7aa4cface1a70f8b5385a0576a987e86e011e5a778074"
+        },
+        {
+          "path": "src/orchestrator/graph/verification_decision.py",
+          "line": 1118,
+          "symbol_or_text": "def _predecessor_batch_evidence",
+          "sha256": "46e95665a2545fea72c7aa4cface1a70f8b5385a0576a987e86e011e5a778074"
+        }
+      ],
+      "status": "audited; refactoring not implemented"
+    },
+    {
+      "id": "A11",
+      "title": "Plan applicability is a special semantic policy",
+      "observed": "Plan authority and correction applicability recognize implementation_plan, plan_verification, effectful_batch and corrective_work.",
+      "preserve_engine_guarantee": "Retain independently accepted authority and conservative supersession.",
+      "target_owner": "Reliable-plan preset policy using generic bound evidence primitives",
+      "vertical_slices": [
+        "V3",
+        "V5"
+      ],
+      "sources": [
+        {
+          "path": "src/orchestrator/graph/semantic_applicability.py",
+          "line": 155,
+          "symbol_or_text": "def _resolve_implementation_plan_authority",
+          "sha256": "a72113fcc3629f7612da428408868daa814b46771399eaf8ff6a9cd8cb0839a7"
+        },
+        {
+          "path": "src/orchestrator/graph/semantic_applicability.py",
+          "line": 327,
+          "symbol_or_text": "def classify_write_worker_semantics",
+          "sha256": "a72113fcc3629f7612da428408868daa814b46771399eaf8ff6a9cd8cb0839a7"
+        }
+      ],
+      "status": "audited; refactoring not implemented"
+    },
+    {
+      "id": "A12",
+      "title": "Patch safety and workflow rules are mixed",
+      "observed": "Patch admission invokes semantic-stage invariants and has specialized corrective/finalization dependencies as well as generic topology and resource checks.",
+      "preserve_engine_guarantee": "Keep structural validity, capability containment, stale-read refusal and process/resource authority in the engine.",
+      "target_owner": "Graph kernel for invariants; routine for semantic branches",
+      "vertical_slices": [
+        "V2",
+        "V4",
+        "V5"
+      ],
+      "sources": [
+        {
+          "path": "src/orchestrator/graph/patch_validator.py",
+          "line": 364,
+          "symbol_or_text": "def validate_patch",
+          "sha256": "61f7dde955cf9073361b82ce8e434bbd3374b40b45bbe3f4697b95e4575c518e"
+        },
+        {
+          "path": "src/orchestrator/graph/patch_validator.py",
+          "line": 1145,
+          "symbol_or_text": "def _validate_dynamic_region_dependencies",
+          "sha256": "61f7dde955cf9073361b82ce8e434bbd3374b40b45bbe3f4697b95e4575c518e"
+        }
+      ],
+      "status": "audited; refactoring not implemented"
+    },
+    {
+      "id": "A13",
+      "title": "Completion has reliable-plan-specific obligations",
+      "observed": "Final-gate policy checks all declared batches, dynamic_feature_acceptance and a final independent audit.",
+      "preserve_engine_guarantee": "Retain quiescence and accepted-tree receipts for repository writes.",
+      "target_owner": "Routine terminal obligations; generic completion evaluator",
+      "vertical_slices": [
+        "V0",
+        "V2",
+        "V3",
+        "V5b"
+      ],
+      "sources": [
+        {
+          "path": "src/orchestrator/graph/commands/final_gate_policy.py",
+          "line": 29,
+          "symbol_or_text": "def semantic_final_gate_blockers",
+          "sha256": "777ee770ea33e0709343bbb9006dcc1974223d713d5ec1124134d30ebc056016"
+        },
+        {
+          "path": "src/orchestrator/graph/commands/final_gate_policy.py",
+          "line": 188,
+          "symbol_or_text": "\"missing_final_independent_audit\"",
+          "sha256": "777ee770ea33e0709343bbb9006dcc1974223d713d5ec1124134d30ebc056016"
+        }
+      ],
+      "status": "audited; refactoring not implemented"
+    },
+    {
+      "id": "A14",
+      "title": "Completion transport knows decision-v1",
+      "observed": "Runtime completion chooses the interaction contract from decision applicability, while dispatch assembles family-specific authored versus controller-owned outputs.",
+      "preserve_engine_guarantee": "Keep staging/witnessing, process drain and controller-owned candidate/FileState facts.",
+      "target_owner": "Generic exchange manifest and effect boundary; legacy adapter only for old format",
+      "vertical_slices": [
+        "V0",
+        "V1",
+        "V3",
+        "V6"
+      ],
+      "sources": [
+        {
+          "path": "src/orchestrator/graph_runtime/completion.py",
+          "line": 319,
+          "symbol_or_text": "interaction_contract=\"decision-v1\"",
+          "sha256": "e3a89d7e2f2ca688ef8c125f13f32f1c149989802ac79c320994f003805ad975"
+        },
+        {
+          "path": "src/orchestrator/graph_runtime/dispatch.py",
+          "line": 570,
+          "symbol_or_text": "if applicability.family == \"work_result\":",
+          "sha256": "d49838a10b16d4d919d3f29090171b228d0fff0903453816025e4985916f82d6"
+        }
+      ],
+      "status": "audited; refactoring not implemented"
+    },
+    {
+      "id": "A15",
+      "title": "Durable declaration/binding shapes are insufficient",
+      "observed": "RoutineSnapshotValue knows decision-v1 and dynamic_feature; semantic_schema_id is commonly node-wide, while PortModel carries a schema label rather than a complete receiving contract reference.",
+      "preserve_engine_guarantee": "Reuse canonical schema, requirement, artifact and binding records; keep old serialization exact.",
+      "target_owner": "Versioned routine graph snapshot and per-exchange binding",
+      "vertical_slices": [
+        "V0",
+        "V1",
+        "V2"
+      ],
+      "sources": [
+        {
+          "path": "src/orchestrator/graph/models.py",
+          "line": 665,
+          "symbol_or_text": "class RoutineSnapshotValue",
+          "sha256": "984825b0350a54a791894bf85b75c97bd6cb5033027e5b7feada966e236793be"
+        },
+        {
+          "path": "src/orchestrator/graph/models.py",
+          "line": 292,
+          "symbol_or_text": "class PortModel",
+          "sha256": "984825b0350a54a791894bf85b75c97bd6cb5033027e5b7feada966e236793be"
+        },
+        {
+          "path": "src/orchestrator/graph/models.py",
+          "line": 748,
+          "symbol_or_text": "class SemanticSchemaDeclarationRecord",
+          "sha256": "984825b0350a54a791894bf85b75c97bd6cb5033027e5b7feada966e236793be"
+        }
+      ],
+      "status": "audited; refactoring not implemented"
+    },
+    {
+      "id": "A16",
+      "title": "Public progress is primarily steps/tasks",
+      "observed": "graph_step_summaries presents graph state through RoutineConfig.steps and task-region ownership.",
+      "preserve_engine_guarantee": "Preserve stable existing API fields and explicit ownership IDs.",
+      "target_owner": "API generic graph/contract readback with existing step/task compatibility view",
+      "vertical_slices": [
+        "V0",
+        "V2"
+      ],
+      "sources": [
+        {
+          "path": "src/orchestrator/api/presenters/graph_steps.py",
+          "line": 64,
+          "symbol_or_text": "def graph_step_summaries",
+          "sha256": "67d695b20705605a2f9b8d68e5044c5cebb5054f93aead5d98f435d59a9a7a43"
+        }
+      ],
+      "status": "audited; refactoring not implemented"
+    },
+    {
+      "id": "A17",
+      "title": "The specialized design and tests are intentional",
+      "observed": "Decision-v1 explicitly forbids replacing its built-in executable plan with a custom routine schema. Existing frozen evaluation cases measure that protocol.",
+      "preserve_engine_guarantee": "Keep frozen evaluation inputs/oracles/limits and historical results unchanged; generic graph primitives and schema validation already exist.",
+      "target_owner": "New routine-defined protocol plus historical compatibility; separate future qualification",
+      "vertical_slices": [
+        "V0",
+        "V5",
+        "V6"
+      ],
+      "sources": [
+        {
+          "path": "docs/intent/31-decision-runtime/contracts.md",
+          "line": 26,
+          "symbol_or_text": "cannot silently substitute",
+          "sha256": "8a17c97c507b93ecfc9cd51cfbe6977314389c9b34abb87bd4b919bb1b386c45"
+        },
+        {
+          "path": "src/orchestrator/graph_runtime/evaluation_fixtures.py",
+          "line": 305,
+          "symbol_or_text": "def frozen_evaluation_card",
+          "sha256": "60b9a2d7e5160985badd2b4f292d8910259a8138f6affe14249003dd7444e2f9"
+        }
+      ],
+      "status": "audited; refactoring not implemented"
+    },
+    {
+      "id": "A18",
+      "title": "Unknown authoring fields can disappear",
+      "observed": "A read-only real-object probe supplied graph to RoutineConfig: validation accepted it but the serialized model discarded graph. The current top-level model uses Pydantic default extra-field handling.",
+      "preserve_engine_guarantee": "Preserve existing legacy parsing deliberately; make the new versioned graph authoring boundary strict and reject ambiguous modes.",
+      "target_owner": "Config/API versioned authoring schema",
+      "vertical_slices": [
+        "V0"
+      ],
+      "sources": [
+        {
+          "path": "src/orchestrator/config/models.py",
+          "line": 748,
+          "symbol_or_text": "class RoutineConfig",
+          "sha256": "dfe2a2a81d925388945cfe676ce7da681d6d3c68e70ac45a6289cff34378e0b1"
+        }
+      ],
+      "status": "audited; refactoring not implemented"
+    }
+  ]
+}

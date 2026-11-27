@@ -1,0 +1,305 @@
+{
+  "schema_version": 1,
+  "status": "source_stable_focused_green_actual_worker_route_fixed_independent_public_gate_pending",
+  "date": "2026-11-13",
+  "owner": "plan_contract_builder",
+  "worktree": "/Users/peter/code/task-world/worktrees/graph-only-cutover",
+  "source_run_id": "2f128f26-ca29-46ec-9533-c17cfb5285f9",
+  "source_evidence_directory": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T051459Z",
+  "source_before_snapshot": "/private/tmp/audit-repair-source-before-20261113T054025Z",
+  "model_calls": 0,
+  "historical_evidence_preserved": true,
+  "historical_replay_limit": "Both retained paid-run receipts are request/context-complete but graph_prefix_incomplete and replayable=false. No full historical exact replay is claimed. Root owns complete-prefix repair and independent replay evidence.",
+  "observed_failure": {
+    "initial_plan": "DiscoveryBrief questions=[] v3; independent plan verifier reported four A grades.",
+    "candidate": "Single output was correct and implementation checks passed; final audit failed on absent baseline/comparison and exact protected batch-command evidence.",
+    "correction": "Both corrective_work answers passed free-text shape but failed exact focus subset comparison; original same-execution two-rejection cap stopped execution.",
+    "scope_items": [
+      "CASE_SPEC.md and all committed input, protocol, test, and check files remain unchanged",
+      "single.txt is the sole permitted output file",
+      "repository baseline and post-implementation path/mode/content comparison"
+    ],
+    "retained_receipt_integrity_sha256": [
+      "sha256:078e62f716ce552d884e31016cddca07c3012e9cce004d654b4a777e79ec0df5",
+      "sha256:b00fa7d8da23f66f789bd568ce1d32476074cc48b653f742a12f636dc4f1d148"
+    ],
+    "retained_question_context_sha256": "sha256:029d752660b42fcb1f2afd3d70fa28f6b2ee946d6f64cab29b181891be85e8bb"
+  },
+  "five_whys_scope_contract": [
+    {
+      "why": 1,
+      "finding": "The run stopped without a correction worker because both corrective submissions were rejected and the existing cap was exhausted.",
+      "basis": "observed_public_events_and_retained_responses"
+    },
+    {
+      "why": 2,
+      "finding": "The proposed focus strings did not exactly equal accepted semantic scope entries.",
+      "basis": "observed_raw_requests_and_compiler_subset_guard"
+    },
+    {
+      "why": 3,
+      "finding": "Correction v2 advertised arbitrary nonempty focus prose while the compiler required selectors from a finite accepted set.",
+      "basis": "observed_schema_and_source"
+    },
+    {
+      "why": 4,
+      "finding": "The contract did not provide a typed bounded selection field over the accepted semantic scope entries. Scope text can be preservation constraints and comparisons, not filesystem paths.",
+      "basis": "observed_schema_context_and_captured_scope"
+    },
+    {
+      "why": 5,
+      "finding": "Schema/context/compiler/receipt identity had no shared selector representation or semantic-prose counterexample. This is a cross-boundary contract gap; no claim is made about the model internal reasoning.",
+      "basis": "source_and_test_coverage_inference"
+    }
+  ],
+  "five_whys_required_executable_check": [
+    {
+      "why": 1,
+      "finding": "The exact per-batch command had no executable receipt despite prose saying to run it.",
+      "basis": "observed_retained_plan_checks_and_final_audit"
+    },
+    {
+      "why": 2,
+      "finding": "The actual declared checks were a substantive artifact command and a broad final-oracle binding. The exact --batch variant appeared only in descriptive fields.",
+      "basis": "observed_complete_retained_question_context_plan"
+    },
+    {
+      "why": 3,
+      "finding": "Initial submission validation accepted that plan; prose did not schedule a graph check, and the broad binding resolved to a different invocation.",
+      "basis": "reproduced_pre_fix_initial_boundary_using_exact_retained_plan"
+    },
+    {
+      "why": 4,
+      "finding": "The sealed evaluation_batch_commands map already existed, but dynamic snapshot compilation dropped it and admission did not mechanically enforce its per-key commands.",
+      "basis": "observed_frozen_create_config_and_compiler_allowlist"
+    },
+    {
+      "why": 5,
+      "finding": "Typed command policy was not threaded from API/config through immutable snapshot and every plan/effectful admission boundary. Independent semantic verification alone did not ensure an executable declaration.",
+      "basis": "source_and_behavioral_counterexamples"
+    }
+  ],
+  "implemented_scope_contract": {
+    "schema_id": "orchestrator.reliable-plan.correction-decision",
+    "schema_version": 3,
+    "bound_schema_sha256": "sha256:66120e581681ca9ad7a70a6b041958f9faf0eb0edfe3027aba35dadbe22c368d",
+    "selection_field": "scope_items_to_repair",
+    "scope_item_choices": [
+      {
+        "alias": "s1",
+        "scope_item": "CASE_SPEC.md and all committed input, protocol, test, and check files remain unchanged"
+      },
+      {
+        "alias": "s2",
+        "scope_item": "single.txt is the sole permitted output file"
+      },
+      {
+        "alias": "s3",
+        "scope_item": "repository baseline and post-implementation path/mode/content comparison"
+      }
+    ],
+    "selector_schema": {
+      "description": "Select aliases from the supplied scope_item_choices. Each alias retains the exact meaning and constraints of its accepted scope item; describe the corrective work in diagnosis and remedy, not in this selector.",
+      "items": {
+        "pattern": "^s[1-9][0-9]*$",
+        "type": "string",
+        "enum": [
+          "s1",
+          "s2",
+          "s3"
+        ]
+      },
+      "minItems": 1,
+      "title": "Scope Items To Repair",
+      "type": "array",
+      "uniqueItems": true
+    },
+    "scope_selection_policy": {
+      "selection_field": "scope_items_to_repair",
+      "selection_rule": "Select only supplied scope-item aliases. Describe the diagnosis and remedy in their separate fields; do not rephrase scope text or supply paths as selectors.",
+      "preservation_rule": "Selecting a semantic scope item preserves its exact meaning and constraints; a preservation requirement does not authorize modifying the protected files it names.",
+      "accepted_batch_scope_requirements_and_checks_are_unchanged": true
+    },
+    "protected_context_sha256": "sha256:c60efa8ea5b16ba5a79801993b7e79e1f7135e9e9c5cfe545027d430154a9227",
+    "canonical_answer": {
+      "disposition": "corrective_work",
+      "diagnosis": "The accepted candidate lacks the required preservation comparison.",
+      "remedy": "Repair the accepted batch within its unchanged constraints.",
+      "scope_items_to_repair": [
+        "s2",
+        "s3"
+      ],
+      "evidence": [
+        "e1"
+      ]
+    },
+    "canonical_receipt_schema_sha256": "sha256:66120e581681ca9ad7a70a6b041958f9faf0eb0edfe3027aba35dadbe22c368d",
+    "rules": [
+      "Unknown, empty and duplicate aliases reject.",
+      "Retired focus and mixed old/new fields reject.",
+      "Aliases resolve to exact supplied semantic text, never fuzzy or path matching.",
+      "Selecting preservation constraints does not authorize changes to protected files.",
+      "Full protected request context binds alias meaning even when enum labels match across reordered plans.",
+      "Historical v2 authored payloads remain readable without reinterpretation."
+    ]
+  },
+  "implemented_required_command_policy": {
+    "public_config_model": "orchestrator.config.RequiredBatchCommandPolicy",
+    "canonical_snapshot_key": "required_batch_commands",
+    "sealed_compatibility_input": "evaluation_batch_commands",
+    "admission": "CreateRunRequest validates typed subsets without mutating submitted raw config. Conflicting aliases reject; safe logical batch-key grammar and non-whitespace NUL-free string commands are mandatory.",
+    "snapshot": "Compiler captures normalized generic map once. Old snapshots lacking policy stay lacking; no live-config backfill.",
+    "invocation_equality": "Compare full check_command_invocation result, including actual argv list/string and shell boolean, never joined display text alone.",
+    "enforced_boundaries": [
+      "initial implementation plan",
+      "full initial replacement",
+      "successor plan amendment",
+      "rejected amendment repair",
+      "successor proceed for all declared governed batches",
+      "corrective retry selected checks",
+      "actual effectful successor/final horizon checks"
+    ],
+    "non_exhaustive_catalog": true,
+    "catalog_semantics": "Only declared governed keys incur their mapped check. Future keys may be introduced through verified amendments. This map alone does not specify an exhaustive initial or final batch set; semantic completeness remains routine/independent-verifier authority.",
+    "ordinary_runs": "No-policy runs keep their existing check choices, including legacy low-level horizon payload shape."
+  },
+  "responsibility_split": {
+    "routine_and_model": [
+      "Declare substantive task acceptance, permitted outputs and preservation constraints.",
+      "Select actual required executable checks and perform/record baseline and comparison when the task requires them.",
+      "Independent verifiers assess substance and grade missing proof honestly."
+    ],
+    "orchestrator": [
+      "Expose bounded answer selectors and policy matching compiler runtime rules.",
+      "Carry sealed exact command obligations into immutable snapshot and generated contexts.",
+      "Reject mechanically invalid executable declarations before effects, preserve accepted-plan/check/model authority, and require fresh independent verification after amendments/replacements.",
+      "Retain evidence and source-bound receipt identity; broad command success is not proof of a different invocation or protocol fact."
+    ],
+    "other_builder": "verification_decision.py/implementation_plan.py/prompts.py evidence availability, stage-specific judgment and command policy guidance are owned by recovery_metadata_builder.",
+    "root": "Bounded complete-prefix encoding, full retained replay, global gates, deploy, paid execution and presentation are root-owned."
+  },
+  "behavioral_evidence": {
+    "scope_red_before_source_changes": "3 failed: two retained unbounded focus requests were accepted by old generated shape; legitimate bounded alias response was not representable.",
+    "scope_green": "58 passed after alias fix, plus78 existing/historical cases.",
+    "policy_red_before_bridge": "12 failed,4 passed: map dropped2; malformed API map accepted5; missing/wrong executable check accepted5.",
+    "downstream_red_before_guards": "6 failed,1 passed: successor proceed, bad amendment, wrapper final horizon, corrective retry, rejected-amendment repair and initial replacement accepted missing/wrong required check. Exact amendment positive control passed.",
+    "exact_retained_plan_red_artifact": "/Users/peter/code/task-world/.orchestrator/evaluations/audit-repair-20261113T054025Z/retained-plan-required-command-red.json",
+    "exact_retained_plan_proof_scope": "Exact retained plan content through the pre-fix production initial-submission validator with the captured command map. Not full historical receipt replay.",
+    "focused_green": "Final owned11file suite277passed15.18s; exact retained-plan/prose-only check control included. Scope+policy40passed3.12s.",
+    "public_api": "Real ASGI create route: conflicting aliases422 with no run; valid legacy map201 and exact unchanged GET config. Value matrix remains pure/unit per integration collection rule.",
+    "static": "Scoped Ruff clean; scoped Pyright0errors0warnings.",
+    "pending": [
+      "source-bound runtime consumer probes on globally stable source",
+      "independent validator report",
+      "root full make test"
+    ],
+    "worker_route_followup": "Red3 -> green3; full10file prompt regression127passed5.70s; native consumed turn/start policy verified, same-execution wrong-to-exact submission accepted with no paid transport."
+  },
+  "preserved_authority": {
+    "decision_plan_schema_id": "orchestrator.reliable-plan.decision-plan",
+    "decision_plan_schema_version": 1,
+    "decision_plan_schema_sha256": "sha256:cc5820d9dc5a673a8b7a6d945c71b045c2b23712891e0113571efd6742dc3590",
+    "protected_8": {
+      "src/orchestrator/graph_runtime/evaluation_fixtures.py": {
+        "before_sha256": "60b9a2d7e5160985badd2b4f292d8910259a8138f6affe14249003dd7444e2f9",
+        "after_sha256": "60b9a2d7e5160985badd2b4f292d8910259a8138f6affe14249003dd7444e2f9",
+        "unchanged": true
+      },
+      "src/orchestrator/graph_runtime/evaluation_oracle.py": {
+        "before_sha256": "07fa23f2452311582b640dc4cf3eb87fa0b9bbee38813564882aef45fb5f0568",
+        "after_sha256": "07fa23f2452311582b640dc4cf3eb87fa0b9bbee38813564882aef45fb5f0568",
+        "unchanged": true
+      },
+      "src/orchestrator/graph_runtime/evaluation_authority.py": {
+        "before_sha256": "663ca5960f9cb1b2b080d933f0fb5c65de90f90ae3693c28b61346f2f383d3e1",
+        "after_sha256": "663ca5960f9cb1b2b080d933f0fb5c65de90f90ae3693c28b61346f2f383d3e1",
+        "unchanged": true
+      },
+      "src/orchestrator/graph_runtime/process_settlement.py": {
+        "before_sha256": "b64a90de1ca548a0b59a66801f66e13e425ef2ed2075fd475f149c8791ea6c6b",
+        "after_sha256": "b64a90de1ca548a0b59a66801f66e13e425ef2ed2075fd475f149c8791ea6c6b",
+        "unchanged": true
+      },
+      "src/orchestrator/graph_runtime/run_budget.py": {
+        "before_sha256": "d5f7d4bd62f4035822dc4f439f5a2d103202f319ec3d081d6f3f658cf7ddecc8",
+        "after_sha256": "d5f7d4bd62f4035822dc4f439f5a2d103202f319ec3d081d6f3f658cf7ddecc8",
+        "unchanged": true
+      },
+      "src/orchestrator/graph_runtime/process_ownership.py": {
+        "before_sha256": "08a736b4d12f531ba25ed8b2a861d6c82a07d95353612f431e232679338121a3",
+        "after_sha256": "08a736b4d12f531ba25ed8b2a861d6c82a07d95353612f431e232679338121a3",
+        "unchanged": true
+      },
+      "src/orchestrator/config/budgets.py": {
+        "before_sha256": "b0afc1dc9395f54bd076818cfc566685f3906049e0fb0b416b127f3f040cd895",
+        "after_sha256": "b0afc1dc9395f54bd076818cfc566685f3906049e0fb0b416b127f3f040cd895",
+        "unchanged": true
+      },
+      "src/orchestrator/graph/reliable_plan_evaluation.py": {
+        "before_sha256": "23473133ba93b6e1847eb69130326cf4cfaf1acf8d8001d7bec231367bedbc75",
+        "after_sha256": "23473133ba93b6e1847eb69130326cf4cfaf1acf8d8001d7bec231367bedbc75",
+        "unchanged": true
+      }
+    },
+    "frozen_card_hash": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+    "oracle_hash": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+    "constraints": [
+      "No threshold weakening, protected fixture/check edits, eval case-specific branch or fuzzy scope matching.",
+      "No model-arm/budget/stop changes; original same-execution repair limits preserved.",
+      "No effectful worker before independent plan acceptance; full replacement remains initial-only.",
+      "Accepted-plan amendments retain conservative addition-only rules and exact selected original discovery obligations."
+    ]
+  },
+  "owned_production_files": [
+    "src/orchestrator/config/required_batch_commands.py",
+    "src/orchestrator/config/__init__.py",
+    "src/orchestrator/api/schemas/runs.py",
+    "src/orchestrator/graph/decision_contracts.py",
+    "src/orchestrator/graph/decision_support.py",
+    "src/orchestrator/graph/compiler.py",
+    "src/orchestrator/graph/decisions.py",
+    "src/orchestrator/graph/__init__.py",
+    "src/orchestrator/graph/correction_decision.py",
+    "src/orchestrator/graph/batch_decision.py",
+    "src/orchestrator/graph/reliable_plan_horizon.py",
+    "src/orchestrator/graph_runtime/joined_reliable_plan_driver.py",
+    "src/orchestrator/graph_runtime/reliable_plan_qualification_fixtures.py",
+    "src/orchestrator/graph_runtime/prompts.py"
+  ],
+  "coordinated_file": "graph_runtime/rejection_evidence.py: owned scope schema-identity lookup change only; root owns later prefix codec integration.",
+  "owned_test_and_doc_files": [
+    "tests/fixtures/graph/correction_scope_2f128f26.json",
+    "tests/unit/test_correction_scope_selection.py",
+    "tests/unit/test_required_batch_commands.py",
+    "tests/unit/test_gap_correction_decision.py",
+    "tests/unit/test_rejected_plan_correction_decision.py",
+    "tests/unit/test_initial_planning_decision.py",
+    "tests/unit/test_decision_contract_identity.py",
+    "tests/unit/test_plan_stage_contract.py",
+    "tests/integration/test_graph_decision_runtime.py",
+    "tests/integration/test_required_batch_command_policy_api.py",
+    "docs/ARCHITECTURE.md",
+    "docs/intent/31-decision-runtime/contracts.md",
+    "docs/intent/31-decision-runtime/architecture.md",
+    "tests/unit/test_implementation_plan_worker_prompt.py",
+    "tests/integration/test_implementation_plan_worker_prompt.py"
+  ],
+  "followup_actual_worker_route_gap": {
+    "discovered_by": "Independent actual initial-runtime prompt capture at /private/tmp/audit-repair-independent-20261113T0610/authority-prompt.txt",
+    "observed_cause": "Implementation-plan is kind worker and renders _worker_like_prompt -> _worker_contract_packet. Earlier enrichment of _decision_packet implementation_plan branch was not on this consumed route. The actual prompt had required map only in optional bound evidence and lacked resolved binding/declaration guidance.",
+    "previous_proof_limit": "The prior test of isolated _decision_packet proved that helper content, not delivery to the implementation-plan worker. This was a missed routing boundary; earlier focused pass was not evidence of consumed worker-policy completeness.",
+    "fix": "The implementation_plan branch of _worker_contract_packet now adds _decision_check_policy(context, protected[check_policy]). The entire work_contract is a required JSON section placed before optional evidence; overflow refuses explicitly. Existing discovery objective, obligations and planning stage policy are preserved.",
+    "production_change": "One added assignment in src/orchestrator/graph_runtime/prompts.py; no other production files changed for this followup.",
+    "red": "3 failed before edit: actual render lacked policy, oversized required policy did not refuse, and real native turn/start consumed contract lacked policy after wrong-binding rejection and corrected submission.",
+    "green": "3 passed0.58s, then broader10fullfile prompt/plan/policy regression127passed5.70s. Scoped Ruff clean and Pyright0errors0warnings.",
+    "native_boundary": "Production CodexServerAgent with injected scripted JSON-RPC consumed render_graph_node_prompt for an actual generated worker. Captured turn/start showed exact map and distinct broad invocation; two submissions used one execution/transport session/model-start. Wrong binding rejected; exact required cmd accepted; no effectful worker operations before fresh verification.",
+    "bounded_contract": "Optional evidence truncation retains exact required policy. A required policy exceeding section bound raises InvalidExecutionContractError instead of silently disappearing.",
+    "proof_artifact": "/Users/peter/code/task-world/.orchestrator/evaluations/audit-repair-20261113T054025Z/implementation-worker-route-proof.json",
+    "generated_prompt_artifact": "/Users/peter/code/task-world/.orchestrator/evaluations/audit-repair-20261113T054025Z/implementation-worker-prompt-final.txt",
+    "new_tests": [
+      "tests/unit/test_implementation_plan_worker_prompt.py",
+      "tests/integration/test_implementation_plan_worker_prompt.py"
+    ]
+  },
+  "co_owned_prompt_note": "Followup worker-contract assignment only owned by this builder; earlier evidence/policy helper changes owned by recovery_metadata_builder."
+}

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import os
 from pathlib import Path
 import shlex
+import signal
 import subprocess
 from time import perf_counter
 from zipfile import ZipFile
@@ -1130,3 +1132,175 @@ async def test_uv_installs_project_only_dependency_inside_disposable_environment
 
     assert report.status == "passed"
     assert report.results[0].stdout_tail.strip() == "project-only"
+
+
+def _complete_gate_ready_marker(path: Path) -> tuple[str, str] | None:
+    try:
+        payload = path.read_text()
+    except FileNotFoundError:
+        return None
+    if not payload.endswith("\n"):
+        return None
+    pid, separator, home = payload.removesuffix("\n").partition(" ")
+    return (pid, home) if separator and pid.isdecimal() and home else None
+
+
+def _gate_process_exists(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def _gate_process_group_exists(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+async def test_cancelled_gate_settles_children_created_at_ready_boundary(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "tracked.txt").write_text("tracked\n", encoding="utf-8")
+    commit, tree = _snapshot_identity(repo)
+    for attempt in range(16):
+        reached = tmp_path / f"ready-{attempt}"
+        child = tmp_path / f"child-{attempt}"
+        command = (
+            f"printf '%s %s\\n' $$ \"$HOME\" > {shlex.quote(str(reached))}; "
+            f"/bin/sh -c 'printf \"%s\" $$ > {shlex.quote(str(child))}; exec sleep 30'"
+        )
+        task = asyncio.create_task(
+            enforce_submission_quality_gate(
+                run_id="run-fork-cancel",
+                node_id="worker-fork-cancel",
+                execution_id=f"exec-{attempt}",
+                lease_id="lease-fork-cancel",
+                lease_generation=1,
+                base_snapshot_id="base-fork-cancel",
+                base_tree_sha=tree,
+                node_payload={"acceptance_commands": [command]},
+                dynamic_feature=None,
+                worktree_path=repo,
+                candidate_tree_sha=tree,
+                snapshot_commit_sha=commit,
+            )
+        )
+        while (ready := _complete_gate_ready_marker(reached)) is None:
+            if task.done():
+                await task
+            await asyncio.sleep(0)
+        pid_text, home_text = ready
+        task.cancel()
+        await asyncio.wait((task,), timeout=2.0)
+        child_text = child.read_text().strip() if child.exists() else ""
+        child_pid = int(child_text) if child_text.isdecimal() else None
+        group_exists = _gate_process_group_exists(int(pid_text))
+        leader_exists = _gate_process_exists(int(pid_text))
+        child_exists = child_pid is not None and _gate_process_exists(child_pid)
+        await_chain = []
+        coroutine = task.get_coro()
+        while coroutine is not None:
+            frame = getattr(coroutine, "cr_frame", None)
+            if frame is not None:
+                await_chain.append(f"{frame.f_code.co_name}:{frame.f_lineno}")
+            coroutine = getattr(coroutine, "cr_await", None)
+        physical_state = {
+            "leader_pid": int(pid_text),
+            "child_pid": child_pid,
+            "group_exists": group_exists,
+            "leader_exists": leader_exists,
+            "child_exists": child_exists,
+            "enforce_task_done": task.done(),
+            "await_chain_before_emergency_signal": await_chain,
+        }
+        (tmp_path / f"cancel-boundary-{attempt}.json").write_text(json.dumps(physical_state))
+        physically_settled = not (group_exists or leader_exists or child_exists)
+        # A slow workspace cleanup is not a surviving process or pipe. Observe
+        # physical resources before any emergency signal, then retain the full
+        # API's cancellation/cleanup ownership under the outer test watchdog.
+        if not physically_settled:
+            try:
+                os.killpg(int(pid_text), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert physically_settled, physical_state
+        with pytest.raises(ProcessLookupError):
+            os.kill(int(pid_text), 0)
+        assert not Path(home_text).exists()
+
+    registrations = subprocess.run(
+        ["git", "worktree", "list", "--porcelain"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert {
+        Path(line.removeprefix("worktree ")).resolve()
+        for line in registrations.splitlines()
+        if line.startswith("worktree ")
+    } == {repo.resolve()}
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+@pytest.mark.parametrize("leader_exits", (False, True))
+async def test_repeated_gate_cancellation_retains_cleanup_ownership(
+    tmp_path: Path,
+    leader_exits: bool,
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "tracked.txt").write_text("tracked\n", encoding="utf-8")
+    commit, tree = _snapshot_identity(repo)
+    reached = tmp_path / "ready"
+    command = f"printf '%s %s\\n' $$ \"$HOME\" > {shlex.quote(str(reached))}; sleep 30"
+    if leader_exits:
+        command += " & exit 0"
+    task = asyncio.create_task(
+        enforce_submission_quality_gate(
+            run_id="run-repeated-cancel",
+            node_id="worker-repeated-cancel",
+            execution_id="exec-repeated-cancel",
+            lease_id="lease-repeated-cancel",
+            lease_generation=1,
+            base_snapshot_id="base-repeated-cancel",
+            base_tree_sha=tree,
+            node_payload={"acceptance_commands": [command]},
+            dynamic_feature=None,
+            worktree_path=repo,
+            candidate_tree_sha=tree,
+            snapshot_commit_sha=commit,
+        )
+    )
+    while (ready := _complete_gate_ready_marker(reached)) is None:
+        if task.done():
+            await task
+        await asyncio.sleep(0.01)
+    pid_text, home_text = ready
+    leader_exit_observed = not leader_exits
+    if leader_exits:
+        for _ in range(100):
+            try:
+                os.kill(int(pid_text), 0)
+            except ProcessLookupError:
+                leader_exit_observed = True
+                break
+            await asyncio.sleep(0.01)
+    for _ in range(5):
+        task.cancel()
+        await asyncio.sleep(0)
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid_text), 0)
+    assert not Path(home_text).exists(), "cancelled gate abandoned its workspace cleanup"
+    assert leader_exit_observed, "fixture leader did not exit before cancellation"

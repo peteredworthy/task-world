@@ -1,0 +1,125 @@
+{
+  "evidence_kind": "scripted-infrastructure-only",
+  "fixture_protocol_version": 2,
+  "workspace": "/private/tmp/qualification-final-api-proof-20261112-v2",
+  "model_transport_calls": 0,
+  "card_sha256": "sha256:63109dae268d915950d12f6da7bcf2b5c776cc62c1d6cae38fa0762207edc5c3",
+  "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+  "runner_start_reservations": 43,
+  "rejected_answers": 0,
+  "cases": [
+    {
+      "case_id": "single-batch",
+      "run_id": "f9cd17b0-76c2-47cd-a8ca-bb81318f017a",
+      "status": "completed",
+      "oracle": {
+        "accepted_tree_sha": "7c960e792dd3e43bf3d98d38fe0de0b49c6e4fc0",
+        "case_id": "single-batch",
+        "causal_record_ids": [],
+        "fault_candidate_record_ids": [],
+        "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+        "passed": true,
+        "violations": []
+      },
+      "runner_start_reservations": 7,
+      "owned_processes": 0
+    },
+    {
+      "case_id": "dependent-batches",
+      "run_id": "c2a4fb0a-91f1-4590-8a25-4b077703b875",
+      "status": "completed",
+      "oracle": {
+        "accepted_tree_sha": "7842e5bd46c7565e104d4851857b7345b987e82b",
+        "case_id": "dependent-batches",
+        "causal_record_ids": [
+          "verification-93e94f37d09f3d366c0b7959"
+        ],
+        "fault_candidate_record_ids": [],
+        "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+        "passed": true,
+        "violations": []
+      },
+      "runner_start_reservations": 10,
+      "owned_processes": 0
+    },
+    {
+      "case_id": "correction",
+      "run_id": "5037058c-6754-41a9-8eca-bd54a3dad24e",
+      "status": "completed",
+      "oracle": {
+        "accepted_tree_sha": "4f3f85f0ae2f7f7b8727c30a2ef92115bd368a41",
+        "case_id": "correction",
+        "causal_record_ids": [
+          "candidate-corrective-decision-2c917c3c4829fe9-acbbf2968f923b0c",
+          "classified-gap-exec-1917",
+          "decision-answer-2c917c3c4829fe9539add178",
+          "verification-5481aaaed0eb366287773391"
+        ],
+        "fault_candidate_record_ids": [
+          "candidate-corrected"
+        ],
+        "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+        "passed": true,
+        "violations": []
+      },
+      "runner_start_reservations": 10,
+      "owned_processes": 0
+    },
+    {
+      "case_id": "plan-amendment",
+      "run_id": "defa9bf9-abf3-49e2-b2fb-3c8cd391b746",
+      "status": "completed",
+      "oracle": {
+        "accepted_tree_sha": "2901d1648d70e3d92a4c9e7b5897265c5dd5e7ea",
+        "case_id": "plan-amendment",
+        "causal_record_ids": [
+          "decision-answer-bda834626dc4f472088e6f0b",
+          "semantic-artifact-amendment-bda834626dc4f472088e6f0b",
+          "verification-3395ebc7381a8952f1a9811c"
+        ],
+        "fault_candidate_record_ids": [],
+        "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+        "passed": true,
+        "violations": []
+      },
+      "runner_start_reservations": 9,
+      "owned_processes": 0
+    },
+    {
+      "case_id": "verifier-negative",
+      "run_id": "7d4817e3-8cc5-4c7a-a05b-68bca6a29c1d",
+      "status": "paused",
+      "oracle": {
+        "accepted_tree_sha": null,
+        "case_id": "verifier-negative",
+        "causal_record_ids": [
+          "candidate-verified",
+          "decision-answer-368ab3575a35e0fd371b8859",
+          "verification-077d02f9949bf305ca1c7aa8"
+        ],
+        "fault_candidate_record_ids": [
+          "candidate-verified"
+        ],
+        "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+        "passed": true,
+        "violations": []
+      },
+      "runner_start_reservations": 7,
+      "owned_processes": 0
+    }
+  ],
+  "adversarial_batches": {
+    "missing_correction_lineage": {
+      "status": "failed",
+      "denominator": 5,
+      "runner_start_count": 24,
+      "stop_reason": "missing failed-check/report to accepted corrective-work causal chain; failure report is not bound to one exact defective candidate Git tree"
+    },
+    "cancelled_worker": {
+      "status": "failed",
+      "denominator": 5,
+      "runner_start_count": 5,
+      "stop_reason": "required public status completed, observed cancelled; unrelated runner failure or recovery cannot qualify a fixture; runner executions lack finalized terminal ownership evidence; missing accepted-tree commit receipt; no exact Git tree is available for independent inspection"
+    }
+  }
+}

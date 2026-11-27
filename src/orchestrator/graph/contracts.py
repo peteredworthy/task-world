@@ -733,6 +733,12 @@ DEFAULT_NODE_CONTRACTS = _registry(
             ),
             outputs=(
                 _port(
+                    "classified_gap",
+                    "classified_gap",
+                    schemas=("GapClassification",),
+                    required=False,
+                ),
+                _port(
                     "decision",
                     "decision_answer",
                     schemas=("DecisionAnswer",),

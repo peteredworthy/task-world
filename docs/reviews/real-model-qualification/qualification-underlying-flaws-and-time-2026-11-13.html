@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Qualification retrospective: underlying flaws and time</title>
+<style>
+  :root { --paper:#fff; --ink:#192735; --muted:#53616c; --rule:#d5dde2; --blue:#254e78; --wash:#eff4f7; --accent:#b57018; }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; background:#eef1f2; color:var(--ink); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif; font-size:18px; line-height:1.58; }
+  main { max-width:1080px; margin:36px auto; padding:60px 76px 68px; background:var(--paper); border:1px solid var(--rule); }
+  header { margin-bottom:30px; }
+  .eyebrow { margin:0 0 16px; color:var(--blue); text-transform:uppercase; letter-spacing:.11em; font-size:12px; font-weight:700; }
+  h1 { margin:0 0 20px; max-width:850px; font-size:45px; line-height:1.1; letter-spacing:-.035em; font-weight:650; }
+  h2 { margin:0 0 20px; font-size:29px; line-height:1.2; letter-spacing:-.02em; font-weight:650; }
+  h3 { margin:25px 0 10px; font-size:20px; line-height:1.3; font-weight:650; }
+  p { margin:0 0 17px; }
+  .lead { font-size:22px; line-height:1.45; }
+  .muted,.evidence { color:var(--muted); }
+  .meta { margin-bottom:26px; font-size:14px; }
+  .chapter { margin-top:52px; padding-top:28px; border-top:1px solid var(--rule); }
+  .chapter:first-of-type { margin-top:0; padding-top:0; border-top:0; }
+  .section-number { display:block; color:var(--blue); font-size:12px; letter-spacing:.1em; text-transform:uppercase; margin-bottom:10px; font-weight:700; }
+  .outcome { margin:26px 0; padding:23px 26px; background:var(--wash); border-left:4px solid var(--blue); }
+  .outcome h2 { font-size:25px; margin-bottom:12px; }
+  .outcome p:last-child,.note p:last-child { margin-bottom:0; }
+  .note { margin:23px 0; padding:18px 23px; border:1px solid var(--rule); }
+  .note-title { display:block; margin-bottom:7px; font-weight:650; }
+  nav { margin:29px 0 0; padding-top:18px; border-top:1px solid var(--rule); font-size:14px; }
+  nav a { display:inline-block; margin:0 17px 8px 0; }
+  a { color:var(--blue); text-decoration-thickness:1px; text-underline-offset:3px; overflow-wrap:anywhere; }
+  a:focus-visible { outline:3px solid var(--accent); outline-offset:4px; }
+  table { width:100%; border-collapse:collapse; margin:23px 0; font-size:16px; line-height:1.45; text-align:left; }
+  caption { text-align:left; color:var(--muted); font-size:13px; margin-bottom:10px; }
+  th { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; padding:0 15px 10px 0; font-weight:700; }
+  td { border-top:1px solid var(--rule); padding:13px 16px 14px 0; vertical-align:top; overflow-wrap:anywhere; }
+  th:last-child,td:last-child { padding-right:0; }
+  td p { margin-bottom:9px; }
+  td p:last-child { margin-bottom:0; }
+  .ownership th:first-child { width:23%; }
+  .ownership th:nth-child(2) { width:42%; }
+  .time th:first-child { width:29%; }
+  .time th:nth-child(2) { width:42%; }
+  ol,ul { padding-left:24px; margin:16px 0 23px; }
+  li { margin-bottom:13px; padding-left:4px; }
+  .evidence { font-size:14px; line-height:1.5; margin-top:25px; padding-top:15px; border-top:1px solid var(--rule); }
+  .evidence p { margin-bottom:10px; }
+  code { font-family:inherit; font-size:.95em; padding:1px 4px; background:var(--wash); overflow-wrap:anywhere; }
+  footer { margin-top:45px; padding-top:18px; border-top:1px solid var(--rule); color:var(--muted); font-size:13px; }
+  @media (max-width:760px) {
+    body { font-size:17px; }
+    main { margin:0; padding:30px 23px 42px; border:0; }
+    h1 { font-size:35px; }
+    h2 { font-size:26px; }
+    .lead { font-size:20px; }
+    .chapter { margin-top:37px; padding-top:24px; }
+    .outcome { padding:20px; }
+    .note { padding:17px; }
+    table { font-size:15px; }
+    th { font-size:11px; }
+    td { padding-right:12px; }
+    .ownership,.ownership tbody,.ownership tr,.ownership td { display:block; width:100%; }
+    .ownership thead { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
+    .ownership tr { border-top:1px solid var(--rule); padding:15px 0; }
+    .ownership td { border:0; padding:0 0 10px; }
+    .ownership td:first-child { font-size:18px; font-weight:650; }
+    .ownership td:not(:first-child)::before { content:attr(data-label); display:block; margin:1px 0 4px; color:var(--muted); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; }
+    .ownership td:last-child { padding-bottom:0; }
+  }
+  @media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
+  @media print {
+    @page { size:letter; margin:.64in .68in .68in; }
+    html,body { background:#fff; font-size:10.5pt; line-height:1.42; color:#172331; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    main { max-width:none; margin:0; padding:0; border:0; }
+    header { margin-bottom:19pt; }
+    h1 { font-size:28pt; line-height:1.1; margin-bottom:14pt; }
+    h2 { font-size:19pt; margin-bottom:13pt; }
+    h3 { font-size:12.5pt; margin:17pt 0 7pt; }
+    .eyebrow,.section-number { font-size:8pt; }
+    .lead { font-size:13pt; line-height:1.4; }
+    .meta { font-size:8.5pt; margin-bottom:14pt; }
+    .chapter { break-before:auto; page-break-before:auto; margin-top:23pt; padding-top:14pt; border-top:1px solid var(--rule); }
+    .chapter:first-of-type { margin-top:0; padding-top:0; border-top:0; }
+    p { margin-bottom:10pt; widows:3; orphans:3; }
+    h1,h2,h3,.section-number { break-after:avoid; }
+    .outcome { margin:16pt 0; padding:13pt 16pt; }
+    .outcome h2 { font-size:16pt; margin-bottom:8pt; }
+    .note { margin:15pt 0; padding:11pt 14pt; }
+    nav { display:none; }
+    table { font-size:9.5pt; line-height:1.36; margin:15pt 0; }
+    caption,.evidence,footer { font-size:8.5pt; }
+    th { font-size:8pt; padding-bottom:7pt; }
+    td { padding:9pt 11pt 10pt 0; }
+    tr,.outcome,.note { break-inside:avoid; page-break-inside:avoid; }
+    thead { display:table-header-group; }
+    ol,ul { margin:10pt 0 15pt; padding-left:18pt; }
+    li { margin-bottom:10pt; }
+    .evidence { margin-top:18pt; padding-top:10pt; }
+    a { color:inherit; text-decoration:none; }
+    footer { margin-top:20pt; padding-top:10pt; }
+  }
+
+  /* Summary-only reading and print adjustments; article text is unchanged. */
+  @media screen and (max-width:760px) {
+    .time,.time tbody,.time tr,.time td { display:block; width:100%; }
+    .time thead { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
+    .time tr { border-top:1px solid var(--rule); padding:16px 0; }
+    .time td { border:0; padding:0 0 12px; }
+    .time td:first-child { font-size:18px; font-weight:650; }
+    .time td:nth-child(2)::before,.time td:nth-child(3)::before { display:block; margin:1px 0 5px; color:var(--muted); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; }
+    .time td:nth-child(2)::before { content:"Recorded evidence"; }
+    .time td:nth-child(3)::before { content:"What it tells us"; }
+    .time td:last-child { padding-bottom:0; }
+  }
+  @media print {
+    @page { size:letter; margin:.48in .55in .52in; }
+    html,body { font-size:10pt; line-height:1.32; }
+    header { margin-bottom:14pt; }
+    h1 { font-size:25pt; margin-bottom:11pt; }
+    h2 { font-size:17pt; margin-bottom:9pt; }
+    h3 { font-size:11.5pt; margin:12pt 0 6pt; }
+    .lead { font-size:12pt; line-height:1.34; }
+    .meta { margin-bottom:11pt; }
+    .chapter { margin-top:16pt; padding-top:10pt; }
+    p { margin-bottom:7pt; }
+    .outcome { margin:12pt 0; padding:10pt 13pt; }
+    .outcome h2 { font-size:14pt; margin-bottom:7pt; }
+    .note { margin:10pt 0; padding:9pt 12pt; }
+    table { font-size:9pt; line-height:1.28; margin:11pt 0; break-inside:avoid; page-break-inside:avoid; }
+    td { padding:7pt 10pt 8pt 0; }
+    ol,ul { margin:8pt 0 11pt; }
+    li { margin-bottom:7pt; }
+    .evidence { font-size:8pt; line-height:1.35; margin-top:12pt; padding-top:8pt; }
+    .evidence p { margin-bottom:5pt; }
+    footer { font-size:8pt; margin-top:14pt; padding-top:8pt; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">Qualification retrospective</p>
+    <h1>Underlying flaws,<br>time spent, and the approach</h1>
+    <p class="meta" data-slot="date-scope">13 November 2026 · Evidence checked at 21:05 UTC · Written before any further real-model execution</p>
+    <p class="lead" data-slot="executive-conclusion">There are substantial problems in both the orchestrator’s contracts and the way this qualification work was conducted. The evidence points to fragmented authority, incomplete coverage of real execution routes, and a reactive repair process.</p>
+    <nav aria-label="Contents">
+      <a href="#outcome">Outcome</a><a href="#flaws">Underlying flaws</a><a href="#time">Time</a><a href="#approach">Approach</a><a href="#limits">Evidence limits</a><a href="#reset">Reset path</a>
+    </nav>
+  </header>
+
+  
+  <section class="chapter" id="outcome" aria-labelledby="outcome-title">
+    <span class="section-number">01 / Outcome</span>
+    <h2 id="outcome-title">What the work has established</h2>
+    <div class="outcome">
+      <h2  data-slot="outcome-status">Nine stopped batches. Qualification is still unproven.</h2>
+      <p  data-slot="outcome-boundary">The latest repairs have independent deterministic and native-transport proof. The full regression gate passed: 6,833 default Python tests, 488 graph qualification tests, and 516 UI tests. Fresh five-case API/replay evidence and a new real-model qualification remain pending.</p>
+    </div>
+    <p  data-slot="outcome-meaning">Much of the work has been repairing the machinery used to qualify the model. Each repaired boundary exposed another boundary farther through the workflow. That is evidence of incomplete system design and incomplete readiness tests, rather than nine independent surprises that can be dismissed as normal model variability.</p>
+    <h3>What changed</h3>
+    <p  data-slot="established-progress">Inputs and legal selectors are clearer; required commands, evidence and recovery authority are carried farther; execution limits, process settlement, usage and replay are enforced more carefully. A fresh ordinary recovery completed all 16 native phases, strict API restart and committed-file checks. Its transport was scripted: this proves infrastructure behavior, not model reliability.</p>
+    <h3>What remains</h3>
+    <p  data-slot="open-work">The tested revision is still in the worktree; it has not been delivered to the serving checkout. Fresh five-case API/replay proof and verified source delivery remain before paid qualification. No further paid batch has started. This document is the requested checkpoint before that expense.</p>
+    <div class="evidence" data-slot="outcome-evidence"><p>Sources: <a href="real-model-results-2026-11-13-final-audit-repair.json">latest stopped real-model batch</a>; <a href="qualification-review-infrastructure-evidence-2026-11-13.json">current independent infrastructure proof</a>. Status is a snapshot, not a claim of completion.</p></div>
+  </section>
+
+  <section class="chapter" id="flaws" aria-labelledby="flaws-title">
+    <span class="section-number">02 / Underlying flaws</span>
+    <h2 id="flaws-title">Where the contracts broke</h2>
+    <p  data-slot="flaws-thesis">The central flaw is fragmented interpretation of authority. Canonical events and typed records exist, but the compiler, prompt builder, submit path, verifier, amendment handler and replay logic do not consistently derive the same contract from them.</p>
+    <table class="ownership">
+      <caption>Responsibility and the boundary each owner must satisfy</caption>
+      <thead><tr><th>Owner</th><th>Observed problem</th><th>Required responsibility</th></tr></thead>
+      <tbody>
+        <tr><td>Routine and sealed run inputs</td><td data-label="Observed problem" >The frozen task already supplied the exact batch commands and required both receipts. These requirements were lost or made unavailable downstream.</td><td data-label="Required responsibility" >Specify the task and acceptance policy clearly. The routine cannot repair a compiler or evidence handoff that drops supplied facts.</td></tr>
+        <tr><td>Model-authored plans and judgments</td><td data-label="Observed problem" >Some proposals deferred selected facts or used invalid selectors. Other verifier refusals were justified by missing evidence.</td><td data-label="Required responsibility" >Produce a legal plan and sound judgments from the actual supplied facts. Missing facts must remain missing rather than be invented.</td></tr>
+        <tr><td>Orchestrator engine</td><td data-label="Observed problem" >Hidden selector constraints; command-map loss; batch versus whole-feature scope errors; replacement versus amendment confusion; broken historical evidence and rework lineage; incomplete ownership, usage and receipts.</td><td data-label="Required responsibility" >Keep instructions, allowed answers, canonical acceptance and recovery consistent across every route, with complete bounded evidence and exact ownership.</td></tr>
+        <tr><td>Qualification harness and operating conditions</td><td data-label="Observed problem" >Scripted producers knew answers that real workers had to discover. Some tests exercised an unused helper or checked capture without proving durable callback preservation. The harness also introduced logging, timing and listener defects.</td><td data-label="Required responsibility" >Exercise the native input and submission route, independently reopen durable state, and separate product failure from harness or machine failure.</td></tr>
+      </tbody>
+    </table>
+    <h3>The structural issue</h3>
+    <p  data-slot="structural-issue">The system combines discovery, planning, plan verification, execution, checks, batch verification, final audit, amendments and successors. Those stages multiply the handoffs and state combinations. The rigor has a cost, but the cost becomes waste when each stage reconstructs authority differently. Renaming focus to paths_to_inspect helped the interface; the larger problem was hidden constraints and missing contract propagation.</p>
+    <div class="evidence" data-slot="flaws-evidence"><p>Examples: <a href="audit-scope-builder-2026-11-13.json">supplied command authority lost in compilation</a>; <a href="dependent-batches-five-whys-2026-11-13.json">intermediate scope and successor authority</a>; <a href="real-model-results-2026-11-13-final-audit-repair.json">historical receipt omission and whole-audit rework mismatch</a>.</p></div>
+  </section>
+
+  <section class="chapter" id="time" aria-labelledby="time-title">
+    <span class="section-number">03 / Time spent</span>
+    <h2 id="time-title">What drove the elapsed work</h2>
+    <p  data-slot="time-thesis">The retained evidence spans more than a day. That is an elapsed evidence window, not a measurement of continuous work. The records below quantify part of the cost; they do not account for every hour.</p>
+    <table class="time">
+      <thead><tr><th>Source of work</th><th>Recorded evidence</th><th>What it tells us</th></tr></thead>
+      <tbody data-slot="time-rows"><tr><td>Paid qualification windows</td><td>9 batches; 99 actual native executions; 100 reservations; 12 rejected answers. Recorded windows total 1 h 4 m 36 s.</td><td>Models were repeatedly used to reach engine defects. This duration includes non-model overhead.</td></tr><tr><td>Full regression gates</td><td>19 located completed attempts: 13 failed, 6 passed; 3 h 0 m 25 s in their receipts. Includes the latest passing gate; excludes unlocated earlier attempts.</td><td>Repeated gates were a substantial measured cost. Some failures were defects introduced in the harness or repair work.</td></tr><tr><td>Model usage and price</td><td>3,689,115 known tokens across 95 executions; 4 executions have no retained token facts. Dollar cost unknown.</td><td>Known usage is a lower bound. Unknown cost must not be displayed as zero.</td></tr><tr><td>Engineering and coordination</td><td>No complete active-time ledger for diagnosis, authoring, reviews, handoffs or idle intervals.</td><td>These activities cannot be assigned a defensible hour total or percentage from the retained records.</td></tr></tbody>
+    </table>
+    <h3>Rework and verification</h3>
+    <p  data-slot="rework-time">The repeating loop was: encounter a failure, reconstruct its exact history, fix that boundary, add focused proof, run broad gates, prepare new authority, and start the ordered paid cases again. First-failure stops correctly prevented the remaining cases from running, but also meant repeatedly paying to reach the next defective boundary. Additional cycles repaired defects in the tests themselves. Independent review, source preservation and replay added legitimate verification work after the proof gaps became apparent.</p>
+    <div class="note">
+      <span class="note-title">Accounting limits</span>
+      <p  data-slot="time-limits">The inventory is incomplete. Batch windows include checks, orchestration and transport, so they are not pure inference time. Gate durations and batch durations are wall-clock categories, not additive person-hours. Agent reasoning, editing, coordination, operator gaps and idle time were not comprehensively metered. Token prices were unavailable. A precise allocation of the remaining elapsed time would be invented; the lack of a complete work-time ledger is itself a process weakness.</p>
+    </div>
+    <div class="evidence" data-slot="time-evidence"><p>Auditable inventory: <a href="qualification-time-accounting-2026-11-13.json">batch and gate timing records</a>. Performance: <a href="qualification-review-infrastructure-evidence-2026-11-13.json">scoped schema-validation measurements</a>; <a href="record-view-independent-2026-11-13.json">record-read behavior and isolation proof</a>.</p></div>
+  </section>
+
+  <section class="chapter" id="approach" aria-labelledby="approach-title">
+    <span class="section-number">04 / Approach</span>
+    <h2 id="approach-title">Where the approach fell short</h2>
+    <p  data-slot="approach-thesis">The qualification effort became a serial integration-debugging project. My approach kept advancing after a local repair without sufficiently proving the complete contract surface that the next paid workflow would consume. That sequencing caused avoidable rework.</p>
+    <h3  data-slot="approach-failure-one-title">1. Readiness proof covered less than the real route</h3>
+    <p  data-slot="approach-failure-one">Passing scripted flows and isolated helpers created too much confidence. They did not establish that the model received the right selectors, facts and authority, or that its native submission survived completion and restart. The real route, including failure and amendment combinations, needed to be the acceptance target from the start.</p>
+    <h3  data-slot="approach-failure-two-title">2. Repairs stayed local while the pattern was systemic</h3>
+    <p  data-slot="approach-failure-two">The same classes of problem returned in different stages: absent authority, mismatched scope, duplicated evidence and incompatible recovery metadata. After that pattern recurred, the better move was a bounded architectural review of contract construction and ownership. Continuing with another local patch and paid probe kept moving the discovery cost downstream.</p>
+    <h3  data-slot="approach-failure-three-title">3. Run budgets did not bound the repair campaign</h3>
+    <p  data-slot="approach-failure-three">Execution, case and batch limits bounded individual experiments. They did not bound the total number of repair cycles or engineering time. Repeated broad gates, expanding regression evidence and handoffs accumulated without a clear overall checkpoint. Focused tests should establish one coherent repair first; the full gate should then validate it, rather than repeatedly reveal basic contract mismatches.</p>
+    <div class="note" data-slot="approach-judgment"><strong>The five-whys chain:</strong> Why so many cycles? Later stages kept rejecting earlier work. Why? Their authority and evidence contracts disagreed. Why did tests miss it? They covered narrower routes or supplied fixture-aware answers. Why did fixes keep missing the next variant? Contract interpretation remained distributed across stages. Why did this continue so long? There was no effective overall experiment/time checkpoint forcing an approach review after repeated failures of the same category.</div>
+    <div class="evidence" data-slot="approach-evidence"><p>The latest batch reached a final audit only after earlier packet and predecessor fixes. That audit then lacked an existing receipt; the following verified amendment hit a different metadata guard. <a href="real-model-results-2026-11-13-final-audit-repair.json">The observed sequence</a> demonstrates why another narrow pass was insufficient.</p></div>
+  </section>
+
+  <section class="chapter" id="limits" aria-labelledby="limits-title">
+    <span class="section-number">05 / Evidence limits</span>
+    <h2 id="limits-title">What the evidence supports</h2>
+    <p  data-slot="limits-thesis">Strict refusals often worked correctly: a verifier should not accept unavailable proof, and an invalid preflight should stop before model execution. Those protections exposed the handoff defects; relaxing them would conceal the problem.</p>
+    <h3>Established</h3>
+    <p  data-slot="known-facts">The current performance repair preserves 58 semantic outcomes and 98 protected/native contexts. Schema meta-validations fell from 1,484 to 208. Their profiled cumulative time fell from about 26 to 4 seconds. Profiled total wall time rose from 134.812 to 139.098 seconds, so this establishes reduced work, not an overall speedup. The current full gate remains a separate acceptance result.</p>
+    <h3>Still unknown</h3>
+    <p  data-slot="unknown-facts">The effect of the earlier screensaver period on CPU power was not measured. Runs now use scoped sleep prevention. macOS supplied no recorded CPU-power status; frequency was not measured. Historical missing usage and one unfinalized pretransport reservation remain explicitly unknown. A later failure-only closure did not establish that old reservation’s resource settlement.</p>
+    <h3>Claims the evidence does not justify</h3>
+    <p  data-slot="unsupported-claims">Correct files, passing selected checks and scripted recovery do not establish model qualification. Old stopped batches stay stopped; incomplete or seed-unstable old receipts remain historical limitations. There is no evidence-based percentage assigning all failures or all time to one owner, and no basis to blame the entire duration on hardware.</p>
+    <div class="evidence" data-slot="limits-evidence"><p>Sources: <a href="qualification-review-infrastructure-evidence-2026-11-13.json">equivalence and performance limits</a>; <a href="real-model-results-2026-11-13-batch-boundary-repair.json">unsettled historical reservation</a>; <a href="qualification-time-accounting-2026-11-13.json">accounting limits</a>.</p></div>
+  </section>
+
+  <section class="chapter" id="reset" aria-labelledby="reset-title">
+    <span class="section-number">06 / Reset path</span>
+    <h2 id="reset-title">What should happen next</h2>
+    <p  data-slot="reset-thesis">The next step should be a coherent readiness decision, rather than another paid run as the default continuation. The following changes address the approach; the architectural consolidation is a recommendation, not a claim that it is already implemented.</p>
+    <ol data-slot="reset-steps"><li><strong>Consolidate the contract boundary.</strong> Derive the model packet, legal selectors, accepted citations and recovery authority from one phase contract. Keep canonical records authoritative; reduce repeated interpretation and validate immutable declarations once per operation.</li><li><strong>Prove the full native matrix before paying again.</strong> Include initial plans, replacement, amendment, intermediate and final verification, correction, restart and oversized-input refusal through the actual callback path. Use captured failures as regression inputs and independently check accepted Git objects.</li><li><strong>Control the whole effort.</strong> Set an overall engineering/experiment budget and an architecture-review checkpoint for repeated failure categories. Record time by activity. Reuse focused evidence during edits, then run required gates on one held revision. Review whether the workflow’s stage count earns its cost for the task.</li></ol>
+    <div class="outcome">
+      <h2>Decision boundary</h2>
+      <p  data-slot="next-decision">No further real-model batch has started. This summary is delivered first. Paid qualification should proceed only from a stable source with the complete readiness evidence and unchanged budgets and stop rules.</p>
+    </div>
+    <p  data-slot="delivery-commitment">The requested presentation remains a separate deliverable. It will explain the individual failures and fixes using actual results; this document records the broader diagnosis and the cost of how the work was conducted.</p>
+    <div class="evidence" data-slot="reset-evidence"><p>Readiness snapshot at this review: <a href="qualification-review-readiness-snapshot-2026-11-13.json">remaining readiness and qualification requirements</a>. The frozen cases and their grading rules have not been loosened.</p></div>
+  </section>
+  <footer  data-slot="footer">Prepared 2026-11-13T21:05:32.651117+00:00. Underlying evidence: nine historical paid attempts, located gate receipts, source-pinned failure prefixes and independent current-source infrastructure validation. Engineering judgments are identified in the approach and reset sections.</footer>
+</main>
+</body>
+</html>

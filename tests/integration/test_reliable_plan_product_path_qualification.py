@@ -57,7 +57,6 @@ from orchestrator.graph_runtime import (
     run_reliable_plan_product_path_scenarios,
     ReliablePlanJoinedCaseRun,
     qualify_reliable_plan_joined_run,
-    run_reliable_plan_joined_cases,
     verified_reliable_plan_seed_config,
 )
 from orchestrator.runners import AgentRunner, CodexServerAgent, seed_default_agents
@@ -2033,17 +2032,6 @@ async def test_oversized_semantic_persistence_exhaustion_is_publicly_observable(
         await app.state.engine.dispose()
 
 
-@pytest.fixture(scope="module")
-async def decision_v1_joined_run(
-    tmp_path_factory: pytest.TempPathFactory,
-) -> ReliablePlanJoinedCaseRun:
-    """Execute the joined decision-v1 matrix once for every test that needs its evidence."""
-    return await run_reliable_plan_joined_cases(
-        canonical_decision_v1_joined_case_manifest(),
-        root=tmp_path_factory.mktemp("joined-decision-v1"),
-    )
-
-
 @pytest.mark.xdist_group("decision_v1_joined_run")
 @pytest.mark.asyncio
 @pytest.mark.slow
@@ -2388,6 +2376,7 @@ async def test_product_path_runner_is_the_only_all_ten_one_horizon_gate(
         config.scenario_manifest,
         root=tmp_path / "qualification",
     )
+    assert qualification_run.joined_run is None
     qualification = qualification_run.qualification
 
     assert qualification.qualified

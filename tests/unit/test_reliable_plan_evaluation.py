@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import gc
 import json
+import weakref
 from pathlib import Path
 
 import pytest
@@ -43,6 +45,46 @@ from tests.unit.graph_test_utils import event
 
 
 FIXTURE = Path("tests/fixtures/graph/reliable_plan_fff4f6b7.json")
+
+
+async def test_scripted_runner_releases_completed_dispatch_context() -> None:
+    """A long-lived qualification factory must not pin prior graph projections."""
+    from orchestrator.graph_runtime import GraphDispatchContext
+    from orchestrator.graph_runtime.reliable_plan_qualification_fixtures import (
+        JoinedQualificationError,
+        JoinedScriptedAgentFactory,
+        JoinedScriptedRunner,
+    )
+    from orchestrator.runners import ExecutionContext
+
+    factory = JoinedScriptedAgentFactory("single-batch", (), ())
+    dispatch = GraphDispatchContext(
+        run_id="run",
+        node_id="node",
+        node_kind="worker",
+        node_payload={},
+        requirements=[],
+        worktree_path="/tmp",
+        lease_id="lease",
+        lease_generation=1,
+        execution_id="execution",
+        base_snapshot_id="snapshot",
+        dispatch_event_id="event",
+    )
+    dispatch_ref = weakref.ref(dispatch)
+    runner = JoinedScriptedRunner(factory, dispatch)
+    execution = ExecutionContext(
+        run_id="run", task_id="task", working_dir="/tmp", prompt="", requirements=[]
+    )
+
+    async def unused(*_args: object) -> None:
+        return None
+
+    with pytest.raises(JoinedQualificationError, match="outside decision-v1"):
+        await runner.execute(execution, unused, unused)
+    del runner, dispatch
+    gc.collect()
+    assert dispatch_ref() is None
 
 
 def _config() -> ReliablePlanEvaluationConfig:

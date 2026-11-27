@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -140,6 +141,62 @@ def _consumer(
         ServiceFactory(service or RecordingWorkflowService()),
         workflow_preparer=preparer,
     )
+
+
+@pytest.mark.parametrize("fast_loop", ["poll", "reconcile"])
+async def test_running_consumer_keeps_stop_waiters_bounded_and_stops_cleanly(
+    session_factory: async_sessionmaker,
+    fast_loop: str,
+) -> None:
+    """Repeated real poll and reconciliation timeouts do not retain tasks."""
+
+    class CountingConsumer(SignalConsumer):
+        polls = 0
+        reconciliations = 0
+
+        async def _tick(self) -> None:
+            await super()._tick()
+            self.polls += 1
+
+        async def reconcile_graph_liveness_once(self):
+            result = await super().reconcile_graph_liveness_once()
+            self.reconciliations += 1
+            return result
+
+    async def graph_runner(_run_id: str) -> None:
+        return None
+
+    consumer = CountingConsumer(
+        session_factory,
+        ServiceFactory(RecordingWorkflowService()),
+        poll_interval=0.001 if fast_loop == "poll" else 60,
+        graph_reconcile_interval=0.001 if fast_loop == "reconcile" else 60,
+        graph_runner=graph_runner,
+    )
+
+    def stop_waiters() -> list[asyncio.Task[Any]]:
+        waiters = []
+        for task in asyncio.all_tasks():
+            coroutine = task.get_coro()
+            frame = getattr(coroutine, "cr_frame", None)
+            if (
+                getattr(coroutine, "__qualname__", "") == "Event.wait"
+                and frame is not None
+                and frame.f_locals.get("self") is consumer._stop_event
+            ):
+                waiters.append(task)
+        return waiters
+
+    await consumer.start()
+    try:
+        async with asyncio.timeout(5):
+            while (consumer.polls if fast_loop == "poll" else consumer.reconciliations) < 5:
+                await asyncio.sleep(0.005)
+        assert len(stop_waiters()) <= 2
+    finally:
+        await consumer.stop()
+    await asyncio.sleep(0)
+    assert not stop_waiters()
 
 
 @pytest_asyncio.fixture

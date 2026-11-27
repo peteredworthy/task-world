@@ -236,7 +236,6 @@ class _JoinedRunner:
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
         del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
-        self._factory.dispatches.append(self._dispatch)
         contract = context.submission_contract
         if contract is None or contract.interaction_contract != "decision-v1":
             raise JoinedQualificationError("joined qualification dispatched outside decision-v1")
@@ -269,7 +268,7 @@ class _JoinedRunner:
             return {
                 "questions": ["Which exact files and dependency order satisfy this case?"],
                 "rationale": "The committed fixture and mandatory checks define the boundary.",
-                "focus": ["CASE_SPEC.md"],
+                "paths_to_inspect": ["CASE_SPEC.md"],
             }
         if family == "implementation_plan":
             return self._factory.plan_answer()
@@ -341,12 +340,17 @@ class _JoinedRunner:
                         "evidence": evidence,
                     },
                 }
+            scope_aliases = _aliases(context.prompt, "s")
+            if not scope_aliases:
+                raise JoinedQualificationError(
+                    "joined correction prompt has no offered scope-item aliases"
+                )
             self._factory.interventions += 1
             return {
                 "disposition": "corrective_work",
                 "diagnosis": "The first candidate failed its exact mandatory evidence.",
                 "remedy": "Repair only the selected batch output.",
-                "focus": [self._factory.batches[0].path],
+                "scope_items_to_repair": scope_aliases,
                 "evidence": evidence,
             }
         raise JoinedQualificationError(f"unexpected joined answer family {family!r}")
@@ -397,7 +401,7 @@ class _JoinedRunner:
         return None
 
 
-def _aliases(prompt: str, prefix: Literal["e", "o"]) -> list[str]:
+def _aliases(prompt: str, prefix: Literal["e", "o", "s"]) -> list[str]:
     return list(
         dict.fromkeys(
             [
@@ -633,7 +637,6 @@ class _JoinedFactory:
         self.case_id = case_id
         self.batches = batches
         self.batch_oracles = batch_oracles
-        self.dispatches: list[GraphDispatchContext] = []
         self.successor_count = 0
         self.interventions = 0
         self.corrected = False
@@ -785,7 +788,6 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
         graph_execution_quiescer=registry.quiesce_run,
         graph_safe_effect_drainer=driver.quiesce_run,
         graph_owner_checker=registry.has_run_owners,
-        poll_interval=0.01,
         liveness_clock=clock,
     )
     consumer_started = False
@@ -865,7 +867,6 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
                 graph_execution_quiescer=registry.quiesce_run,
                 graph_safe_effect_drainer=driver.quiesce_run,
                 graph_owner_checker=registry.has_run_owners,
-                poll_interval=0.01,
                 liveness_clock=clock,
             )
             await restart_consumer.start()

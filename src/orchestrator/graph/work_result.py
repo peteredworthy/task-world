@@ -37,9 +37,9 @@ from orchestrator.graph.models import (
 )
 from orchestrator.graph.projection_collections import FrozenMap
 from orchestrator.graph.projection_queries import (
-    input_bindings_view,
+    input_bindings_for_node_view,
     node_payload_view,
-    output_record_payloads_view,
+    output_record_payload_view,
 )
 from orchestrator.graph.projections import GraphProjection
 
@@ -164,7 +164,7 @@ def resolve_work_result_context(
     stage = node.get("semantic_stage")
     if stage not in {"effectful_batch", "corrective_work"}:
         raise DecisionContractResolutionError("worker has an unsupported semantic stage")
-    bindings = input_bindings_view(projection).get(node_id, {})
+    bindings = input_bindings_for_node_view(projection, node_id)
     bound_inputs = [
         _bound_input(projection, node_id=node_id, port=port, record_id=record_id)
         for port, binding in sorted(bindings.items())
@@ -173,11 +173,10 @@ def resolve_work_result_context(
     task_region_id = node.get("task_region_id")
     if not isinstance(task_region_id, str) or not task_region_id.strip():
         raise DecisionContractResolutionError("worker result requires a task region")
-    records = output_record_payloads_view(projection)
     baseline_candidate_id = node.get("base_snapshot_candidate_id")
     evidence_ids: set[str] = set()
     for item in bound_inputs:
-        record = records.get(item.record_id)
+        record = output_record_payload_view(projection, item.record_id)
         if not isinstance(
             record,
             (

@@ -26,6 +26,7 @@ from orchestrator.graph.models import (
     RequirementRecord,
     RoutineSnapshotRecord,
     SemanticSchemaDeclarationRecord,
+    TypedRecordBase,
     ResourceClaimProjection,
     RegionSnapshotProjection,
     TaskRegionSnapshotAuthorityProjection,
@@ -51,9 +52,13 @@ from orchestrator.graph.projection_collections import (
     thaw_json,
 )
 from orchestrator.graph.projection_models import (
+    ApprovalDecisionValue,
+    AuthorityDecisionValue,
     ClarificationValue,
     ExecutionAttemptValue,
     GraphRecordSummaryProjection,
+    LifecycleInterventionHistory,
+    OversightDecisionValue,
     PlannerPatchDecisionValue,
 )
 from orchestrator.graph.projections import (
@@ -199,7 +204,7 @@ def evidence_closure_for_node(
     """
     node = node_payload_view(projection, node_id) or {}
 
-    bindings = input_bindings_view(projection).get(node_id, {})
+    bindings = input_bindings_for_node_view(projection, node_id)
     candidate_ids = _record_ids_for_binding_ports(
         bindings,
         ("candidate_under_test", "candidate", "semantic_artifact"),
@@ -409,6 +414,12 @@ def non_gap_planner_completion_contract_satisfied(
             discovery_patch_ids & verifier_patch_ids & successor_patch_ids & recovery_patch_ids
         )
 
+    batch_stage = (
+        "corrective_work"
+        if isinstance(planner.get("accepted_plan_amendment_record_id"), str)
+        and isinstance(planner.get("recovery_of_record_id"), str)
+        else "effectful_batch"
+    )
     remaining = planner.get("reliable_plan_remaining_horizons")
     horizon = planner.get("planning_horizon")
     skeleton_id = planner.get("reliable_plan_skeleton_id")
@@ -435,7 +446,7 @@ def non_gap_planner_completion_contract_satisfied(
             payload.get("patch_id")
             for payload in payloads
             if payload.get("kind") == "worker"
-            and payload.get("semantic_stage") == "effectful_batch"
+            and payload.get("semantic_stage") == batch_stage
             and payload.get("planning_horizon") == horizon
         }
         successor_patch_ids = {
@@ -461,7 +472,7 @@ def non_gap_planner_completion_contract_satisfied(
             payload.get("patch_id")
             for payload in payloads
             if payload.get("kind") == "worker"
-            and payload.get("semantic_stage") == "effectful_batch"
+            and payload.get("semantic_stage") == batch_stage
             and payload.get("planning_horizon") == horizon
         }
         final_acceptance_patch_ids = {
@@ -500,18 +511,44 @@ def reliable_plan_successor_horizon_materialized(projection: GraphProjection, no
     planner = node_payload_view(projection, node_id) or {}
     if planner.get("semantic_stage") != "successor_planning":
         return False
+    batch_stage = (
+        "corrective_work"
+        if isinstance(planner.get("accepted_plan_amendment_record_id"), str)
+        and isinstance(planner.get("recovery_of_record_id"), str)
+        else "effectful_batch"
+    )
     horizon = planner.get("planning_horizon")
     skeleton_id = planner.get("reliable_plan_skeleton_id")
     accepted_patch_ids = set(projection.planning.accepted_patch_ids_by_node.get(node_id, ()))
     return any(
         payload.get("patch_id") in accepted_patch_ids
         and payload.get("kind") == "worker"
-        and payload.get("semantic_stage") == "effectful_batch"
+        and payload.get("semantic_stage") == batch_stage
+        and (
+            batch_stage != "corrective_work"
+            or payload.get("recovery_of_record_id") == planner.get("recovery_of_record_id")
+        )
         and payload.get("planning_horizon") == horizon
         and payload.get("reliable_plan_skeleton_id") == skeleton_id
         for candidate_id in projection.nodes
         if (payload := node_payload_view(projection, candidate_id) or {})
     )
+
+
+def output_record_payload_view(
+    projection: GraphProjection, record_id: str
+) -> AcceptedOutputRecordPayload | None:
+    """Return one independently mutable canonical output payload, if accepted.
+
+    A bound-record lookup must not reconstruct unrelated accepted records.
+    File states retain their separate public query contract.
+    """
+    record = projection.records.by_id.get(record_id)
+    if record is None or record.record_type == "file_state":
+        return None
+    return OutputRecordAcceptedPayload.model_validate(
+        record.model_dump(mode="json", by_alias=True)
+    ).root
 
 
 def output_record_payloads_view(
@@ -523,6 +560,24 @@ def output_record_payloads_view(
         ).root
         for record_id, record in projection.records.by_id.items()
         if record.record_type != "file_state"
+    }
+
+
+def output_record_payloads_by_type_view(
+    projection: GraphProjection,
+    record_types: tuple[type[TypedRecordBase], ...],
+) -> dict[str, AcceptedOutputRecordPayload]:
+    """Return detached matching output records in the usual projection order.
+
+    Canonical projected records are already typed. Filter them before making
+    mutable public copies so unrelated record payloads are never rebuilt.
+    """
+    return {
+        record_id: OutputRecordAcceptedPayload.model_validate(
+            record.model_dump(mode="json", by_alias=True)
+        ).root
+        for record_id, record in projection.records.by_id.items()
+        if record.record_type != "file_state" and isinstance(record, record_types)
     }
 
 
@@ -638,6 +693,12 @@ def edges_view(projection: GraphProjection) -> dict[str, EdgeProjection]:
     }
 
 
+def edge_by_id(projection: GraphProjection, edge_id: str) -> EdgeProjection | None:
+    """Return a detached edge without rebuilding the rest of the topology."""
+    edge = projection.topology.edges.get(edge_id)
+    return EdgeProjection.model_validate(edge.model_dump(mode="json")) if edge is not None else None
+
+
 def environment_failures_view(
     projection: GraphProjection,
 ) -> dict[str, EnvironmentFailureProjection]:
@@ -683,6 +744,19 @@ def input_bindings_view(
             for port in projection.topology.input_binding_port_order.get(node_id, ())
         }
         for node_id, ports in projection.topology.input_bindings.items()
+    }
+
+
+def input_bindings_for_node_view(
+    projection: GraphProjection, node_id: str
+) -> dict[str, InputBindingProjection]:
+    """Return one node's detached bindings in their canonical port order."""
+    ports = projection.topology.input_bindings.get(node_id)
+    if ports is None:
+        return {}
+    return {
+        port: InputBindingProjection.model_validate(ports[port].model_dump(mode="json"))
+        for port in projection.topology.input_binding_port_order.get(node_id, ())
     }
 
 
@@ -976,6 +1050,15 @@ def _derived_gatekeeper_pattern(path: str) -> str:
 
 def node_creation_positions_view(projection: GraphProjection) -> dict[str, int]:
     return {node_id: node.spec.creation_position for node_id, node in projection.nodes.items()}
+
+
+def lease_grant_positions_view(projection: GraphProjection) -> dict[str, int]:
+    """Expose accepted lease chronology without exposing grouped storage."""
+    return {
+        lease_id: lease.grant_position
+        for lease_id, lease in projection.execution.leases.items()
+        if lease.grant_position is not None
+    }
 
 
 def node_cache_authority_hash(projection: GraphProjection, node_id: str) -> str | None:
@@ -1292,6 +1375,35 @@ def lease_by_id(projection: GraphProjection, lease_id: str) -> LeaseProjection |
 def run_state(projection: GraphProjection) -> str | None:
     """Return the current lifecycle state, or ``None`` before its first event."""
     return projection.lifecycle.run_state
+
+
+def lifecycle_intervention_history_view(
+    projection: GraphProjection,
+) -> LifecycleInterventionHistory | None:
+    """Return complete retained transition counts, or unknown historical coverage."""
+    return projection.lifecycle.intervention_history
+
+
+class GovernanceHistoryView(BaseModel):
+    """Immutable retained human-decision identities, distinct from active indexes."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+
+    clarifications_by_id: FrozenMap[str, ClarificationValue]
+    approval_decisions_by_id: FrozenMap[str, ApprovalDecisionValue]
+    authority_decisions_by_id: FrozenMap[str, AuthorityDecisionValue]
+    oversight_decisions_by_id: FrozenMap[str, OversightDecisionValue]
+
+
+def governance_history_view(projection: GraphProjection) -> GovernanceHistoryView:
+    """Expose retained immutable decisions without exposing physical storage access."""
+    governance = projection.governance
+    return GovernanceHistoryView(
+        clarifications_by_id=governance.clarifications_by_id,
+        approval_decisions_by_id=governance.approval_decisions_by_id,
+        authority_decisions_by_id=governance.authority_decisions_by_id,
+        oversight_decisions_by_id=governance.oversight_decisions_by_id,
+    )
 
 
 def completion_decision_passed(projection: GraphProjection) -> bool:

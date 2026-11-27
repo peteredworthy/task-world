@@ -1,0 +1,57 @@
+{
+  "status": "focused_green_awaiting_coherent_independent_full_gate",
+  "owner": "runtime dispatch",
+  "source_failure": "d19bb908-fca2-45cb-912d-d49dd01ff5d4",
+  "source_before": "/private/tmp/amendment-source-before-20261113T074046Z",
+  "five_whys": [
+    {
+      "why": "Why did public readback report a missing execution instead of the real refusal?",
+      "answer": "A deterministic decision-context exception escaped the canonical no-start dispatch disposition and was retried as an outbox delivery problem. Driver orphan logic later saw no live execution and emitted its generic missing-callback cause."
+    },
+    {
+      "why": "Why was no execution live?",
+      "answer": "The successor horizon guard refused the inconsistent controller-generated amended node before runner construction or model admission."
+    },
+    {
+      "why": "Why did the deterministic refusal escape?",
+      "answer": "The dispatch context/preflight/construction catches recognized runner binding/configuration errors but omitted the specific DecisionContractResolutionError raised by typed graph contracts. The captured incident raises during actual preflight execution-context preparation."
+    },
+    {
+      "why": "Why did adding a catch at context construction alone not solve it?",
+      "answer": "Actual typed packet resolution happened later in the preflight seam. The real outbox test remained red after the first narrow catch; the same domain error must be handled at each existing deterministic no-start seam."
+    },
+    {
+      "why": "Why had tests missed this boundary?",
+      "answer": "Earlier missing-agent/factory tests covered already-listed exception classes. The exact historical invalid-horizon prefix through real SQLite, scheduling, OutboxDispatcher and GraphDispatchExecutor exposed the omitted class and actual phase. This is an evidence-based coverage inference."
+    }
+  ],
+  "fix": "Explicitly include DecisionContractResolutionError at the three existing deterministic no-start catches. Reuse canonical dispatch_failed with invalid_execution_contract. Preserve exact refusal text, terminate the lease without any model start, and keep transient DB errors outside this catch. The horizon guard remains strict; the producer authority fix is separate.",
+  "red_evidence": [
+    {
+      "test": "test_captured_invalid_amendment_horizon_fails_causally_without_outbox_retry_or_start",
+      "seconds": 1.07,
+      "observed": "No FailureRecord; outbox logs exact successor horizon refusal; factory starts0."
+    },
+    {
+      "test": "same actual path after context-build-only catch",
+      "observed": "Still no FailureRecord; exact exception occurs during preflight execution-context resolution."
+    }
+  ],
+  "green_evidence": {
+    "passed": 14,
+    "seconds": 4.52,
+    "log": "/Users/peter/code/task-world/.orchestrator/evaluations/amendment-dispatch-20261113T074046Z/no-start-dispatch-green.log",
+    "coverage": [
+      "Exact original invalid horizon from lossless prefix358 replayed in fresh SQLite and real dispatch.",
+      "One canonical causal failure; delivery completes once; zero runner factory calls and no pending/retrying dispatch rows.",
+      "Existing missing-agent, invalid factory config and transient DB delivery retry controls pass.",
+      "Canonical failure command behavior controls pass."
+    ]
+  },
+  "files": [
+    "src/orchestrator/graph_runtime/dispatch.py"
+  ],
+  "counterexample_test": "tests/integration/test_amendment_dispatch_authority.py",
+  "source_held": true,
+  "full_gate": "pending coherent source"
+}

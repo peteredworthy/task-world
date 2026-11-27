@@ -14,6 +14,8 @@ from orchestrator.artifacts import FilesystemArtifactStore
 from orchestrator.config import FailureDiagnostic
 from orchestrator.db import EventV2Model, create_engine, create_session_factory, init_db
 from orchestrator.graph import (
+    BATCH_DECISION_SCHEMA_ID,
+    BATCH_DECISION_SCHEMA_VERSION,
     DecisionSubmissionRequest,
     FakeClock,
     SequentialIdGenerator,
@@ -79,8 +81,8 @@ async def _request(
         execution_id="execution-1",
         routine_snapshot_record_id=resolved.routine_snapshot_record_id,
         interaction_contract="decision-v1",
-        answer_schema_id="orchestrator.reliable-plan.batch-decision",
-        answer_schema_version=1,
+        answer_schema_id=BATCH_DECISION_SCHEMA_ID,
+        answer_schema_version=BATCH_DECISION_SCHEMA_VERSION,
         answer_schema_sha256=batch_decision_schema_sha256(),
         compiler_contract_version=1,
         question_context_ref=context_ref,

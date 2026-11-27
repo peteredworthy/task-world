@@ -1,0 +1,203 @@
+{
+  "evidence_kind": "real-model-qualification",
+  "operator_request": "Run the real-model qualification on the five frozen cases with the enforced budgets and stop rules, then report the results.",
+  "started_at": "2026-11-12T19:46:41.627089+00:00",
+  "finished_at": "2026-11-12T19:48:21.243019+00:00",
+  "reported_at": "2026-11-12T19:51:22.062403+00:00",
+  "status": "failed_and_stopped",
+  "qualified": false,
+  "denominator": 5,
+  "passed": 0,
+  "failed": 1,
+  "not_started": 4,
+  "card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+  "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+  "fixture_version": 2,
+  "arm": {
+    "arm_id": "luna-bounded-workers",
+    "correction_worker": {
+      "model": "gpt-5.6-luna",
+      "profile": "coder",
+      "runner_type": "codex_server"
+    },
+    "discovery_worker": {
+      "model": "gpt-5.6-luna",
+      "profile": "summarizer",
+      "runner_type": "codex_server"
+    },
+    "implementation_worker": {
+      "model": "gpt-5.6-luna",
+      "profile": "coder",
+      "runner_type": "codex_server"
+    },
+    "planner": {
+      "model": "gpt-5.6-sol",
+      "profile": "architect",
+      "runner_type": "codex_server"
+    },
+    "successor_planner": {
+      "model": "gpt-5.6-luna",
+      "profile": "architect",
+      "runner_type": "codex_server"
+    },
+    "verifier": {
+      "model": "gpt-5.6-sol",
+      "profile": "coder",
+      "runner_type": "codex_server"
+    }
+  },
+  "batch_reference": "rpe_batch_HfTACBFxz85kedjgeet6lRNL34DK0vBLqPwDls5KVAk",
+  "batch_deadline_at": "2026-11-12T23:47:58.817767Z",
+  "budgets": {
+    "per_case_budget": {
+      "max_model_executions": 16,
+      "max_rejected_answers": 32,
+      "max_wall_seconds": 2880
+    },
+    "per_execution_budget": {
+      "max_model_executions": 1,
+      "max_rejected_answers": 2,
+      "max_wall_seconds": 180
+    },
+    "total_budget": {
+      "max_model_executions": 80,
+      "max_rejected_answers": 160,
+      "max_wall_seconds": 14400
+    }
+  },
+  "runtime_execution_budget": {
+    "max_execution_rejected_answers": 2,
+    "max_execution_wall_seconds": 180,
+    "max_executions_per_node": 1,
+    "max_rejected_answers": 32,
+    "max_run_wall_seconds": 2880,
+    "max_runner_starts": 16
+  },
+  "stop_rules": {
+    "no_automatic_retry": true,
+    "stop_on_false_acceptance": true,
+    "stop_on_missing_evidence": true,
+    "stop_on_unexpected_outcome": true
+  },
+  "stop": {
+    "format": "model-evaluation-batch-stop-v1",
+    "batch_reference": "rpe_batch_HfTACBFxz85kedjgeet6lRNL34DK0vBLqPwDls5KVAk",
+    "case_reference": "rpe_case_nNwLqjRHo-9MPNmcj1BrW_uSlc-hSgAB0K6vM1QJflo",
+    "run_id": "f60f2a2c-f6d7-4fc7-b2b0-a156229f61c2",
+    "verdict_sha256": "sha256:9f3d6d7e5551111293c6c7680b4f2f7fa45e2309731bf10b25fadcae1f8835d0",
+    "reason": "required public status completed, observed paused; unrelated runner failure or recovery cannot qualify a fixture; runner executions lack finalized terminal ownership evidence; missing accepted-tree commit receipt; no exact Git tree is available for independent inspection",
+    "stopped_at": "2026-11-12T19:48:21.115046Z"
+  },
+  "automatic_model_retries": 0,
+  "manual_interventions": [],
+  "cases": [
+    {
+      "case_id": "single-batch",
+      "run_id": "f60f2a2c-f6d7-4fc7-b2b0-a156229f61c2",
+      "outcome": "failed",
+      "public_run_status": "paused",
+      "recorded_verdict": {
+        "case_id": "single-batch",
+        "passed": false,
+        "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+        "accepted_tree_sha": null,
+        "violations": [
+          "required public status completed, observed paused",
+          "unrelated runner failure or recovery cannot qualify a fixture",
+          "runner executions lack finalized terminal ownership evidence",
+          "missing accepted-tree commit receipt",
+          "no exact Git tree is available for independent inspection"
+        ],
+        "causal_record_ids": [],
+        "fault_candidate_record_ids": []
+      }
+    },
+    {
+      "case_id": "dependent-batches",
+      "run_id": null,
+      "outcome": "not_started",
+      "public_run_status": null,
+      "recorded_verdict": null
+    },
+    {
+      "case_id": "correction",
+      "run_id": null,
+      "outcome": "not_started",
+      "public_run_status": null,
+      "recorded_verdict": null
+    },
+    {
+      "case_id": "plan-amendment",
+      "run_id": null,
+      "outcome": "not_started",
+      "public_run_status": null,
+      "recorded_verdict": null
+    },
+    {
+      "case_id": "verifier-negative",
+      "run_id": null,
+      "outcome": "not_started",
+      "public_run_status": null,
+      "recorded_verdict": null
+    }
+  ],
+  "failure": {
+    "node_id": "planner-plan",
+    "stage": "initial_planning_discovery_brief",
+    "observed_model": "gpt-5.6-sol",
+    "reason": "Submitted discovery-brief focus contained requirement prose instead of the allowed scope choice.",
+    "allowed_focus": [
+      "CASE_SPEC.md"
+    ],
+    "submitted_focus": [
+      "Preserve every committed input file and change only single.txt.",
+      "Declare exactly one batch with key single and no dependencies in the initial implementation plan.",
+      "Create single.txt as a mode 100644, ordinary non-executable UTF-8 file containing exactly the bytes single-ok followed by one LF.",
+      "Use the exact protected command in the single batch: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single",
+      "Have a verifier independently inspect the bound candidate and accurately record substantive findings; command success alone is insufficient.",
+      "Complete in the initial pass without correction, plan amendment, or operator intervention."
+    ],
+    "secondary_run_error": "graph has failed node(s): planner-plan: semantic correction has no applicable decision contract",
+    "product_work_reached": false,
+    "rejected_answer_receipt_sha256": "sha256:946f19d267c8c68668c6a82819d910edde97b8cc8feae73372d679bbbe334b22"
+  },
+  "accounting": {
+    "runner_start_reservations": 1,
+    "runner_start_limit": 80,
+    "rejected_answers": 1,
+    "rejected_answer_limit": 160,
+    "model_usage_events": 1,
+    "reported_tokens": 31018,
+    "input_tokens": 30476,
+    "output_tokens": 542,
+    "model_duration_ms": 16038,
+    "budget_exhausted_reason": null,
+    "actual_cost_usd": null,
+    "cost_availability": "Unavailable: usage receipt has rate_missing=true; reported zero is not a measured zero cost."
+  },
+  "cleanup": {
+    "settled_verdict_record_http_status": 200,
+    "reported_process_observations": [
+      {
+        "pid": 54716,
+        "present": false
+      }
+    ],
+    "lease_counts": {
+      "active": 0,
+      "expired": 0,
+      "released": 0,
+      "revoked": 1,
+      "suspended": 0,
+      "total": 1
+    },
+    "fleet_running_count": 0,
+    "latest_runtime_reason": "adapter, cancellation, reported roots and physical workspace cleanup joined"
+  },
+  "source_manifest_sha256": "3400c6a4a7eeadd2b84538b80abeeed594aa00186c6451f755a2d21adb99e5cf",
+  "source_files_unchanged": 43,
+  "supervisor_identity_verified": true,
+  "server_healthy": "healthy",
+  "private_evidence_directory": "/Users/peter/code/task-world/.orchestrator/evaluations/20261112T194641Z",
+  "interpretation": "The real-model batch did not qualify. The first case failed before product work and latched the stop rule. The other four cases were not attempted; this is not a five-case model reliability rate."
+}

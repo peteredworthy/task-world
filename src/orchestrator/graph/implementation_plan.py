@@ -23,6 +23,9 @@ from orchestrator.graph.decision_support import (
     bound_requirement_rows,
     canonical_decision_answer_hash,
     resolve_decision_applicability,
+    required_batch_commands_view,
+    validate_plan_bounds,
+    validate_plan_required_commands,
 )
 from orchestrator.graph.models import RequirementRecord, SemanticArtifactRecord
 from orchestrator.graph.projection_collections import FrozenMap, thaw_json
@@ -53,9 +56,15 @@ class ResolvedImplementationPlanContext(_DecisionModel):
     requirement_texts: tuple[str, ...]
     bound_inputs: tuple[DecisionBoundInput, ...]
     maximum_batches: StrictInt = Field(ge=1)
+    discovery_objective: str
+    discovery_obligations: tuple[str, ...]
     hidden_oracle_available: bool = False
+    hidden_oracle_command: str | None = None
+    required_batch_commands: FrozenMap[str, str] = Field(
+        default_factory=lambda: FrozenMap[str, str]({})
+    )
 
-    @field_validator("requirement_aliases", mode="before")
+    @field_validator("requirement_aliases", "required_batch_commands", mode="before")
     @classmethod
     def freeze_plan_requirement_aliases(cls, value: object) -> FrozenMap[str, str]:
         if isinstance(value, FrozenMap):
@@ -69,6 +78,7 @@ class ResolvedImplementationPlanContext(_DecisionModel):
         "requirement_record_ids",
         "requirement_texts",
         "bound_inputs",
+        "discovery_obligations",
         mode="before",
     )
     @classmethod
@@ -77,35 +87,44 @@ class ResolvedImplementationPlanContext(_DecisionModel):
 
     def validate_answer(self, answer: Mapping[str, Any]) -> ImplementationPlan:
         plan = ImplementationPlan.model_validate(dict(answer))
-        available = set(self.requirement_aliases)
-        selected = {alias for batch in plan.batches for alias in batch.requirements}
-        unknown = sorted(selected - available)
-        if unknown:
-            raise ValueError(f"implementation plan contains unknown requirement aliases: {unknown}")
-        missing = sorted(available - selected)
-        if missing:
-            raise ValueError(f"implementation plan omits bound requirement aliases: {missing}")
-        if len(plan.batches) > self.maximum_batches:
-            raise ValueError(
-                "implementation plan exceeds frozen planning horizon: "
-                f"{len(plan.batches)} > {self.maximum_batches}"
-            )
-        if not self.hidden_oracle_available and any(
-            check.command_binding == "dynamic_feature_hidden_oracle"
-            for batch in plan.batches
-            for check in batch.checks
-        ):
-            raise ValueError("implementation plan selected an unavailable check binding")
+        validate_plan_bounds(
+            plan,
+            requirement_aliases=set(self.requirement_aliases),
+            maximum_batches=self.maximum_batches,
+            hidden_oracle_available=self.hidden_oracle_available,
+        )
+        validate_plan_required_commands(
+            plan,
+            required_batch_commands=self.required_batch_commands,
+            hidden_oracle_command=self.hidden_oracle_command,
+        )
         return plan
 
     def protected_question_context(self) -> dict[str, Any]:
         return {
             "question": "What exact implementation plan should be independently verified?",
             "answer_family": "implementation_plan",
+            "discovery_objective": self.discovery_objective,
+            "discovery_obligations": list(self.discovery_obligations),
+            "planning_stage_policy": {
+                "implementation_results_required": False,
+                "discovery_fact_rule": (
+                    "Answer every supplied discovery obligation now using read-only "
+                    "inspection, and record the relevant observed facts and answers in "
+                    "the existing plan summary. A promise to inspect during implementation "
+                    "does not answer an explicit discovery question about current facts."
+                ),
+                "implementation_precondition_rule": (
+                    "Describe future implementation prerequisites, work and substantive "
+                    "validation as ordered batch steps. Do not modify files or run "
+                    "downstream implementation checks during read-only discovery."
+                ),
+                "factual_claims_require_evidence": True,
+            },
             "requirements": [
                 {"alias": alias, "text": text}
-                for (alias, _requirement_id), text in zip(
-                    self.requirement_aliases.object_items(),
+                for alias, text in zip(
+                    self.requirement_alias_order,
                     self.requirement_texts,
                     strict=True,
                 )
@@ -122,6 +141,14 @@ class ResolvedImplementationPlanContext(_DecisionModel):
                 ),
                 "explicit_command_definitions_allowed": True,
                 "final_dynamic_acceptance_is_runtime_owned": True,
+                "required_batch_commands": dict(self.required_batch_commands.object_items()),
+                "execution_declaration_rule": (
+                    "Declare every task-required executable check in batches[].checks with "
+                    "its exact command_definition and arguments, or a binding that resolves "
+                    "to that exact invocation. Mentioning a command only in prose, acceptance, "
+                    "objective, summary or review_points does not schedule it. A broad binding "
+                    "does not substitute for a required command with different arguments."
+                ),
             },
             "source_references": {
                 "routine_snapshot_record_id": self.routine_snapshot_record_id,
@@ -163,6 +190,20 @@ def resolve_implementation_plan_context(
     ):
         raise DecisionContractResolutionError(
             "decision discovery requires the exact read-only built-in plan contract"
+        )
+    objective = node.get("objective")
+    obligations = node.get("acceptance")
+    if (
+        not isinstance(objective, str)
+        or not objective.strip()
+        or not isinstance(obligations, list)
+        or not obligations
+        or any(
+            not isinstance(item, str) or not item.strip() for item in cast(list[Any], obligations)
+        )
+    ):
+        raise DecisionContractResolutionError(
+            "decision discovery requires its exact objective and discovery obligations"
         )
     declarations = semantic_schema_declarations_view(projection)
     declaration = declarations.get((DECISION_PLAN_SCHEMA_ID, DECISION_PLAN_SCHEMA_VERSION))
@@ -256,7 +297,15 @@ def resolve_implementation_plan_context(
         requirement_texts=tuple(f"{row[1].value.id}: {row[1].value.text}" for row in rows),
         bound_inputs=tuple(bound_inputs),
         maximum_batches=maximum_batches,
+        discovery_objective=objective,
+        discovery_obligations=tuple(cast(list[str], obligations)),
         hidden_oracle_available=bool(dynamic.get("hidden_oracle_command")),
+        hidden_oracle_command=(
+            value
+            if isinstance(value := dynamic.get("hidden_oracle_command"), str) and value
+            else None
+        ),
+        required_batch_commands=required_batch_commands_view(projection),
     )
 
 

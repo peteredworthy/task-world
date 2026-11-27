@@ -230,6 +230,9 @@ class ExecutionResult(BaseModel):
     # outside normalized metrics because they describe a response, not a cost.
     gen_ai_response_finish_reasons: list[str] = Field(default_factory=list)
     gen_ai_usage_reasoning_output_tokens: int = Field(default=0, ge=0)
+    # None preserves legacy adapters; native adapters explicitly distinguish
+    # an observed zero measurement from missing provider telemetry.
+    usage_reported: bool | None = None
     completion_cause: Literal["terminal_answer_completed"] | None = None
     completion_close_request_id: str | None = Field(default=None, min_length=1)
 
@@ -259,6 +262,13 @@ class ExecutionContext(BaseModel):
     mcp_servers: list[MCPServerConfig] | None = None
     work_mode: Literal["implementation", "oversight"] = "implementation"
     submission_contract: SubmissionContract | None = None
+    before_model_start: Callable[[], Awaitable[None]] | None = Field(
+        default=None, exclude=True, repr=False
+    )
+    on_usage_finalized: Callable[[ExecutionResult], Awaitable[None]] | None = Field(
+        default=None, exclude=True, repr=False
+    )
+    require_process_identity: bool = Field(default=False, exclude=True, repr=False)
 
 
 class RunnerRuntimeObservationCapability(BaseModel):

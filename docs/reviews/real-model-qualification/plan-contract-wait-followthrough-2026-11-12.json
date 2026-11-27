@@ -1,0 +1,145 @@
+{
+  "status": "builder_and_parallel_verification_passed",
+  "failure_gate_log": "/Users/peter/code/task-world/.orchestrator/evaluations/plan-recovery-20261113T034409Z/make-test-final.log",
+  "original_failures": [
+    {
+      "database": "/private/tmp/plan-recovery-final-gate-root-20261113T0425/pytest-of-peter/pytest-3/popen-gw6/test_initial_discovery_failed_0/initial-decision.db",
+      "run_id": "initial-decision-product",
+      "affected_node_id": "planner-gap-plan-decision-f20630abf650de5-1ecb14d2960f6514",
+      "execution_id": "exec-192",
+      "durable_attempt_state": "recovery_requested",
+      "completion_disposition": "completion_witnessed",
+      "runner_return_kind": "terminal_answer_completed",
+      "owning_node_state": "running",
+      "recovery_reason": "cancelled",
+      "rejection_count": 0,
+      "affected_events": [
+        {
+          "position": 115,
+          "event_type": "lease_granted",
+          "reason": null
+        },
+        {
+          "position": 116,
+          "event_type": "agent_dispatch_requested",
+          "reason": null
+        },
+        {
+          "position": 118,
+          "event_type": "runner_baseline_recorded",
+          "reason": null
+        },
+        {
+          "position": 120,
+          "event_type": "heartbeat_recorded",
+          "reason": null
+        },
+        {
+          "position": 121,
+          "event_type": "lease_renewed",
+          "reason": null
+        },
+        {
+          "position": 122,
+          "event_type": "runner_submission_staged",
+          "reason": null
+        },
+        {
+          "position": 123,
+          "event_type": "runner_close_requested",
+          "reason": null
+        },
+        {
+          "position": 124,
+          "event_type": "runner_completion_witnessed",
+          "reason": null
+        },
+        {
+          "position": 125,
+          "event_type": "runner_recovery_requested",
+          "reason": "cancelled"
+        }
+      ],
+      "published_answer_or_plan_records_for_node": 0
+    },
+    {
+      "database": "/private/tmp/plan-recovery-final-gate-root-20261113T0425/pytest-of-peter/pytest-3/popen-gw7/test_fully_specified_initial_b0/initial-decision.db",
+      "run_id": "initial-decision-product",
+      "affected_node_id": "planner-successor-decision-9568125967c4e27-08e328fe2b81bc44",
+      "execution_id": "exec-202",
+      "durable_attempt_state": "recovery_requested",
+      "completion_disposition": "completion_witnessed",
+      "runner_return_kind": "terminal_answer_completed",
+      "owning_node_state": "running",
+      "recovery_reason": "cancelled",
+      "rejection_count": 0,
+      "affected_events": [
+        {
+          "position": 118,
+          "event_type": "lease_granted",
+          "reason": null
+        },
+        {
+          "position": 119,
+          "event_type": "agent_dispatch_requested",
+          "reason": null
+        },
+        {
+          "position": 122,
+          "event_type": "runner_baseline_recorded",
+          "reason": null
+        },
+        {
+          "position": 124,
+          "event_type": "heartbeat_recorded",
+          "reason": null
+        },
+        {
+          "position": 125,
+          "event_type": "lease_renewed",
+          "reason": null
+        },
+        {
+          "position": 126,
+          "event_type": "runner_submission_staged",
+          "reason": null
+        },
+        {
+          "position": 127,
+          "event_type": "runner_close_requested",
+          "reason": null
+        },
+        {
+          "position": 128,
+          "event_type": "runner_completion_witnessed",
+          "reason": null
+        },
+        {
+          "position": 129,
+          "event_type": "runner_recovery_requested",
+          "reason": "cancelled"
+        }
+      ],
+      "published_answer_or_plan_records_for_node": 0
+    }
+  ],
+  "observed_owner_contract": {
+    "method": "GraphDispatchExecutor.wait_for_all",
+    "timeout_behavior": "With timeout_seconds it awaits asyncio.wait and returns with pending shielded tasks still owned; it does not raise for incomplete execution. Without timeout_seconds it gathers shielded tasks to actual completion.",
+    "production_owner_unchanged": true
+  },
+  "diagnosis": "Both acceptance tests treated the ten-second liveness poll as a completion barrier. Durable staging and terminal completion witnesses existed but final consequence publication did not. The test inspected too soon and then teardown cancellation recorded recovery(cancelled). No answer rejection or model failure was present. Parallel load exposing the elapsed ten-second bound is inferred from the gate environment and implementation semantics; durable partial completion is observed.",
+  "fix": "Scoped test helper awaits actual executor drain under existing pytest deadlines, then asserts the exact execution attempt finalized and owning node completed before any output lookup. Five initial/plan/verifier/successor call sites changed. No production code, timeout limits, paid calls or live database state changed.",
+  "changed_file": "tests/integration/test_graph_decision_runtime.py",
+  "changed_file_sha256": "sha256:6c6a946fbc5b06e64d9dadd9fb76cbaff1a2de0d4f6ec1cc57446166922fb56c",
+  "static_checks": {
+    "ruff": "passed",
+    "pyright": "0 errors,0 warnings,0 informations"
+  },
+  "independent_review": "plan_recovery_validator inspected helper and all five call sites: PASS.",
+  "parallel_validation": {
+    "result": "22 passed in26.08s",
+    "workers": 8,
+    "command": "PATH=/private/tmp/task-world-qualification-venv/bin:$PATH UV_CACHE_DIR=/private/tmp/task-world-uv-cache uv run --no-sync pytest --run-slow --run-e2e -n 8 --timeout=180 --dist loadgroup -m graph_qualification tests/integration/test_graph_decision_runtime.py tests/unit/test_plan_stage_contract.py tests/integration/test_decision_answer_replay.py --tb=short"
+  }
+}

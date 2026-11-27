@@ -108,10 +108,21 @@ run's authority requires the existing human decision path.
 
 Rejected-plan repair stays in that same decision owner and transaction. Initial
 rejection binds the rejected plan and failed report without inventing a verified
-baseline. Amendment rejection follows exact supersession lineage to preserve
-its last verified ancestor and completed prefix. Both permit conservative plan
-revision or escalation; every replacement requires fresh independent plan
-verification before successor execution. See the phase-specific authority rules
+baseline. Correction-decision v3 offers full `replace_plan` or escalation for
+this initial phase, preserving frozen requirements and check authority. Amendment
+rejection follows exact supersession lineage to preserve its last verified
+ancestor and completed prefix, and offers conservative `plan_revision` or
+escalation. Schemas, choices, packets and retained receipt identities bind to
+that phase. Every replacement requires fresh independent plan verification
+before successor execution. Typed plan verification judges planned steps and
+validation, with explicit separation from completed implementation evidence;
+grade thresholds remain unchanged. Explicitly selected questions about current
+facts must be answered during read-only discovery and recorded in the plan
+summary. DiscoveryBrief v3 allows a required empty question list with substantive
+rationale when no unanswered fact blocks planning, while preserving the mandatory
+plan and independent verification. Future implementation prerequisites belong
+in planned steps unless their present facts are needed to decide the plan.
+See the phase-specific authority rules
 in [contracts.md](contracts.md#rejected-plan-correction-authority).
 
 ## One owner for each kind of fact

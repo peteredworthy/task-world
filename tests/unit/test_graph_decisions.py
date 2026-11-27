@@ -20,6 +20,8 @@ from orchestrator.runners import (
 from orchestrator.graph import (
     Actor,
     ActorKind,
+    BATCH_DECISION_SCHEMA_ID,
+    BATCH_DECISION_SCHEMA_VERSION,
     BatchDecision,
     CorrectionDecision,
     DECISION_PLAN_SCHEMA_ID,
@@ -1918,7 +1920,7 @@ def test_strict_decision_models_accept_contract_shapes_and_reject_internal_field
     assert (
         DiscoveryBrief.model_validate(
             {"questions": ["Which parser owns this?"], "rationale": "Ownership is unclear."}
-        ).focus
+        ).paths_to_inspect
         == []
     )
     assert ImplementationPlan.model_validate(_valid_plan()).batches[1].depends_on == ["core"]
@@ -2378,6 +2380,7 @@ def test_typed_verifier_requires_exact_passing_mandatory_receipts() -> None:
     assert dict(resolved.evidence_aliases.object_items()) == {
         "e1": "candidate-core-record",
         "e2": "check-core-record-1",
+        "e3": "file-state-core-record",
     }
     assert [item.record_id for item in resolved.mandatory_check_receipts] == ["check-core-record-1"]
 
@@ -3124,8 +3127,8 @@ def test_decision_stage_is_effect_free_finalization_atomic_and_recovery_terminal
         execution_id="decision-execution",
         routine_snapshot_record_id=resolved.routine_snapshot_record_id,
         interaction_contract="decision-v1",
-        answer_schema_id="orchestrator.reliable-plan.batch-decision",
-        answer_schema_version=1,
+        answer_schema_id=BATCH_DECISION_SCHEMA_ID,
+        answer_schema_version=BATCH_DECISION_SCHEMA_VERSION,
         answer_schema_sha256=batch_decision_schema_sha256(),
         compiler_contract_version=1,
         question_context_ref={
@@ -3384,8 +3387,10 @@ def test_decision_stage_is_effect_free_finalization_atomic_and_recovery_terminal
         item for item in finalized if item.event_type == "output_record_accepted"
     )
     assert decision_output.payload["record_type"] == "decision_answer"
-    assert decision_output.payload["schema_version"] == 1
-    assert decision_output.payload["value"]["answer_schema_version"] == 1
+    assert decision_output.payload["schema_version"] == BATCH_DECISION_SCHEMA_VERSION
+    assert (
+        decision_output.payload["value"]["answer_schema_version"] == BATCH_DECISION_SCHEMA_VERSION
+    )
     assert (
         next(item for item in finalized if item.event_type == "node_state_changed").payload[
             "new_state"

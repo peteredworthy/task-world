@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from orchestrator.api.routers.graph import SubmitGraphPatchRequest
+from orchestrator.api import SubmitGraphPatchRequest
 
 
 @pytest.mark.parametrize(

@@ -64,9 +64,22 @@ def _freeze_sequence_map(value: object, message: str) -> object:
     return {key: _freeze_sequence(item, message) for key, item in dictionary.items()}
 
 
+class LifecycleInterventionHistory(ProjectionModel):
+    """Complete accepted lifecycle observations, initialized only for fresh replay."""
+
+    lifecycle_transitions: StrictInt = Field(default=0, ge=0)
+    resume_transitions: StrictInt = Field(default=0, ge=0)
+    operator_pause_transitions: StrictInt = Field(default=0, ge=0)
+    cancellation_transitions: StrictInt = Field(default=0, ge=0)
+    manual_outbox_requeues: StrictInt = Field(default=0, ge=0)
+    last_observed_position: StrictInt = Field(default=0, ge=0)
+
+
 class LifecycleProjection(ProjectionModel):
     run_state: StrictStr | None = None
     completion_decision_passed: StrictBool = False
+    # Absence in an older checkpoint means unavailable, never zero interventions.
+    intervention_history: LifecycleInterventionHistory | None = None
 
 
 class ResourceClaimValue(ProjectionModel):

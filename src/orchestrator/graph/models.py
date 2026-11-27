@@ -2152,8 +2152,15 @@ class NodeCreatedPayload(GraphEventPayloadBase):
     decision_successor_node_id: str | None = None
     failed_verification_record_id: str | None = None
     failed_check_record_ids: list[str] | None = None
+    evidence_check_record_ids: list[str] | None = None
     correction_trigger: (
-        Literal["failed_batch", "failed_final_acceptance", "failed_final_audit"] | None
+        Literal[
+            "failed_batch",
+            "failed_final_acceptance",
+            "failed_final_audit",
+            "failed_semantic_verification",
+        ]
+        | None
     ) = None
     classified_gap_record_id: str | None = None
     final_audit_required: StrictBool | None = None

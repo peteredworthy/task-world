@@ -1180,3 +1180,48 @@ def test_blocked_decision_rejects_unknown_evidence_alias() -> None:
                 },
             },
         )
+
+
+@pytest.mark.graph_qualification
+def test_amendment_prompt_and_schema_offer_full_global_requirement_catalogue() -> None:
+    import json
+    from orchestrator.graph_runtime import GraphDispatchContext
+    from orchestrator.graph_runtime.dispatch import _submission_contract
+    from orchestrator.graph_runtime.prompts import _prompt_for_node
+    from orchestrator.graph import decision_plan_schema_sha256
+
+    events = _two_batch_events(disjoint_requirements=True)
+    projection, successor_id = _projection_with_bound_next_successor(events)
+    node = node_payload_view(projection, successor_id)
+    assert node is not None
+    context = GraphDispatchContext(
+        run_id="amendment-alias-probe",
+        node_id=successor_id,
+        node_kind="planner",
+        node_payload=node,
+        requirements=["REQ-2: selected batch requirement"],
+        worktree_path="/tmp/amendment-alias-probe",
+        lease_id="probe-lease",
+        lease_generation=1,
+        execution_id="probe-execution",
+        base_snapshot_id="probe-snapshot",
+        dispatch_event_id="probe-dispatch",
+        graph_projection=projection,
+        graph_events=events,
+    )
+    prompt = _prompt_for_node(context)
+    packet = json.JSONDecoder().raw_decode(prompt.removeprefix("Decision packet:\n"))[0]
+    offered = packet["bound_evidence"]["requirements"]
+    aliases = [row["alias"] for row in offered]
+    assert len(aliases) == 2
+    assert len({row["text"] for row in offered}) == 2
+    assert "requirement_selection_policy" in packet["bound_evidence"]
+    contract = _submission_contract(context)
+    assert contract is not None
+    schema = contract.outputs[0].content_json_schema
+    assert schema is not None
+    assert schema["$defs"]["Batch"]["properties"]["requirements"]["items"]["enum"] == aliases
+    assert (
+        decision_plan_schema_sha256()
+        == "sha256:cc5820d9dc5a673a8b7a6d945c71b045c2b23712891e0113571efd6742dc3590"
+    )

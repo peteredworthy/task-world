@@ -1,0 +1,118 @@
+{
+  "format": "packet-repair-five-whys-v1",
+  "run_id": "925d2433-a6a3-4970-b5f0-9429acd949b4",
+  "source_identity": "119aa5ee (full exact identity retained by root archived tested-source manifest)",
+  "scope": "Read-only diagnosis; no model calls, no source/docs/test edits, no live DB access. Private artifacts only.",
+  "sources": {
+    "failed_batch": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T163002Z",
+    "public_get_evidence": "/private/tmp/real-model-batch-boundary-independent-20261113T163002Z/dependent-batches/api.json",
+    "lossless_events": "/private/tmp/real-model-batch-boundary-independent-20261113T163002Z/dependent-batches/lossless-events.json",
+    "native_packet_reconstruction": "/private/tmp/packet-overflow-diagnosis.json",
+    "reproduction_script": "/private/tmp/packet-overflow-diagnosis.py",
+    "portable_private_prefixes": [
+      "/private/tmp/packet-repair-prefix-fixtures/prefix-407.json.gz",
+      "/private/tmp/packet-repair-prefix-fixtures/prefix-437.json.gz"
+    ],
+    "native_packet_reconstruction_sha256": "82d899a3b5948706842394c7a564a439147779709c628197ced9d310aa12b868",
+    "reproduction_script_sha256": "a9c743868e46266298cbbd17654781cecca9db5cf6852550413890aa66eeedd5"
+  },
+  "five_whys": [
+    {
+      "why": 1,
+      "finding": "Dependent verifier correctly refused missing offered chronology evidence. Actual failed report verification-1e1c8703e43c8e7abce81e82 accepted422/verification_failed423; findings o1=C,o2=F,o8=F. Base report verification-889b956fbac35208ad27f69f passed249/250 and actual base check result check-exec-3edeaac9cdc1416b993ada31029c5ad7 passed228 before dependent baseline355. Position221 is that check lease grant, not result acceptance."
+    },
+    {
+      "why": 2,
+      "finding": "Sealed verifier prefix407 offered only current dependent candidate/check/check/FileState aliases; prior_batches contains accepted plan Batch declarations, not prior completion receipts. _supporting_verification_evidence intentionally filters same-candidate evidence; protocol history omits predecessor check/PASS chronology. Exact worker dependency_verification_1 binding at296 points base report; verification_report binding at283 points plan verifier and must not be confused. The orchestrator had the causal facts but omitted them from the offered proof menu."
+    },
+    {
+      "why": 3,
+      "finding": "The missing-evidence failure activated correction. Exact native reconstruction from prefix437 produces38430 characters against36000, including schema7828, bound_evidence30349, failure evidence14223, full plan5738 and repeated selected_batch2642. Failure evidence includes full canonical report2674 and judgment11497 with repeated envelope identity/provenance lists. Judgment content10437 has obligations3730/findings4048/mandatory receipts2208 each once; aliases only324 total. Added batch_assessment is absent in this gap packet; canonical schema shares $defs. Compact JSON alone still37152, so whitespace-only correction is insufficient."
+    },
+    {
+      "why": 4,
+      "finding": "Prompt assembly occurs after managed baseline capture/publication438 and acknowledge_start, before runner.execute. The InvalidExecutionContractError catch routes _invalid_execution_contract to agent_died439, lease revoked440 and failure441/node failed442. It never settles the baseline. Existing dispatch_failed rejects any existing attempt/running node and cannot simply replace this late command. Public health shows10 attempts/9 finalized and zero final disposition for exec-2268b3fa332a45a9a95a9bed0da67df8. Normal cancel445/446 leaves historical baseline unchanged."
+    },
+    {
+      "why": 5,
+      "finding": "Evaluation POST record applies strict physical resource settlement before computing/recording any verdict. Missing resource receipt causes409 even when protected GET already gives failed result. This protects positive qualification but also prevents durable stop_on_missing_evidence, leaving batch incomplete. Failure recording must stop single-use authority while explicitly retaining unknown ownership; a failure stop is not quiescence proof."
+    }
+  ],
+  "repair_plan": {
+    "P1": "Typed separately validated predecessor evidence, exact dependency/report/candidate/check/snapshot relationships and accepted chronology before current baseline; native aliases, sealed read set, compiler citations and callback acceptance agree. No broad cross-candidate exemption.",
+    "P2": "Preserve every substantive failed report value and judgment content, findings/reasons/obligations/minimum grades/exact receipts; normalize envelope metadata once and reference selected batch by exact key/index in unchanged full accepted plan. Keep36000, exact canonical answer schema/hash and canonical stored records.",
+    "P3": "Pure full native prompt/submission preflight before baseline/start; reuse prepared immutable context. Existing dispatch_failed gives zero attempt/start. Legitimate later owned-baseline errors use durable cleanup/failure settlement without retry; do not fabricate old quiescence.",
+    "P4": "Compute protected result then force failed with exact resource violations when settlement missing/unknown; existing durable failure record stops batch. Keep strict positive quiescence, final lifecycle gate, immutable GET/oracle/authority/card and no client pass flag."
+  },
+  "required_regressions": [
+    "Exact prefix407 native request supplies base acceptedcheck228/report249/PASS250 before355; can cite them through compiler+real GraphController callback, not just display.",
+    "Reject foreign candidate, wrong command/snapshot, missing/failed/late/unbound predecessor; preserve current candidate proof rules and exact plan dependency authority.",
+    "Exact prefix437 native packet red38430 becomes<=36000 with all substantive values preserved and unchanged answer schema identity; overflow still fails closed for genuinely oversized mandatory facts.",
+    "Real controller/outbox/driver deterministic prompt failure before transport has0execute/0baseline/0startcharge, causal failure and terminallease; restart/redelivery idempotent.",
+    "Legitimate postbaseline preexecute error completes owned cleanup/failure with no retry or orphan; historical baseline is not retroactively declared settled.",
+    "Real POST cancelled unknownownership records only failed durable batchstop; nextcase create/start409. Unknown/live/missing resource identity never produces passed qualification; existing valid positive flow remains strict."
+  ],
+  "native_reconstruction": {
+    "run_id": "925d2433-a6a3-4970-b5f0-9429acd949b4",
+    "prefix_count": 437,
+    "prefix_sha256": "f634f9987a737a663f58fdd8accf567409b10f2c27517d9587c177dbcb1a3313",
+    "packet_chars": 38430,
+    "compact_packet_chars": 37152,
+    "top_sections": {
+      "question": 119,
+      "bound_evidence": 30349,
+      "available_choices": 58,
+      "answer_schema": 7828
+    },
+    "evidence_sections": {
+      "feature_specification": 1535,
+      "correction_phase": 7,
+      "plan": 5738,
+      "revision_policy": 568,
+      "failure_evidence": 14223,
+      "selected_discovery_obligations": 32,
+      "requirements": 266,
+      "requirement_selection_policy": 481,
+      "scope": 11,
+      "scope_item_choices": 138,
+      "scope_selection_policy": 478,
+      "selected_batch": 2642,
+      "accepted_baseline": 352,
+      "requirement_aliases": 36,
+      "evidence_aliases": 288,
+      "planning_policy": 48,
+      "check_policy": 3124
+    },
+    "failure_sections": {
+      "verification_report": 2674,
+      "verification_judgment": 11497
+    },
+    "schema_defs": {
+      "Batch": 1068,
+      "BatchRefinement": 1394,
+      "Blocker": 450,
+      "CheckChoice": 1565,
+      "CorrectiveWorkDecision": 965,
+      "EscalateCorrectionDecision": 264,
+      "NoGapCorrectionDecision": 420,
+      "PlanAmendment": 657,
+      "PlanRevisionCorrectionDecision": 358
+    },
+    "render_error": "required decision question, choices, evidence contract, and answer schema need 38430 characters; packet limit is 36000",
+    "model_calls": 0,
+    "production_edits": []
+  },
+  "limitations": [
+    "Gap never reached model transport;38430 is exact production reconstruction, not an observed gap wire packet.",
+    "No new implementation or full validation performed; fresh builder owns P1-P4 and fresh validator must verify independently."
+  ],
+  "source_identity_exact": {
+    "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+    "status_sha256": "sha256:2107eaa271a30282acbee35671d496b35136ece414b811ef0e99aaadd525ef6a",
+    "tracked_diff_sha256": "sha256:119aa5eeac01622bd04fa5224f5d6d47f47e4ea6823e03e63fb0a63054f3e864",
+    "untracked_content_sha256": "sha256:5fc6abdf5250f0fbac09098e8853e185a0885d7ab0eaf227303fb21aeaeee742",
+    "complete": true
+  },
+  "private_original_sha256": "04a846bb97dc951d37e40879962c4d8a87eddfa08e55edc81b07bccb9dc62a56",
+  "archived_by_root": true
+}

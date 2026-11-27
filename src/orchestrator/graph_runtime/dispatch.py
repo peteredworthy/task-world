@@ -8,12 +8,12 @@ import inspect
 import json
 import tempfile
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from time import perf_counter
-from typing import Any, Literal, Protocol, cast
+from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
 
 from sqlalchemy import func, select, text as sql_text
 from sqlalchemy.exc import OperationalError
@@ -60,6 +60,7 @@ from orchestrator.graph import (
     execution_attempts_view,
     execution_admission,
     input_bindings_view,
+    input_bindings_for_node_view,
     leases_view,
     node_kinds_view,
     node_payload_view,
@@ -71,6 +72,7 @@ from orchestrator.graph import (
     CheckResultRecord,
     CheckCommandBindingError,
     BoundaryValidationError,
+    DecisionContractResolutionError,
     check_command_invocation,
     CandidateRecord,
     EventEnvelope,
@@ -89,6 +91,7 @@ from orchestrator.graph import (
     ReliablePlanAssignmentCarrier,
     ReliablePlanModelAssignment,
     SemanticArtifactRecord,
+    FileStateRecord,
     VerificationReportRecord,
     StoredArtifactRef,
     initial_projection,
@@ -113,7 +116,8 @@ from orchestrator.graph import (
     SequentialIdGenerator,
     compile_decision,
     compile_implementation_plan,
-    decision_answer_schema,
+    decision_answer_schema_for_node,
+    decision_submission_schema_for_node,
     is_decision_family_name,
     decision_recovery_uses_legacy_contract,
     resolve_decision_context,
@@ -177,6 +181,7 @@ from orchestrator.graph_runtime.outbox import (
     OutboxItem,
     SideEffectExecutor,
 )
+from orchestrator.graph_runtime.process_observation import stop_reported_runner_process
 from orchestrator.graph_runtime.process_ownership import (
     ExecutionCancellation,
     GraphProcessRegistry,
@@ -185,7 +190,6 @@ from orchestrator.graph_runtime.process_ownership import (
     RunnerProcessOwner,
     join_tasks_through_cancellation,
     read_runner_process_identity,
-    stop_exact_runner_process,
 )
 from orchestrator.graph_runtime.snapshot_publication import SnapshotPublicationEffect
 from orchestrator.graph_runtime.snapshot_cleanup import SnapshotCleanupEffect
@@ -202,6 +206,7 @@ from orchestrator.graph_runtime.rejection_evidence import (
 from orchestrator.graph_runtime.store import GraphEventStore
 from orchestrator.graph_runtime.decision_submission import (
     DecisionSubmissionOrchestrator,
+    submission_delivery_id,
     WorktreeBoundary,
 )
 from orchestrator.graph_runtime.general_submission import (
@@ -249,10 +254,15 @@ from orchestrator.runners import (
     submission_rejection_requires_stop,
 )
 from orchestrator.graph_runtime.clarifications import request_graph_clarification
+from orchestrator.graph_runtime.run_budget import read_execution_budget_state
+from orchestrator.graph_runtime.errors import GraphExecutionBudgetExhaustedError
 from orchestrator.workflow import EventSignalTransport, SignalQueue, ClarificationQuestion
 
 MAX_GRAPH_PROMPT_CHARS = _prompts.MAX_GRAPH_PROMPT_CHARS
 logger = logging.getLogger(__name__)
+
+if TYPE_CHECKING:
+    from orchestrator.workflow import GraphRunnerResourceSettlement
 
 # Managed local-model executions may run for many minutes without a callback.
 # This value is shared with the graph driver so the runner's asynchronous start
@@ -534,9 +544,10 @@ def _submission_contract(context: GraphDispatchContext) -> SubmissionContract | 
     applicability = resolve_decision_applicability(context.graph_projection, context.node_id)
     if applicability is not None and is_decision_family_name(applicability.family):
         resolve_decision_context(context.graph_projection, context.node_id)
-        schema_id, schema_version, _schema_sha256, schema = decision_answer_schema(
-            cast(Any, applicability.family)
+        schema_id, schema_version, _schema_sha256, schema = decision_answer_schema_for_node(
+            context.graph_projection, context.node_id
         )
+        schema = decision_submission_schema_for_node(context.graph_projection, context.node_id)
         outputs = [
             SubmissionOutputContract(
                 port=applicability.output_port,
@@ -885,6 +896,7 @@ def _work_result_controller_records(
     commit_sha: str | None,
     tree_sha: str,
     boundary_entries: list[RunnerBoundaryEntry] | tuple[RunnerBoundaryEntry, ...],
+    runtime_file_state: FileStateRecord | None,
 ) -> list[dict[str, Any]]:
     """Rebuild runtime-owned worker records from durable snapshot facts."""
     compilation = compile_decision(
@@ -907,6 +919,11 @@ def _work_result_controller_records(
             if isinstance(value, dict):
                 value["summary"] = answer["decision"]["summary"]
     records.extend(candidate_records)
+    if runtime_file_state is not None:
+        records.append(runtime_file_state.model_dump(mode="json", by_alias=True))
+        return records
+    # Older sealed envelopes did not carry classified inspection facts. Keep
+    # their established minimal carrier; absence is never promoted to proof.
     records.append(
         {
             "record_id": f"file-state-{context.execution_id}",
@@ -980,6 +997,10 @@ class GraphDispatchContext:
     model_profile_defaults: dict[str, dict[str, str]] = field(
         default_factory=_empty_profile_defaults
     )
+    # Immutable final prompt/contract/tool inputs prepared before any model
+    # start reservation or physical worktree baseline. Runtime callbacks are
+    # installed only on the fresh per-execution object decoded from this value.
+    prepared_execution_json: str | None = None
 
     def __post_init__(self) -> None:
         """Keep direct legacy contexts truthful while production supplies the head."""
@@ -2321,6 +2342,7 @@ class _CompletionRuntimeAdapter:
         commit_sha: str | None,
         tree_sha: str,
         boundary_entries: list[RunnerBoundaryEntry] | tuple[RunnerBoundaryEntry, ...],
+        runtime_file_state: FileStateRecord | None,
     ) -> list[dict[str, Any]]:
         return _work_result_controller_records(
             cast(GraphDispatchContext, context),
@@ -2331,6 +2353,7 @@ class _CompletionRuntimeAdapter:
             commit_sha=commit_sha,
             tree_sha=tree_sha,
             boundary_entries=boundary_entries,
+            runtime_file_state=runtime_file_state,
         )
 
     async def record_gatekeeper_verdicts(
@@ -2615,7 +2638,6 @@ class GraphDispatchExecutor(SideEffectExecutor):
                         EventV2Model.aggregate_id == run_id,
                         EventV2Model.event_type == "graph_runner_runtime_observed",
                         func.json_extract(EventV2Model.payload, "$.execution_id") == execution_id,
-                        func.json_extract(EventV2Model.payload, "$.pid").is_not(None),
                     )
                     .order_by(EventV2Model.position.desc())
                     .limit(1)
@@ -2624,6 +2646,8 @@ class GraphDispatchExecutor(SideEffectExecutor):
         if row is None:
             return
         observation = GraphRunnerRuntimeObserved.model_validate(json.loads(row.payload))
+        if observation.state in {"non_process_owning", "non_process_exited", "never_started"}:
+            return
         if (
             observation.pid is None
             or observation.process_create_time is None
@@ -2639,7 +2663,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             create_time=observation.process_create_time,
             command_sha256=observation.command_sha256,
         )
-        await stop_exact_runner_process(identity)
+        await stop_reported_runner_process(identity)
 
     async def dispatch(self, item: OutboxItem) -> None:
         if item.kind == "runner_close":
@@ -2671,7 +2695,12 @@ class GraphDispatchExecutor(SideEffectExecutor):
 
         try:
             context = await self._build_dispatch_context(item)
-        except (AgentNotFoundError, AgentConfigError, InvalidExecutionContractError) as exc:
+        except (
+            AgentNotFoundError,
+            AgentConfigError,
+            DecisionContractResolutionError,
+            InvalidExecutionContractError,
+        ) as exc:
             await self._dispatch_failed(
                 item.run_id,
                 node_id=str(item.payload["node_id"]),
@@ -2692,11 +2721,23 @@ class GraphDispatchExecutor(SideEffectExecutor):
         if lease is not None and lease.state != "active":
             return
         try:
+            prepared_execution = None
+            if context.node_kind not in {"check", "join", "final_gate"}:
+                prepared_execution = self._execution_context(context)
+                if _requires_submission_quality_gate(context):
+                    resolve_submission_gate_applicability(
+                        context.node_payload,
+                        node_id=context.node_id,
+                        graph_projection=context.graph_projection,
+                    )
+                context = replace(
+                    context, prepared_execution_json=prepared_execution.model_dump_json()
+                )
             if is_reliable_plan_planner(
                 node_kind=context.node_kind,
                 node_payload=context.node_payload,
             ):
-                execution_context = self._execution_context(context)
+                execution_context = prepared_execution or self._execution_context(context)
                 preflight = getattr(self._agent_factory, "preflight", None)
                 if not callable(preflight):
                     raise ReliablePlanToolPreflightError(
@@ -2713,7 +2754,11 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     execution_context,
                     graph_mcp_available=self._graph_mcp_registry is not None,
                 )
-        except (AgentConfigError, InvalidExecutionContractError) as exc:
+        except (
+            AgentConfigError,
+            DecisionContractResolutionError,
+            InvalidExecutionContractError,
+        ) as exc:
             await self._dispatch_failed(
                 context.run_id,
                 node_id=context.node_id,
@@ -2743,8 +2788,48 @@ class GraphDispatchExecutor(SideEffectExecutor):
             # execution that already has a terminal outcome.
             return
 
+        if durable_attempt is not None and self._managed_execution_override is not False:
+            async with self._session_factory() as budget_session:
+                prior_budget = await read_execution_budget_state(
+                    budget_session,
+                    context.run_id,
+                    execution_id=context.execution_id,
+                    node_id=context.node_id,
+                    now=self._utcnow(),
+                )
+            if prior_budget is not None and prior_budget.policy.max_executions_per_node is not None:
+                # A durable baseline spends the physical-start reservation.
+                # Redelivery after a crash may recover it, never replay it as
+                # another model call under the same execution identifier.
+                error = GraphExecutionBudgetExhaustedError(
+                    "graph_execution_budget_exhausted: durable execution baseline already owns its model start"
+                )
+                await self._record_managed_runner_error(context, error)
+                await self._ensure_previous_writer_gone(context.run_id, context.execution_id)
+                await self._completion.request_runner_recovery(
+                    context,
+                    "runner_died",
+                    error_detail=str(error),
+                    retry_after_recovery=False,
+                )
+                return
+
         registry = self._process_owner
         cancellation = ExecutionCancellation()
+        try:
+            await self._require_execution_budget(context, starting=True)
+        except GraphExecutionBudgetExhaustedError as exc:
+            await self._record_managed_runner_error(context, exc)
+            await self._dispatch_failed(
+                context.run_id,
+                node_id=context.node_id,
+                lease_id=context.lease_id,
+                execution_id=context.execution_id,
+                lease_generation=context.lease_generation,
+                reason=str(exc),
+                error_class="invalid_execution_contract",
+            )
+            return
         if not await self._agent_dispatch_is_allowed(context.run_id):
             return
         if registry is not None:
@@ -2782,6 +2867,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         except (
             AgentConfigError,
             BoundaryValidationError,
+            DecisionContractResolutionError,
             InvalidExecutionContractError,
         ) as exc:
             if registry is not None:
@@ -3110,6 +3196,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         process-global coordination: each worker sees a stable baseline and its
         post-submit capture before the next worker starts.
         """
+        cancellation = cancellation or ExecutionCancellation(runner_cancel=runner.cancel)
         async with self._worktree_execution_lock:
             policy = _authority_file_state_policy(context)
             cache_policy = _authority_cache_policy(context)
@@ -3175,13 +3262,16 @@ class GraphDispatchExecutor(SideEffectExecutor):
                                 snapshot_tree_sha=baseline.snapshot.tree_sha,
                             )
                     except InvalidExecutionContractError as exc:
-                        await self._invalid_execution_contract(context, str(exc))
+                        try:
+                            await self._invalid_execution_contract(context, str(exc))
+                        finally:
+                            self._file_state_baselines.pop(context.execution_id, None)
                         return
                     except SubmissionQualityGateError as exc:
                         await self._agent_died(context, str(exc))
                         return
             try:
-                await self._run_agent(
+                await self._run_agent_with_budget(
                     context,
                     runner,
                     cancellation,
@@ -3200,6 +3290,112 @@ class GraphDispatchExecutor(SideEffectExecutor):
                         )
                 finally:
                     self._file_state_baselines.pop(context.execution_id, None)
+                settlement = cancellation.resource_settlement
+                if settlement is not None and self._managed_execution_override is not False:
+                    # Cleanup is never abandoned for a deadline. Latch a late
+                    # whole-turn stop before another model may use this tree.
+                    budget_reason = None
+                    async with self._session_factory() as budget_session:
+                        try:
+                            budget = await read_execution_budget_state(
+                                budget_session,
+                                context.run_id,
+                                execution_id=context.execution_id,
+                                node_id=context.node_id,
+                                now=self._utcnow(),
+                            )
+                            if budget is not None and budget.exhausted_reason is None:
+                                budget_reason = budget.block_reason(now=self._utcnow())
+                        except GraphExecutionBudgetExhaustedError as exc:
+                            budget_reason = str(exc)
+                    if budget_reason is not None:
+                        await self._record_managed_runner_error(
+                            context, GraphExecutionBudgetExhaustedError(budget_reason)
+                        )
+                    identity = None
+                    if settlement.reported_roots:
+                        last_root = settlement.reported_roots[-1]
+                        identity = RunnerProcessIdentity(
+                            last_root.pid,
+                            last_root.process_create_time,
+                            last_root.command_sha256,
+                        )
+                    await self._record_runner_runtime_observation(
+                        context,
+                        runner_type=runner.info.agent_runner_type.value,
+                        identity=identity,
+                        state="exited" if identity is not None else "non_process_exited",
+                        reason="adapter, cancellation, reported roots and physical workspace cleanup joined",
+                        resource_settlement=settlement,
+                    )
+
+    async def _run_agent_with_budget(
+        self,
+        context: GraphDispatchContext,
+        runner: AgentRunner,
+        cancellation: ExecutionCancellation | None,
+        *,
+        runner_worktree_path: str | None,
+    ) -> None:
+        """Keep the existing owner through the entire durable execution turn."""
+        if self._managed_execution_override is False or not callable(self._session_factory):
+            await self._run_agent(
+                context, runner, cancellation, runner_worktree_path=runner_worktree_path
+            )
+            return
+        async with self._session_factory() as session:
+            budget = await read_execution_budget_state(
+                session,
+                context.run_id,
+                execution_id=context.execution_id,
+                node_id=context.node_id,
+                now=self._utcnow(),
+            )
+        deadline = budget.deadline_at() if budget is not None else None
+        owner = asyncio.current_task()
+        stopped = asyncio.Event()
+        cancellation = cancellation or ExecutionCancellation(runner_cancel=runner.cancel)
+
+        async def deadline_watchdog() -> None:
+            if deadline is None:
+                return
+            monotonic_deadline = self._monotonic() + max(
+                0, (deadline - self._utcnow()).total_seconds()
+            )
+            while not stopped.is_set():
+                remaining = min(
+                    (deadline - self._utcnow()).total_seconds(),
+                    monotonic_deadline - self._monotonic(),
+                )
+                if remaining <= 0:
+                    reason = f"graph_execution_budget_exhausted: deadline {deadline.isoformat()}"
+                    cancellation.budget_exhaustion_reason = reason
+                    if cancellation.runner_cancel_task is None:
+                        cancellation.runner_cancel_task = asyncio.ensure_future(runner.cancel())
+                    if owner is not None:
+                        owner.cancel()
+                    # Physical stop cannot wait behind telemetry or SQLite's
+                    # writer. The owner joins this evidence task before release.
+                    await self._record_managed_runner_error(
+                        context, GraphExecutionBudgetExhaustedError(reason)
+                    )
+                    return
+                try:
+                    await asyncio.wait_for(stopped.wait(), timeout=min(1.0, remaining))
+                except TimeoutError:
+                    continue
+
+        watchdog = asyncio.create_task(deadline_watchdog())
+        try:
+            await self._run_agent(
+                context, runner, cancellation, runner_worktree_path=runner_worktree_path
+            )
+        except asyncio.CancelledError:
+            if cancellation.budget_exhaustion_reason is None:
+                raise
+        finally:
+            stopped.set()
+            await join_tasks_through_cancellation((watchdog,))
 
     async def _run_check_serialized(self, context: GraphDispatchContext) -> None:
         """Serialize check snapshot/worktree setup with worker mutations."""
@@ -3294,6 +3490,15 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 submit_args: dict[str, Any] | SubmissionInvocation | None = None,
             ) -> SubmissionAcknowledgement:
                 try:
+                    if managed:
+                        if (
+                            cancellation is not None
+                            and cancellation.budget_exhaustion_reason is not None
+                        ):
+                            raise GraphExecutionBudgetExhaustedError(
+                                cancellation.budget_exhaustion_reason
+                            )
+                        await self._require_execution_budget(context, submission=submit_args)
                     return await execution_submission_coordinator.submit(
                         context, session, runner, submit_args, managed=managed
                     )
@@ -3312,6 +3517,38 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 clarification_callback=session.on_request_clarification,
                 working_dir=runner_worktree_path,
             )
+            execution_budget = None
+            if managed:
+                async with self._session_factory() as policy_session:
+                    execution_budget = await read_execution_budget_state(
+                        policy_session,
+                        context.run_id,
+                        execution_id=context.execution_id,
+                        node_id=context.node_id,
+                        now=self._utcnow(),
+                    )
+            if (
+                execution_budget is not None
+                and execution_budget.policy.max_executions_per_node is not None
+            ):
+                model_starts = 0
+
+                async def before_model_start() -> None:
+                    nonlocal model_starts
+                    await self._require_execution_budget(context)
+                    if model_starts >= 1:
+                        error = GraphExecutionBudgetExhaustedError(
+                            "graph_execution_budget_exhausted: execution already started its model turn"
+                        )
+                        await self._record_managed_runner_error(context, error)
+                        raise error
+                    model_starts += 1
+
+                execution_context.before_model_start = before_model_start
+            if execution_budget is not None:
+                execution_context.require_process_identity = (
+                    execution_budget.policy.max_execution_wall_seconds is not None
+                )
             needs_typed_submit = (
                 execution_context.submission_contract is not None
                 and execution_context.submission_contract.requires_arguments
@@ -3349,6 +3586,16 @@ class GraphDispatchExecutor(SideEffectExecutor):
 
             try:
                 started = self._monotonic()
+                usage_recorded = False
+
+                async def on_usage_finalized(observed: ExecutionResult) -> None:
+                    nonlocal usage_recorded
+                    if usage_recorded:
+                        return
+                    await self._record_agent_result_usage(context, observed, started=started)
+                    usage_recorded = True
+
+                execution_context.on_usage_finalized = on_usage_finalized
                 if cancellation is not None:
                     cancellation.runner_call_active = True
                 self._active_runner_calls.add(context.execution_id)
@@ -3396,6 +3643,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 session,
                 result,
                 started=started,
+                usage_recorded=usage_recorded,
                 managed=managed,
                 reliable_plan_planner=reliable_plan_planner,
                 decision_v1_submission_execution=decision_v1_submission_execution,
@@ -3404,6 +3652,13 @@ class GraphDispatchExecutor(SideEffectExecutor):
             # Cancellation must never leave a mutable shared worktree attributed
             # to a live lease.  Shield the durable cleanup intent, then preserve
             # cancellation for the driver.
+            if cancellation is not None and cancellation.runner_cancel_task is not None:
+                await join_tasks_through_cancellation((cancellation.runner_cancel_task,))
+                if (
+                    cancellation.runner_cancel_task.cancelled()
+                    or cancellation.runner_cancel_task.exception() is not None
+                ):
+                    raise ProcessQuiescenceError("runner cancellation did not confirm quiescence")
             if managed:
                 reason: Literal["runner_died", "cancelled", "invalid_planner_proposal"] = (
                     "invalid_planner_proposal"
@@ -3625,9 +3880,11 @@ class GraphDispatchExecutor(SideEffectExecutor):
         managed: bool,
         reliable_plan_planner: bool,
         decision_v1_submission_execution: bool,
+        usage_recorded: bool = False,
     ) -> None:
         """Apply return/recovery policy after the runner task has returned."""
-        await self._record_agent_result_usage(context, result, started=started)
+        if not usage_recorded:
+            await self._record_agent_result_usage(context, result, started=started)
         if not managed:
             if not session.submitted_callback:
                 await self._agent_died(context, "agent exited without submit")
@@ -3934,6 +4191,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         operation: Literal["graph_patch", "grade", "clarification"],
     ) -> None:
         """Check current graph authority before a runner callback changes state."""
+        await self._require_execution_budget(context)
         projection = await self._controller.read_projection(context.run_id)
         admission = execution_admission(
             projection,
@@ -3947,6 +4205,40 @@ class GraphDispatchExecutor(SideEffectExecutor):
         )
         if admission.outcome == "rejected":
             raise ValueError(admission.reason or f"execution does not permit {operation}")
+
+    async def _require_execution_budget(
+        self,
+        context: GraphDispatchContext,
+        *,
+        starting: bool = False,
+        submission: dict[str, Any] | SubmissionInvocation | None = None,
+    ) -> None:
+        if self._managed_execution_override is False:
+            # Explicit direct execution has no durable run or budget owner.
+            # Production retains the default managed admission boundary.
+            return
+        async with self._session_factory() as session:
+            budget = await read_execution_budget_state(
+                session,
+                context.run_id,
+                execution_id=context.execution_id,
+                node_id=context.node_id,
+                now=self._utcnow(),
+            )
+        if budget is not None and (
+            reason := budget.block_reason(now=self._utcnow(), starting=starting)
+        ):
+            if isinstance(submission, SubmissionInvocation):
+                projection = await self._controller.read_projection(context.run_id)
+                attempt = execution_attempts_view(projection).get(context.execution_id)
+                if attempt is not None and any(
+                    rejection.delivery_id == submission_delivery_id(submission)
+                    for rejection in attempt.decision_answer_rejections
+                ):
+                    # The submission owner validates identical content and
+                    # returns its existing rejection receipt without a charge.
+                    return
+            raise GraphExecutionBudgetExhaustedError(reason)
 
     async def _execute_runner_for_agent_dispatch(
         self,
@@ -4026,6 +4318,18 @@ class GraphDispatchExecutor(SideEffectExecutor):
         graph_mcp_url: str | None = None,
         working_dir: str | None = None,
     ) -> ExecutionContext:
+        if context.prepared_execution_json is not None:
+            prepared = ExecutionContext.model_validate_json(context.prepared_execution_json)
+            prepared.graph_patch_callback = graph_patch_callback
+            prepared.clarification_callback = (
+                clarification_callback
+                if context.runtime_task_id is not None
+                and isinstance(context.node_payload.get("task_id"), str)
+                else None
+            )
+            prepared.graph_mcp_url = graph_mcp_url
+            prepared.working_dir = working_dir or context.worktree_path
+            return prepared
         node = context.node_payload
         submission_contract = _submission_contract(context)
         prompt = _prompt_for_node(context)
@@ -4142,37 +4446,90 @@ class GraphDispatchExecutor(SideEffectExecutor):
         adapter reports is recorded only so a restarted orchestrator can stop
         that process if it outlived the server.
         """
-        del cancellation
+        async with self._session_factory() as budget_session:
+            budget = await read_execution_budget_state(
+                budget_session, context.run_id, now=self._utcnow()
+            )
+        confirm_resources = (
+            budget is not None and budget.policy.max_execution_wall_seconds is not None
+        )
         try:
             runner_type = runner.info.agent_runner_type.value
         except (AttributeError, TypeError, ValueError):
             runner_type = type(runner).__name__[:128]
         reported: RunnerProcessIdentity | None = None
+        reported_processes: dict[int, RunnerProcessIdentity] = {}
+        metadata_refusal: ProcessQuiescenceError | None = None
 
         async def on_agent_metadata(metadata: dict[str, Any]) -> None:
-            nonlocal reported
+            nonlocal reported, metadata_refusal
             raw_pid = metadata.get("pid")
             if not isinstance(raw_pid, int) or isinstance(raw_pid, bool) or raw_pid <= 0:
+                if confirm_resources:
+                    metadata_refusal = ProcessQuiescenceError(
+                        "runner reported invalid process metadata"
+                    )
+                    await self._note_runner_runtime(
+                        context,
+                        runner_type=runner_type,
+                        identity=None,
+                        state="invalid_metadata",
+                        reason=str(metadata_refusal),
+                    )
+                    raise metadata_refusal
                 return
-            identity = read_runner_process_identity(raw_pid)
+            identity = await asyncio.to_thread(read_runner_process_identity, raw_pid)
             if identity is None:
+                if confirm_resources:
+                    metadata_refusal = ProcessQuiescenceError(
+                        "runner reported an uninspectable process identity"
+                    )
+                    await self._note_runner_runtime(
+                        context,
+                        runner_type=runner_type,
+                        identity=None,
+                        state="invalid_metadata",
+                        reason=str(metadata_refusal),
+                    )
+                    raise metadata_refusal
                 return
             reported = identity
+            reported_processes[identity.pid] = identity
+            if confirm_resources:
+                await self._record_runner_runtime_observation(
+                    context,
+                    runner_type=runner_type,
+                    identity=identity,
+                    state="exact_identity_available",
+                    reason="runner reported the process doing its work",
+                )
+            else:
+                await self._note_runner_runtime(
+                    context,
+                    runner_type=runner_type,
+                    identity=identity,
+                    state="exact_identity_available",
+                    reason="runner reported the process doing its work",
+                )
+
+        if confirm_resources:
+            await self._record_runner_runtime_observation(
+                context,
+                runner_type=runner_type,
+                identity=None,
+                state="not_yet_reported"
+                if runner.info.runtime_observation.mode == "host_process"
+                else "non_process_owning",
+                reason="runner execute call admitted in this orchestrator process",
+            )
+        else:
             await self._note_runner_runtime(
                 context,
                 runner_type=runner_type,
-                identity=identity,
-                state="exact_identity_available",
-                reason="runner reported the process doing its work",
+                identity=None,
+                state="non_process_owning",
+                reason="runner execute call started in this orchestrator process",
             )
-
-        await self._note_runner_runtime(
-            context,
-            runner_type=runner_type,
-            identity=None,
-            state="non_process_owning",
-            reason="runner execute call started in this orchestrator process",
-        )
         kwargs: dict[str, Any] = {"on_output": on_output, "on_grade": on_grade}
         if "on_agent_metadata" in inspect.signature(runner.execute).parameters:
             kwargs["on_agent_metadata"] = on_agent_metadata
@@ -4208,17 +4565,66 @@ class GraphDispatchExecutor(SideEffectExecutor):
         finally:
             stop_heartbeat.set()
             if not runner_task.done():
+                if cancellation is not None and cancellation.runner_cancel_task is None:
+                    cancellation.runner_cancel_task = asyncio.ensure_future(runner.cancel())
                 runner_task.cancel()
-            try:
-                await join_tasks_through_cancellation((runner_task, heartbeat_task))
-            finally:
-                await self._note_runner_runtime(
-                    context,
-                    runner_type=runner_type,
-                    identity=reported,
-                    state="exited" if reported is not None else "non_process_exited",
-                    reason="runner execute call returned",
-                )
+            waiters: list[asyncio.Future[Any]] = [runner_task, heartbeat_task]
+            if cancellation is not None and cancellation.runner_cancel_task is not None:
+                waiters.append(cancellation.runner_cancel_task)
+            resource_stops: list[asyncio.Task[None]] = []
+            if confirm_resources:
+                # A blocked transport cancellation cannot keep a known owned
+                # process running past the deadline. Stop it concurrently;
+                # ownership still joins both operations and all telemetry.
+                resource_stops = [
+                    asyncio.create_task(stop_reported_runner_process(identity))
+                    for identity in reported_processes.values()
+                ]
+                waiters.extend(resource_stops)
+            await join_tasks_through_cancellation(waiters)
+            if cancellation is not None and cancellation.runner_cancel_task is not None:
+                cancel_task = cancellation.runner_cancel_task
+                if cancel_task.cancelled() or cancel_task.exception() is not None:
+                    raise ProcessQuiescenceError("runner cancellation did not confirm quiescence")
+            if confirm_resources:
+                for resource_stop in resource_stops:
+                    resource_stop.result()
+                if metadata_refusal is not None:
+                    raise metadata_refusal
+                if cancellation is not None:
+                    from orchestrator.workflow import (
+                        GraphRunnerResourceSettlement,
+                        GraphRunnerSettledProcess,
+                    )
+
+                    if reported_processes:
+                        cancellation.resource_settlement = GraphRunnerResourceSettlement(
+                            mode="reported_roots",
+                            reported_roots=tuple(
+                                GraphRunnerSettledProcess(
+                                    pid=identity.pid,
+                                    process_create_time=identity.create_time,
+                                    command_sha256=identity.command_sha256,
+                                )
+                                for identity in reported_processes.values()
+                            ),
+                        )
+                    elif runner.info.runtime_observation.mode == "non_process_owning":
+                        cancellation.resource_settlement = GraphRunnerResourceSettlement(
+                            mode="non_process_owning",
+                            non_process_owning_reason=runner.info.runtime_observation.reason,
+                        )
+                    else:
+                        raise ProcessQuiescenceError(
+                            "bounded runner has no supported resource ownership evidence"
+                        )
+            await self._note_runner_runtime(
+                context,
+                runner_type=runner_type,
+                identity=reported,
+                state="exited" if reported is not None else "non_process_exited",
+                reason="runner execute call returned and owned resources were joined",
+            )
 
     async def _note_runner_runtime(self, context: GraphDispatchContext, **kwargs: Any) -> None:
         """Record an advisory runtime observation without failing the runner.
@@ -4337,6 +4743,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         ],
         reason: str,
         root_error: str | None = None,
+        resource_settlement: "GraphRunnerResourceSettlement | None" = None,
     ) -> None:
         from orchestrator.db import commit_with_event_outbox, create_wired_event_store_v2
         from orchestrator.workflow import GraphRunnerRuntimeObserved
@@ -4355,6 +4762,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             command_sha256=(identity.command_sha256 if identity is not None else None),
             reason=reason[:1_000],
             root_error=root_error[:1_000] if root_error else None,
+            resource_settlement=resource_settlement,
         )
         async with self._session_factory() as session:
             await create_wired_event_store_v2(session).append(event)
@@ -4845,6 +5253,28 @@ class GraphDispatchExecutor(SideEffectExecutor):
 
     async def _invalid_execution_contract(self, context: GraphDispatchContext, reason: str) -> None:
         """Conclude deterministic node-contract defects without retry recovery."""
+        projection = await self._controller.read_projection(context.run_id)
+        attempt = execution_attempts_view(projection).get(context.execution_id)
+        if attempt is not None:
+            if attempt.state in {"recovered", "finalized", "recovery_requested"}:
+                return
+            try:
+                await self._record_managed_runner_error(
+                    context, InvalidExecutionContractError(reason)
+                )
+            except Exception:
+                logger.exception(
+                    "late execution contract diagnostic could not be persisted for %s",
+                    context.execution_id,
+                )
+            await self._completion.request_runner_recovery(
+                context,
+                "invalid_planner_proposal",
+                error_detail=reason,
+                retry_after_recovery=False,
+                worktree_lock_held=True,
+            )
+            return
         await self._handle_command_retry_stale(
             context.run_id,
             await self._current_position(context.run_id),
@@ -5215,7 +5645,7 @@ def _requirements_for_node(
     if events:
         bound_record_ids = {
             record_id
-            for port, binding in input_bindings_view(projection).get(node_id, {}).items()
+            for port, binding in input_bindings_for_node_view(projection, node_id).items()
             if port.startswith("requirement_")
             for record_id in binding.record_ids
         }
@@ -5396,6 +5826,10 @@ def _capture_runner_boundary(
         # preserve tracked source under a mixed root while dropping untracked
         # and ignored cache residue without recursively enumerating it.
         exclude_untracked_cache_paths=[cache_root.path for cache_root in initial_cache_roots],
+        # The source boundary still omits disposable cache roots. Recovery
+        # authority additionally retains only the existing server-generated
+        # manifest/settings, so restoring a cache ancestor cannot delete them.
+        preserve_worktree_metadata=label == "baseline",
     )
     status = collect_worktree_status(root, policy)
     cache_roots = list(derive_cache_roots(status, cache_policy))
@@ -5467,7 +5901,7 @@ def _guard_no_pending_compromised_file_state_bindings(
     compromised and still awaiting cleanup, dispatch must stop before a runner
     can consume that snapshot identity.
     """
-    for binding in input_bindings_view(projection).get(node_id, {}).values():
+    for binding in input_bindings_for_node_view(projection, node_id).values():
         for raw_record_id in binding.record_ids:
             record = file_state_records_view(projection).get(raw_record_id)
             if record is None:

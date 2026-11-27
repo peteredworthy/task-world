@@ -1,0 +1,53 @@
+{
+  "status": "test_sources_held_ready_for_coordinated_parallel_gate",
+  "problem": "Two ordinary workflow graph qualification tests exceeded120s under full xdist collection, despite standalone completion near60s. Native/durable assertions stay intact.",
+  "confirmed_cause": "Graph process-ownership test collection imports OpenHands SDK logger. Default SDK setup_logging changes root toINFO and rewrites existing loggers at the prior rootWARNING level toINFO, including sqlalchemy. create_engine uses echo=False. Targeted native collection does not load that SDK and retainsWARNING.",
+  "not_claimed": "The measured logging leak is not asserted to explain every timeout. Plan builder independently owns direct-dispatch/outbox harness backlog investigation and coordinated parallel validation.",
+  "installed_sdk_contract": {
+    "flag": "LOG_AUTO_CONFIG",
+    "parsing": "os.getenv(..., 'true').lower() in {'1','true','yes'} at import",
+    "fix": "Test bootstrap sets false after dotenv before collection; pytest retains host logging ownership. No logger levels/handlers are suppressed locally."
+  },
+  "red": {
+    "result": "Expected assertion failure: explicit rootWARNING30 and SQLAWARNING30 becameINFO20 after normal bootstrap + native import + graph process-ownership import.",
+    "seconds": 3.43,
+    "evidence": "/private/tmp/logging-bootstrap-red/test_bootstrap_keeps_configure0/logging-bootstrap.json"
+  },
+  "green": {
+    "result": "PASS: configured root/SQLAWARNING30, EngineERROR40 and customCRITICAL50 unchanged. SDK logger loaded with ENV_AUTO_CONFIGFalse despite inherited LOG_AUTO_CONFIGtrue; actual warning/error records delivered.",
+    "seconds": 3.44,
+    "evidence": "/private/tmp/logging-bootstrap-green/test_bootstrap_keeps_configure0/logging-bootstrap.json"
+  },
+  "raw_gate_observation": {
+    "ordinary": {
+      "captured_bytes": 9931704,
+      "sql_info_records": 17202
+    },
+    "native": {
+      "captured_bytes": 12634636,
+      "sql_info_records": 22666
+    },
+    "source": "/Users/peter/code/task-world/.orchestrator/evaluations/amendment-dispatch-20261113T074046Z/make-test-final.log"
+  },
+  "reproduction": "/Users/peter/code/task-world/.orchestrator/evaluations/amendment-dispatch-20261113T074046Z/logging-collection-probe.py",
+  "static": {
+    "scoped_ruff": "PASS",
+    "scoped_pyright": "0 errors, 0 warnings"
+  },
+  "owned_files": [
+    "tests/conftest.py",
+    "tests/integration/test_test_bootstrap_logging.py"
+  ],
+  "source_sha256": {
+    "tests/conftest.py": "124ae0b034358e41ce6ff71abffa4202c77cf4b3399806ac402ea0cf5dbfbc05",
+    "tests/integration/test_test_bootstrap_logging.py": "23857d7d2b9731a0d3b7872c2ff1a65a1ad9a54764a127b7f229c99474692209"
+  },
+  "paid_calls": 0,
+  "production_source_changed": false,
+  "timeouts_changed": false,
+  "budgets_or_grades_changed": false,
+  "remaining": [
+    "Plan builder coordinated outbox-harness validation",
+    "Root mandatory full gate"
+  ]
+}

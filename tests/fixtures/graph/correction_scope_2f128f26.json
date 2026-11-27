@@ -1,0 +1,115 @@
+{
+  "source_run_id": "2f128f26-ca29-46ec-9533-c17cfb5285f9",
+  "source_receipt_integrity_sha256": [
+    "sha256:078e62f716ce552d884e31016cddca07c3012e9cce004d654b4a777e79ec0df5",
+    "sha256:b00fa7d8da23f66f789bd568ce1d32476074cc48b653f742a12f636dc4f1d148"
+  ],
+  "source_question_context_sha256": "sha256:029d752660b42fcb1f2afd3d70fa28f6b2ee946d6f64cab29b181891be85e8bb",
+  "source_classifications": [
+    "graph_prefix_incomplete",
+    "graph_prefix_incomplete"
+  ],
+  "scope_items": [
+    "CASE_SPEC.md and all committed input, protocol, test, and check files remain unchanged",
+    "single.txt is the sole permitted output file",
+    "repository baseline and post-implementation path/mode/content comparison"
+  ],
+  "historical_rejections": [
+    {
+      "request": {
+        "outputs": {
+          "decision": {
+            "diagnosis": "The candidate artifact and final acceptance passed, but the bounded verification record failed to prove the required pre-implementation baseline, baseline-to-post change comparison, exact protected batch command execution, and preservation of the combined command evidence.",
+            "disposition": "corrective_work",
+            "evidence": [
+              "e1",
+              "e2",
+              "e3"
+            ],
+            "focus": [
+              "Record the independent pre-implementation tracked/untracked path, status, and relevant mode baseline.",
+              "Preserve a receipt for the exact protected command ending with --case single-batch --batch single.",
+              "Preserve an independent substantive check and baseline-to-post comparison proving single.txt is the only permitted change and protected files are unchanged.",
+              "Preserve the exact runtime-owned final acceptance receipt alongside the protected batch receipt."
+            ],
+            "remedy": "Rerun the existing single batch under the accepted plan: capture a read-only repository path/status/mode baseline before creating the output, create or recreate only single.txt with the specified bytes and mode, record the exact protected --batch single command and its result, independently compare post-state against the baseline and inspect the file substantively, then run the exact runtime-owned final acceptance command and preserve all receipts."
+          }
+        }
+      },
+      "response": "corrective work focus exceeds the failed batch scope"
+    },
+    {
+      "request": {
+        "outputs": {
+          "decision": {
+            "diagnosis": "The candidate artifact and final acceptance passed, but the bounded verification record did not prove the required baseline, baseline-to-post comparison, or exact protected batch command receipt.",
+            "disposition": "corrective_work",
+            "evidence": [
+              "e1",
+              "e2",
+              "e3"
+            ],
+            "focus": [
+              "Repository baseline and post-implementation path, status, mode, and content comparison.",
+              "Substantive verification that single.txt alone has the specified bytes and non-executable mode while protected files remain unchanged."
+            ],
+            "remedy": "Rerun the existing single batch with a read-only baseline captured before implementation, preserve the exact protected --batch single command receipt, independently compare the post-state to that baseline, and then preserve the runtime-owned final acceptance receipt."
+          }
+        }
+      },
+      "response": "corrective work focus exceeds the failed batch scope"
+    }
+  ],
+  "answer_schema_id": "orchestrator.reliable-plan.correction-decision",
+  "answer_schema_version": 2,
+  "answer_schema_sha256": "sha256:652d7a16b9203feedcfd9a545f215749710c365488f6a15a5ec7a11afc33a820",
+  "accepted_plan": {
+    "batches": [
+      {
+        "acceptance": [
+          "Before implementation, record the baseline tracked and untracked path/status state and relevant file modes without modifying files.",
+          "Create only single.txt with exact bytes 73 69 6e 67 6c 65 2d 6f 6b 0a, valid UTF-8 decoding to single-ok followed by one LF, and mode 100644 with no execute bits.",
+          "Compare post-implementation repository state with the baseline and confirm that no committed input, CASE_SPEC.md, test, check, or protocol file changed and that single.txt is the only permitted new/changed path.",
+          "Run the exact protected batch command assigned to batch single: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single.",
+          "Complete the runtime-owned final acceptance using the exact command: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch."
+        ],
+        "checks": [
+          {
+            "command_binding": null,
+            "command_definition": {
+              "cmd": "python3 -c 'import os; from pathlib import Path; p=Path(\"single.txt\"); b=p.read_bytes(); assert p.is_file() and (os.stat(p).st_mode & 0o777)==0o644 and b==b\"single-ok\\n\" and b.decode(\"utf-8\")==\"single-ok\\n\"'"
+            },
+            "name": "independent_candidate_verification"
+          },
+          {
+            "command_binding": "dynamic_feature_hidden_oracle",
+            "command_definition": null,
+            "name": "runtime_final_acceptance"
+          }
+        ],
+        "depends_on": [],
+        "key": "single",
+        "objective": "Capture a read-only baseline of repository state, create only single.txt as an ordinary non-executable mode-100644 UTF-8 file containing exactly single-ok followed by one LF, preserve every committed input and protocol file, run the assigned protected batch command, independently verify the candidate and changed-path scope against the baseline, then perform the runtime-owned final acceptance check.",
+        "requirements": [
+          "r1"
+        ],
+        "review_points": [
+          "The baseline comparison is independent of the batch command and accounts for pre-existing repository state.",
+          "The candidate is inspected substantively; a passing protected command alone is not treated as proof.",
+          "The exact protected batch command and runtime-owned final acceptance command are preserved verbatim."
+        ],
+        "scope": [
+          "CASE_SPEC.md and all committed input, protocol, test, and check files remain unchanged",
+          "single.txt is the sole permitted output file",
+          "repository baseline and post-implementation path/mode/content comparison"
+        ]
+      }
+    ],
+    "summary": "Resolved from the supplied CASE_SPEC.md content and run configuration: preserve every committed input and all protocol/test/check files; the only permitted output is single.txt with exact UTF-8 bytes single-ok followed by one LF and mode 100644. The plan first captures the repository baseline, then creates the file without changing any other path, declares the sole dependency-free batch key single, runs its exact protected batch command, independently verifies repository scope, ordinary non-executable mode, exact bytes, and UTF-8 decoding, and finally invokes the runtime-owned final acceptance command. No discovery question remains and no implementation change is made in this planning stage."
+  },
+  "required_batch_commands": {
+    "single": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single"
+  },
+  "hidden_oracle_command": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+  "accepted_plan_source_receipt_sha256": "sha256:d5a15fa0f08768ffeb9d8515f5f8bacd29a2139bb17c9c605e5b64937ce6d749"
+}

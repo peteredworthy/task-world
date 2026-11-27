@@ -177,7 +177,6 @@ class JoinedScriptedAgentFactory:
         self.case_id = case_id
         self.batches = batches
         self.batch_oracles = batch_oracles
-        self.dispatches: list[GraphDispatchContext] = []
         self.successor_count = 0
         self.interventions = 0
         self.corrected = False
@@ -247,10 +246,10 @@ class JoinedScriptedAgentFactory:
         del agent_runner_config, run_id, phase
         if agent_runner_type != AgentRunnerType.CODEX_SERVER or self._building is None:
             raise JoinedQualificationError("joined runner factory lost its dispatch")
-        return _JoinedScriptedRunner(self, self._building)
+        return JoinedScriptedRunner(self, self._building)
 
 
-class _JoinedScriptedRunner:
+class JoinedScriptedRunner:
     def __init__(self, factory: JoinedScriptedAgentFactory, dispatch: GraphDispatchContext) -> None:
         self._factory = factory
         self._dispatch = dispatch
@@ -302,7 +301,6 @@ class _JoinedScriptedRunner:
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
         del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
-        self._factory.dispatches.append(self._dispatch)
         contract = context.submission_contract
         if contract is None or contract.interaction_contract != "decision-v1":
             raise JoinedQualificationError("joined qualification dispatched outside decision-v1")
@@ -335,7 +333,7 @@ class _JoinedScriptedRunner:
             return {
                 "questions": ["Which exact files and dependency order satisfy this case?"],
                 "rationale": "The committed fixture and mandatory checks define the boundary.",
-                "focus": ["CASE_SPEC.md"],
+                "paths_to_inspect": ["CASE_SPEC.md"],
             }
         if family == "implementation_plan":
             return self._factory.plan_answer()
@@ -407,12 +405,17 @@ class _JoinedScriptedRunner:
                         "evidence": evidence,
                     },
                 }
+            scope_aliases = _aliases(context.prompt, "s")
+            if not scope_aliases:
+                raise JoinedQualificationError(
+                    "joined correction prompt has no offered scope-item aliases"
+                )
             self._factory.interventions += 1
             return {
                 "disposition": "corrective_work",
                 "diagnosis": "The first candidate failed its exact mandatory evidence.",
                 "remedy": "Repair only the selected batch output.",
-                "focus": [self._factory.batches[0].path],
+                "scope_items_to_repair": scope_aliases,
                 "evidence": evidence,
             }
         raise JoinedQualificationError(f"unexpected joined answer family {family!r}")
@@ -461,7 +464,7 @@ class _JoinedScriptedRunner:
         return None
 
 
-def _aliases(prompt: str, prefix: Literal["e", "o"]) -> list[str]:
+def _aliases(prompt: str, prefix: Literal["e", "o", "s"]) -> list[str]:
     return list(
         dict.fromkeys(
             [
@@ -483,6 +486,7 @@ __all__ = [
     "JoinedGitFixture",
     "JoinedQualificationError",
     "JoinedScriptedAgentFactory",
+    "JoinedScriptedRunner",
     "SqliteGraphProbe",
     "create_joined_git_fixture",
     "create_oracle",

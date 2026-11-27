@@ -30,13 +30,13 @@ from orchestrator.graph.projection_queries import (
     execution_attempts_view,
     node_states_view,
     run_state,
-    input_bindings_view,
+    input_bindings_for_node_view,
     leases_view,
     node_attempts_view,
     node_kinds_view,
     node_payload_view,
     non_gap_planner_completion_contract_satisfied,
-    output_record_payloads_view,
+    output_record_payload_view,
 )
 from orchestrator.graph.recovery_policy import (
     failure_record_payload,
@@ -101,7 +101,7 @@ def _apply_evaluate_join(
 
 
 def _join_source_record_ids(projection: GraphProjection, node_id: str) -> list[str]:
-    bindings = input_bindings_view(projection).get(node_id, {})
+    bindings = input_bindings_for_node_view(projection, node_id)
     output: list[str] = []
     for _, binding in sorted(bindings.items()):
         for record_id in binding.record_ids:
@@ -576,7 +576,7 @@ def apply_agent_died(
             ),
         ]
     health_evidence = (
-        output_record_payloads_view(projection).get(payload.health_evidence_record_id)
+        output_record_payload_view(projection, payload.health_evidence_record_id)
         if payload.health_evidence_record_id is not None
         else None
     )

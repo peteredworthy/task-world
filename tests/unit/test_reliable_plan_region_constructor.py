@@ -1067,7 +1067,8 @@ def test_gap_planner_replaces_finalization_after_failed_independent_audit() -> N
 
     assert worker["correction_trigger"] == "failed_final_audit"
     assert worker["failed_verification_record_id"] == "audit-failed-a"
-    assert worker["failed_check_record_ids"] == ["acceptance-a"]
+    assert worker["failed_check_record_ids"] == []
+    assert worker["evidence_check_record_ids"] == ["acceptance-a"]
     assert not any(node.get("semantic_stage") == "successor_planning" for node in nodes)
     assert sum(node.get("semantic_stage") == "final_acceptance" for node in nodes) == 1
     assert sum(node.get("semantic_stage") == "final_audit" for node in nodes) == 1

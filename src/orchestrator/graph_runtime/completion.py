@@ -17,12 +17,15 @@ from orchestrator.graph import (
     DecisionSubmissionEnvelope,
     EventEnvelope,
     FileStatePolicy,
+    FileStateRecord,
     GraphProjection,
     RunnerBoundaryEntry,
     StoredArtifactRef,
     boundary_manifest_hash,
     callback_payload_identity,
     canonical_callback_payload_bytes,
+    candidate_inspection_from_file_state,
+    validate_candidate_inspection_scope,
     decode_submission_payload,
     effective_node_max_attempts,
     execution_attempts_view,
@@ -158,6 +161,7 @@ class CompletionServices(Protocol):
         commit_sha: str | None,
         tree_sha: str,
         boundary_entries: list[RunnerBoundaryEntry] | tuple[RunnerBoundaryEntry, ...],
+        runtime_file_state: FileStateRecord | None,
     ) -> list[dict[str, Any]]: ...
 
     async def record_gatekeeper_verdicts(
@@ -166,6 +170,51 @@ class CompletionServices(Protocol):
         projection_position: int,
         accepted_events: list[EventEnvelope],
     ) -> None: ...
+
+
+def _validated_runtime_file_state(
+    record: FileStateRecord | None,
+    *,
+    execution_id: str,
+    node_id: str,
+    base_snapshot_id: str,
+    snapshot_id: str,
+    snapshot_ref: str | None,
+    commit_sha: str | None,
+    tree_sha: str,
+    boundary_entries: tuple[RunnerBoundaryEntry, ...] = (),
+) -> FileStateRecord | None:
+    """Reuse only the exact server-owned capture sealed at submission staging."""
+    if record is None:
+        # Historical envelopes did not carry the capture. Their existing
+        # minimal carrier remains readable, with inspection unavailable.
+        return None
+    record = FileStateRecord.model_validate(record.model_dump(mode="json", by_alias=True))
+    if (
+        record.record_id != f"file-state-{execution_id}"
+        or record.record_kind != "file_state"
+        or record.record_type != "file_state"
+        or record.schema_ != "FileStateRecord"
+        or record.port != "file_state"
+        or record.producer_node_id != node_id
+        or record.base_snapshot_id != base_snapshot_id
+        or record.snapshot_id != snapshot_id
+        or record.verdict != "captured"
+        or record.graph_position is not None
+        or record.position is not None
+        or record.acceptance_identity is not None
+        or record.git is None
+        or record.git.commit_sha != commit_sha
+        or record.git.tree_sha != tree_sha
+        or record.git.ref != snapshot_ref
+        or record.git.no_commit_reason is not None
+    ):
+        raise ValueError("staged runtime file-state does not match witnessed execution authority")
+    inspection = candidate_inspection_from_file_state(record)
+    if inspection is None:
+        raise ValueError("staged runtime file-state has no immutable candidate inspection")
+    validate_candidate_inspection_scope(inspection, boundary_entries)
+    return record
 
 
 class GraphCompletionCoordinator:
@@ -299,6 +348,17 @@ class GraphCompletionCoordinator:
                 commit_sha=attempt.staged_commit_sha,
                 tree_sha=cast(str, attempt.staged_tree_sha),
                 boundary_entries=attempt.staged_boundary_entries,
+                runtime_file_state=_validated_runtime_file_state(
+                    decoded_submission.runtime_file_state,
+                    execution_id=context.execution_id,
+                    node_id=context.node_id,
+                    base_snapshot_id=context.base_snapshot_id,
+                    snapshot_id=cast(str, attempt.staged_snapshot_id),
+                    snapshot_ref=attempt.staged_snapshot_ref,
+                    commit_sha=attempt.staged_commit_sha,
+                    tree_sha=cast(str, attempt.staged_tree_sha),
+                    boundary_entries=attempt.staged_boundary_entries,
+                ),
             )
         await self._services.verify_snapshot(
             context.worktree_path,

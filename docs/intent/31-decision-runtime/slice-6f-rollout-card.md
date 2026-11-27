@@ -1,5 +1,15 @@
 # Decision-v1 rollout and evaluation card
 
+## Qualification prerequisites update — November 12
+
+The current execution-limit, frozen-input, independent-oracle and resource
+ownership implementation is tracked in the
+[qualification requirements ledger](../../reviews/real-model-qualification/requirements-ledger.md).
+It includes protocol-v2 fixtures and an API-only scripted proof with durable
+batch settlement and stop rules. Final required gate results are recorded there.
+The September preflight blockers below are historical evidence; actual model
+evaluation remains unexecuted.
+
 ## Release scope
 
 New routines may select `agent_interaction_contract: decision-v1`. Omission

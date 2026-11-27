@@ -2,6 +2,21 @@
 
 from typing import TYPE_CHECKING
 
+from orchestrator.graph.candidate_inspection import (
+    CandidateInspection,
+    CandidateInspectionEntry,
+    CandidateInspectionPathAuthority,
+    INSPECTION_KEY,
+    MAX_INSPECTION_BLOB_BYTES,
+    MAX_INSPECTION_PATHS,
+    MAX_INSPECTION_TOTAL_BYTES,
+    candidate_inspection_digest,
+    candidate_inspection_from_file_state,
+    validate_candidate_inspection_scope,
+    inspection_path_is_eligible,
+)
+from orchestrator.graph.task_evidence import frozen_feature_specification
+
 from orchestrator.graph.task_identity import step_graph_node_id, task_region_id
 
 from orchestrator.graph.clock import FakeClock, SequentialIdGenerator
@@ -99,6 +114,9 @@ from orchestrator.graph.event_registry import (
 from orchestrator.graph.event_emission import event_factory, serialize_event_payload
 from orchestrator.graph.compiler import compile_routine, validate_graph_routine
 from orchestrator.graph.decisions import (
+    required_batch_commands_view,
+    validate_plan_required_commands,
+    validate_required_batch_checks,
     BATCH_DECISION_SCHEMA_ID,
     BATCH_DECISION_SCHEMA_VERSION,
     Batch,
@@ -137,7 +155,9 @@ from orchestrator.graph.decisions import (
     ImplementationPlanCompilation,
     LegacySubmissionPayload,
     PlanAmendment,
+    ReplacePlanCorrectionDecision,
     ObligationAlias,
+    ScopeItemAlias,
     ReliablePlanCheckDecision,
     ResolvedBatchDecisionContext,
     ResolvedCorrectionDecisionContext,
@@ -160,6 +180,10 @@ from orchestrator.graph.decisions import (
     compile_discovery_brief,
     compile_implementation_plan,
     decision_answer_schema,
+    decision_answer_schema_for_node,
+    decision_submission_schema_for_node,
+    validate_decision_requirement_aliases,
+    decision_plan_requirement_catalogue_for_node,
     is_decision_family_name,
     decision_recovery_uses_legacy_contract,
     decision_plan_declaration,
@@ -499,6 +523,7 @@ from orchestrator.graph.projection_models import (
     LeaseValue,
     LatestRoutineSnapshotProjection,
     LifecycleProjection,
+    LifecycleInterventionHistory,
     NodeProjection,
     NodeRuntimeProjection,
     NodeSchedulingProjection,
@@ -526,6 +551,9 @@ from orchestrator.graph.projection_models import (
     OversightDecisionValue as ProjectionOversightDecisionValue,
 )
 from orchestrator.graph.projection_queries import (
+    GovernanceHistoryView,
+    governance_history_view,
+    lifecycle_intervention_history_view,
     EvidenceClosure,
     EvidenceClosureError,
     clarification_decisions_for_task,
@@ -549,6 +577,7 @@ from orchestrator.graph.projection_queries import (
     cleanup_requested_events_view,
     completion_decision_passed,
     edges_view,
+    edge_by_id,
     effective_active_node_ids_view,
     environment_failures_view,
     evidence_closure_for_node,
@@ -556,6 +585,7 @@ from orchestrator.graph.projection_queries import (
     failed_verification_results_by_record_id_view,
     file_state_records_view,
     input_bindings_view,
+    input_bindings_for_node_view,
     lease_by_id,
     leases_view,
     latest_routine_snapshot_record,
@@ -579,7 +609,9 @@ from orchestrator.graph.projection_queries import (
     node_task_regions_view,
     node_base_snapshot_selections_view,
     node_resource_claims_view,
+    output_record_payload_view,
     output_record_payloads_view,
+    output_record_payloads_by_type_view,
     output_records_by_node_port_view,
     pattern_library_view,
     planner_freshness_packet_view,
@@ -690,6 +722,13 @@ from orchestrator.graph.retry_policy import (
 from orchestrator.graph.store import DuplicateEventError, InMemoryEventStore
 
 __all__ = [
+    "GovernanceHistoryView",
+    "governance_history_view",
+    "lifecycle_intervention_history_view",
+    "LifecycleInterventionHistory",
+    "required_batch_commands_view",
+    "validate_plan_required_commands",
+    "validate_required_batch_checks",
     "semantic_final_gate_blockers",
     "task_region_id",
     "step_graph_node_id",
@@ -734,7 +773,9 @@ __all__ = [
     "MandatoryCheckReceipt",
     "LegacySubmissionPayload",
     "PlanAmendment",
+    "ReplacePlanCorrectionDecision",
     "ObligationAlias",
+    "ScopeItemAlias",
     "ReliablePlanCheckDecision",
     "RequirementAlias",
     "VerificationDecision",
@@ -980,6 +1021,7 @@ __all__ = [
     "empty_frozen_map",
     "event_factory",
     "edges_view",
+    "edge_by_id",
     "evaluate_readiness",
     "expand_patch_macros",
     "AttachCheckArgs",
@@ -1012,6 +1054,7 @@ __all__ = [
     "iter_final_invariant_blockers",
     "iter_graph_topology_entries",
     "input_bindings_view",
+    "input_bindings_for_node_view",
     "lease_by_id",
     "leases_view",
     "latest_routine_snapshot_record",
@@ -1045,7 +1088,9 @@ __all__ = [
     "node_task_regions_view",
     "node_base_snapshot_selections_view",
     "node_resource_claims_view",
+    "output_record_payload_view",
     "output_record_payloads_view",
+    "output_record_payloads_by_type_view",
     "output_records_by_node_port_view",
     "semantic_schema_declarations_view",
     "pattern_library_view",
@@ -1313,6 +1358,10 @@ __all__ = [
     "compile_verification_decision",
     "compile_work_result",
     "decision_answer_schema",
+    "decision_answer_schema_for_node",
+    "decision_submission_schema_for_node",
+    "validate_decision_requirement_aliases",
+    "decision_plan_requirement_catalogue_for_node",
     "is_decision_family_name",
     "decision_recovery_uses_legacy_contract",
     "discovery_brief_schema",
@@ -1332,6 +1381,18 @@ __all__ = [
     "compile_reliable_plan_correction_ops",
     "resolve_batch_decision_context",
     "resolve_correction_decision_context",
+    "CandidateInspection",
+    "CandidateInspectionEntry",
+    "CandidateInspectionPathAuthority",
+    "validate_candidate_inspection_scope",
+    "INSPECTION_KEY",
+    "MAX_INSPECTION_BLOB_BYTES",
+    "MAX_INSPECTION_PATHS",
+    "MAX_INSPECTION_TOTAL_BYTES",
+    "candidate_inspection_digest",
+    "candidate_inspection_from_file_state",
+    "inspection_path_is_eligible",
+    "frozen_feature_specification",
 ]
 
 

@@ -1086,6 +1086,7 @@ def _validate_no_forbidden_cycles(
 
 def _validate_planner_successor_bindings(ops: list[dict[str, Any]]) -> str | None:
     successor_ids: set[str] = set()
+    rework_sources: dict[str, str] = {}
     required_ports_by_successor: dict[str, set[str]] = {}
     for _op_name, _node_key, typed_node in iter_patch_node_payloads(ops):
         if typed_node.get("kind") != "planner" or typed_node.get("role") != "planner":
@@ -1094,6 +1095,10 @@ def _validate_planner_successor_bindings(ops: list[dict[str, Any]]) -> str | Non
         if not isinstance(node_id, str):
             continue
         successor_ids.add(node_id)
+        if isinstance(typed_node.get("accepted_plan_amendment_record_id"), str) and isinstance(
+            typed_node.get("recovery_of_record_id"), str
+        ):
+            rework_sources[node_id] = cast(str, typed_node["recovery_of_record_id"])
         required_ports_by_successor[node_id] = {
             str(port.get("port"))
             for port in _port_dicts(typed_node.get("inputs"))
@@ -1111,13 +1116,24 @@ def _validate_planner_successor_bindings(ops: list[dict[str, Any]]) -> str | Non
         to_port = op.get("to_port")
         if not isinstance(to_node_id, str) or to_node_id not in successor_ids:
             continue
-        if not isinstance(to_port, str) or (
-            to_port not in PLANNER_SUCCESSOR_PORTS and not to_port.startswith("requirement_")
+        exact_rework = (
+            to_port == "verification_evidence"
+            and to_node_id in rework_sources
+            and isinstance(op.get("accepted_record_selector"), dict)
+            and cast(dict[str, Any], op["accepted_record_selector"]).get("record_id")
+            == rework_sources[to_node_id]
+            and cast(dict[str, Any], op["accepted_record_selector"]).get("record_type")
+            == "verification_report"
+            and cast(dict[str, Any], op["accepted_record_selector"]).get("outcome") == "failed"
+        )
+        if not exact_rework and (
+            not isinstance(to_port, str)
+            or (to_port not in PLANNER_SUCCESSOR_PORTS and not to_port.startswith("requirement_"))
         ):
             return f"invalid planner successor input port: {to_port}"
-        if not _has_selector_for_port(op, to_port):
+        if not _has_selector_for_port(op, cast(str, to_port)):
             return f"planner successor input requires selector: {to_port}"
-        selector_ports_by_successor[to_node_id].add(to_port)
+        selector_ports_by_successor[to_node_id].add(cast(str, to_port))
 
     for node_id, required_ports in required_ports_by_successor.items():
         missing = sorted(required_ports - selector_ports_by_successor[node_id])

@@ -24,6 +24,8 @@ def facts(
     declaration_role: str | None = None,
     extra: bool = False,
     validation_declaration: str = "declaration",
+    json_schema: dict[str, Any] | None = None,
+    extra_content: dict[str, Any] | None = None,
 ):
     content = {"batches": [identity if identity is not None else {"batch_id": "batch-1"}]}
     declaration = {
@@ -38,7 +40,7 @@ def facts(
             "version": 1,
             "semantic_role": declaration_role or role,
             "authority": "routine_snapshot",
-            "json_schema": {"type": "object"},
+            "json_schema": json_schema if json_schema is not None else {"type": "object"},
         },
     }
     value = {
@@ -119,7 +121,12 @@ def facts(
                 {
                     **record,
                     "record_id": "unselected-plan",
-                    "value": {**value, "content": {"batches": [{"batch_id": "spoofed"}]}},
+                    "value": {
+                        **value,
+                        "content": extra_content
+                        if extra_content is not None
+                        else {"batches": [{"batch_id": "spoofed"}]},
+                    },
                 },
             )
         )
@@ -166,6 +173,212 @@ def test_selected_plan_carriers_and_historical_batch_identities_have_identical_p
 
 def test_second_unbound_plan_from_same_producer_cannot_expand_selected_contract():
     assert accepted_declared_batch_ids(facts(extra=True)) == {"batch-1"}
+
+
+def test_two_selected_plans_with_same_schema_keep_independent_content_diagnostics():
+    from orchestrator.graph import reduce_event
+
+    projection = facts(
+        extra=True,
+        json_schema={"type": "object", "properties": {"batches": {"type": "array"}}},
+        extra_content={"batches": "not-an-array"},
+    )
+    added = [
+        (
+            "node_created",
+            {
+                "node_id": "verifier-extra",
+                "kind": "verifier",
+                "semantic_stage": "plan_verification",
+                "semantic_schema_id": "plan",
+                "semantic_schema_version": 1,
+            },
+        ),
+        (
+            "edge_created",
+            {
+                "edge_id": "extra-input",
+                "from_node_id": "discovery",
+                "from_port": "semantic_artifact",
+                "to_node_id": "verifier-extra",
+                "to_port": "semantic_artifact",
+            },
+        ),
+        (
+            "input_bound",
+            {
+                "edge_id": "extra-input",
+                "to_node_id": "verifier-extra",
+                "to_port": "semantic_artifact",
+                "record_ids": ["unselected-plan"],
+                "bound_at_position": 12,
+            },
+        ),
+    ]
+    for position, (kind, payload) in enumerate(added, 10):
+        projection = reduce_event(projection, event(kind, payload, position=position))
+
+    assert accepted_declared_batch_ids(projection) == {"batch-1"}
+    blockers = semantic_final_gate_blockers(projection, "gate")
+    assert len(blockers) == 1
+    assert blockers[0]["kind"] == "invalid_declared_plan_authority"
+    assert blockers[0]["support_ids"] == ["unselected-plan"]
+    assert "not of type 'array'" in blockers[0]["reason"]
+
+
+def test_selected_plans_recheck_mutated_schema_without_hiding_other_authority():
+    from orchestrator.graph import (
+        SemanticArtifactRecord,
+        output_record_payloads_view,
+        reduce_event,
+        semantic_schema_declarations_view,
+        validate_semantic_artifact_content,
+    )
+
+    schema: dict[str, Any] = {
+        "type": "object",
+        "properties": {"batches": {"type": "array"}},
+    }
+
+    def selected_plans():
+        projection = facts(
+            extra=True,
+            json_schema=schema,
+            extra_content={"batches": "not-an-array"},
+        )
+        additions = [
+            (
+                "node_created",
+                {
+                    "node_id": "verifier-extra",
+                    "kind": "verifier",
+                    "semantic_stage": "plan_verification",
+                    "semantic_schema_id": "plan",
+                    "semantic_schema_version": 1,
+                },
+            ),
+            (
+                "edge_created",
+                {
+                    "edge_id": "extra-input",
+                    "from_node_id": "discovery",
+                    "from_port": "semantic_artifact",
+                    "to_node_id": "verifier-extra",
+                    "to_port": "semantic_artifact",
+                },
+            ),
+            (
+                "input_bound",
+                {
+                    "edge_id": "extra-input",
+                    "to_node_id": "verifier-extra",
+                    "to_port": "semantic_artifact",
+                    "record_ids": ["unselected-plan"],
+                    "bound_at_position": 12,
+                },
+            ),
+            (
+                "output_record_accepted",
+                {
+                    "record_id": "independent-declaration",
+                    "record_type": "semantic_schema_declaration",
+                    "record_kind": "graph_record",
+                    "producer_node_id": "routine",
+                    "port": "semantic_schema_declaration",
+                    "schema": "SemanticSchemaDeclaration",
+                    "value": {
+                        "schema_id": "independent",
+                        "version": 1,
+                        "semantic_role": "implementation_plan",
+                        "authority": "routine_snapshot",
+                        "json_schema": {"type": "object"},
+                    },
+                },
+            ),
+            (
+                "output_record_accepted",
+                {
+                    "record_id": "independent-plan",
+                    "record_type": "semantic_artifact",
+                    "record_kind": "graph_record",
+                    "producer_node_id": "discovery",
+                    "port": "semantic_artifact",
+                    "schema": "SemanticArtifact",
+                    "value": {
+                        "schema_id": "independent",
+                        "schema_version": 1,
+                        "semantic_role": "implementation_plan",
+                        "authority_status": "accepted",
+                        "provenance": {},
+                        "content": {"batches": [{"batch_id": "independent-batch"}]},
+                    },
+                },
+            ),
+            (
+                "node_created",
+                {
+                    "node_id": "verifier-independent",
+                    "kind": "verifier",
+                    "semantic_stage": "plan_verification",
+                    "semantic_schema_id": "independent",
+                    "semantic_schema_version": 1,
+                },
+            ),
+            (
+                "edge_created",
+                {
+                    "edge_id": "independent-input",
+                    "from_node_id": "discovery",
+                    "from_port": "semantic_artifact",
+                    "to_node_id": "verifier-independent",
+                    "to_port": "semantic_artifact",
+                },
+            ),
+            (
+                "input_bound",
+                {
+                    "edge_id": "independent-input",
+                    "to_node_id": "verifier-independent",
+                    "to_port": "semantic_artifact",
+                    "record_ids": ["independent-plan"],
+                    "bound_at_position": 17,
+                },
+            ),
+        ]
+        for position, (kind, payload) in enumerate(additions, 10):
+            projection = reduce_event(projection, event(kind, payload, position=position))
+        return projection
+
+    original = selected_plans()
+    assert accepted_declared_batch_ids(original) == {"batch-1", "independent-batch"}
+    original_blockers = semantic_final_gate_blockers(original, "gate")
+    assert len(original_blockers) == 1
+    assert original_blockers[0]["support_ids"] == ["unselected-plan"]
+    assert "not of type 'array'" in original_blockers[0]["reason"]
+
+    # A later operation sees the caller's changed declaration, while the
+    # previously constructed immutable projection retains its original schema.
+    schema["required"] = "not-an-array"
+    malformed = selected_plans()
+    assert accepted_declared_batch_ids(original) == {"batch-1", "independent-batch"}
+    assert semantic_final_gate_blockers(original, "gate") == original_blockers
+    assert accepted_declared_batch_ids(malformed) == {"independent-batch"}
+    assert semantic_final_gate_blockers(malformed, "gate") == [
+        {"kind": "final_gate_batch_contract_mismatch", "node_id": "gate"}
+    ]
+    declarations = semantic_schema_declarations_view(malformed)
+    records = output_record_payloads_view(malformed)
+    for record_id in ("plan", "unselected-plan"):
+        artifact = records[record_id]
+        assert isinstance(artifact, SemanticArtifactRecord)
+        error = validate_semantic_artifact_content(artifact, declarations)
+        assert error is not None
+        assert error.startswith("semantic artifact schema declaration plan@1 is invalid")
+
+    schema["required"] = ["batches"]
+    repaired = selected_plans()
+    assert accepted_declared_batch_ids(repaired) == {"batch-1", "independent-batch"}
+    assert semantic_final_gate_blockers(repaired, "gate") == original_blockers
 
 
 def test_referenced_selected_decision_plan_compiles_same_effectful_contract_as_inline():

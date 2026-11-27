@@ -34,6 +34,7 @@ from orchestrator.graph import (
     semantic_schema_declarations_view,
     submit_patch_operation_fingerprint,
     submit_patch_operation_key,
+    event_factory,
 )
 from orchestrator.artifacts import ArtifactStore
 from orchestrator.artifacts import ArtifactIntegrityError, ArtifactNotFoundError
@@ -53,6 +54,7 @@ from orchestrator.graph_runtime.retry_policy import (
 from orchestrator.graph_runtime.outbox import OutboxDispatcher, OutboxItem, append_outbox_rows
 from orchestrator.graph_runtime.store import GraphEventStore
 from orchestrator.graph_runtime.lifecycle_acceptance import has_pending_graph_stop
+from orchestrator.graph_runtime.run_budget import read_execution_budget_state
 
 if TYPE_CHECKING:
     from orchestrator.graph_runtime.dispatch import GraphDispatchContext
@@ -276,6 +278,25 @@ class GraphController:
                 existing_events,
                 current_position,
             ) = await read_store.load_projection_with_tail(run_id)
+            if command_type == "record_runner_baseline":
+                budget = await read_execution_budget_state(
+                    read_session,
+                    run_id,
+                    now=self._clock.now(),
+                )
+                raw_seconds = command_payload.get("execution_budget_seconds", 7200)
+                if (
+                    budget is not None
+                    and budget.policy.max_execution_wall_seconds is not None
+                    and isinstance(raw_seconds, int)
+                    and not isinstance(raw_seconds, bool)
+                ):
+                    # Normalize before the pure handler compares durable
+                    # baseline identity, including an exact transport retry.
+                    command_payload["execution_budget_seconds"] = min(
+                        raw_seconds,
+                        budget.policy.max_execution_wall_seconds,
+                    )
         reconciled = None
         if (
             command_type == "submit_patch"
@@ -479,6 +500,101 @@ class GraphController:
                             command_type,
                             run_id,
                         )
+
+                # Budget admission shares the canonical event transaction. No
+                # callback, resume or direct controller caller may buy new
+                # allowance between checking and publishing its effects.
+                if command_type in {
+                    "start",
+                    "resume",
+                    "schedule_tick",
+                    "record_runner_baseline",
+                    "record_decision_answer_rejection",
+                    "stage_runner_submission",
+                    "witness_runner_completion",
+                    "finalize_runner_execution",
+                    "submit_callback",
+                    "submit_patch",
+                    "complete",
+                }:
+                    execution_id = command_payload.get("execution_id")
+                    node_id = command_payload.get("node_id")
+                    budget = await read_execution_budget_state(
+                        session,
+                        run_id,
+                        now=self._clock.now(),
+                        execution_id=execution_id if isinstance(execution_id, str) else None,
+                        node_id=node_id if isinstance(node_id, str) else None,
+                    )
+                    if budget is not None:
+                        reason = budget.block_reason(
+                            now=self._clock.now(),
+                            starting=command_type == "record_runner_baseline"
+                            or (
+                                command_type == "schedule_tick"
+                                and command_payload.get("max_grants", 1) != 0
+                            ),
+                        )
+                        close_seconds: int | None = None
+                        deadline = budget.deadline_at()
+                        if command_type == "stage_runner_submission" and deadline is not None:
+                            close_seconds = int((deadline - self._clock.now()).total_seconds())
+                            if close_seconds < 1:
+                                reason = "graph_execution_budget_exhausted: insufficient whole-turn time for staged closure"
+                        # Exact duplicate receipts are reads, not new work.
+                        if reason is not None and planned_events:
+                            planned_events = [
+                                event_factory(run_id, command_type, self._clock, self._id_gen)(
+                                    "command_rejected",
+                                    {"command_type": command_type, "reason": reason},
+                                )
+                            ]
+                        elif (
+                            command_type == "record_runner_baseline"
+                            and budget.policy.max_execution_wall_seconds is not None
+                        ):
+                            planned_events = [
+                                event.model_copy(
+                                    update={
+                                        "payload": {
+                                            **event.payload,
+                                            "execution_budget_seconds": min(
+                                                int(
+                                                    event.payload.get("execution_budget_seconds")
+                                                    or 7200
+                                                ),
+                                                budget.policy.max_execution_wall_seconds,
+                                            ),
+                                        }
+                                    }
+                                )
+                                if event.event_type == "runner_baseline_recorded"
+                                else event
+                                for event in planned_events
+                            ]
+                        elif (
+                            command_type == "stage_runner_submission" and close_seconds is not None
+                        ):
+                            planned_events = [
+                                event.model_copy(
+                                    update={
+                                        "payload": {
+                                            **event.payload,
+                                            "close_timeout_seconds": min(
+                                                int(
+                                                    event.payload.get("close_timeout_seconds")
+                                                    or 180
+                                                ),
+                                                close_seconds,
+                                            ),
+                                        }
+                                    }
+                                )
+                                if event.event_type
+                                in {"runner_submission_staged", "runner_close_requested"}
+                                else event
+                                for event in planned_events
+                            ]
 
                 stored_events = await store.append_events(
                     run_id,

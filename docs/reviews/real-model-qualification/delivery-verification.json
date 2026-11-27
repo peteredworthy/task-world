@@ -1,0 +1,73 @@
+{
+  "delivery_kind": "verified-main-checkout-source-copy-and-normal-backend-restart",
+  "source": "/Users/peter/code/task-world/worktrees/graph-only-cutover",
+  "target": "/Users/peter/code/task-world",
+  "source_files_verified": 43,
+  "source_manifest_sha256": "3400c6a4a7eeadd2b84538b80abeeed594aa00186c6451f755a2d21adb99e5cf",
+  "main_git_operations": 0,
+  "live_model_calls": 0,
+  "live_evaluation_grants_issued": 0,
+  "server_status": {
+    "attempt": 1,
+    "child_pid": 41663,
+    "child_process_group_id": 41663,
+    "collector_health": "running",
+    "collector_pid": 41664,
+    "collector_process_group_id": 41659,
+    "consecutive_failures": 0,
+    "consecutive_health_failures": 0,
+    "last_health_check_at": "2026-11-12T17:55:15.811342+00:00",
+    "serving_process_health": "healthy",
+    "session_id": "20261112T175325.069362Z-41660",
+    "status": "running",
+    "stop_reason": null,
+    "supervisor_identity_detail": "PID, process group, creation time, and command line all match",
+    "supervisor_identity_verified": true,
+    "supervisor_liveness": "verified_live",
+    "supervisor_observed_process_group_id": 41659,
+    "supervisor_pid": 41660,
+    "supervisor_recorded_process_group_id": 41659,
+    "updated_at": "2026-11-12T17:55:15.811342+00:00"
+  },
+  "api_readback": {
+    "/health": {
+      "http_status": 200,
+      "body": {
+        "status": "ok"
+      }
+    },
+    "/api/runs/fleet?limit=5": {
+      "http_status": 200,
+      "body": {
+        "runs": [],
+        "total_count": 0,
+        "running_count": 0,
+        "fleet_count": 0,
+        "unknown_attention_count": 0,
+        "attention_complete": true,
+        "status_complete": true,
+        "limit": 5,
+        "offset": 0,
+        "has_more": false,
+        "generated_at": "2026-11-12T17:53:51.356542Z"
+      }
+    },
+    "manifest": {
+      "http_status": 200,
+      "fixture_versions": [
+        2
+      ],
+      "case_ids": [
+        "single-batch",
+        "dependent-batches",
+        "correction",
+        "plan-amendment",
+        "verifier-negative"
+      ],
+      "card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+      "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+      "operator_authorization_required": true
+    }
+  },
+  "private_copy_receipt": "/private/tmp/qualification-main-delivery-20261112.json"
+}

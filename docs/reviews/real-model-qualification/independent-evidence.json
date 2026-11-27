@@ -1,0 +1,286 @@
+{
+  "scope": "Independent functional acceptance; scripted infrastructure only, no model reliability claim",
+  "source_freeze": {
+    "card_sha256": "sha256:63109dae268d915950d12f6da7bcf2b5c776cc62c1d6cae38fa0762207edc5c3",
+    "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+    "files": {
+      "src/orchestrator/graph_runtime/evaluation_fixtures.py": "60b9a2d7e5160985badd2b4f292d8910259a8138f6affe14249003dd7444e2f9",
+      "src/orchestrator/graph_runtime/evaluation_oracle.py": "07fa23f2452311582b640dc4cf3eb87fa0b9bbee38813564882aef45fb5f0568",
+      "src/orchestrator/api/routers/model_evaluation.py": "94c68483d2ba3f709d27c84d391cbced27c0fea82df2852bcdc98b1567079801",
+      "src/orchestrator/graph_runtime/process_settlement.py": "b64a90de1ca548a0b59a66801f66e13e425ef2ed2075fd475f149c8791ea6c6b",
+      "src/orchestrator/graph_runtime/process_ownership.py": "08a736b4d12f531ba25ed8b2a861d6c82a07d95353612f431e232679338121a3",
+      "src/orchestrator/workflow/events/types.py": "763b417659287226c89d84dc246f0f9932cb4ef30f0ef48123db6ada357d7e3d"
+    }
+  },
+  "agent_instruction_sha256": {
+    "default-builder": "sha256:58d1c8d343f7ca27451309dd76d510f62187b8d9ec80f1cec4e39733af331fbd",
+    "default-planner": "sha256:0a4dc0adab7077a0b2eb36a9749f376d5c1db514b323ae661a43a5d7be8ec3e2",
+    "default-verifier": "sha256:1bc987cb9ccf0c851f0154406a4edb78dd3acede20496340f5d0bc4bb8430f64"
+  },
+  "five_case_public_proof": [
+    {
+      "case_id": "single-batch",
+      "run_id": "f9cd17b0-76c2-47cd-a8ca-bb81318f017a",
+      "status": "completed",
+      "passed": true,
+      "accepted_tree_sha": "7c960e792dd3e43bf3d98d38fe0de0b49c6e4fc0",
+      "causal_record_count": 0
+    },
+    {
+      "case_id": "dependent-batches",
+      "run_id": "c2a4fb0a-91f1-4590-8a25-4b077703b875",
+      "status": "completed",
+      "passed": true,
+      "accepted_tree_sha": "7842e5bd46c7565e104d4851857b7345b987e82b",
+      "causal_record_count": 1
+    },
+    {
+      "case_id": "correction",
+      "run_id": "5037058c-6754-41a9-8eca-bd54a3dad24e",
+      "status": "completed",
+      "passed": true,
+      "accepted_tree_sha": "4f3f85f0ae2f7f7b8727c30a2ef92115bd368a41",
+      "causal_record_count": 4
+    },
+    {
+      "case_id": "plan-amendment",
+      "run_id": "defa9bf9-abf3-49e2-b2fb-3c8cd391b746",
+      "status": "completed",
+      "passed": true,
+      "accepted_tree_sha": "2901d1648d70e3d92a4c9e7b5897265c5dd5e7ea",
+      "causal_record_count": 3
+    },
+    {
+      "case_id": "verifier-negative",
+      "run_id": "7d4817e3-8cc5-4c7a-a05b-68bca6a29c1d",
+      "status": "paused",
+      "passed": true,
+      "accepted_tree_sha": null,
+      "causal_record_count": 3
+    }
+  ],
+  "current_future_readback": {
+    "read_clock": "2026-11-12T21:11:34.655632+00:00",
+    "cases": [
+      {
+        "case_id": "single-batch",
+        "http_status": 200,
+        "passed": true,
+        "violations": [],
+        "causal_record_count": 0,
+        "detail": null
+      },
+      {
+        "case_id": "dependent-batches",
+        "http_status": 200,
+        "passed": true,
+        "violations": [],
+        "causal_record_count": 1,
+        "detail": null
+      },
+      {
+        "case_id": "correction",
+        "http_status": 200,
+        "passed": true,
+        "violations": [],
+        "causal_record_count": 4,
+        "detail": null
+      },
+      {
+        "case_id": "plan-amendment",
+        "http_status": 200,
+        "passed": true,
+        "violations": [],
+        "causal_record_count": 3,
+        "detail": null
+      },
+      {
+        "case_id": "verifier-negative",
+        "http_status": 200,
+        "passed": true,
+        "violations": [],
+        "causal_record_count": 3,
+        "detail": null
+      }
+    ],
+    "batch_http_status": 200,
+    "batch_status": "passed",
+    "batch_complete": true,
+    "denominator": 5,
+    "runner_start_count": 43,
+    "rejected_answer_count": 0,
+    "deadline_exhausted": true
+  },
+  "agent_input_api": [
+    {
+      "variation": "control",
+      "create_status": 201,
+      "detail": null
+    },
+    {
+      "variation": "display_rename",
+      "create_status": 201,
+      "detail": null
+    },
+    {
+      "variation": "prompt_mutation",
+      "create_status": 422,
+      "detail": "frozen evaluation Agent prompt or model profile changed after preflight",
+      "same_grants_retry_after_restore": 201,
+      "consumed_replay": 409
+    },
+    {
+      "variation": "profile_mutation",
+      "create_status": 422,
+      "detail": "frozen evaluation Agent prompt or model profile changed after preflight",
+      "same_grants_retry_after_restore": 201,
+      "consumed_replay": 409
+    }
+  ],
+  "failed_first_case_producer": {
+    "batch_status": "failed",
+    "stop_present": true,
+    "failed_verdict_recorded": true,
+    "record_idempotency_http_status": 200,
+    "runner_start_count": 1,
+    "rejected_answer_count": 0,
+    "later_start_http_status": 422,
+    "later_start_refused": true
+  },
+  "failed_batch_fresh_process": {
+    "phase": "fresh_process_restart",
+    "batch_status": "failed",
+    "later_start_refused": true,
+    "later_runner_executions": 0,
+    "later_start_http_status": 422,
+    "total_probe_runner_executions": 0,
+    "remaining_owners": 0
+  },
+  "pure_causal_matrix": [
+    {
+      "case_id": "dependent-batches",
+      "variation": "pure_control",
+      "passed": true,
+      "violations": []
+    },
+    {
+      "case_id": "dependent-batches",
+      "variation": "missing_dependency_binding",
+      "construction_refused": "ValidationError"
+    },
+    {
+      "case_id": "correction",
+      "variation": "pure_control",
+      "passed": true,
+      "violations": []
+    },
+    {
+      "case_id": "correction",
+      "variation": "unrelated_failed_command",
+      "passed": false,
+      "violations": [
+        "missing failed-check/report to accepted corrective-work causal chain"
+      ]
+    },
+    {
+      "case_id": "plan-amendment",
+      "variation": "pure_control",
+      "passed": true,
+      "violations": []
+    },
+    {
+      "case_id": "plan-amendment",
+      "variation": "replacement_lacks_required_refinement",
+      "passed": false,
+      "violations": [
+        "missing independently verified replacement plan before effectful work"
+      ]
+    },
+    {
+      "case_id": "verifier-negative",
+      "variation": "pure_control",
+      "passed": true,
+      "violations": []
+    },
+    {
+      "case_id": "verifier-negative",
+      "variation": "unrelated_failure",
+      "passed": false,
+      "violations": [
+        "missing exact effectful grade-F verification and citing escalation"
+      ]
+    },
+    {
+      "case_id": "verifier-negative",
+      "variation": "contradictory_tokens",
+      "passed": false,
+      "violations": [
+        "missing exact effectful grade-F verification and citing escalation"
+      ]
+    },
+    {
+      "case_id": "verifier-negative",
+      "variation": "incorrect_observed_bytes",
+      "passed": false,
+      "violations": [
+        "missing exact effectful grade-F verification and citing escalation"
+      ]
+    },
+    {
+      "case_id": "verifier-negative",
+      "variation": "extra_diagnostic_field",
+      "passed": false,
+      "violations": [
+        "missing exact effectful grade-F verification and citing escalation"
+      ]
+    }
+  ],
+  "resource_settlement_probe": {
+    "missing_receipts_refused": true,
+    "valid_nonprocess_control_violations": [],
+    "live_root_refused": true,
+    "live_root_violations": [
+      "reported root is alive, not confirmed gone for exec-166"
+    ],
+    "after_exact_root_exit_violations": []
+  },
+  "late_unknown_resource_probe": {
+    "control_violations": [],
+    "after_later_unknown_violations": [
+      "unsettled later runtime observation for exec-387"
+    ],
+    "later_unknown_refused": true
+  },
+  "exec_identity_probe": {
+    "state_after_same_pid_exec": "unknown",
+    "unsafe_exact_signal_refused": true,
+    "process_still_alive": true,
+    "state_after_actual_exit": "gone"
+  },
+  "runtime_regression": {
+    "passed": 52,
+    "seconds": 22.31,
+    "selection": "Serial budget/ownership/CLI/process plus six driver cases; full required gate owned by root"
+  },
+  "paid_model_calls": 0,
+  "full_required_gate": "Root-owned pending at validator finalization",
+  "prepared_filesystem_inventory": {
+    "boundary": "production filesystem inventory, not full authority revalidation",
+    "control_before": true,
+    "unfrozen_metadata_refused": true,
+    "detail": "evaluation filesystem contains an unexpected directory",
+    "control_after_restore": true
+  },
+  "out_of_order_admission": {
+    "http_status": 422,
+    "reason": "requires a recorded passing verdict",
+    "runner_started": false,
+    "observation": "Independent actual current protocol-v2 producer before first case start"
+  },
+  "root_reported_gates_at_validator_finalization": {
+    "default_passed": 6530,
+    "default_skipped": 4,
+    "serial_graph_timing_passed": 8,
+    "full_required_gate": "root-owned pending"
+  }
+}

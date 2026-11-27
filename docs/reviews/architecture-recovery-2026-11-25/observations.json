@@ -1,0 +1,864 @@
+{
+  "format": "orchestrator-architecture-recovery-observations-v1",
+  "observed_on": "2026-11-25",
+  "source": "Current working files on November 25, including files not present at main HEAD. The index stores hashes and two Git comparisons.",
+  "evidence_scope": "Disposable SQLite, Git worktrees and in-process real ASGI routes, scripted runner infrastructure, current registered code, selected tests, and separately labeled repository history. Outcome frequencies in real deployments were not observed.",
+  "index": {
+    "path": "structural-index.json.gz",
+    "sha256": "3fab01b8d10be52359a8f3f3d472e93ce7157d507a3fb3c26ed0310b4dce83a9",
+    "production_definitions": 5704,
+    "production_lexical_calls": 39860,
+    "actual_route_kinds": {
+      "Route": 4,
+      "APIRoute": 92,
+      "Mount": 1,
+      "APIWebSocketRoute": 1
+    },
+    "click_root_and_subcommands": 33,
+    "registered_runner_families": [
+      "cli_subprocess",
+      "codex_server",
+      "openhands_docker",
+      "openhands_local"
+    ],
+    "graph_capable_families": [
+      "cli_subprocess",
+      "codex_server",
+      "openhands_local"
+    ],
+    "manifest_entries": 1126,
+    "canonical_graph_event_types": 62,
+    "registered_orm_tables": 22
+  },
+  "readback_probe": {
+    "script": "probe_readback.py",
+    "action_readback": {
+      "detail_status": "active",
+      "detail_action_count": 1,
+      "fleet_needing_input": [
+        "probe-gate"
+      ],
+      "pending_action_types": [
+        "approval"
+      ],
+      "digest_status": "active",
+      "digest_blockers": [],
+      "digest_facts_status": "partial"
+    },
+    "runner_capability": {
+      "family": "cli_subprocess",
+      "command": "codex",
+      "digest_before": "supported",
+      "driver_completed": false,
+      "driver_reason": "Graph execution requires a runner configuration that can consume the per-execution graph MCP server; CLI command 'codex' is unsupported. Use command 'claude'.",
+      "digest_after": "supported",
+      "public_status_after": "draft"
+    },
+    "list_filters": {
+      "params": {
+        "recent_hours": 24,
+        "repo_name": "graph-decisions-api-repo-probe-gate",
+        "limit": 1
+      },
+      "list_ids": [
+        "probe-gate",
+        "probe-cli"
+      ],
+      "fleet_ids": [
+        "probe-gate"
+      ],
+      "fleet_total": 1
+    },
+    "routine_discovery": {
+      "local_ids": [
+        "UI-QA",
+        "agent-runners2",
+        "comparison-feature-single-agent",
+        "conditional-steps",
+        "demo-task",
+        "dynamic-graph-feature",
+        "event-log-durability",
+        "event-source",
+        "feature-vts",
+        "gap-analyzer",
+        "graph-kernel-slice",
+        "mcp-ops-c",
+        "module-consolidation",
+        "module-consolidation-3",
+        "orchestrated-expansion",
+        "planning-routine-improvements",
+        "quick-change",
+        "routine-improvements",
+        "single-queue",
+        "single-queue-2",
+        "temporal-alignment"
+      ],
+      "project_ids": [
+        "UI-QA",
+        "agent-runners2",
+        "comparison-feature-single-agent",
+        "conditional-steps",
+        "demo-task",
+        "dynamic-graph-feature",
+        "event-log-durability",
+        "event-source",
+        "feature-vts",
+        "gap-analyzer",
+        "graph-kernel-slice",
+        "idea-to-plan",
+        "idea-to-plan-optimized",
+        "mcp-ops-c",
+        "module-consolidation",
+        "module-consolidation-3",
+        "orchestrated-expansion",
+        "planning-routine-improvements",
+        "quick-change",
+        "routine-improvements",
+        "single-queue",
+        "single-queue-2",
+        "temporal-alignment"
+      ],
+      "local_count": 21,
+      "project_count": 23,
+      "validation_of_per_model_yaml": "Routine validation failed routines/per-model-yaml/routine.yaml: [\"('steps',): Value error, step IDs must be unique within a routine\"]",
+      "project_only": [
+        "idea-to-plan",
+        "idea-to-plan-optimized"
+      ],
+      "local_only": [],
+      "archived_directory_matches": [
+        "routines/_archived/idea-to-plan/routine.yaml",
+        "routines/_archived/idea-to-plan-optimized/routine.yaml"
+      ]
+    }
+  },
+  "codex_cli_followup": {
+    "scope": "Installed executable, production subprocess adapter invoked directly in a disposable directory, independent graph-driver reproduction, and in-process HTTP request to a fresh graph tool endpoint. No model was invoked.",
+    "binary": "/opt/homebrew/bin/codex",
+    "version": "codex-cli 0.172.0",
+    "graph_driver": {
+      "runner": "cli_subprocess",
+      "command": "codex",
+      "model_omitted": "rejected before dispatch",
+      "model_listed_as_available_by_fixture": "same command refusal",
+      "graph_events_in_each_case": 0
+    },
+    "adapter": {
+      "runner": "cli_subprocess",
+      "command": "codex",
+      "model": null,
+      "default_args": [
+        "exec",
+        "--full-auto",
+        "--json"
+      ],
+      "success": false,
+      "exit_code": 2,
+      "diagnostic": "error: unexpected argument '--full-auto' found",
+      "submit_calls": 0,
+      "mcp_json_created_with_only_graph_url": false
+    },
+    "cli_parse_controls": [
+      {
+        "args": [
+          "exec",
+          "--full-auto",
+          "--json",
+          "--help"
+        ],
+        "exit_code": 2
+      },
+      {
+        "args": [
+          "exec",
+          "--json",
+          "--help"
+        ],
+        "exit_code": 0
+      },
+      {
+        "args": [
+          "exec",
+          "--sandbox",
+          "workspace-write",
+          "--json",
+          "--help"
+        ],
+        "exit_code": 0
+      }
+    ],
+    "graph_transport": {
+      "codex_mcp_get_with_invocation_only_url_override": "streamable_http",
+      "graph_route": "/mcp-graph/{execution-token}/sse",
+      "graph_route_methods": [
+        "GET",
+        "HEAD"
+      ],
+      "streamable_http_initialize_post_to_registered_graph_route": 405,
+      "engine_scope": "Inspected Codex CLI transport selection and exercised the application HTTP route separately. No authenticated model turn or end-to-end Codex graph submission was made."
+    },
+    "history": {
+      "missing_graph_connection_documented": "2026-07-21",
+      "graph_driver_command_check_added_in": "e433cfb406d2e34649fe3314b24318850efa7e84",
+      "full_auto_removed_in_codex_cli_version": "0.147.0",
+      "upstream_release_date": "2026-08-07"
+    },
+    "upstream_sources": [
+      "https://learn.chatgpt.com/docs/non-interactive-mode",
+      "https://learn.chatgpt.com/docs/extend/mcp?surface=cli",
+      "https://learn.chatgpt.com/docs/changelog",
+      "https://github.com/openai/codex/pull/36054"
+    ]
+  },
+  "evaluation_probe": {
+    "script": "probe_evaluation.py",
+    "control_kind": "scripted-infrastructure-only",
+    "control_batch_status": "passed",
+    "model_calls": 0,
+    "control_cases": [
+      {
+        "case_id": "single-batch",
+        "public_status": "completed",
+        "oracle_passed": true,
+        "violations": []
+      },
+      {
+        "case_id": "dependent-batches",
+        "public_status": "completed",
+        "oracle_passed": true,
+        "violations": []
+      },
+      {
+        "case_id": "correction",
+        "public_status": "completed",
+        "oracle_passed": true,
+        "violations": []
+      },
+      {
+        "case_id": "plan-amendment",
+        "public_status": "completed",
+        "oracle_passed": true,
+        "violations": []
+      },
+      {
+        "case_id": "verifier-negative",
+        "public_status": "paused",
+        "oracle_passed": true,
+        "violations": []
+      }
+    ],
+    "experimental_condition": "In a copy of the closed control database, remove recorded verdict receipts so the endpoints can be compared again. Mark one previously acknowledged snapshot cleanup delivery failed with three attempts. Execute actual startup requeue, effect delivery, then GET preview, POST record, and GET batch results.",
+    "comparison": {
+      "case": "single-batch",
+      "prior_preview": true,
+      "outbox_kind": "snapshot_cleanup",
+      "delivered_status": "completed",
+      "event": "outbox_requeued",
+      "actor": "system",
+      "actor_id": "startup-cleanup-recovery",
+      "payload_operator": "startup-cleanup-recovery",
+      "manual_requeues_before": 0,
+      "manual_requeues_after": 1,
+      "preview_http": 200,
+      "graph_position_at_preview_and_record": 322,
+      "same_accepted_tree_before_retry_at_preview_and_at_record": true,
+      "batch_status_after_record": "failed",
+      "preview_passed": true,
+      "preview_violations": [],
+      "record_http": 200,
+      "recorded_passed": false,
+      "recorded_violations": [
+        "single-batch required no lifecycle or manual outbox intervention"
+      ]
+    },
+    "independent_full_script_repeat": {
+      "comparison": {
+        "case": "single-batch",
+        "prior_preview": true,
+        "outbox_kind": "snapshot_cleanup",
+        "delivered_status": "completed",
+        "event": "outbox_requeued",
+        "actor": "system",
+        "actor_id": "startup-cleanup-recovery",
+        "payload_operator": "startup-cleanup-recovery",
+        "manual_requeues_before": 0,
+        "manual_requeues_after": 1,
+        "preview_http": 200,
+        "graph_position_at_preview_and_record": 321,
+        "same_accepted_tree_before_retry_at_preview_and_at_record": true,
+        "batch_status_after_record": "failed",
+        "preview_passed": true,
+        "preview_violations": [],
+        "record_http": 200,
+        "recorded_passed": false,
+        "recorded_violations": [
+          "single-batch required no lifecycle or manual outbox intervention"
+        ]
+      },
+      "matching_fields": [
+        "case",
+        "prior_preview",
+        "outbox_kind",
+        "delivered_status",
+        "event",
+        "actor",
+        "actor_id",
+        "payload_operator",
+        "manual_requeues_before",
+        "manual_requeues_after",
+        "preview_http",
+        "same_accepted_tree_before_retry_at_preview_and_at_record",
+        "batch_status_after_record",
+        "preview_passed",
+        "preview_violations",
+        "record_http",
+        "recorded_passed",
+        "recorded_violations"
+      ]
+    }
+  },
+  "cross_tier_test_overlap": {
+    "same_name_both_tiers": 31,
+    "candidate_files": 10,
+    "equal_declaration_pairs": 22,
+    "matches": [
+      {
+        "symbol": "test_init_db_creates_tables",
+        "unit": [
+          "tests/unit/test_database.py",
+          38
+        ],
+        "integration": [
+          "tests/integration/test_database.py",
+          53
+        ]
+      },
+      {
+        "symbol": "test_event_v2_insert_and_query",
+        "unit": [
+          "tests/unit/test_database.py",
+          51
+        ],
+        "integration": [
+          "tests/integration/test_database.py",
+          77
+        ]
+      },
+      {
+        "symbol": "test_append_and_retrieve",
+        "unit": [
+          "tests/unit/test_event_store.py",
+          88
+        ],
+        "integration": [
+          "tests/integration/test_event_store.py",
+          63
+        ]
+      },
+      {
+        "symbol": "test_order_preserved",
+        "unit": [
+          "tests/unit/test_event_store.py",
+          99
+        ],
+        "integration": [
+          "tests/integration/test_event_store.py",
+          74
+        ]
+      },
+      {
+        "symbol": "test_filter_by_run_id",
+        "unit": [
+          "tests/unit/test_event_store.py",
+          111
+        ],
+        "integration": [
+          "tests/integration/test_event_store.py",
+          86
+        ]
+      },
+      {
+        "symbol": "test_metadata_and_output_event_types_serialize",
+        "unit": [
+          "tests/unit/test_event_store.py",
+          122
+        ],
+        "integration": [
+          "tests/integration/test_event_store.py",
+          97
+        ]
+      },
+      {
+        "symbol": "test_batch_persist",
+        "unit": [
+          "tests/unit/test_event_store.py",
+          141
+        ],
+        "integration": [
+          "tests/integration/test_event_store.py",
+          116
+        ]
+      },
+      {
+        "symbol": "test_persistent_emitter",
+        "unit": [
+          "tests/unit/test_event_store.py",
+          148
+        ],
+        "integration": [
+          "tests/integration/test_event_store.py",
+          123
+        ]
+      },
+      {
+        "symbol": "test_persistent_emitter_batch",
+        "unit": [
+          "tests/unit/test_event_store.py",
+          157
+        ],
+        "integration": [
+          "tests/integration/test_event_store.py",
+          132
+        ]
+      },
+      {
+        "symbol": "test_persistent_emitter_listeners",
+        "unit": [
+          "tests/unit/test_event_store.py",
+          166
+        ],
+        "integration": [
+          "tests/integration/test_event_store.py",
+          141
+        ]
+      },
+      {
+        "symbol": "test_persistent_emitter_batch_notifies_listeners",
+        "unit": [
+          "tests/unit/test_event_store.py",
+          179
+        ],
+        "integration": [
+          "tests/integration/test_event_store.py",
+          154
+        ]
+      },
+      {
+        "symbol": "test_empty_batch",
+        "unit": [
+          "tests/unit/test_event_store.py",
+          222
+        ],
+        "integration": [
+          "tests/integration/test_event_store.py",
+          167
+        ]
+      },
+      {
+        "symbol": "test_empty_run_returns_empty_list",
+        "unit": [
+          "tests/unit/test_event_store.py",
+          229
+        ],
+        "integration": [
+          "tests/integration/test_event_store.py",
+          174
+        ]
+      },
+      {
+        "symbol": "test_event_payload_roundtrips",
+        "unit": [
+          "tests/unit/test_event_store.py",
+          234
+        ],
+        "integration": [
+          "tests/integration/test_event_store.py",
+          179
+        ]
+      },
+      {
+        "symbol": "test_get_simple_run",
+        "unit": [
+          "tests/unit/test_repositories.py",
+          84
+        ],
+        "integration": [
+          "tests/integration/test_repositories.py",
+          84
+        ]
+      },
+      {
+        "symbol": "test_get_complex_run",
+        "unit": [
+          "tests/unit/test_repositories.py",
+          112
+        ],
+        "integration": [
+          "tests/integration/test_repositories.py",
+          123
+        ]
+      },
+      {
+        "symbol": "test_update_and_resave",
+        "unit": [
+          "tests/unit/test_repositories.py",
+          146
+        ],
+        "integration": [
+          "tests/integration/test_repositories.py",
+          157
+        ]
+      },
+      {
+        "symbol": "test_list_all",
+        "unit": [
+          "tests/unit/test_repositories.py",
+          161
+        ],
+        "integration": [
+          "tests/integration/test_repositories.py",
+          172
+        ]
+      },
+      {
+        "symbol": "test_list_by_repo",
+        "unit": [
+          "tests/unit/test_repositories.py",
+          214
+        ],
+        "integration": [
+          "tests/integration/test_repositories.py",
+          182
+        ]
+      },
+      {
+        "symbol": "test_get_nonexistent_raises",
+        "unit": [
+          "tests/unit/test_repositories.py",
+          226
+        ],
+        "integration": [
+          "tests/integration/test_repositories.py",
+          194
+        ]
+      },
+      {
+        "symbol": "test_factory_created_run_roundtrips",
+        "unit": [
+          "tests/unit/test_repositories.py",
+          231
+        ],
+        "integration": [
+          "tests/integration/test_repositories.py",
+          199
+        ]
+      },
+      {
+        "symbol": "test_list_empty",
+        "unit": [
+          "tests/unit/test_repositories.py",
+          253
+        ],
+        "integration": [
+          "tests/integration/test_repositories.py",
+          221
+        ]
+      }
+    ],
+    "method": "Same qualified test name in both folders, then equality of Python ast.dump for complete declarations including decorators, annotations, docstrings and body, ignoring source positions. Other fixtures and parametrization require separate comparison.",
+    "file_local_setup": [
+      {
+        "unit": "tests/unit/test_database.py",
+        "integration": "tests/integration/test_database.py",
+        "equal_module_level_helper_declarations": [
+          "_make_run",
+          "session"
+        ]
+      },
+      {
+        "unit": "tests/unit/test_event_store.py",
+        "integration": "tests/integration/test_event_store.py",
+        "equal_module_level_helper_declarations": [
+          "_output_event",
+          "_payload",
+          "_run_event",
+          "session",
+          "store"
+        ]
+      },
+      {
+        "unit": "tests/unit/test_repositories.py",
+        "integration": "tests/integration/test_repositories.py",
+        "equal_module_level_helper_declarations": [
+          "_make_simple_run",
+          "repo",
+          "session"
+        ]
+      }
+    ]
+  },
+  "targeted_test_runs": [
+    {
+      "runner": "pytest",
+      "working_directory": ".",
+      "replay_argv": [
+        "uv",
+        "run",
+        "--offline",
+        "--no-sync",
+        "pytest",
+        "--run-slow",
+        "-n",
+        "0",
+        "-q",
+        "--run-e2e",
+        "tests/integration/test_graph_decisions_api.py::test_fleet_filters_only_actionable_approval_and_counts_fleet",
+        "tests/integration/test_graph_decisions_api.py::test_fleet_combines_filters_over_history_and_paginates",
+        "tests/integration/test_graph_decisions_api.py::test_fleet_discloses_incomplete_attention_readback",
+        "tests/integration/test_run_evidence_digest_api.py::test_operator_digest_distinguishes_queued_lifecycle_intent_and_graph_facts",
+        "tests/integration/test_graph_run_driver.py::test_driver_rejects_codex_cli_graph_configuration_before_seeding",
+        "tests/integration/test_graph_run_driver.py::test_fresh_settlement_reader_rejects_a_surviving_exact_reported_root",
+        "tests/integration/test_graph_runner_e2e.py::test_graph_runner_boundary_mismatch_recovers_without_publishing_staged_submission",
+        "tests/integration/test_graph_lifecycle_product_readback.py::test_historical_finalization_receipt_without_accepted_tree_is_not_completed",
+        "tests/integration/test_graph_lifecycle_product_readback.py::test_operator_resume_retries_only_missing_accepted_tree_finalization_receipt",
+        "tests/integration/test_task_owner_identity.py",
+        "tests/integration/test_evaluation_current_protocol.py",
+        "tests/integration/test_agent_identity_profile_dispatch.py",
+        "tests/unit/test_graph_storage_contract.py::test_existing_sql_does_not_hide_unsupported_recovery_inputs",
+        "tests/unit/test_graph_storage_contract.py::test_projection_failure_rolls_back_import_even_when_caller_commits",
+        "tests/integration/test_graph_run_driver.py::test_configured_runner_start_budget_blocks_seventeenth_start",
+        "tests/integration/test_graph_run_driver.py::test_evaluation_last_allowed_runner_can_finish_mechanical_finalization"
+      ],
+      "cases_passed": 21,
+      "duration_seconds": 55.03
+    },
+    {
+      "runner": "pytest",
+      "working_directory": ".",
+      "replay_argv": [
+        "uv",
+        "run",
+        "--offline",
+        "--no-sync",
+        "pytest",
+        "--run-slow",
+        "-n",
+        "0",
+        "-q",
+        "--run-e2e",
+        "tests/integration/test_graph_controller_transactions.py::test_required_effect_arriving_after_planning_blocks_completion_without_head_change",
+        "tests/integration/test_graph_controller_transactions.py::test_committed_command_returns_when_journal_retry_also_fails",
+        "tests/integration/test_amendment_dispatch_authority.py::test_captured_invalid_amendment_horizon_fails_causally_without_outbox_retry_or_start",
+        "tests/integration/test_amendment_dispatch_causality.py::test_effectful_constructor_supplies_current_horizon_to_all_recovery_planners",
+        "tests/integration/test_graph_cross_protocol_invariants.py",
+        "tests/integration/test_event_store_wiring.py::test_jsonl_observer_restart_and_duplicate_post_commit_calls_are_idempotent",
+        "tests/unit/test_graph_dispatch_contract_matrix.py",
+        "tests/unit/test_evaluation_intervention_history.py",
+        "tests/unit/test_auto_verify_helpers.py::TestFindTaskConfig::test_finds_correct_task_when_ids_reused_across_steps"
+      ],
+      "cases_passed": 14,
+      "duration_seconds": 9.33
+    },
+    {
+      "runner": "pytest",
+      "working_directory": ".",
+      "replay_argv": [
+        "uv",
+        "run",
+        "--offline",
+        "--no-sync",
+        "pytest",
+        "--run-slow",
+        "-n",
+        "0",
+        "-q",
+        "tests/integration/test_graph_dispatch_failure_disposition.py::test_deleted_agent_has_causal_no_start_failure",
+        "tests/integration/test_graph_implementation_notes_retention.py::test_controller_accepted_batch_notes_survive_sql_and_worker_prompt",
+        "tests/integration/test_graph_storage_readback.py::test_truncated_authority_and_summaries_cannot_return_empty_current_views",
+        "tests/integration/test_graph_storage_readback.py::test_uninitialized_graph_draft_keeps_valid_empty_current_views"
+      ],
+      "cases_passed": 4,
+      "duration_seconds": 2.72
+    },
+    {
+      "runner": "vitest",
+      "working_directory": "ui",
+      "replay_argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "tests/pages/Dashboard.fleet.test.tsx",
+        "src/components/dashboard/__tests__/RunCard.graphLifecycle.test.tsx"
+      ],
+      "files_passed": 2,
+      "cases_passed": 12,
+      "duration_seconds": 1.69
+    }
+  ],
+  "test_counts": {
+    "python_cases_passed": 39,
+    "ui_cases_passed": 12,
+    "full_suite_run": false
+  },
+  "commit_objects": [
+    {
+      "commit": "6d5ae0125f8b8b85e77734948b39d65aa27142bc",
+      "committer_date": "2026-02-02",
+      "subject": "Initial commit: orchestrator with agent architecture (phases 1-5)"
+    },
+    {
+      "commit": "debe5c46014ce772cb737448372b3cb7bc175a16",
+      "committer_date": "2026-04-06",
+      "subject": "Update idea-to-plan-scoped routine: fix C7 gap, add heuristic step guidance, archive old variants"
+    },
+    {
+      "commit": "1fb443b307284993e997d34babfe09a710e741bf",
+      "committer_date": "2026-06-12",
+      "subject": "Squash merge slice 1.2: scenario fixture harness"
+    },
+    {
+      "commit": "b51b6f7ffca49c9efdcd841e59a2b75ee1f35368",
+      "committer_date": "2026-06-12",
+      "subject": "Add slice 2.1: durable graph event store + transactional outbox"
+    },
+    {
+      "commit": "59b82c7da656e420c80f423c9045fa56aba278e6",
+      "committer_date": "2026-08-04",
+      "subject": "Complete graph run remediation checkpoint"
+    },
+    {
+      "commit": "e433cfb406d2e34649fe3314b24318850efa7e84",
+      "committer_date": "2026-09-18",
+      "subject": "feat: harden clarification and runner action boundaries"
+    },
+    {
+      "commit": "d89e7809afe9c8bcd57b77b94eeb40a2c208f561",
+      "committer_date": "2026-09-25",
+      "subject": "Separate graph and legacy run lifecycles"
+    },
+    {
+      "commit": "20ac6fabd320d6e7601dd9b1d75a262e3631ab33",
+      "committer_date": "2026-09-28",
+      "subject": "Remove legacy submit and verification service flow"
+    },
+    {
+      "commit": "f96eb366b64142c2a405893c26cdae1e0e330848",
+      "committer_date": "2026-09-29",
+      "subject": "Keep run readback available for stale graph summaries"
+    },
+    {
+      "commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+      "committer_date": "2026-10-01",
+      "subject": "Stabilize graph authority, identity, retention and dispatch"
+    },
+    {
+      "commit": "797575e133360d5271f1e732b670ea161c41c230",
+      "committer_date": "2026-10-28",
+      "subject": "Complete graph-only cutover and safe offline restore"
+    }
+  ],
+  "cited_external_to_review_file_sha256": {
+    "docs/dynamic-graph/re-evaluation-2026-07-18.md": "7a32496d85add979ee76f819929404440255136e5149d3188dd7b79d69e60d8d",
+    "docs/reviews/architecture-deep-analysis-2026-10-01/README.md": "12fd732d206ce832fa3b9b653382fc5371f9f4438b7afceb3d4b8aec79a7eadf",
+    "docs/reviews/architecture-recovery-2026-10-01/analysis/build_index.py": "45678f8953b9833783da638c7823430dbb316cd7917c689d98f6616b65be44fd",
+    "docs/reviews/architecture-recovery-2026-10-01/analysis/index-ui.cjs": "482969667fd147537f488b7c59c86cb1c6e5d94a837309ad63b0ca4952407dfa",
+    "docs/reviews/architecture-stabilization-2026-10-01/ledger.md": "2d472444894f7ca421144a6ce37b8edcd6f7de21c3facf7db34351461ffa55bb",
+    "docs/reviews/fleet-view-requirements-ledger.md": "0950d3b00db450613098d0b15f0ec686abe21d425cf9aa46b440815d97a94309",
+    "docs/reviews/graph-only-cutover/storage-and-recovery.md": "aace664d2730557a2490929cdb1ca56d93ef4e5c943fbadee92ae0f2b40aec16",
+    "docs/reviews/real-model-qualification/amendment-dispatch-builder-2026-11-13.json": "52fc7f205a4fffa0ab53e08d01e1ab8cda36dc7f706e63b2f4279dc8d5b2e435",
+    "docs/reviews/real-model-qualification/amendment-repair-requirements-2026-11-13.json": "a0b197c3ac171aa51fe42f33d8e8a7901725e61ad797909f821f81490bcfba03",
+    "docs/reviews/real-model-qualification/plan-recovery-five-whys-2026-11-12.json": "deb7bfc82a9cbc024fbb5f6e940057db27e1f2b635691b5a0a253aef55043934",
+    "pyproject.toml": "d523101e6a40ce9d5dc8d4c7c28870a8f13993965a7b4fc907b20fa91ab17914",
+    "scripts/restore_from_journal.py": "0d5b3ece398bbb0515b72cd23ab3c432d3586bdc3c44036a9167db81b4ed0afc",
+    "src/orchestrator/api/app.py": "2ebf29db8c58b8586e734593ab500117f0812468fe4a247ac24d3febdd6576db",
+    "src/orchestrator/api/mcp/graph_dispatcher.py": "9fa3c747fab0dacc9d2f35de747254c71827223f17910486f94575ccbb60206d",
+    "src/orchestrator/api/presenters/evidence_digest.py": "47241ce1fb0c86bda026c1e456596619b6833cf42bd4f0c2704d1bd83733a941",
+    "src/orchestrator/api/presenters/graph_readback.py": "da53bc2313976e447ddcedc4c166e66bc0cea2fc2d44e730055c90e6553695a3",
+    "src/orchestrator/api/presenters/graph_steps.py": "67d695b20705605a2f9b8d68e5044c5cebb5054f93aead5d98f435d59a9a7a43",
+    "src/orchestrator/api/routers/clarifications.py": "1f2445522691d60fc9b663849f8b537d7079e582a2be896de6c41d299a0f3d7c",
+    "src/orchestrator/api/routers/graph.py": "39c8d725d288b28fb3c7cf4f146c562fed9e12b1d0e0406f23ce4e34b517e79c",
+    "src/orchestrator/api/routers/model_evaluation.py": "94c68483d2ba3f709d27c84d391cbced27c0fea82df2852bcdc98b1567079801",
+    "src/orchestrator/api/routers/model_evaluation_batch.py": "5d37f4388dba4923778ac147ffc309ab9ccbf33d7e335df49da7225057e2b413",
+    "src/orchestrator/api/routers/repos.py": "b1079013e218a75b9185007868592b4fc2d2f4d1619b6a73ecdbeec85f2ece92",
+    "src/orchestrator/api/routers/routines.py": "953780b2259d0de8c4b2217edc591f397b217a7f70b7165031045b7ee0b8ebb6",
+    "src/orchestrator/api/routers/runs.py": "29c2bf097f515dc43253b593fc462efb91279ee14a00bc4809dcbed643f0610e",
+    "src/orchestrator/cli/runs.py": "e60374376ea63dcb28f4ff27abb6e201143d63ada2cef04654574755027b32a4",
+    "src/orchestrator/config/models.py": "dfe2a2a81d925388945cfe676ce7da681d6d3c68e70ac45a6289cff34378e0b1",
+    "src/orchestrator/config/routines/discovery.py": "11c94dde463ceabeea75032ebdf651a24a75085e3b75c65fa975402a47cba0cf",
+    "src/orchestrator/db/access/event_outbox.py": "83226f0cf171bc150517a57eb074711f23c98a2bfd3b93c1db6bf3e53cf35e70",
+    "src/orchestrator/db/access/repositories.py": "686fd3f37c8c298bb14a37a19f134ccdae02e14ac15e286dd5abc6a7316f1e8f",
+    "src/orchestrator/db/bootstrap.py": "49e2dce0c1ffc07fcb0986358f220face4600444bd274961b044a7fdd881d09e",
+    "src/orchestrator/db/orm/models.py": "9a1b8cb635c6132a18d72ec9649a491a5d96da94b830d02127f005120c32d701",
+    "src/orchestrator/db/projections/run_state.py": "ea22c08dce69fd0ae859813ad16bca6b06ae2f5dc2ab2237977cb06071127e26",
+    "src/orchestrator/db/recovery/backup.py": "afb3df80cc5a50ef86861df12a65432aa0536b22dd0de2745cd546cca41b7923",
+    "src/orchestrator/graph/commands/lifecycle.py": "6eb46e404c6d96eb932deba8dd8a63c1e5e1facdc78046be6eacf46ba9918dd8",
+    "src/orchestrator/graph/correction_decision.py": "0523edb390f2434ea8b823e19dd4e9101b57e6e85366902ced3514ac68cf95e8",
+    "src/orchestrator/graph/event_registry.py": "2aa19f7c27e5eeb609b62b621f8cb473b24ba31792702f428e7f3f4fd9210b79",
+    "src/orchestrator/graph/payload_registry.py": "8a1c129c72d8f572164bbf34b22f97371c0655a155041c03bccce4ef6d0da0b7",
+    "src/orchestrator/graph/projections.py": "67fa996c6b6b81d1e012ca712029c2b27e94b97b01a966cb9c7bca06d256cfe4",
+    "src/orchestrator/graph/reliable_plan_amendment.py": "10301854cec40645d0d44d8b293dd33688497b07a18c0ec1aaa949b65a747bb1",
+    "src/orchestrator/graph/reliable_plan_policy.py": "d71c62b0716c67f34b03fdb41a3ee3e9249e6b3bfa45e7124d1db645ef4a0895",
+    "src/orchestrator/graph/store.py": "aef2e23f0a411f422330a9df9bbcfeb1f7012ae0781c7ad76d9b60a4f633d97a",
+    "src/orchestrator/graph/task_identity.py": "66866683b636e6778701e5f95c94ea4d578d76bc9f9ad07d1f93c38e8b7a16c1",
+    "src/orchestrator/graph_runtime/completion.py": "e3a89d7e2f2ca688ef8c125f13f32f1c149989802ac79c320994f003805ad975",
+    "src/orchestrator/graph_runtime/controller.py": "e9857499791360f00edd05bd7cf784acfc4587cb89987014176eb953bd2cd771",
+    "src/orchestrator/graph_runtime/decision_submission.py": "ea33d9d6c0b2f2c665f9f7cc29ce601528983eef108122241540ad4a3c4b507b",
+    "src/orchestrator/graph_runtime/dispatch.py": "b799d7e4a8338d9d7fdcf483ad9d374de1040db5a19cd5965974747e788cc897",
+    "src/orchestrator/graph_runtime/evaluation_authority.py": "19ed896dc101f380af1bef30375c61a4b85f9d4eb662beb5b0f970673b184b0c",
+    "src/orchestrator/graph_runtime/evaluation_probe.py": "bb9220891effdcf6e690aa301617dc35b854484394f3b4216efe846d3e5a6e34",
+    "src/orchestrator/graph_runtime/evaluation_protocol.py": "103486aea6255926cc21db63126812f6d69a29b288ed362309d0b9144b0cb897",
+    "src/orchestrator/graph_runtime/execution_history.py": "808754ceb6f9cb040603c6a987ebc4fd079f3e70042a20c3198e21493c83e034",
+    "src/orchestrator/graph_runtime/general_submission.py": "de72b003951831304ac58f427a29e2d1fa6dfaba7b873186043a9732571be00a",
+    "src/orchestrator/graph_runtime/graph_mcp_tools.py": "9d89ed3d001d3771a02f8a345230f6d5ff4c197da789d8e18efa9fb7e5b71eb8",
+    "src/orchestrator/graph_runtime/lifecycle_acceptance.py": "76e58e605985a57ab36428196be0963d1d9ed2a94f2d0579277659290f0c7efc",
+    "src/orchestrator/graph_runtime/lifecycle_service.py": "d54456c0f1439e8ebebae9d2f93420b70527e767d2516c8203590e2158efd35f",
+    "src/orchestrator/graph_runtime/lifecycle_view.py": "199459e23301bc32480511af610bb76533c1966ba12e5d93eec19100114cd704",
+    "src/orchestrator/graph_runtime/outbox.py": "f9a3644f919972af56266a12400b462a4fae1200174c663114314ad24ed76e52",
+    "src/orchestrator/graph_runtime/process_ownership.py": "8e73a32d5976f00c2d340d7b84d491bc781b6c526656a3e813a811ef82a64651",
+    "src/orchestrator/graph_runtime/process_settlement.py": "b64a90de1ca548a0b59a66801f66e13e425ef2ed2075fd475f149c8791ea6c6b",
+    "src/orchestrator/graph_runtime/prompts.py": "c585465590e82b943bed6122545741c49c813639cb77b14038fd410aa902b365",
+    "src/orchestrator/graph_runtime/recovery.py": "8e3a6cd9ea5bbaf998a505e2812feb31f643ad55512fae562296e794e03f78da",
+    "src/orchestrator/graph_runtime/run_budget.py": "d5f7d4bd62f4035822dc4f439f5a2d103202f319ec3d081d6f3f658cf7ddecc8",
+    "src/orchestrator/graph_runtime/snapshot_cleanup.py": "d9be30197bd0932537e9ea4021ebab0e0ba20e1ffe89f907e63b4718a178a626",
+    "src/orchestrator/graph_runtime/store.py": "b8ac98137a052cba3bda653f967052bc47eb10a6c2ce17aeef786cb59d188515",
+    "src/orchestrator/graph_runtime/worktree_preparation.py": "0b905bc737a39bda12f0a619f7e1687f49f0f97c19eb98e0909d43713c35e0c5",
+    "src/orchestrator/runners/agent_factory.py": "72cad71ab3e18873df5e8410249aec1bd1094cac9227d9996c98805460e933d1",
+    "src/orchestrator/runners/agents/__init__.py": "854d961bd55b1f80bccc7d88c4c8f0eac25387705b30899a69275bd354e8829c",
+    "src/orchestrator/runners/agents/claude_cli/agent.py": "6ea29e53e77876bded671873425e74c5c8ec5dbc93f6f6d8b0e1f93e2c317474",
+    "src/orchestrator/runners/agents/claude_cli/factory.py": "60bf9cc06b94b312902f568de197862c75d9499dc0a8b76f4b498ba32739fb8e",
+    "src/orchestrator/runners/profiles/models.py": "8873246153427a4a649fe0abd43fca995f5d595cea2d87b3da13e4d5e305c98b",
+    "src/orchestrator/runners/profiles/resolution.py": "f7425d2b0b007ad0f9264b1781479b41a32e7aaf1e697cafeae09c1f3dac29ae",
+    "src/orchestrator/state/factory.py": "74dec50705b133e6971c2a14029d23c6356197257dc3d708a68ca37598dc743a",
+    "src/orchestrator/workflow/graph_driver.py": "6819e0b8075e5f96ab5c239a32508632c055ebe1b1973adc38048cb90cd0a800",
+    "src/orchestrator/workflow/graph_finalization.py": "949d85f5199c32dc066603fb7d9977536b6f8a999ded713a55c02403f4641ca9",
+    "src/orchestrator/workflow/run_lifecycle.py": "e1f3b8566554811b1c2f71c5b39c9a8a87a2e6fdb5c64da67bdc0336b1fcfbba",
+    "src/orchestrator/workflow/service.py": "b530f8a49d9a98a1fa1be0d55a27bb3abdea2dc47b9861509cd1d9a72e0e1140",
+    "src/orchestrator/workflow/signals/consumer.py": "23dfbe67de848c20a9696a29792684650c44a8f24937c1dfd9a3bd976a33f738",
+    "tests/integration/test_agent_identity_profile_dispatch.py": "ca30eea98fa1daefe409ce8d7b40d0ae59e93f8c77f26cd0a1dd012d1285a35a",
+    "tests/integration/test_amendment_dispatch_authority.py": "b350f9aa23ff28f1b7474aa18f0e30fca79118a41fd1d9247ae068c21df79d73",
+    "tests/integration/test_evaluation_current_protocol.py": "bf8a0633b42f4f6fb26ed83c830dc50e46a6450da91b11cce0ff673f8511c500",
+    "tests/integration/test_event_store_wiring.py": "2bfb69b26030e10bd9fbf7cdccef52365f84dd2cf78e914e44ae15ce87e8a147",
+    "tests/integration/test_frozen_model_evaluation_api_probe.py": "c3ae93de22080fc773424f38db8a9a2fa730799fddfbe33b2530b75986bbd598",
+    "tests/integration/test_graph_controller_transactions.py": "63345019c7ed41b4956a8db11e556cc02db72b98f97156d95971b7a3147130cf",
+    "tests/integration/test_graph_cross_protocol_invariants.py": "3c784832523fe0991bb3cf0b7d502c8b11cb67a6da672b4e3f7da7067f090d13",
+    "tests/integration/test_graph_decisions_api.py": "5a08d1bdde690a8b657c994d730bc29d6d6820beb088eb2e705c7f31aef824f1",
+    "tests/integration/test_graph_lifecycle_product_readback.py": "81296c4416a9e5bd293e1074c03e58ec52f8fb4add2004ceab2761ba1a82ce93",
+    "tests/integration/test_graph_run_driver.py": "7e1f0844eda84f272f06c4e1f0a33e6694512ea4ef22f82fcbe9086266650b76",
+    "tests/integration/test_graph_runner_e2e.py": "0bfa1529decb13c228bb290433cdf3beb4f6921ef1c5664e4e826f24cde6a8e1",
+    "tests/integration/test_repositories.py": "62894239e4522df32b8798e0d5ad4829823fcf753304fcffcdc79cc2f15b53b0",
+    "tests/integration/test_task_owner_identity.py": "8ca6268538335387ef6c0e422907f57582db2865856c3c1598ca209d8290ebcd",
+    "tests/unit/test_auto_verify_helpers.py": "f926a000df46f64b40801a52aa4e61a77e8e1bf8c43573a34461961401b77fa0",
+    "tests/unit/test_cli_agent.py": "81344f0302bbee48ec4566ff65e2ae38c432f3c98b8ec29098eff33fe6d99dd5",
+    "tests/unit/test_fixture_corpus.py": "17c7e73c6ae7a086dbc504cfb7a4a1c9c69b44533ad46cf3058c309e346c4e52",
+    "tests/unit/test_graph_dispatch_contract_matrix.py": "056cb27f3c2f431616a0fd02407d70ddbfa58b5b16340fdbf5b85fc8252dcf54",
+    "tests/unit/test_graph_lifecycle_boundaries.py": "7d9b664a00ad427afe9fb66ba9b08b3073b961871329183840e3f200ebc11453",
+    "tests/unit/test_repositories.py": "2dadb8cb61a09682d0dcdbadf01f9893008d13b6db6d8e068bc2083c97104c5d",
+    "tests/unit/test_verification_lifecycle_history.py": "41a5263280954c352cb39793414dc205702ced5dc0ea01b98a4460a4f99bdb9a",
+    "ui/src/App.tsx": "597a2d0e117475a7b06bea1ff6c9759371e4f9ee53d9e80c5b8192be53568c6f",
+    "ui/src/components/dashboard/__tests__/RunCard.graphLifecycle.test.tsx": "9f4bbf8727bbb0bdd36dcfcc33e9ce294fb5ee9d8ae0ab80830c4a255851dcf9",
+    "ui/src/components/routineGrouping.ts": "3638cf5eea3c6976df5c9ede24bf8d6e70127d968cd19a8a8f1c7c7b98b1dee4",
+    "ui/src/hooks/useApi.ts": "4ef343c9b0b57408f10ca1a437fd8db3b4cd3ae7603abed495c0501ce19bf425",
+    "ui/src/pages/Dashboard.tsx": "9028f93de5dbe050bd7327eec751f9805e2a276c2844c8f2851dd366c3f9843e",
+    "ui/tests/pages/Dashboard.fleet.test.tsx": "5d3c064717c78d268b028b270b06f45132f742a747db3133b0453ce6d5982079"
+  }
+}

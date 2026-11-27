@@ -195,14 +195,25 @@ class GraphHealthEvidenceReader:
         self._require_complete(run_id, integrity, owner=owner)
         return integrity.position
 
-    async def read_current_owner(self, run_id: str, model: Any, *, owner: str) -> tuple[int, Any]:
+    async def read_current_owner(
+        self,
+        run_id: str,
+        model: Any,
+        *,
+        owner: str,
+        guard_owner_until_complete: bool = False,
+    ) -> tuple[int, Any]:
         """Read an owner row and its authority proof at the same database instant.
 
         A healthy concurrent append must not pair an older authority position
         with a newer owner row, or the reverse. Refresh identity-mapped rows
         from this statement rather than comparing them with later queries.
+        A guarded owner is materialized only when this statement proves the
+        history complete, including the finalization check for an empty head.
         """
-        integrity, row = await self._read_history_state(run_id, owner_model=model)
+        integrity, row = await self._read_history_state(
+            run_id, owner_model=model, guard_owner_until_complete=guard_owner_until_complete
+        )
         self._require_complete(run_id, integrity, owner=owner)
         return integrity.position, row
 
@@ -214,10 +225,20 @@ class GraphHealthEvidenceReader:
             )
 
     async def _read_history_state(
-        self, run_id: str, *, owner_model: Any = None
+        self,
+        run_id: str,
+        *,
+        owner_model: Any = None,
+        guard_owner_until_complete: bool = False,
     ) -> tuple[GraphHistoryIntegrity, Any]:
         row = (
-            await self._session.execute(self._history_statement(run_id, owner_model=owner_model))
+            await self._session.execute(
+                self._history_statement(
+                    run_id,
+                    owner_model=owner_model,
+                    guard_owner_until_complete=guard_owner_until_complete,
+                )
+            )
         ).one()
         if int(row.position) == 0:
             # Only empty streams need the workflow finalization receipt probe.
@@ -226,7 +247,10 @@ class GraphHealthEvidenceReader:
             row = (
                 await self._session.execute(
                     self._history_statement(
-                        run_id, owner_model=owner_model, include_finalization_receipt=True
+                        run_id,
+                        owner_model=owner_model,
+                        include_finalization_receipt=True,
+                        guard_owner_until_complete=guard_owner_until_complete,
                     )
                 )
             ).one()
@@ -245,6 +269,7 @@ class GraphHealthEvidenceReader:
         *,
         owner_model: Any = None,
         include_finalization_receipt: bool = False,
+        guard_owner_until_complete: bool = False,
     ) -> Any:
         """Build bounded scalar integrity facts without decoding history or caches."""
         authority = (
@@ -329,9 +354,18 @@ class GraphHealthEvidenceReader:
             summaries.c.summary_position,
         ).select_from(authority.join(summaries, true()))
         if owner_model is not None:
+            owner_match = owner_model.run_id == run_id
+            if guard_owner_until_complete:
+                # An invalid JSON owner must not be materialized before its
+                # authority proof has passed. For an empty head, the first
+                # query is only preliminary: the second query also checks for
+                # an orphaned finalization receipt.
+                owner_match = and_(owner_match, complete)
+                if not include_finalization_receipt:
+                    owner_match = and_(owner_match, position > 0)
             statement = (
                 statement.add_columns(owner_model)
-                .outerjoin(owner_model, owner_model.run_id == run_id)
+                .outerjoin(owner_model, owner_match)
                 .execution_options(populate_existing=True)
             )
         return statement

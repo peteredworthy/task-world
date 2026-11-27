@@ -1,0 +1,117 @@
+{
+  "acceptance_evidence": {
+    "captured_prefixes": [
+      235,
+      451
+    ],
+    "focused_command": "uv run --no-sync pytest -n 0 tests/unit/test_batch_verifier_assessment_scope.py tests/integration/test_batch_verifier_assessment_scope.py tests/unit/test_graph_decisions.py tests/integration/test_native_decision_work_access.py -q",
+    "focused_result": "141 passed in 9.36s",
+    "lossless_fixture_prefix_hash": "sha256:b1bbad160c90cc2dc24fc99a76955940b17615de529673bd87e993471dff51f4",
+    "native_initial_and_corrective": "Both captured prefixes replay independently through fresh SQLite; actual native turn input contains exact typed scope, unchanged obligations and full frozen specification. Exact original/amended plan and verifier IDs differ and occur in compiler read-set.",
+    "no_grade_rewrite": "Captured initial F compiles failed; captured corrective A compiles passed; injected current-contribution/preservation F compiles failed under unchanged thresholds.",
+    "pyright": "0 errors, 0 warnings, 0 informations on four owned Python files",
+    "ruff": "All checks passed on four owned Python files",
+    "strict_counters": [
+      "foreign or absent selected batch metadata",
+      "foreign or absent planning horizon",
+      "missing exact accepted plan binding",
+      "foreign exact independent plan verifier",
+      "missing selected requirement binding",
+      "superseded original plan at corrective boundary",
+      "fixed graph complete obligation policy",
+      "final audit complete whole-feature policy"
+    ]
+  },
+  "change": {
+    "authority": "Initial candidate producer exact plan and passing independent plan-verifier bindings. Corrective classified-gap producer exact accepted plan/verifier; ordinary correction follows exact failed-report/candidate producer lineage. Never selects an arbitrary plan. Rejects mismatched/missing scopes, requirement IDs, wrong verifier and independently superseded plan.",
+    "native_carrier": "graph_runtime/prompts.py required verification_decision evidence whitelist and actual verifier _decision_packet include batch_assessment.",
+    "normative_integrity": "Original obligation identity, text, source citation, minimum grades and full frozen feature specification remain unchanged; no grade rewriting. Single whole-feature batch declares whole_feature assessment. Final audit and fixed/non-plan verifiers retain complete satisfaction and no deferral. Exact check/receipt, preservation, input immutability and substantive evidence policies remain strict.",
+    "question": "Explicitly evaluates accepted current-batch contribution, acceptance, dependencies and all presently applicable normative/preservation constraints. Future duties retain their full accepted batch content.",
+    "read_set": "Exact plan record and independent plan-verification record added to compiler read-set.",
+    "runtime_type": "VerificationBatchAssessment; runtime-only, no persisted schema change"
+  },
+  "counterexample": {
+    "before_source": "/private/tmp/alias-tested-source-20261113T143241Z",
+    "boundary": "Fresh real SQLite via public GraphEventStore and GraphController -> production render_graph_node_prompt -> CodexServerAgent with real constructor-injected scripted JSON-RPC transport -> observed thread/start and turn/start input.",
+    "captured_request_prefix": 235,
+    "green": {
+      "exit_code": 0,
+      "observed": {
+        "batch_scope_present": true,
+        "global_obligation": {
+          "alias": "o1",
+          "index": 0,
+          "minimum_grade": "A",
+          "source_field": "value.text",
+          "source_record_or_node_identity": "requirement-dynamic-feature-acceptance",
+          "text": "Feature specification at CASE_SPEC.md must be satisfied. Acceptance command: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case dependent-batches"
+        },
+        "observed_subject": "current_batch_implementation_candidate",
+        "owner_source": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph/verification_decision.py",
+        "thread_start": true,
+        "turn_start": true
+      },
+      "output": "/private/tmp/batch-scope-native-green-output.txt",
+      "sha256": "sha256:ac5644b95d0ce4db3a0588aae550c6c57f4d9c5950208d5deb6df48e9f41748c"
+    },
+    "red": {
+      "exit_code": 1,
+      "observed": {
+        "batch_scope_present": false,
+        "global_obligation": {
+          "alias": "o1",
+          "index": 0,
+          "minimum_grade": "A",
+          "source_field": "value.text",
+          "source_record_or_node_identity": "requirement-dynamic-feature-acceptance",
+          "text": "Feature specification at CASE_SPEC.md must be satisfied. Acceptance command: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case dependent-batches"
+        },
+        "observed_subject": "completed_implementation_candidate",
+        "owner_source": "/private/tmp/alias-tested-source-20261113T143241Z/src/orchestrator/graph/verification_decision.py",
+        "thread_start": true,
+        "turn_start": true
+      },
+      "output": "/private/tmp/batch-scope-native-red-output.txt",
+      "sha256": "sha256:8bb8b18410479136714b13281684ec3b6e87bba5ef1da28b94c6dbb7a14ff6c7"
+    },
+    "script": "/private/tmp/batch-scope-native-red.py",
+    "script_sha256": "sha256:f67662270eb397105ad77a14a8e119424b1afc704d018b7b2b6a63cdd146f0d9"
+  },
+  "five_whys": [
+    {
+      "finding": "Base independent verification failed global o1 while its current base contribution and all o2-o8 passed.",
+      "why": 1
+    },
+    {
+      "finding": "The consumed native verifier request asked whether the completed implementation candidate satisfies every unchanged global obligation, including overall feature acceptance.",
+      "why": 2
+    },
+    {
+      "finding": "The runtime did not explicitly distinguish obligations due for the current accepted batch contribution from work canonically assigned to future batches.",
+      "why": 3
+    },
+    {
+      "finding": "Batch sequencing existed in the accepted two-batch plan but was not resolved into the verifier judgment contract; a contradictory full-feature-at-every-batch interpretation remained literal.",
+      "why": 4
+    },
+    {
+      "finding": "Verification context ownership lacked typed stage assessment from exact candidate-producer plan, independent plan verifier, selected batch and requirement bindings; native required packet fields carried no such authority.",
+      "why": 5
+    }
+  ],
+  "incident_run_id": "ebe949d5-0c73-4272-8cbb-c314c31a6a86",
+  "limitations": [
+    "No claim that new model semantics have been empirically validated until separately authorized frozen-case rerun. Scripted native transport proves consumed request content and unchanged deterministic compiler gates.",
+    "Full make gate and independent validation belong to root after HOLD. Secondary corrective successor admission/lineage rootfix belongs to sibling agent."
+  ],
+  "models_invoked": 0,
+  "owned_files_sha256": {
+    "src/orchestrator/graph/verification_decision.py": "sha256:9845c7661c62cd04242ddc5252191e760ed883dbe5e0b44ef344916c090bf978",
+    "src/orchestrator/graph_runtime/prompts.py": "sha256:2e0c7c26c6ca6d98410fc9ece84400839e245e19c8cbaace15240ff3ddd7994b",
+    "tests/fixtures/graph/batch_verifier_scope_ebe949d5.json": "sha256:be4ac2fa83918d1ae03fffc3524816793e1cdfebed1775ea762cb2aabf903434",
+    "tests/integration/test_batch_verifier_assessment_scope.py": "sha256:79756a431fc2cecb28333c9fe0e9f3d351cd5f4a55cd1dc37acbd4e62561efa6",
+    "tests/unit/test_batch_verifier_assessment_scope.py": "sha256:2ef56fa5ee792b474bf7b15b0f8ba13a5b2c0edc69ff4ed8ecd31edac75d85bd"
+  },
+  "protected_inputs": "No changes to protected frozen case fixtures/oracle/digest/card, DecisionPlan v1, original budgets/stops, or sealed prior receipts/source snapshots.",
+  "status": "builder_complete_source_hold_pending_independent_validation"
+}

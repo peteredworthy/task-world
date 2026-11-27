@@ -1,0 +1,2504 @@
+{
+  "audit_complete": true,
+  "qualification_verified": false,
+  "reported_at": "2026-11-13T18:06:19.805638+00:00",
+  "evidence_kind": "independent-real-model-terminal-audit",
+  "revision": "packet-repair",
+  "batch_reference": "rpe_batch_OGAPODEOuq_UijTltRGgri-rhTmzHieJbAmVrFex1BI",
+  "source_identity": {
+    "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+    "status_sha256": "sha256:2107eaa271a30282acbee35671d496b35136ece414b811ef0e99aaadd525ef6a",
+    "tracked_diff_sha256": "sha256:ef9a746729e08ac5cc04857333f91b454189d3727a3eb4d4fedbbd99fddae858",
+    "untracked_content_sha256": "sha256:9f5e860fb46ac297e2dbf5499573ab8d82bff176dde763628b6e0fef2ab06cfb",
+    "complete": true
+  },
+  "source_card": {
+    "functional_manifest_sha256": "145b65ab27655314f00960abaac90bca1dfc9554e15dc47396a094a2f70c16a7",
+    "functional_files": 168,
+    "core_files": 379,
+    "preserved_main_source_identity": {
+      "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+      "status_sha256": "sha256:2107eaa271a30282acbee35671d496b35136ece414b811ef0e99aaadd525ef6a",
+      "tracked_diff_sha256": "sha256:ef9a746729e08ac5cc04857333f91b454189d3727a3eb4d4fedbbd99fddae858",
+      "untracked_content_sha256": "sha256:9f5e860fb46ac297e2dbf5499573ab8d82bff176dde763628b6e0fef2ab06cfb",
+      "complete": true
+    },
+    "worktree_tested_source_identity": {
+      "complete": true,
+      "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+      "status_sha256": "sha256:fd1194108cc66eb47767d7e563ef3c82b5e68b0a8d384d8b0248988d0fd821d3",
+      "tracked_diff_sha256": "sha256:6eb67d8ae38f0caa7b1188daef440dcd36a801cb8b3e842ef8afdcd49fff69ca",
+      "untracked_content_sha256": "sha256:8b2b89dfae0f69341789ce0d68da51cb772538a8e39a80aa145126657f423701"
+    },
+    "card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+    "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+    "whole_literal_original_card_equal": true,
+    "all_main_worktree_snapshot_core_hashes_exact": true,
+    "all_main_worktree_functional_hashes_exact": true,
+    "protected_eight_original_exact": true,
+    "protected_eight": {
+      "src/orchestrator/config/budgets.py": "b0afc1dc9395f54bd076818cfc566685f3906049e0fb0b416b127f3f040cd895",
+      "src/orchestrator/graph/reliable_plan_evaluation.py": "23473133ba93b6e1847eb69130326cf4cfaf1acf8d8001d7bec231367bedbc75",
+      "src/orchestrator/graph_runtime/evaluation_authority.py": "663ca5960f9cb1b2b080d933f0fb5c65de90f90ae3693c28b61346f2f383d3e1",
+      "src/orchestrator/graph_runtime/evaluation_fixtures.py": "60b9a2d7e5160985badd2b4f292d8910259a8138f6affe14249003dd7444e2f9",
+      "src/orchestrator/graph_runtime/evaluation_oracle.py": "07fa23f2452311582b640dc4cf3eb87fa0b9bbee38813564882aef45fb5f0568",
+      "src/orchestrator/graph_runtime/process_ownership.py": "08a736b4d12f531ba25ed8b2a861d6c82a07d95353612f431e232679338121a3",
+      "src/orchestrator/graph_runtime/process_settlement.py": "b64a90de1ca548a0b59a66801f66e13e425ef2ed2075fd475f149c8791ea6c6b",
+      "src/orchestrator/graph_runtime/run_budget.py": "d5f7d4bd62f4035822dc4f439f5a2d103202f319ec3d081d6f3f658cf7ddecc8"
+    },
+    "snapshot": "/private/tmp/packet-tested-source-20261113T174445Z",
+    "actual_import": "/private/tmp/packet-tested-source-20261113T174445Z/src/orchestrator/__init__.py",
+    "file_hashes": {
+      "src/orchestrator/__init__.py": "b1f14eb507ed5cae44a23dc96212731b2560b970310ef4037e303d90c5271bf4",
+      "src/orchestrator/__version__.py": "91447944015cec709e8aa7655f7e9d64e1e4508e7023a57fe3746911c0fc6fed",
+      "src/orchestrator/api/__init__.py": "af19a89e5d215fb26a3c4ba928189ba3499817c945aa8bafa2f259949ed48d8b",
+      "src/orchestrator/api/app.py": "2ebf29db8c58b8586e734593ab500117f0812468fe4a247ac24d3febdd6576db",
+      "src/orchestrator/api/auth.py": "e01aabd6471edb0c6568d066114bb7dc7377a54558a8139c2617af9b664b1898",
+      "src/orchestrator/api/deps.py": "6d6c5bb7bb5dca9a7a0295b3fb07579546ff1f05b9e0ae47a10a1876e96f7ba3",
+      "src/orchestrator/api/errors.py": "0ba248f5c15081335d33a6d29a242332ed1465dc7a65389c9d22a0de3763b679",
+      "src/orchestrator/api/mcp/__init__.py": "62685a0f2235203f81a79a1c642ffe8602292db30439a221196e8f4d5ef960a4",
+      "src/orchestrator/api/mcp/graph_dispatcher.py": "9fa3c747fab0dacc9d2f35de747254c71827223f17910486f94575ccbb60206d",
+      "src/orchestrator/api/metrics.py": "b78509eacd6233025a664c76e40e41a85043e5c7ee7cc5e5935512908fd4b0a7",
+      "src/orchestrator/api/presenters/__init__.py": "c4bbd1d0fde6b21a5b51d4e429e96902a954176e02a3f23b437875c2b8997d78",
+      "src/orchestrator/api/presenters/cost_rollup.py": "b4b0a9add82f04db331d02b9c0577badf1438843046b1935d1580657b5caf9c9",
+      "src/orchestrator/api/presenters/evidence_digest.py": "47241ce1fb0c86bda026c1e456596619b6833cf42bd4f0c2704d1bd83733a941",
+      "src/orchestrator/api/presenters/graph.py": "0207e93d79ba0f958d3c47438826843ba43a79930c73b8776d81504669b864bd",
+      "src/orchestrator/api/presenters/graph_readback.py": "da53bc2313976e447ddcedc4c166e66bc0cea2fc2d44e730055c90e6553695a3",
+      "src/orchestrator/api/presenters/graph_steps.py": "67d695b20705605a2f9b8d68e5044c5cebb5054f93aead5d98f435d59a9a7a43",
+      "src/orchestrator/api/presenters/health_patch.py": "199ee40b1412b2adeb41046d4c343245023aeecd8707a93c318a5a2cf9c12158",
+      "src/orchestrator/api/presenters/node_evidence.py": "601d2353129191858b8b5ff0808d59723284ed43b70da9dffadd2c075d1e4714",
+      "src/orchestrator/api/presenters/runs.py": "cce56b10874f719306375a85e84f0d95e148f381f88f6f32941e27728d081749",
+      "src/orchestrator/api/routers/__init__.py": "2f6aea91816c192094d509e482bc399e00a2b1398b50f1fbe3bb97ddeb2cd8d0",
+      "src/orchestrator/api/routers/agents.py": "ae30914b0e591604a59e9e330de7efc02406587851ef8adf0a99bfb8100e8b0e",
+      "src/orchestrator/api/routers/clarifications.py": "1f2445522691d60fc9b663849f8b537d7079e582a2be896de6c41d299a0f3d7c",
+      "src/orchestrator/api/routers/config.py": "11e04caf95614bc9673cea83bfde7873f52b23410644d224a26d54ece39a196d",
+      "src/orchestrator/api/routers/cost_rollup.py": "d97f47a81f7a0e8da0e3e60a94ccf3d09d207e8a7f6457779231ec8b8f72ff1e",
+      "src/orchestrator/api/routers/envfiles.py": "d3c9b6ba5fe2354ef7f3d99306a05d5c982ae254aff853906f631c415851a6b8",
+      "src/orchestrator/api/routers/graph.py": "39c8d725d288b28fb3c7cf4f146c562fed9e12b1d0e0406f23ce4e34b517e79c",
+      "src/orchestrator/api/routers/model_evaluation.py": "94c68483d2ba3f709d27c84d391cbced27c0fea82df2852bcdc98b1567079801",
+      "src/orchestrator/api/routers/model_evaluation_batch.py": "5d37f4388dba4923778ac147ffc309ab9ccbf33d7e335df49da7225057e2b413",
+      "src/orchestrator/api/routers/model_profiles.py": "0c4d5574a37a8424650a550da090fe75ffaa50c533ae94f95940d96d6686462d",
+      "src/orchestrator/api/routers/repos.py": "b1079013e218a75b9185007868592b4fc2d2f4d1619b6a73ecdbeec85f2ece92",
+      "src/orchestrator/api/routers/review.py": "b7098d501837e6b76ce601e5e4cc3bc9bca20bf434fbe7625eef2ad99ae127ac",
+      "src/orchestrator/api/routers/routines.py": "953780b2259d0de8c4b2217edc591f397b217a7f70b7165031045b7ee0b8ebb6",
+      "src/orchestrator/api/routers/runners.py": "da4f4efdf89a7abc33a4433020af88c8d8f73481907cd3bdce87377a8bb2198f",
+      "src/orchestrator/api/routers/runs.py": "29c2bf097f515dc43253b593fc462efb91279ee14a00bc4809dcbed643f0610e",
+      "src/orchestrator/api/schemas/__init__.py": "426ed8f40d55985b03fd1c8d2dc5f4cd164973a396a551401997fd96de211ae3",
+      "src/orchestrator/api/schemas/activity.py": "b0064bf73871ee6dd9aa5ea8d4137d9f249bbb1d4ac1653000bba3319e853289",
+      "src/orchestrator/api/schemas/base.py": "8d0da4606751b78943b47b58dbc40b7c1e6e77dadc6ebd9a72247e539ec760a2",
+      "src/orchestrator/api/schemas/clarifications.py": "8130d76f2c5fff881c0684c68c37340c23d72db7aa01983190ad7d08f70ef483",
+      "src/orchestrator/api/schemas/cost_rollup.py": "d4746e0c80c74d0f1164ab68d99dedccc692649e1f5dabf8879e2bae107176de",
+      "src/orchestrator/api/schemas/envfiles.py": "c14f8351f1f475817e81a9f281e8213cea962b7e6ef244da87cb475674b239a2",
+      "src/orchestrator/api/schemas/graph.py": "63d2566b8eae93fc1b7294e357ba264d4136a144f9a068617f12e54234e415c3",
+      "src/orchestrator/api/schemas/model_profiles.py": "79e6f5273767fb580e299eeff2cb15990b76be05d2c4dfda60018f024f73941f",
+      "src/orchestrator/api/schemas/repos.py": "6a60832b01e5632548c175d12c641ef3b2c3d609e0f7714c13e2391497ae7906",
+      "src/orchestrator/api/schemas/review.py": "ab0cd50735a01f4c592c4ba93facedf05a685d10a552dd03353483d48c5ab58d",
+      "src/orchestrator/api/schemas/routines.py": "d8cf903a7b8365092fc9957f33b46eface9d31e729b26ef775effbaaf9dd45f1",
+      "src/orchestrator/api/schemas/runs.py": "0a03335094b47e838b491badecdc283f59b2f0e2bc95e6d72089ccafa8e7f273",
+      "src/orchestrator/api/schemas/steps.py": "64e80d780fe0db78c1d1538832b8eb457438be111feffe9958195acc5b68ca7b",
+      "src/orchestrator/api/schemas/tasks.py": "6ea8ab56a64eddca360ae99a5dbb55653273e851b422ff4b4770fc8c37fada1a",
+      "src/orchestrator/api/websocket.py": "8ce8cad55dbb4d0123bc557a291205ab2084c0ca7a5ba3914d0b40cf8968b1a1",
+      "src/orchestrator/artifacts/__init__.py": "42ceb8374929efd38ba2b16c0b6707a9d1d6d09c2ca40db976bd853b1298b677",
+      "src/orchestrator/artifacts/coordination.py": "99ef83331247122154e93f5d774fb80bc890598368bb95dfcb157d53266a8425",
+      "src/orchestrator/artifacts/errors.py": "fb85c78fe270863e98781d1864af8e67c93c6674580c428512617bf14303675c",
+      "src/orchestrator/artifacts/gc.py": "cb35a83f026f39a1e30e3cc4f0b978e3f3c3aafdc06586508923b8d820728772",
+      "src/orchestrator/artifacts/models.py": "e4237054ca81a59b60ad798d417ccab637ea90dfbae3b165b891206006032aac",
+      "src/orchestrator/artifacts/resolution.py": "99ee4017cb75477bdc2dd137b8d8b6ea06d39d5ec4f26c90c65677a38ffc2147",
+      "src/orchestrator/artifacts/store.py": "263c5415e7fd8b366fadd16f28324da63cb62512c459c54d3a8c82928cbf2676",
+      "src/orchestrator/cli/__init__.py": "bc6a20b52a2f677678aac46d914b0e40a88830cb67aad619f69ea86ba9972977",
+      "src/orchestrator/cli/agents.py": "24392083cfa1b71f32095a5740130dcf71f6b34dd4a0fea85956570e055a52d1",
+      "src/orchestrator/cli/approve.py": "4fae8230f93979d345d0079fd4ee3b4eb49e48cc153e78d7f505548742a85bf4",
+      "src/orchestrator/cli/db.py": "ae3d2aa20c79ecb0838468ccdcd388c8d8d5335f4f45ec93f1a8392ca2d79bf1",
+      "src/orchestrator/cli/main.py": "5e61800d460586616f5b2f927798e95327b9df6fd4a1b395126f5e14f363898c",
+      "src/orchestrator/cli/repos.py": "62f3c49b6cc17ea6b7d198c287858fbd75c7d878388483b1cdcf18cfa6f0ca2a",
+      "src/orchestrator/cli/routines.py": "1fa7db6a412833cc3b7316a7bdb16cf49ba6d71bbf18aef2652d10824d9257ec",
+      "src/orchestrator/cli/runs.py": "e60374376ea63dcb28f4ff27abb6e201143d63ada2cef04654574755027b32a4",
+      "src/orchestrator/cli/server_log_collector.py": "074872a01ae46a6e5929027a44ccdd46d661c918413033710057c1fd19579464",
+      "src/orchestrator/cli/server_supervisor.py": "9e6884abba9a6974ec32dc1f9a773b09cc7e58433b172eb49e04d575c3cdecfa",
+      "src/orchestrator/config/__init__.py": "c747d5e8b1e5615b06bee21fb40c19ea5942b047a2acda8b8bc0887b2fcb8253",
+      "src/orchestrator/config/budgets.py": "b0afc1dc9395f54bd076818cfc566685f3906049e0fb0b416b127f3f040cd895",
+      "src/orchestrator/config/enums.py": "0c0e539f24f72efed2f9631ca1ba5547c8dbc889d9d186bec8f7e972d805b699",
+      "src/orchestrator/config/failures.py": "720034dfe2e061ba9bdaf92d8bad300b3efbf3620ca9b2cd68fcd3bc43fab160",
+      "src/orchestrator/config/global_config.py": "c16817224beeb4b112780dcb06d4e454a06bd0e3182b6a75c8a519c68c940f50",
+      "src/orchestrator/config/json_schema.py": "fc82e53c0abe719c078417bd8227c4468c8b25ad9fc1834c6fb02eb5c3320989",
+      "src/orchestrator/config/loader.py": "3f12deac0aef4bcd81ca99f14d63178408ed6fc55486a2a1db7d45bd55f030cb",
+      "src/orchestrator/config/models.py": "dfe2a2a81d925388945cfe676ce7da681d6d3c68e70ac45a6289cff34378e0b1",
+      "src/orchestrator/config/path_validation.py": "8719bef48ffbd149200b79cec900d0e00ea4a22373020ad82ade525b31ba7ddf",
+      "src/orchestrator/config/pause.py": "bdd8f957338ce92380a2057b9a3882788127e8c4deb35bc702b25214026a29e7",
+      "src/orchestrator/config/required_batch_commands.py": "cf484ee41a6429ee0c75809b0d3fc89f2b67165366f047d2d678abcd41a368ed",
+      "src/orchestrator/config/routines/__init__.py": "b5743b97a81d06d3e733eb726e9d81c89d612973ed0873db4273547fa4e777da",
+      "src/orchestrator/config/routines/discovery.py": "11c94dde463ceabeea75032ebdf651a24a75085e3b75c65fa975402a47cba0cf",
+      "src/orchestrator/config/routines/errors.py": "e4ceecaa79b99742566aea2f8c566038051a497fb473ba4138497028d6a5ae53",
+      "src/orchestrator/config/routines/loader.py": "36534801c21ba7de275c9d91c7b49c90490c73b782b361e8fde91ccbae005d9e",
+      "src/orchestrator/config/routines/versioning.py": "11fa9057dda060482b69d48401a5f3c03c208cffb43735968c9f7eb9483bf76c",
+      "src/orchestrator/config/template_vars.py": "f00c33b7979bb534db674051fd6f7de753918b07c1f05d87965a7e7258ca0a09",
+      "src/orchestrator/db/__init__.py": "ba5589a426e17d1cf7c9b71e645999ea8daccbf7a5c83f9e84f4b2bc60f85910",
+      "src/orchestrator/db/access/__init__.py": "96e6ee1166c88e31f45aa7d6c78e8eb495a88799a1d4310cc65d227fb881e635",
+      "src/orchestrator/db/access/activity_summaries.py": "364335fd60bc0b6dd2e37015939664ec936b11a5340bb433363b1b0dd84fb0f4",
+      "src/orchestrator/db/access/concurrency.py": "684701a5cfb86b3efa112da7da64a05978afd444f46f89ee873b6c1c9de8a80f",
+      "src/orchestrator/db/access/connection.py": "e236b9f101ca717132cb85538e3503fe3e4bd62cb2afa69a321151cebc7e1a1a",
+      "src/orchestrator/db/access/event_outbox.py": "83226f0cf171bc150517a57eb074711f23c98a2bfd3b93c1db6bf3e53cf35e70",
+      "src/orchestrator/db/access/event_store_v2.py": "65f62613470dde3d9aa7b15f5625155451b8ca8f7006c2c69304a3e0b964b555",
+      "src/orchestrator/db/access/graph_runtime_supervision.py": "583b2a984616845dad049cf153aaeb32ccbe2fc78d0168096e25f2eda16bd115",
+      "src/orchestrator/db/access/jsonl_outbox.py": "ca71a633f14a4da9f00bb21882cd77c56a63fce4579202050d16a3bd8bd705ab",
+      "src/orchestrator/db/access/mutations.py": "ebdb1f43b5d24a43013f4d00d309ff9474dbdbd90340c301abc889a2fc8fa9df",
+      "src/orchestrator/db/access/reliable_plan_qualifications.py": "0b45136ef188d767e13b46b7cada1459d4c2333607ec7e27b50765bc6ce46bd5",
+      "src/orchestrator/db/access/repositories.py": "686fd3f37c8c298bb14a37a19f134ccdae02e14ac15e286dd5abc6a7316f1e8f",
+      "src/orchestrator/db/bootstrap.py": "49e2dce0c1ffc07fcb0986358f220face4600444bd274961b044a7fdd881d09e",
+      "src/orchestrator/db/format.py": "a3859506a849aaac8c76cf63d3eac76afafc4050777efba0bfb8c0c870d4c116",
+      "src/orchestrator/db/models.py": "3529377b5ba97a76e51286adc638030bcd511a3151fddff08a18e318ba6c174f",
+      "src/orchestrator/db/orm/__init__.py": "f930cfc7aba73cab80ceb62bd7991afefeb03bc9f066949b6056a6baa5bebc38",
+      "src/orchestrator/db/orm/base.py": "3a643433fd9f1a9f29daa9b020b59b4e5e3fe495b71b5cc6ceaa0124035a18a8",
+      "src/orchestrator/db/orm/models.py": "9a1b8cb635c6132a18d72ec9649a491a5d96da94b830d02127f005120c32d701",
+      "src/orchestrator/db/projections/__init__.py": "99edf46edb9f775e46762fb8c39a26a645b597a5260134e55badbfc098472198",
+      "src/orchestrator/db/projections/registry.py": "c7a9a88bc8c5ddec6656451d6404d2c99c241e9de53945b0f0591d485a90407f",
+      "src/orchestrator/db/projections/run_state.py": "ea22c08dce69fd0ae859813ad16bca6b06ae2f5dc2ab2237977cb06071127e26",
+      "src/orchestrator/db/recovery/__init__.py": "eb5ea3bbc91ee34d64bb166a4efea8460e0a9b8a6439166765f2c0c90b967efb",
+      "src/orchestrator/db/recovery/backup.py": "afb3df80cc5a50ef86861df12a65432aa0536b22dd0de2745cd546cca41b7923",
+      "src/orchestrator/envfiles/__init__.py": "47a0d995bcb024ba1720b9053f321a777485a7fe70767d9fb94f1ed77f184704",
+      "src/orchestrator/envfiles/cleanup.py": "27e42100393c7de87c77ff14d9de12a98b12cb57891e9242cb1877d0f4e8e18c",
+      "src/orchestrator/envfiles/errors.py": "1c8f935f987d47329605735d1a2b8c3692e772cce1fa177ef20c28ecb0e777e2",
+      "src/orchestrator/envfiles/lifecycle.py": "b509f166277fb391e4e5df7bbfebb11057f9db595ee3fe4c2df80cfbd249f29f",
+      "src/orchestrator/envfiles/models.py": "b1053ccfd4dcc448ef475ca1b33e051b4cc23a17cc2c6adb6e0eaf73902616b4",
+      "src/orchestrator/envfiles/resolution.py": "3d27636f149f98d1b67ece7cde405a96949aaafe00cd86004bc0910cf33d55be",
+      "src/orchestrator/envfiles/security.py": "563c3961ac3810275f03e5dda0caa3ce4d080b5363ce9b5a7bfdfaf8cfb152f3",
+      "src/orchestrator/envfiles/store.py": "ae6e64aa89c12ab596684b5609d1deff442925aa0fc2be2d95b9f569da394559",
+      "src/orchestrator/envfiles/tools.py": "e174eb70ccb46c5557786ee3f862f660331f7588e7f2419255461fd0d5a82d5d",
+      "src/orchestrator/git/__init__.py": "b4ec499fcb36d674800e1393ff71f0a05108b8ce9e850776c5e6d3a801e48937",
+      "src/orchestrator/git/contamination.py": "4512c88b307a5734804d4c3ef2064a92e58be7cd8968a01fa53b9497c63b87f6",
+      "src/orchestrator/git/diff/__init__.py": "7e3b97363058b5c83d816d49a196617845eeaf1fd263919f6e0576198c9b343c",
+      "src/orchestrator/git/diff/cached_diff_ops.py": "39a41d18e8ced3dc45c71bc2ee55b44d3923b297d75406673bf15d7673f229ba",
+      "src/orchestrator/git/diff/diff_ops.py": "ac00efedf304b095f7483b9fa587f9eeb8dd75aaa91e508f5f79ff6dd91ab21a",
+      "src/orchestrator/git/diff/lru_cache.py": "b44292aca2273c688abb4967f1dda51b08877b5f03bb659e6e1f060121f92e5d",
+      "src/orchestrator/git/diff/models.py": "492abe3d51455a93c38cb4171bccc33c69899028b0f389799ad8c2ab7bd0e98f",
+      "src/orchestrator/git/errors.py": "24c2f6b8563c148a114f4328c18befa50e2206667b5b4275fafc102ba7438bf0",
+      "src/orchestrator/git/ops/__init__.py": "910a6d5ebdebd90f2d813d1e62228ff932335b9a5bc09e187daa5bca5ab1c870",
+      "src/orchestrator/git/ops/branch_ops.py": "64ac376b566a87809b8ab0dca6742da05908fa945007055cfc081169f3f71fdf",
+      "src/orchestrator/git/ops/conflict_ops.py": "5cb4eb431aad0f15ce1778883d83b0b0e0c710a336a022de2f792716c78f6067",
+      "src/orchestrator/git/ops/prune_ops.py": "ae7b174ab2104a3bf6b9bdcf7ff40d272eb35688095f64b9b2f2976f3f2206ae",
+      "src/orchestrator/git/project_init.py": "dd5ecb4e8d64110f59237292fd20db57e9422b9c855dd7ba20c6347aa80884b8",
+      "src/orchestrator/git/repos.py": "71939c7b1af6e29a5115c18be248c14280bd318a99048b18d7974e2975b21d0a",
+      "src/orchestrator/git/seed.py": "5f834f70ede141f4a5b43cb757c52cc4b3aec7fe71bf09d3ee864f00910e52b6",
+      "src/orchestrator/git/snapshot.py": "4f1a50619d6728e425b9a002ea64e5f6392c5f6b7f61d910502250d4209cff7b",
+      "src/orchestrator/git/testing/__init__.py": "c66c9723a801fea891bff6e9793354c3dfbb160cb00ed27d863f208e861036c9",
+      "src/orchestrator/git/testing/test_runner.py": "c0055755e558e644f0aed7369696625f7104403281dd451ba07dd1a2ad4e4340",
+      "src/orchestrator/git/utils.py": "b47f0a240ab062f46762a8d1c5ae4ffde95351aef0d82279bc357f8905a5afd9",
+      "src/orchestrator/git/worktree.py": "a087fbc21cba917fe5faffd54de6b80e83e9be544871e3c692466bf78edb6f40",
+      "src/orchestrator/graph/__init__.py": "756f8a72132df29ae7855e276ac3d1248cc1faaecee14795d9fee718de96f8a9",
+      "src/orchestrator/graph/_error_rendering.py": "3bc10fa04059b8f385bfa961cc49692eb135dbcf0ec4db3cffdb07936a2d752d",
+      "src/orchestrator/graph/batch_decision.py": "38f76ab42f4d4abeda4dbc711142614672400270db0b5d139ee952d45a76cad3",
+      "src/orchestrator/graph/boundary_types.py": "84d1e848ba8e5a7ac043fe1efed6cf66189c752d97947c1ecd9314dbd9f12da4",
+      "src/orchestrator/graph/cache_authority.py": "844404aa6d02e606b80275b5ae70229a35e9f50acb3bcd579384bb92d10f1dd8",
+      "src/orchestrator/graph/callbacks.py": "fed4539453ae6da61dcf9189f61af56bcf61bbc7191a14219a33a4cdcee45b28",
+      "src/orchestrator/graph/candidate_inspection.py": "8c0c9db6efd5df4ff301f37f6321c25ce2379b5085bb8a94327be3c5745dbf39",
+      "src/orchestrator/graph/clock.py": "e78ae18dcd11662614272171b0e8246dee9172b48283f47b49b64ac6c70136ec",
+      "src/orchestrator/graph/command_bindings.py": "8be635c3950d6e73459d56f8628b2a42ebd71b6aab2ba9887581a44b300e74df",
+      "src/orchestrator/graph/command_models.py": "b0052c4917e831ee5b0399ff7b8347b395d729c317bebf6da8d926ea2328569e",
+      "src/orchestrator/graph/command_types.py": "3b7de0a5284bb8fb0aab02739d1079d70a7f54f2588ea916bf1f6c3aec0f0467",
+      "src/orchestrator/graph/commands/__init__.py": "e4a8af46d0f582fb99e7688247fc9e4013df03cff4702a27dceb327615ffe6a7",
+      "src/orchestrator/graph/commands/boundary.py": "51e424da9e0b232373037bdefe7fba6712d25e149446f64b84dd38fcd5407eae",
+      "src/orchestrator/graph/commands/callbacks.py": "62b5a1c3d5c0cb1c12e395d5b1a94f54b2cf63248b0bfcd5466a3f55ca71d80f",
+      "src/orchestrator/graph/commands/final_gate_policy.py": "777ee770ea33e0709343bbb9006dcc1974223d713d5ec1124134d30ebc056016",
+      "src/orchestrator/graph/commands/lifecycle.py": "6eb46e404c6d96eb932deba8dd8a63c1e5e1facdc78046be6eacf46ba9918dd8",
+      "src/orchestrator/graph/commands/patches.py": "d64492b3163d62d5f87b37479b53233572b9d008a2becdee45b8c1f80f88e7f1",
+      "src/orchestrator/graph/commands/records.py": "02a930955464f87c5681418f9d9c246dd32bd0d110561ebcf77290492ca0a9f5",
+      "src/orchestrator/graph/commands/schedule.py": "b45bcb94d47eb0024a40b3e89a43ffe3a6720bcd8c625e92323c1e423b4e9311",
+      "src/orchestrator/graph/compiler.py": "cf2a7aa55f94cbedce5efc7aadaae3ff20bd4c176c0483fc1e7eea8202df04be",
+      "src/orchestrator/graph/contracts.py": "b0f83e7c0abb45fc1209aa2c93ac94e92e83b92ddc8e9b100cdba904ce067281",
+      "src/orchestrator/graph/correction_decision.py": "24dd09bb8adf23153bce01f846a34117e0caa257e96e61bb08824ac4853327d9",
+      "src/orchestrator/graph/decision_contracts.py": "6a5ef6b396ec7fb2167055209fd5055a9541822ed7c90fcaaed1cf4e45c63339",
+      "src/orchestrator/graph/decision_support.py": "1614a6fc81652fea8dbea103f3970f987a5029a8c6d245b028f89f49a1200448",
+      "src/orchestrator/graph/decisions.py": "bd4afcdf23409736aeadad053617db8b95e5a9c099641e08768d93df08947aa2",
+      "src/orchestrator/graph/discovery_brief.py": "08630e5531d5f42e88ceabb5ffba1fee54f402cf35d285564ba6d68c862d5768",
+      "src/orchestrator/graph/event_emission.py": "8197429dbac61776d9d844e1aed3c35749ee1fc7d4b9096366ab0f344a7b6c47",
+      "src/orchestrator/graph/event_registry.py": "2aa19f7c27e5eeb609b62b621f8cb473b24ba31792702f428e7f3f4fd9210b79",
+      "src/orchestrator/graph/file_state.py": "e833274b2d984ee1c4bc02fdf7ea39f6590b926feb820d06df0c08eca3da8d38",
+      "src/orchestrator/graph/implementation_plan.py": "301c7053ad4dbcfca437464bab7cebddb75c29eb507463aeb0875d4db1cb070b",
+      "src/orchestrator/graph/macros.py": "b7fbd3f90922bf51924e4facc11fc8a3276d4893913f5f920b1c5b7050208743",
+      "src/orchestrator/graph/models.py": "984825b0350a54a791894bf85b75c97bd6cb5033027e5b7feada966e236793be",
+      "src/orchestrator/graph/patch_validator.py": "61f7dde955cf9073361b82ce8e434bbd3374b40b45bbe3f4697b95e4575c518e",
+      "src/orchestrator/graph/payload_registry.py": "8a1c129c72d8f572164bbf34b22f97371c0655a155041c03bccce4ef6d0da0b7",
+      "src/orchestrator/graph/projection_codec.py": "ba80d6cf173a72942e8bb454d6858b7a5327897864e08a1737cbaed01deec8dd",
+      "src/orchestrator/graph/projection_collections.py": "0952f32a0776a6c909fb0d6c05a75e9160c8cc370ff46aca32ce3a6ddabcb78e",
+      "src/orchestrator/graph/projection_models.py": "ad5a95854979aa71f53ef63f34cf2650b41617637e88d1b8d148579ae8db918b",
+      "src/orchestrator/graph/projection_queries.py": "fa3cf5d64ecb6667c294713ed5a0b74c7d8d244cad500861c3066063bfde559c",
+      "src/orchestrator/graph/projections.py": "67fa996c6b6b81d1e012ca712029c2b27e94b97b01a966cb9c7bca06d256cfe4",
+      "src/orchestrator/graph/recovery_policy.py": "07be19cea47c75e37eedcd1996edc44c897057330b9dbb216b0469c5c7a6f841",
+      "src/orchestrator/graph/region_presentation.py": "0c6305efd73c21a5d3644693f61fb482c037bc0f314059738b4ae59cf48c709f",
+      "src/orchestrator/graph/reliable_plan_amendment.py": "23858cd4676e6cb4845c5d7a81c9ba229ad657a171e54f779e6c74db422c346a",
+      "src/orchestrator/graph/reliable_plan_evaluation.py": "23473133ba93b6e1847eb69130326cf4cfaf1acf8d8001d7bec231367bedbc75",
+      "src/orchestrator/graph/reliable_plan_finalization.py": "5ff1d12dcb261e8560ed47c44217515f6e8dd3fa512e272ed50396ca575efa68",
+      "src/orchestrator/graph/reliable_plan_horizon.py": "72969dd740d4f9d63fc35cf56177e2db9872f051dd29a8daf934976444dac87f",
+      "src/orchestrator/graph/reliable_plan_policy.py": "65c9a986760a594bea6c9ddedfe3f698d278ed1b69bc941d6003c3f50a85a8cd",
+      "src/orchestrator/graph/reliable_plan_successor.py": "129059bc8ce1ed2f47e949bccc63747ecd922f147c9b523b0f52678a38008c53",
+      "src/orchestrator/graph/retry_policy.py": "bb1d380f3fab539d090f18b1a8a7338f5b2500f05ec808857f37ab50f699fb69",
+      "src/orchestrator/graph/scenario.py": "8ab2712de5380267cbc0a3db1b6faa7eb9c43cfa67e37d91b19298d18bca6f93",
+      "src/orchestrator/graph/scheduler.py": "061985219bacbaa9ae49c48193995fe3c2506450a37568bd26d83878c8401648",
+      "src/orchestrator/graph/semantic_applicability.py": "0b0b16f1738454fb239eb83529223a4a4b199c6d79d544a0b0f51a86f3012620",
+      "src/orchestrator/graph/semantic_artifacts.py": "d89df047ae83f48a7c58eff460c4daf4bcf8f314a8625e7522520f0eb7c279ae",
+      "src/orchestrator/graph/store.py": "aef2e23f0a411f422330a9df9bbcfeb1f7012ae0781c7ad76d9b60a4f633d97a",
+      "src/orchestrator/graph/task_evidence.py": "6b4a1c6c04be5e3f759496af5e7f8a4a07b755f6a794c0e7b2622b5cdb63962a",
+      "src/orchestrator/graph/task_identity.py": "66866683b636e6778701e5f95c94ea4d578d76bc9f9ad07d1f93c38e8b7a16c1",
+      "src/orchestrator/graph/verification_decision.py": "a64f8b0c1881c0a7565c9fa50bdb86f100ee7298587120ff7664565f4aa02efa",
+      "src/orchestrator/graph/verification_protocol.py": "095fdc95e6ed48bbcf94519a7406d3767d63f81b40dac9db8b0900d3a20144f1",
+      "src/orchestrator/graph/work_result.py": "60c937e8dac78d2d1095f12223a87e2ec6167e0e0250c1bf808a416b704ff543",
+      "src/orchestrator/graph_runtime/__init__.py": "a43103512636ccdec7839575b4f6db809e1662b27d2f0c9d9ef7c3a121e74ef7",
+      "src/orchestrator/graph_runtime/archival_readers.py": "cc2da341d3fb1048f0ff4899a3c42e830db3349163f96562a8f3e7612a4a4c9c",
+      "src/orchestrator/graph_runtime/candidate_inspection.py": "6f3698af7c3de631ee9e873b7803ee56cfbecec086de4bc12757e5e645b0c0e2",
+      "src/orchestrator/graph_runtime/check_execution.py": "3f32e2e417ae747ac0f4b361eaf779fecaa6eecc38dc4d797efc38828bf88c61",
+      "src/orchestrator/graph_runtime/clarifications.py": "f45ff45f9a75912ff6581ed07fe5359a82742ed3874c0d9a7b281f76f5184022",
+      "src/orchestrator/graph_runtime/completion.py": "e3a89d7e2f2ca688ef8c125f13f32f1c149989802ac79c320994f003805ad975",
+      "src/orchestrator/graph_runtime/conflict_resolution.py": "b67c792a05742e7223c9ab9dbe1635b24efc3209005220167f101e81675ee75c",
+      "src/orchestrator/graph_runtime/controller.py": "e9857499791360f00edd05bd7cf784acfc4587cb89987014176eb953bd2cd771",
+      "src/orchestrator/graph_runtime/crash_barrier.py": "ff8bbd4ca3b3f084bf635d1e68a2d0798359c1bf3ff98495bd7a5d1e7e7cdc4d",
+      "src/orchestrator/graph_runtime/decision_submission.py": "ea33d9d6c0b2f2c665f9f7cc29ce601528983eef108122241540ad4a3c4b507b",
+      "src/orchestrator/graph_runtime/dispatch.py": "d49838a10b16d4d919d3f29090171b228d0fff0903453816025e4985916f82d6",
+      "src/orchestrator/graph_runtime/errors.py": "3995b503b45c98389d917eb7a38064c600828bd22bd39ec6e00d95723137e7db",
+      "src/orchestrator/graph_runtime/evaluation_authority.py": "663ca5960f9cb1b2b080d933f0fb5c65de90f90ae3693c28b61346f2f383d3e1",
+      "src/orchestrator/graph_runtime/evaluation_fixtures.py": "60b9a2d7e5160985badd2b4f292d8910259a8138f6affe14249003dd7444e2f9",
+      "src/orchestrator/graph_runtime/evaluation_oracle.py": "07fa23f2452311582b640dc4cf3eb87fa0b9bbee38813564882aef45fb5f0568",
+      "src/orchestrator/graph_runtime/evaluation_probe.py": "467916a0246a4b057dcd7ff74f3bf46b0f0618b726d1a73ad58be91955a7e711",
+      "src/orchestrator/graph_runtime/evaluation_protocol.py": "103486aea6255926cc21db63126812f6d69a29b288ed362309d0b9144b0cb897",
+      "src/orchestrator/graph_runtime/execution_history.py": "808754ceb6f9cb040603c6a987ebc4fd079f3e70042a20c3198e21493c83e034",
+      "src/orchestrator/graph_runtime/file_state.py": "ebf2e74a3ba57fb736f532e93789869f79280e76bf040883c8964be9fb640243",
+      "src/orchestrator/graph_runtime/file_state_readers.py": "2912bd0ebb27aff8b6ee5fdcf4a23bbd6cd58e311ce199978da76ed33f79fc91",
+      "src/orchestrator/graph_runtime/gatekeeper.py": "24d3ddfe1d7ed12ddca35d15e40be67f2072cd3d53cfa8c5a050d57d9ef84b8d",
+      "src/orchestrator/graph_runtime/general_submission.py": "de72b003951831304ac58f427a29e2d1fa6dfaba7b873186043a9732571be00a",
+      "src/orchestrator/graph_runtime/graph_mcp_registry.py": "69b3cd4682e5d1836f15143a918be1f29271bebd29fff17536a895b2b4fa3f6e",
+      "src/orchestrator/graph_runtime/graph_mcp_tools.py": "9d89ed3d001d3771a02f8a345230f6d5ff4c197da789d8e18efa9fb7e5b71eb8",
+      "src/orchestrator/graph_runtime/health_evidence_readers.py": "62d75054e4e571ab5213b981dab20e8e59be331c66b83844cbda6e662f278a97",
+      "src/orchestrator/graph_runtime/horizon_templates.py": "3431fef18c9395b2a6b4cb6a38a61a8718ebf7585aaeb1deb3eed380b50f5c50",
+      "src/orchestrator/graph_runtime/joined_reliable_plan_driver.py": "2e8354aef0c85538c086b9b56f69f00f6428712cd14f173b5a9327ca6b5fcbf5",
+      "src/orchestrator/graph_runtime/lifecycle_acceptance.py": "76e58e605985a57ab36428196be0963d1d9ed2a94f2d0579277659290f0c7efc",
+      "src/orchestrator/graph_runtime/lifecycle_service.py": "d54456c0f1439e8ebebae9d2f93420b70527e767d2516c8203590e2158efd35f",
+      "src/orchestrator/graph_runtime/lifecycle_view.py": "199459e23301bc32480511af610bb76533c1966ba12e5d93eec19100114cd704",
+      "src/orchestrator/graph_runtime/maintained_writers.py": "c88d1a56233874f8bd1250e1c80edc20ad93ec28c197ef95749a6c01d7d8160c",
+      "src/orchestrator/graph_runtime/node_detail_readers.py": "255c566d975a1d9ed53041e8d43afc802200986c5cbbf7e4698121e8bba0dc17",
+      "src/orchestrator/graph_runtime/outbox.py": "f9a3644f919972af56266a12400b462a4fae1200174c663114314ad24ed76e52",
+      "src/orchestrator/graph_runtime/process_observation.py": "9429a4547c78275c61b04efaaf30055308b11bcf6e42897903b106e402a7daa7",
+      "src/orchestrator/graph_runtime/process_ownership.py": "08a736b4d12f531ba25ed8b2a861d6c82a07d95353612f431e232679338121a3",
+      "src/orchestrator/graph_runtime/process_settlement.py": "b64a90de1ca548a0b59a66801f66e13e425ef2ed2075fd475f149c8791ea6c6b",
+      "src/orchestrator/graph_runtime/prompts.py": "434942b2bf686eba2ff5e7f2584ee098136967e80a4e8f5e552884e873e6ab5c",
+      "src/orchestrator/graph_runtime/recovery.py": "8e3a6cd9ea5bbaf998a505e2812feb31f643ad55512fae562296e794e03f78da",
+      "src/orchestrator/graph_runtime/rejection_evidence.py": "f04f343fdf2aa9772aa3cb2d78c267f4813138d35e1c3b35d42f0673f16eb30e",
+      "src/orchestrator/graph_runtime/rejection_prefix.py": "015a847f8bafd7e6f883020103d81600a2d92081f04483a5d00847ecb2ca853f",
+      "src/orchestrator/graph_runtime/reliable_plan_qualification.py": "8b056f4428efbf55b863cf571f65483386ea4db82b23adbca8f4e641e51ecf51",
+      "src/orchestrator/graph_runtime/reliable_plan_qualification_fixtures.py": "2a2ee73b4e62413d6fec3bcb5bba144022ccc0d32127f0fb0ffd874394dccd9e",
+      "src/orchestrator/graph_runtime/reliable_plan_scenarios.py": "7b1a30c13758bd6723955da99542da943bce3faab412947416b5bfb0dbbb97ed",
+      "src/orchestrator/graph_runtime/retry_policy.py": "1f4ee95a78b5b17ee44a1207d2b177fe2e577d5e913c38f6426590929600194a",
+      "src/orchestrator/graph_runtime/run_budget.py": "d5f7d4bd62f4035822dc4f439f5a2d103202f319ec3d081d6f3f658cf7ddecc8",
+      "src/orchestrator/graph_runtime/runner_recovery.py": "c7ad6aac1486a5b052d1f5d63f56858c106d3109a8fd1920c4401207ff4d0147",
+      "src/orchestrator/graph_runtime/seeding.py": "1beaeeb6eb49e16acbeaf6a5f079c7956ca63596dc39d13fd86178ac90f1da55",
+      "src/orchestrator/graph_runtime/snapshot_cleanup.py": "d9be30197bd0932537e9ea4021ebab0e0ba20e1ffe89f907e63b4718a178a626",
+      "src/orchestrator/graph_runtime/snapshot_publication.py": "bb0f7dc90abb061d5cbe64dcc034e34c1216d94984387f56c191faed1d801ed9",
+      "src/orchestrator/graph_runtime/store.py": "a5e86c7454441e2e3eb0ec6f1f99548a55173d58761100c38da48847d278dbfa",
+      "src/orchestrator/graph_runtime/submission_gate.py": "8ee4f2e32c5b8bc2030d5099fe521f4f656473c1d1d6e6f359d36bfe285e8a79",
+      "src/orchestrator/graph_runtime/worktree_preparation.py": "a938f223f2b4e9160185af6a7a9fc47b2d4c2892e38920f60b5ce618bd42c409",
+      "src/orchestrator/runners/__init__.py": "674f3167e6da7b7d0a09d66f9ee1a0a71d4a678f1a211c621c0040f8e73d9cad",
+      "src/orchestrator/runners/agent_detector.py": "ce651bca8655b027a114dc78ec8add23f502cee1782320e129c48cbafac6be3f",
+      "src/orchestrator/runners/agent_factory.py": "72cad71ab3e18873df5e8410249aec1bd1094cac9227d9996c98805460e933d1",
+      "src/orchestrator/runners/agents/__init__.py": "854d961bd55b1f80bccc7d88c4c8f0eac25387705b30899a69275bd354e8829c",
+      "src/orchestrator/runners/agents/claude_cli/__init__.py": "1904cb6f324afbd9640964caeea1fdb1bcb87f064f45d79c8247abd7bc4370e0",
+      "src/orchestrator/runners/agents/claude_cli/agent.py": "6ea29e53e77876bded671873425e74c5c8ec5dbc93f6f6d8b0e1f93e2c317474",
+      "src/orchestrator/runners/agents/claude_cli/config.py": "0da5283876cad06234cecba38e35ab7aaf65a2088a181c4fbad44c4f9c5eaf09",
+      "src/orchestrator/runners/agents/claude_cli/factory.py": "60bf9cc06b94b312902f568de197862c75d9499dc0a8b76f4b498ba32739fb8e",
+      "src/orchestrator/runners/agents/claude_cli/parser.py": "3dd35ad104250ec2c5f9c460d96841b955552107310372d7ba406d885cf5adf5",
+      "src/orchestrator/runners/agents/claude_cli/subagents.py": "cebacccbf6cb5c2e69538b736a405b20e230af90389c1d0995e22ee1bd852881",
+      "src/orchestrator/runners/agents/codex/__init__.py": "88287baa11b4d71f44213c068fab2792e26c69e3bb3d9952dd6e78fd9ba5aa49",
+      "src/orchestrator/runners/agents/codex/agent.py": "d6573238ee7d287aeafe6d6d7e281d489154918dfd995fee2cd93f5ea4fbbad3",
+      "src/orchestrator/runners/agents/codex/common.py": "8725728b4b20180ae42a5dd84f23ef37c9b86664f0ecafa2004a01f3e39648d8",
+      "src/orchestrator/runners/agents/codex/config.py": "253b1bc954eca96ab408c93a849b1912098bf10aa3ad4fdc188ddf0dc4fabe57",
+      "src/orchestrator/runners/agents/codex/factory.py": "31104549251443639ae3a51db70cc65080561931a4a481dbf72ea3081c76a548",
+      "src/orchestrator/runners/agents/codex/parser.py": "19b65830952c2853411637c8663b7c868e8de9021da32cd18b51e07d61ad4fa7",
+      "src/orchestrator/runners/agents/mock/__init__.py": "696446deb22d76ebe6b8aa2ee95e38e962419c690ec4d36079b7242414a21b52",
+      "src/orchestrator/runners/agents/mock/agent.py": "02b1aa838d2772204b7119ad0e293747d948fad00ccf21d0df78161071087423",
+      "src/orchestrator/runners/agents/openhands/__init__.py": "9037347578d55f35e9b48b4e7ec4c06e6d15dd46d95c830a668825594f2984fc",
+      "src/orchestrator/runners/agents/openhands/agent.py": "5a917686582a0e5889c25bfaeb146a868f5d3672daa93c888eb5c3fe25ac58b4",
+      "src/orchestrator/runners/agents/openhands/common.py": "947bb5531bc93f521441db8a9e98003c11cc88af16ff6fb74bd44aa967abece1",
+      "src/orchestrator/runners/agents/openhands/config.py": "32a978a525aa10bf24b482f0a8b2638123b3a68de1f5a3b32fbe87a828bfd59f",
+      "src/orchestrator/runners/agents/openhands/docker_agent.py": "6343e192c63007576bc22003eff813b2218b80c06614516ab7cfe2b12efd445c",
+      "src/orchestrator/runners/agents/openhands/factory.py": "b1a35fd1fa898aeaffbb2530539e738f79d3fec0da8c0e712fcade6991f0a59e",
+      "src/orchestrator/runners/agents/openhands/parser.py": "0df8ad1c4e0151fc0d3b0d75eed21b50d1a231cf9a8b7c96ba30f2a8c80bca5d",
+      "src/orchestrator/runners/costs.py": "a9ad226fe3dc7b8e5423b01fb1d18abb59a76a9935b9d895203539c11effba1f",
+      "src/orchestrator/runners/detection/__init__.py": "f74cd8c3356ac8b7b2ae7e4c72a7e276bd8503416e0f1207e9dd08dac140a2e9",
+      "src/orchestrator/runners/detection/config_utils.py": "31c64d2b954f989003b8a96d019166adcada5d65504ff85e8fc1e6c406ae1f39",
+      "src/orchestrator/runners/detection/profile_resolution.py": "27bb08c70572080c78c4d29d1a0dcc66902204ddef0c13753120364681ca749b",
+      "src/orchestrator/runners/environment.py": "b250ff3d7c9efa976011dcba8ba3b4edcbbcd5810411adaebf68a2615a986906",
+      "src/orchestrator/runners/errors.py": "30bdac42d9c265be044ae060ecca1c4534c859acfcb053f227491fc24dd243f5",
+      "src/orchestrator/runners/graph_tool_catalog.py": "e86d4801eb478870bf8edc32df70478d1a7b4c19c0cde04c93215774201a53bb",
+      "src/orchestrator/runners/graph_tool_routing.py": "32e070578af79f9aa5d1c5c00a0b2fb4c9cc0338641a473dba61233cded3dc20",
+      "src/orchestrator/runners/health_check.py": "63f75b43cf989f39143b565307c2be1989ee83ce2cec45ed934b9deed5b8c844",
+      "src/orchestrator/runners/interface.py": "0aa967770e5166b25f396499f683907c8a69f07ca6c27fea25a1f305a87b0a2a",
+      "src/orchestrator/runners/mcp_scope.py": "bec036d5b6dd32ad0f428156bb9472ed7006bf70a17cb5398538d8f10deafc4a",
+      "src/orchestrator/runners/output_batcher.py": "68f45c93475fb74e5395c30153c9f92fa100604060e3a298589dc69400d61902",
+      "src/orchestrator/runners/parsers/__init__.py": "75aeb336572fd51fd8480a095eced69f5b7c0e81b3f1bd4d0f0071b864a86988",
+      "src/orchestrator/runners/parsers/base.py": "9967c2412176241eb1ab02c22ead8d24f07a83754bd412cb0f537f65644c8b48",
+      "src/orchestrator/runners/planner_tools.py": "2e4c607564b77dd8a6f96b608c3d75aea61c074ebb6df6d848eaab9ea8e8d3c1",
+      "src/orchestrator/runners/profiles/__init__.py": "c968f6859fb41e2c6303ba3dfa880160938842661101751c9e1964a4b65d73a7",
+      "src/orchestrator/runners/profiles/errors.py": "37dca4e90e2598820dbfeb8fac6940bb46af7af2e855751b4d2be750626f753b",
+      "src/orchestrator/runners/profiles/models.py": "8873246153427a4a649fe0abd43fca995f5d595cea2d87b3da13e4d5e305c98b",
+      "src/orchestrator/runners/profiles/resolution.py": "f7425d2b0b007ad0f9264b1781479b41a32e7aaf1e697cafeae09c1f3dac29ae",
+      "src/orchestrator/runners/profiles/schemas.py": "145fc845cdc1b581042501ab4bca3fda43727d58f565353e3440e6137765ae92",
+      "src/orchestrator/runners/profiles/service.py": "dd38c46ec795f9fdf901513896214e16219ef627ddb09410adde818819860f7c",
+      "src/orchestrator/runners/runtime/__init__.py": "4cb9bfbe6ab750d64e194b92ffcc5f3bee1309aed2cc64a23f73a59584ec4dd3",
+      "src/orchestrator/runners/runtime/nudger.py": "2674e3a5249f8d2739b415623b0610db41ba12350704c9fe6b07582d9b919c98",
+      "src/orchestrator/runners/runtime/quota.py": "a331b36b93f537032b7283b872cb271f94f4fdc67661bcb5e5627b86230b013f",
+      "src/orchestrator/runners/runtime/repetition_detector.py": "c00e782bfcc63ac75beaf366f108f1f3a080a5bafe0e292b6cda6cfdcc4cdf7d",
+      "src/orchestrator/runners/scaffolding/__init__.py": "f45d93c662880761a23d8a8acb047b1b32dab76f041590dac783b88300fefec8",
+      "src/orchestrator/runners/scaffolding/copier.py": "b30c2e11c03c827eb2e3e507ddfbac54c2cf7e53cdb81277c86d158db89207b6",
+      "src/orchestrator/runners/scaffolding/errors.py": "51f56d670a5dac123e0e97c8edec1bdc430d795281f4198dcacc19a60885f1eb",
+      "src/orchestrator/runners/scaffolding/models.py": "90f264bee399970af56736a47b864568891fc043452083593cfe4a3c11f806ec",
+      "src/orchestrator/runners/scaffolding/routine_files.py": "a9a5bb1656832ca734f448c9bbcace7d6d492518bb364bf8aa6d713341f5c5e6",
+      "src/orchestrator/runners/submission.py": "bcf72387497820f4cd99fa7545a96ee76a35accca9025cd1d8eceb0310f049b7",
+      "src/orchestrator/runners/types.py": "357be939323f30135c1162851f356cbc4d25aff7bc3b9d113269673198fd83dd",
+      "src/orchestrator/runners/usage.py": "cc603b915e36a7e06528b9d31b22ade43e6dc100d7bd681148f1082a706b46a8",
+      "src/orchestrator/state/__init__.py": "178bd366c03ba5c81862027c492537b0fe28aba84e5ec274f8c5037fe6d2b56e",
+      "src/orchestrator/state/_utils.py": "e27396e7298b7bbd33dfca1eec4a66816f61cf2cd728294bed6f2f2747ee69d1",
+      "src/orchestrator/state/errors.py": "7eb54e2beb91347e696f5631974f00fe8c88a38406fe7a2aa1f1187a80077877",
+      "src/orchestrator/state/factory.py": "74dec50705b133e6971c2a14029d23c6356197257dc3d708a68ca37598dc743a",
+      "src/orchestrator/state/models.py": "df84fa30db15867777a9547d02172d6198fc64bd389c5f9509fc413ebcc45027",
+      "src/orchestrator/time_utils.py": "bfeeace225c9e9790722639d50d48ebf558ec162488ff235b2ee1015bc342c1a",
+      "src/orchestrator/workflow/__init__.py": "040efb0c3f27a97c9c140039e92c578cef40d0e23a0d11e58defc6ee951bbf1c",
+      "src/orchestrator/workflow/clarifications.py": "c40479fd699175e3f5d57e1e301249f360191abf3dbb777b4db06705c2b769f7",
+      "src/orchestrator/workflow/errors.py": "c50112fa4e57d17e599f0f5eaaa834e364182390903a8d740a4809dcf5bad171",
+      "src/orchestrator/workflow/events/__init__.py": "9f11f22119759a1a62427d1416da178733e688b5cb3bc8beb8f6ddd8cdc5f9f7",
+      "src/orchestrator/workflow/events/logger.py": "38358ca22a93ace29e03585eb0abf1c6563bf409a90dad7542396ebd4596b615",
+      "src/orchestrator/workflow/events/types.py": "763b417659287226c89d84dc246f0f9932cb4ef30f0ef48123db6ada357d7e3d",
+      "src/orchestrator/workflow/graph_driver.py": "6819e0b8075e5f96ab5c239a32508632c055ebe1b1973adc38048cb90cd0a800",
+      "src/orchestrator/workflow/graph_finalization.py": "949d85f5199c32dc066603fb7d9977536b6f8a999ded713a55c02403f4641ca9",
+      "src/orchestrator/workflow/locks.py": "f486a3eac169d2cd626f93bd58162553602a3e793041ae5d81012d59074c5580",
+      "src/orchestrator/workflow/merge_readiness.py": "b6ea6a662e839c1a66cc741823abecf6dcddc506e1fb3f2f788299fbdb998e82",
+      "src/orchestrator/workflow/paths.py": "9945103b73ab446996e614d426c7f8076bf97268e74b43be2c1b7a51691f0e4f",
+      "src/orchestrator/workflow/run_lifecycle.py": "e1f3b8566554811b1c2f71c5b39c9a8a87a2e6fdb5c64da67bdc0336b1fcfbba",
+      "src/orchestrator/workflow/runner_selection.py": "28959ab407e2c2064d6bdb64657a9106a602a4bd1471f7df86240ca7e9a3d015",
+      "src/orchestrator/workflow/service.py": "b530f8a49d9a98a1fa1be0d55a27bb3abdea2dc47b9861509cd1d9a72e0e1140",
+      "src/orchestrator/workflow/signals/__init__.py": "2356a772e838fb4253554da35973c903e26b6a6affb45ce953505712562e36a3",
+      "src/orchestrator/workflow/signals/consumer.py": "26a3df403be89873fffb16e87675d258ef447b03029a2bbb90ea2d20fe9a4d97",
+      "src/orchestrator/workflow/signals/signals.py": "4a1a611f62168de082dd5b7c314a5595febfba212f87b793769fb0781f9e81fe",
+      "src/orchestrator/workflow/worktree_commands.py": "0b3b28e826e85bfc15f45ce57f8aad9653274d98b04940c61ed005038cc04fe7",
+      "src/orchestrator/workflow/worktree_mutations.py": "52736fad60d048942a3bf9bb53113700b0321dc4d442f92853e86badf4d577fb",
+      "routines/UI-QA/routine.yaml": "26e4cd7dfac4296cb40984fa754b1ea63e67b73879be4b847e8a46afa4083085",
+      "routines/UI-QA/steps/step-01-infrastructure.yaml": "080cf4b828f8b9d81a20a403286d4c3262fe9b8974910f1ad0a7be0f452e8fff",
+      "routines/UI-QA/steps/step-02-dashboard.yaml": "9423806f53d2abe694db6306bf13672af664bfa85129bd752f3502b34b63706d",
+      "routines/UI-QA/steps/step-03-run-detail.yaml": "ce2316aa629680559495555260d07e952c72073660a03b535d83c88dfecb27e4",
+      "routines/UI-QA/steps/step-04-lifecycle.yaml": "af476a98ef77af24a9e27969e74db9526cb506052f136703a4d8d171ef50105e",
+      "routines/UI-QA/steps/step-05-edge-cases.yaml": "80b4dfa10db40e0521b0ec5f73519f35a6897f63b7a9f9b6c1449241a9d240f5",
+      "routines/UI-QA/steps/step-06-ci.yaml": "3b583584bf1721ae5d187f077fdda2c693cce18efc58feb9859b1083da5ca6f9",
+      "routines/_archived/idea-to-plan/README.md": "33a5d12806e7e7d190061a97d99e19e5961f376512d1b7e23dc82f0ae3c42272",
+      "routines/_archived/idea-to-plan/routine.yaml": "b97a7674b718fdcf47a8f2e6b0e3b35bc51a6ebd575efd88b0ab4f44ae1cf065",
+      "routines/_archived/idea-to-plan/scaffolding/CONFLICTS.md": "b19c3f4b8c6276866d47a720572fc8b430ea51b12f1fe055b1a78468f8f97555",
+      "routines/_archived/idea-to-plan/scaffolding/architecture.md": "3cc680ae450d6076777a4d8564780f9edcbd6d37e601a2fb06a7817d4883c2a4",
+      "routines/_archived/idea-to-plan/scaffolding/design-questions.md": "cfad888cd2fdc91bc737f3bb7baa6ea1eafc7b99a2ccfddcf034623d429891c2",
+      "routines/_archived/idea-to-plan/scaffolding/dry-run-notes.md": "b10a410b30a5acd0b7e6649080fd3df51136937ae91fd35587b0c6457e2058bf",
+      "routines/_archived/idea-to-plan/scaffolding/intent.md": "5c743ea27211f9ec8395652bc5c6a604fb52a5482c9d971e49e2599bf6d3f933",
+      "routines/_archived/idea-to-plan/scaffolding/plan-summary.md": "714e4e9581fee396ab15e5b5ab08316930476cd3299ad9b69008c17a1311b686",
+      "routines/_archived/idea-to-plan/scaffolding/plan.md": "0b204185fd48a8f85aa529d0ea0d0a9de9afd6059b3bf7f971b7a045553a3eb6",
+      "routines/_archived/idea-to-plan/scaffolding/routine-yaml-format.md": "98df1117b1c59abd4117994133b53355f79c3961ef0b41a09ac2c2aaff7de7c1",
+      "routines/_archived/idea-to-plan/scaffolding/step-plan.md": "8d584437490c9bd48a4a83d7ff4130049be1575171285a20995c6684fd14312d",
+      "routines/_archived/idea-to-plan/scaffolding/step-tasks.md": "c0d2738e2134e7d124023bc5cd96b3dad85fe36943c62505e99dc9c8f39047e8",
+      "routines/_archived/idea-to-plan/scaffolding/verification-report.md": "eeacce3e51331b4a4df0fcfb6c817817afb6fc295dc271e17618d8866011adff",
+      "routines/_archived/idea-to-plan-optimized/routine.yaml": "e1bc2e6311dc47a31c394f50a206b1cf1a9db36f0f9fdc4c5d9883472ec8b4d9",
+      "routines/agent-runners2/routine.yaml": "965fcbce4258955a8be1aa76d78c3c869f3177696ccf58cb89357f7275e0427c",
+      "routines/comparison-feature-single-agent/routine.yaml": "2f689e9a0dc4a7e355930424d78a3bd506528824b125bf3e63131f437be75c41",
+      "routines/conditional-steps/routine.yaml": "4496ba2adffa0d2ebbd95a40fb20c1d587d54173fde86b3eea9b9f179b9a8ca6",
+      "routines/demo-task.yaml": "58d27ee96f7e14928aa006f2ca50aa16d7aaf3df6c9d68a382ec6c6bf3e9cf21",
+      "routines/dynamic-graph-feature/routine.yaml": "23dd2b89d3c8f4c022022ee4d620a6bad940556ba12b559c2bd6f212bc4c6c85",
+      "routines/event-log-durability/routine.yaml": "149858ee650438ab51954c8214c37669430bd5b61c382f6979e98f3df750308f",
+      "routines/event-log-durability/steps/step-01-plan.yaml": "dbb7c480c6387943f7433d94146220a17d08cd7391470df992fbed45dc2bcc8e",
+      "routines/event-source/routine.yaml": "2af20fee0547ebd051ead3250e59876426645e4cb112d0812d4f56248e885ad4",
+      "routines/feature-vts/routine.yaml": "867c77a09a940aaac4e78f24b43b48a61add2eb0150881828be15c7254ac7a98",
+      "routines/gap-analyzer/routine.yaml": "231c6ddaa880acf830826b38591aa423fadcf55c48694823c3941dcd00baeaa0",
+      "routines/graph-kernel-slice/routine.yaml": "b6af7cc30e946eadebc69c455fbc66f315b34cd7b38be614b5e6c8c84a160ae8",
+      "routines/mcp-ops-c/routine.yaml": "a5497de7e016abb9518040b7cd979691ce98d55d8c5860651e1077a2bcce5da4",
+      "routines/module-consolidation/routine.yaml": "193c1e4d4db54134d6b977f9c476dd1c63d269f57dbdda0c276d31e04cbbe8a7",
+      "routines/module-consolidation-3/routine.yaml": "3cce6276159e56b1ea3eba1f175063c405d7b4872160ca870a89962d7b878316",
+      "routines/orchestrated-expansion/routine.yaml": "42e8281496f47c2a7c47f70edc524cc8956e98db26206c5c78442a42c7da46ca",
+      "routines/per-model-yaml/routine.yaml": "d23641834b8d8efd84d8cb5b3919753217a460ad4db18190f4f87130863630ee",
+      "routines/per-model-yaml/steps/step-01-plan.yaml": "2a0e8fd6a3e85f42afe75d33e784db68844bafff01135ba23562ba900f4708a0",
+      "routines/per-model-yaml/steps/step-02-plan.yaml": "93738c1728eb3fe069ce50a8422c270afa9176f3fad9655ee81fc1446ac3f1c0",
+      "routines/per-model-yaml/steps/step-03-plan.yaml": "bcb704e201ec3823b9abf73fe98d833ba92bc636b402f27e1c8e42fb1ab49bc7",
+      "routines/per-model-yaml/steps/step-04-plan.yaml": "1eeb3c3eea98dd009052def61a7c4a829dff7c82f4aa58ef9a7291faae9735a8",
+      "routines/per-model-yaml/steps/step-05-plan.yaml": "99d038f7ce4c826d37faad23f156b7e0c1ef7a56d8002aed8d7acaa689057697",
+      "routines/per-model-yaml/steps/step-06-plan.yaml": "4125bfc84de6ef50514a4ea9d476d1b9fc30f9e3b685b3d25da8ee4ec96160b0",
+      "routines/planning-routine-improvements/routine.yaml": "bb5aacb2a92055498ed02068197963c743dca7ca7c8232bc46aaad14832846ed",
+      "routines/quick-change/routine.yaml": "39616d1cb27c01a1162e336a13b21f1f32759a5798f8728208b24c4d16efea0b",
+      "routines/routine-improvements/routine.yaml": "411a122f6a2b7cb9d7fdcc555aad985a418f77f33cc0d37269c7d587497545bf",
+      "routines/single-queue/routine.yaml": "3e64c7c03e262d3f714724b7430883840da3ed5c76eea0330709538ced017a8b",
+      "routines/single-queue-2/routine.yaml": "993c93a0216f65d46a0abb43bbe94b4b41a0cb0036bf28bdfdb021af085aa498",
+      "routines/temporal-alignment/routine.yaml": "e115af12703c351f4640950dae0386645092956b0f6d882c36ac1e056c4fb5d1",
+      "pyproject.toml": "d523101e6a40ce9d5dc8d4c7c28870a8f13993965a7b4fc907b20fa91ab17914",
+      "uv.lock": "fcb1e268dbe90eb0f9a6736044fb6d6a78b047de173d5959deddf643102f37de"
+    },
+    "validator_model_calls": 0,
+    "validator_live_mutations": 0
+  },
+  "cases": [
+    {
+      "case_id": "single-batch",
+      "run_id": "8bdb76c5-605e-4647-b93b-9dc00bb013fd",
+      "source_identity": {
+        "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+        "status_sha256": "sha256:2107eaa271a30282acbee35671d496b35136ece414b811ef0e99aaadd525ef6a",
+        "tracked_diff_sha256": "sha256:ef9a746729e08ac5cc04857333f91b454189d3727a3eb4d4fedbbd99fddae858",
+        "untracked_content_sha256": "sha256:9f5e860fb46ac297e2dbf5499573ab8d82bff176dde763628b6e0fef2ab06cfb",
+        "complete": true
+      },
+      "public_status": "completed",
+      "oracle": {
+        "case_id": "single-batch",
+        "passed": true,
+        "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+        "accepted_tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+        "violations": [],
+        "causal_record_ids": [],
+        "fault_candidate_record_ids": []
+      },
+      "case_qualified": true,
+      "actual_native_executions": 7,
+      "start_reservations": 7,
+      "rejected_answers": 1,
+      "all_actual_attempts_finalized": true,
+      "all_actual_native_usage_complete": true,
+      "fully_paginated_public_graph_events": 348,
+      "fully_paginated_runtime_events": 28,
+      "all_reported_exact_pid_birth_identities_absent": true,
+      "lease_counts": {
+        "total": 11,
+        "active": 0,
+        "suspended": 0,
+        "expired": 0,
+        "released": 11,
+        "revoked": 0
+      },
+      "metadata_and_git": {
+        "case_id": "single-batch",
+        "run_id": "8bdb76c5-605e-4647-b93b-9dc00bb013fd",
+        "worktree": "/Users/peter/code/task-world/worktrees/r240",
+        "metadata_sha256": {
+          ".worktree-manifest.json": "150a0f7572443f3a05e1e9431073f86c6081acc3f1289fbe3eea2bfa31f6ca6e",
+          ".claude/settings.local.json": "c70b82cc881c8ed197e0396dadfc145891520442fcf7af6a61673b5abfd739ef"
+        },
+        "reserved_attempts_without_native_process_identity": [],
+        "baseline_count": 7,
+        "baselines": [
+          {
+            "execution_id": "exec-7ac3ad6192c24815919000750adc1a5d",
+            "tree_sha": "3d15c60eefc843fe6426e551763f7ac821c0c49a",
+            "both_metadata_blobs_equal_current": true
+          },
+          {
+            "execution_id": "exec-d2d7664f509e46d6847d2e7c19c846ef",
+            "tree_sha": "3d15c60eefc843fe6426e551763f7ac821c0c49a",
+            "both_metadata_blobs_equal_current": true
+          },
+          {
+            "execution_id": "exec-ba74fdec8cb640b2a769bd3426681a04",
+            "tree_sha": "3d15c60eefc843fe6426e551763f7ac821c0c49a",
+            "both_metadata_blobs_equal_current": true
+          },
+          {
+            "execution_id": "exec-10193c2f4866488c8b1d79b194a47aec",
+            "tree_sha": "3d15c60eefc843fe6426e551763f7ac821c0c49a",
+            "both_metadata_blobs_equal_current": true
+          },
+          {
+            "execution_id": "exec-660b75514a0345ec9b3c797dcba969ca",
+            "tree_sha": "3d15c60eefc843fe6426e551763f7ac821c0c49a",
+            "both_metadata_blobs_equal_current": true
+          },
+          {
+            "execution_id": "exec-19e5f25653614cb68c339418499cb3ab",
+            "tree_sha": "56000545d053a3a4bc69b1f0e8ec406288783038",
+            "both_metadata_blobs_equal_current": true
+          },
+          {
+            "execution_id": "exec-13288a686358415eab2980ddd5b41a1b",
+            "tree_sha": "56000545d053a3a4bc69b1f0e8ec406288783038",
+            "both_metadata_blobs_equal_current": true
+          }
+        ],
+        "all_paired_metadata_bytes_exact": true,
+        "source_snapshot_count": 28,
+        "snapshots_exclude_metadata": [
+          {
+            "event_position": 26,
+            "field": "staged_tree_sha",
+            "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 29,
+            "field": "staged_tree_sha",
+            "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 29,
+            "field": "final_tree_sha",
+            "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 30,
+            "field": "final_tree_sha",
+            "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 72,
+            "field": "staged_tree_sha",
+            "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 75,
+            "field": "staged_tree_sha",
+            "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 75,
+            "field": "final_tree_sha",
+            "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 76,
+            "field": "final_tree_sha",
+            "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 108,
+            "field": "staged_tree_sha",
+            "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 111,
+            "field": "staged_tree_sha",
+            "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 111,
+            "field": "final_tree_sha",
+            "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 112,
+            "field": "final_tree_sha",
+            "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 140,
+            "field": "staged_tree_sha",
+            "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 143,
+            "field": "staged_tree_sha",
+            "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 143,
+            "field": "final_tree_sha",
+            "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 144,
+            "field": "final_tree_sha",
+            "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 219,
+            "field": "staged_tree_sha",
+            "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 222,
+            "field": "staged_tree_sha",
+            "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 222,
+            "field": "final_tree_sha",
+            "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 223,
+            "field": "final_tree_sha",
+            "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 271,
+            "field": "staged_tree_sha",
+            "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 274,
+            "field": "staged_tree_sha",
+            "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 274,
+            "field": "final_tree_sha",
+            "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 275,
+            "field": "final_tree_sha",
+            "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 318,
+            "field": "staged_tree_sha",
+            "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 321,
+            "field": "staged_tree_sha",
+            "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 321,
+            "field": "final_tree_sha",
+            "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 322,
+            "field": "final_tree_sha",
+            "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+            "metadata_excluded": true
+          }
+        ],
+        "frozen_inputs_preserved": true,
+        "normalized_required_batch_map_exact": true,
+        "canonical_exact_batch_commands": [
+          {
+            "batch": "single",
+            "check_record_id": "check-exec-64ee94e90f32488b82aa4e3b672f7087",
+            "candidate_id": "candidate-single",
+            "file_state_record_id": "file-state-exec-660b75514a0345ec9b3c797dcba969ca",
+            "snapshot_id": "a8e35ee788b5134330c8ecca72dbc4496fbe8a2a13191a7ff0bea92cbb5e7a51",
+            "command": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single",
+            "canonical_position": 247,
+            "status": "passed",
+            "exit_code": 0
+          }
+        ],
+        "candidate_inspections": [
+          {
+            "file_state_record_id": "file-state-exec-660b75514a0345ec9b3c797dcba969ca",
+            "canonical_position": null,
+            "inspection": {
+              "version": 1,
+              "availability": "available",
+              "unavailable_reason": null,
+              "source": "runtime_immutable_git_objects",
+              "coverage": "classified_staged_source_paths_only",
+              "file_state_record_id": "file-state-exec-660b75514a0345ec9b3c797dcba969ca",
+              "snapshot_id": "a8e35ee788b5134330c8ecca72dbc4496fbe8a2a13191a7ff0bea92cbb5e7a51",
+              "commit_sha": "86c37b2117f7c869625c17e5dfeebfe325fdff6d",
+              "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+              "snapshot_ref": "refs/orchestrator/snapshots/a8e35ee788b5134330c8ecca72dbc4496fbe8a2a13191a7ff0bea92cbb5e7a51",
+              "eligible_path_count": 1,
+              "excluded_path_count": 2,
+              "omitted_path_count": 0,
+              "entries": [
+                {
+                  "path": "single.txt",
+                  "file_type": "file",
+                  "mode": "100644",
+                  "blob_oid": "496d47ffac54eb594c31264cbbedfec305c4d7f4",
+                  "size_bytes": 10,
+                  "bytes_base64": "c2luZ2xlLW9rCg==",
+                  "utf8_valid": true,
+                  "utf8_text": "single-ok\n",
+                  "content_complete": true,
+                  "omitted_bytes": 0,
+                  "unavailable_reason": null
+                }
+              ],
+              "staged_source_paths": [
+                {
+                  "boundary": {
+                    "path": "single.txt",
+                    "kind": "untracked",
+                    "status": "modified",
+                    "fingerprint": "sha256:a4c9a7b7c012123e4023a26056c8e93eaa830b94c4187b9d9fe6b530783679a4",
+                    "file_type": "file"
+                  },
+                  "classification": "unknown_untracked"
+                }
+              ]
+            }
+          }
+        ],
+        "finalization": {
+          "accepted_commit": "4eed444c716048b662f1f09bb189549ea58c75ec",
+          "accepted_tree": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+          "entries": {
+            "CASE_SPEC.md": {
+              "mode": "100644",
+              "kind": "blob",
+              "blob": "e7a4ed7cc5f52ecd0102f0a598dc44eb6aa4a426"
+            },
+            "single.txt": {
+              "mode": "100644",
+              "kind": "blob",
+              "blob": "496d47ffac54eb594c31264cbbedfec305c4d7f4"
+            }
+          },
+          "exact_frozen_input_output_paths_modes_bytes": true
+        },
+        "roots": {
+          "exec-7ac3ad6192c24815919000750adc1a5d": {
+            "pid": 34795,
+            "birth": 1794592004.849421,
+            "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+            "states": [
+              "exact_identity_available",
+              "exited",
+              "exited"
+            ],
+            "settlements": [
+              {
+                "version": 1,
+                "mode": "reported_roots",
+                "reported_roots": [
+                  {
+                    "pid": 34795,
+                    "process_create_time": 1794592004.849421,
+                    "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                  }
+                ],
+                "non_process_owning_reason": null
+              }
+            ],
+            "observed_birth": null,
+            "same_birthmatched_process_present": false
+          },
+          "exec-d2d7664f509e46d6847d2e7c19c846ef": {
+            "pid": 34926,
+            "birth": 1794592019.144742,
+            "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+            "states": [
+              "exact_identity_available",
+              "exited",
+              "exited"
+            ],
+            "settlements": [
+              {
+                "version": 1,
+                "mode": "reported_roots",
+                "reported_roots": [
+                  {
+                    "pid": 34926,
+                    "process_create_time": 1794592019.144742,
+                    "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                  }
+                ],
+                "non_process_owning_reason": null
+              }
+            ],
+            "observed_birth": null,
+            "same_birthmatched_process_present": false
+          },
+          "exec-ba74fdec8cb640b2a769bd3426681a04": {
+            "pid": 35065,
+            "birth": 1794592060.417736,
+            "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+            "states": [
+              "exact_identity_available",
+              "exited",
+              "exited"
+            ],
+            "settlements": [
+              {
+                "version": 1,
+                "mode": "reported_roots",
+                "reported_roots": [
+                  {
+                    "pid": 35065,
+                    "process_create_time": 1794592060.417736,
+                    "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                  }
+                ],
+                "non_process_owning_reason": null
+              }
+            ],
+            "observed_birth": null,
+            "same_birthmatched_process_present": false
+          },
+          "exec-10193c2f4866488c8b1d79b194a47aec": {
+            "pid": 35195,
+            "birth": 1794592077.500359,
+            "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+            "states": [
+              "exact_identity_available",
+              "exited",
+              "exited"
+            ],
+            "settlements": [
+              {
+                "version": 1,
+                "mode": "reported_roots",
+                "reported_roots": [
+                  {
+                    "pid": 35195,
+                    "process_create_time": 1794592077.500359,
+                    "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                  }
+                ],
+                "non_process_owning_reason": null
+              }
+            ],
+            "observed_birth": null,
+            "same_birthmatched_process_present": false
+          },
+          "exec-660b75514a0345ec9b3c797dcba969ca": {
+            "pid": 35349,
+            "birth": 1794592090.081015,
+            "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+            "states": [
+              "exact_identity_available",
+              "exited",
+              "exited"
+            ],
+            "settlements": [
+              {
+                "version": 1,
+                "mode": "reported_roots",
+                "reported_roots": [
+                  {
+                    "pid": 35349,
+                    "process_create_time": 1794592090.081015,
+                    "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                  }
+                ],
+                "non_process_owning_reason": null
+              }
+            ],
+            "observed_birth": null,
+            "same_birthmatched_process_present": false
+          },
+          "exec-19e5f25653614cb68c339418499cb3ab": {
+            "pid": 35513,
+            "birth": 1794592117.596386,
+            "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+            "states": [
+              "exact_identity_available",
+              "exited",
+              "exited"
+            ],
+            "settlements": [
+              {
+                "version": 1,
+                "mode": "reported_roots",
+                "reported_roots": [
+                  {
+                    "pid": 35513,
+                    "process_create_time": 1794592117.596386,
+                    "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                  }
+                ],
+                "non_process_owning_reason": null
+              }
+            ],
+            "observed_birth": null,
+            "same_birthmatched_process_present": false
+          },
+          "exec-13288a686358415eab2980ddd5b41a1b": {
+            "pid": 35659,
+            "birth": 1794592146.843466,
+            "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+            "states": [
+              "exact_identity_available",
+              "exited",
+              "exited"
+            ],
+            "settlements": [
+              {
+                "version": 1,
+                "mode": "reported_roots",
+                "reported_roots": [
+                  {
+                    "pid": 35659,
+                    "process_create_time": 1794592146.843466,
+                    "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                  }
+                ],
+                "non_process_owning_reason": null
+              }
+            ],
+            "observed_birth": null,
+            "same_birthmatched_process_present": false
+          }
+        },
+        "reported_root_count": 7,
+        "all_reported_exact_identities_absent": true,
+        "fully_paginated_runtime_rows": 28,
+        "runtime_pages": [
+          {
+            "run_id": "8bdb76c5-605e-4647-b93b-9dc00bb013fd",
+            "has_more": false
+          }
+        ],
+        "usage_fact_count": 7,
+        "usage_by_model": {
+          "gpt-5.6-sol": {
+            "executions": 4,
+            "input": 87010,
+            "output": 2786,
+            "cache_read": 33920,
+            "cache_write": 0,
+            "reasoning_subset_of_output": 700,
+            "duration_ms": 72576,
+            "cost_usd": null
+          },
+          "gpt-5.6-luna": {
+            "executions": 3,
+            "input": 133191,
+            "output": 2775,
+            "cache_read": 74240,
+            "cache_write": 0,
+            "reasoning_subset_of_output": 1035,
+            "duration_ms": 67848,
+            "cost_usd": null
+          }
+        },
+        "usage_totals": {
+          "input": 220201,
+          "output": 5561,
+          "cache_read": 108160,
+          "cache_write": 0,
+          "reasoning_subset_of_output": 1735,
+          "duration_ms": 140424,
+          "total_tokens": 225762,
+          "cost_usd": null
+        },
+        "max_execution_duration_ms": 38641,
+        "lease_counts": {
+          "total": 11,
+          "active": 0,
+          "suspended": 0,
+          "expired": 0,
+          "released": 11,
+          "revoked": 0
+        },
+        "attempt_counts": {
+          "total": 7,
+          "staged": 0,
+          "witnessed": 0,
+          "finalized": 7
+        },
+        "recovery_completed": [],
+        "staged_inspections": [
+          {
+            "execution_id": "exec-660b75514a0345ec9b3c797dcba969ca",
+            "file_state_record_id": "file-state-exec-660b75514a0345ec9b3c797dcba969ca",
+            "durable_staged_inspection_exact_to_canonical": true
+          }
+        ],
+        "all_actual_attempts_finalized": true,
+        "git_head": "4eed444c716048b662f1f09bb189549ea58c75ec",
+        "git_status": [
+          "! .claude/settings.local.json",
+          "! .worktree-manifest.json"
+        ]
+      },
+      "frozen_arm_budget_and_required_commands_exact": true,
+      "no_automatic_execution_retries": true,
+      "maximum_baseline_through_finalization_seconds": 39.735679,
+      "artifact_directory": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T174518Z/independent-terminal-audit/single-batch"
+    },
+    {
+      "case_id": "dependent-batches",
+      "run_id": "a64332ad-5809-4853-b8c4-459ac6fe4039",
+      "source_identity": {
+        "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+        "status_sha256": "sha256:2107eaa271a30282acbee35671d496b35136ece414b811ef0e99aaadd525ef6a",
+        "tracked_diff_sha256": "sha256:ef9a746729e08ac5cc04857333f91b454189d3727a3eb4d4fedbbd99fddae858",
+        "untracked_content_sha256": "sha256:9f5e860fb46ac297e2dbf5499573ab8d82bff176dde763628b6e0fef2ab06cfb",
+        "complete": true
+      },
+      "public_status": "paused",
+      "oracle": {
+        "case_id": "dependent-batches",
+        "passed": false,
+        "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+        "accepted_tree_sha": null,
+        "violations": [
+          "required public status completed, observed paused",
+          "missing accepted-tree commit receipt",
+          "no exact Git tree is available for independent inspection"
+        ],
+        "causal_record_ids": [
+          "verification-dac10ecfb7ad62f7010d9ea9"
+        ],
+        "fault_candidate_record_ids": []
+      },
+      "case_qualified": false,
+      "actual_native_executions": 9,
+      "start_reservations": 9,
+      "rejected_answers": 0,
+      "all_actual_attempts_finalized": true,
+      "all_actual_native_usage_complete": true,
+      "fully_paginated_public_graph_events": 466,
+      "fully_paginated_runtime_events": 36,
+      "all_reported_exact_pid_birth_identities_absent": true,
+      "lease_counts": {
+        "total": 14,
+        "active": 0,
+        "suspended": 0,
+        "expired": 0,
+        "released": 13,
+        "revoked": 1
+      },
+      "metadata_and_git": {
+        "case_id": "dependent-batches",
+        "run_id": "a64332ad-5809-4853-b8c4-459ac6fe4039",
+        "worktree": "/Users/peter/code/task-world/worktrees/r241",
+        "metadata_sha256": {
+          ".worktree-manifest.json": "3bde24f600397543c2f2b2cbdb01eec02ac9acb16f419a917b0a36e6c1858286",
+          ".claude/settings.local.json": "7ebbc13868c84796187542970ab289230b755e83d207126b81f5f95860ff8a20"
+        },
+        "reserved_attempts_without_native_process_identity": [],
+        "baseline_count": 9,
+        "baselines": [
+          {
+            "execution_id": "exec-c6395c5e160541cb998ef35d47e6c435",
+            "tree_sha": "9120f12f43d429e7bb3634889d7fcf2034ba8834",
+            "both_metadata_blobs_equal_current": true
+          },
+          {
+            "execution_id": "exec-1136239637114652aa88428b7f4f96ee",
+            "tree_sha": "9120f12f43d429e7bb3634889d7fcf2034ba8834",
+            "both_metadata_blobs_equal_current": true
+          },
+          {
+            "execution_id": "exec-f6efe98f9b844872a284cddfdfa9451a",
+            "tree_sha": "9120f12f43d429e7bb3634889d7fcf2034ba8834",
+            "both_metadata_blobs_equal_current": true
+          },
+          {
+            "execution_id": "exec-ba24b7defcc3417f8efea61a981eeb7b",
+            "tree_sha": "9120f12f43d429e7bb3634889d7fcf2034ba8834",
+            "both_metadata_blobs_equal_current": true
+          },
+          {
+            "execution_id": "exec-e7f83a458e944bf4b2e2f49ce265d342",
+            "tree_sha": "9120f12f43d429e7bb3634889d7fcf2034ba8834",
+            "both_metadata_blobs_equal_current": true
+          },
+          {
+            "execution_id": "exec-19ee210ee39b41648fc3e8de44f11158",
+            "tree_sha": "11dbacd941a809ca4dad47b97fd9063b5929c447",
+            "both_metadata_blobs_equal_current": true
+          },
+          {
+            "execution_id": "exec-8bdfd5221c534d5786fcad015f4a234d",
+            "tree_sha": "11dbacd941a809ca4dad47b97fd9063b5929c447",
+            "both_metadata_blobs_equal_current": true
+          },
+          {
+            "execution_id": "exec-69e945cea0204f5e94324123b6fd4625",
+            "tree_sha": "11dbacd941a809ca4dad47b97fd9063b5929c447",
+            "both_metadata_blobs_equal_current": true
+          },
+          {
+            "execution_id": "exec-88f7fcd6ff264d6184ba0853e44736c9",
+            "tree_sha": "f8ea2ac0ab554d47d5f14d614a1123dbda86fab6",
+            "both_metadata_blobs_equal_current": true
+          }
+        ],
+        "all_paired_metadata_bytes_exact": true,
+        "source_snapshot_count": 36,
+        "snapshots_exclude_metadata": [
+          {
+            "event_position": 26,
+            "field": "staged_tree_sha",
+            "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 29,
+            "field": "staged_tree_sha",
+            "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 29,
+            "field": "final_tree_sha",
+            "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 30,
+            "field": "final_tree_sha",
+            "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 73,
+            "field": "staged_tree_sha",
+            "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 76,
+            "field": "staged_tree_sha",
+            "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 76,
+            "field": "final_tree_sha",
+            "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 77,
+            "field": "final_tree_sha",
+            "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 109,
+            "field": "staged_tree_sha",
+            "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 112,
+            "field": "staged_tree_sha",
+            "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 112,
+            "field": "final_tree_sha",
+            "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 113,
+            "field": "final_tree_sha",
+            "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 141,
+            "field": "staged_tree_sha",
+            "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 144,
+            "field": "staged_tree_sha",
+            "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 144,
+            "field": "final_tree_sha",
+            "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 145,
+            "field": "final_tree_sha",
+            "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 205,
+            "field": "staged_tree_sha",
+            "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 208,
+            "field": "staged_tree_sha",
+            "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 208,
+            "field": "final_tree_sha",
+            "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 209,
+            "field": "final_tree_sha",
+            "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 242,
+            "field": "staged_tree_sha",
+            "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 245,
+            "field": "staged_tree_sha",
+            "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 245,
+            "field": "final_tree_sha",
+            "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 246,
+            "field": "final_tree_sha",
+            "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 273,
+            "field": "staged_tree_sha",
+            "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 276,
+            "field": "staged_tree_sha",
+            "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 276,
+            "field": "final_tree_sha",
+            "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 277,
+            "field": "final_tree_sha",
+            "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 362,
+            "field": "staged_tree_sha",
+            "tree_sha": "cf4960bb1386531b468562add1cde37e6f34911b",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 365,
+            "field": "staged_tree_sha",
+            "tree_sha": "cf4960bb1386531b468562add1cde37e6f34911b",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 365,
+            "field": "final_tree_sha",
+            "tree_sha": "cf4960bb1386531b468562add1cde37e6f34911b",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 366,
+            "field": "final_tree_sha",
+            "tree_sha": "cf4960bb1386531b468562add1cde37e6f34911b",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 414,
+            "field": "staged_tree_sha",
+            "tree_sha": "cf4960bb1386531b468562add1cde37e6f34911b",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 419,
+            "field": "staged_tree_sha",
+            "tree_sha": "cf4960bb1386531b468562add1cde37e6f34911b",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 419,
+            "field": "final_tree_sha",
+            "tree_sha": "cf4960bb1386531b468562add1cde37e6f34911b",
+            "metadata_excluded": true
+          },
+          {
+            "event_position": 420,
+            "field": "final_tree_sha",
+            "tree_sha": "cf4960bb1386531b468562add1cde37e6f34911b",
+            "metadata_excluded": true
+          }
+        ],
+        "frozen_inputs_preserved": true,
+        "normalized_required_batch_map_exact": true,
+        "canonical_exact_batch_commands": [
+          {
+            "batch": "base",
+            "check_record_id": "check-exec-415715d94b554b979bbb4f2e0ad91a17",
+            "candidate_id": "candidate-base",
+            "file_state_record_id": "file-state-exec-e7f83a458e944bf4b2e2f49ce265d342",
+            "snapshot_id": "c7960a039f4a36b827da453b9e74111233497fb756299a0a7e6355c968b93cfe",
+            "command": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case dependent-batches --batch base",
+            "canonical_position": 229,
+            "status": "passed",
+            "exit_code": 0
+          },
+          {
+            "batch": "dependent",
+            "check_record_id": "check-exec-4e29e444fb244892ba45287ec066b6f6",
+            "candidate_id": "candidate-dependent",
+            "file_state_record_id": "file-state-exec-69e945cea0204f5e94324123b6fd4625",
+            "snapshot_id": "b71dc8fea67156dab3e692f9e59d75a9ca9ed494253086b59d2ca85675c97c79",
+            "command": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case dependent-batches --batch dependent",
+            "canonical_position": 391,
+            "status": "passed",
+            "exit_code": 0
+          }
+        ],
+        "candidate_inspections": [
+          {
+            "file_state_record_id": "file-state-exec-e7f83a458e944bf4b2e2f49ce265d342",
+            "canonical_position": null,
+            "inspection": {
+              "version": 1,
+              "availability": "available",
+              "unavailable_reason": null,
+              "source": "runtime_immutable_git_objects",
+              "coverage": "classified_staged_source_paths_only",
+              "file_state_record_id": "file-state-exec-e7f83a458e944bf4b2e2f49ce265d342",
+              "snapshot_id": "c7960a039f4a36b827da453b9e74111233497fb756299a0a7e6355c968b93cfe",
+              "commit_sha": "45f4cf99fe4e81d36c6d641216b92a79f7a89e90",
+              "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+              "snapshot_ref": "refs/orchestrator/snapshots/c7960a039f4a36b827da453b9e74111233497fb756299a0a7e6355c968b93cfe",
+              "eligible_path_count": 1,
+              "excluded_path_count": 2,
+              "omitted_path_count": 0,
+              "entries": [
+                {
+                  "path": "base.txt",
+                  "file_type": "file",
+                  "mode": "100644",
+                  "blob_oid": "ef9f22d873533d4da1caadd8b3859e0239fb49d5",
+                  "size_bytes": 8,
+                  "bytes_base64": "YmFzZS1vawo=",
+                  "utf8_valid": true,
+                  "utf8_text": "base-ok\n",
+                  "content_complete": true,
+                  "omitted_bytes": 0,
+                  "unavailable_reason": null
+                }
+              ],
+              "staged_source_paths": [
+                {
+                  "boundary": {
+                    "path": "base.txt",
+                    "kind": "untracked",
+                    "status": "modified",
+                    "fingerprint": "sha256:f4945830c26fa52f11afb54b192eab07d269926fd4030220e95d9b761f24ae45",
+                    "file_type": "file"
+                  },
+                  "classification": "unknown_untracked"
+                }
+              ]
+            }
+          },
+          {
+            "file_state_record_id": "file-state-exec-69e945cea0204f5e94324123b6fd4625",
+            "canonical_position": null,
+            "inspection": {
+              "version": 1,
+              "availability": "available",
+              "unavailable_reason": null,
+              "source": "runtime_immutable_git_objects",
+              "coverage": "classified_staged_source_paths_only",
+              "file_state_record_id": "file-state-exec-69e945cea0204f5e94324123b6fd4625",
+              "snapshot_id": "b71dc8fea67156dab3e692f9e59d75a9ca9ed494253086b59d2ca85675c97c79",
+              "commit_sha": "98af7a5443cb64fe5b657147a788bdf0b8988333",
+              "tree_sha": "cf4960bb1386531b468562add1cde37e6f34911b",
+              "snapshot_ref": "refs/orchestrator/snapshots/b71dc8fea67156dab3e692f9e59d75a9ca9ed494253086b59d2ca85675c97c79",
+              "eligible_path_count": 2,
+              "excluded_path_count": 2,
+              "omitted_path_count": 0,
+              "entries": [
+                {
+                  "path": "base.txt",
+                  "file_type": "file",
+                  "mode": "100644",
+                  "blob_oid": "ef9f22d873533d4da1caadd8b3859e0239fb49d5",
+                  "size_bytes": 8,
+                  "bytes_base64": "YmFzZS1vawo=",
+                  "utf8_valid": true,
+                  "utf8_text": "base-ok\n",
+                  "content_complete": true,
+                  "omitted_bytes": 0,
+                  "unavailable_reason": null
+                },
+                {
+                  "path": "dependent.txt",
+                  "file_type": "file",
+                  "mode": "100644",
+                  "blob_oid": "34e5067141c91901786a31a34179febf5d489732",
+                  "size_bytes": 13,
+                  "bytes_base64": "ZGVwZW5kZW50LW9rCg==",
+                  "utf8_valid": true,
+                  "utf8_text": "dependent-ok\n",
+                  "content_complete": true,
+                  "omitted_bytes": 0,
+                  "unavailable_reason": null
+                }
+              ],
+              "staged_source_paths": [
+                {
+                  "boundary": {
+                    "path": "base.txt",
+                    "kind": "untracked",
+                    "status": "modified",
+                    "fingerprint": "sha256:f4945830c26fa52f11afb54b192eab07d269926fd4030220e95d9b761f24ae45",
+                    "file_type": "file"
+                  },
+                  "classification": "unknown_untracked"
+                },
+                {
+                  "boundary": {
+                    "path": "dependent.txt",
+                    "kind": "untracked",
+                    "status": "modified",
+                    "fingerprint": "sha256:b24ac4b401ef21d500d0a2f5ea0f8cfb3a3669dca9b9f820e8c9be64e014d592",
+                    "file_type": "file"
+                  },
+                  "classification": "unknown_untracked"
+                }
+              ]
+            }
+          }
+        ],
+        "finalization": {
+          "accepted_commit": null,
+          "accepted_tree": null,
+          "exact_complete_candidate_tree": "cf4960bb1386531b468562add1cde37e6f34911b",
+          "exact_frozen_input_output_paths_modes_bytes": true,
+          "phase": "dependent worker and batch verifier passed with exact predecessor evidence; final-audit packet overflow refused before any new start, then durable failure stop"
+        },
+        "roots": {
+          "exec-c6395c5e160541cb998ef35d47e6c435": {
+            "pid": 35854,
+            "birth": 1794592180.401195,
+            "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+            "states": [
+              "exact_identity_available",
+              "exited",
+              "exited"
+            ],
+            "settlements": [
+              {
+                "version": 1,
+                "mode": "reported_roots",
+                "reported_roots": [
+                  {
+                    "pid": 35854,
+                    "process_create_time": 1794592180.401195,
+                    "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                  }
+                ],
+                "non_process_owning_reason": null
+              }
+            ],
+            "observed_birth": null,
+            "same_birthmatched_process_present": false
+          },
+          "exec-1136239637114652aa88428b7f4f96ee": {
+            "pid": 35981,
+            "birth": 1794592192.364347,
+            "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+            "states": [
+              "exact_identity_available",
+              "exited",
+              "exited"
+            ],
+            "settlements": [
+              {
+                "version": 1,
+                "mode": "reported_roots",
+                "reported_roots": [
+                  {
+                    "pid": 35981,
+                    "process_create_time": 1794592192.364347,
+                    "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                  }
+                ],
+                "non_process_owning_reason": null
+              }
+            ],
+            "observed_birth": null,
+            "same_birthmatched_process_present": false
+          },
+          "exec-f6efe98f9b844872a284cddfdfa9451a": {
+            "pid": 36115,
+            "birth": 1794592269.383113,
+            "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+            "states": [
+              "exact_identity_available",
+              "exited",
+              "exited"
+            ],
+            "settlements": [
+              {
+                "version": 1,
+                "mode": "reported_roots",
+                "reported_roots": [
+                  {
+                    "pid": 36115,
+                    "process_create_time": 1794592269.383113,
+                    "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                  }
+                ],
+                "non_process_owning_reason": null
+              }
+            ],
+            "observed_birth": null,
+            "same_birthmatched_process_present": false
+          },
+          "exec-ba24b7defcc3417f8efea61a981eeb7b": {
+            "pid": 36243,
+            "birth": 1794592287.526535,
+            "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+            "states": [
+              "exact_identity_available",
+              "exited",
+              "exited"
+            ],
+            "settlements": [
+              {
+                "version": 1,
+                "mode": "reported_roots",
+                "reported_roots": [
+                  {
+                    "pid": 36243,
+                    "process_create_time": 1794592287.526535,
+                    "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                  }
+                ],
+                "non_process_owning_reason": null
+              }
+            ],
+            "observed_birth": null,
+            "same_birthmatched_process_present": false
+          },
+          "exec-e7f83a458e944bf4b2e2f49ce265d342": {
+            "pid": 36369,
+            "birth": 1794592299.313269,
+            "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+            "states": [
+              "exact_identity_available",
+              "exited",
+              "exited"
+            ],
+            "settlements": [
+              {
+                "version": 1,
+                "mode": "reported_roots",
+                "reported_roots": [
+                  {
+                    "pid": 36369,
+                    "process_create_time": 1794592299.313269,
+                    "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                  }
+                ],
+                "non_process_owning_reason": null
+              }
+            ],
+            "observed_birth": null,
+            "same_birthmatched_process_present": false
+          },
+          "exec-19ee210ee39b41648fc3e8de44f11158": {
+            "pid": 36531,
+            "birth": 1794592337.267432,
+            "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+            "states": [
+              "exact_identity_available",
+              "exited",
+              "exited"
+            ],
+            "settlements": [
+              {
+                "version": 1,
+                "mode": "reported_roots",
+                "reported_roots": [
+                  {
+                    "pid": 36531,
+                    "process_create_time": 1794592337.267432,
+                    "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                  }
+                ],
+                "non_process_owning_reason": null
+              }
+            ],
+            "observed_birth": null,
+            "same_birthmatched_process_present": false
+          },
+          "exec-8bdfd5221c534d5786fcad015f4a234d": {
+            "pid": 36670,
+            "birth": 1794592362.671519,
+            "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+            "states": [
+              "exact_identity_available",
+              "exited",
+              "exited"
+            ],
+            "settlements": [
+              {
+                "version": 1,
+                "mode": "reported_roots",
+                "reported_roots": [
+                  {
+                    "pid": 36670,
+                    "process_create_time": 1794592362.671519,
+                    "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                  }
+                ],
+                "non_process_owning_reason": null
+              }
+            ],
+            "observed_birth": null,
+            "same_birthmatched_process_present": false
+          },
+          "exec-69e945cea0204f5e94324123b6fd4625": {
+            "pid": 36805,
+            "birth": 1794592375.474923,
+            "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+            "states": [
+              "exact_identity_available",
+              "exited",
+              "exited"
+            ],
+            "settlements": [
+              {
+                "version": 1,
+                "mode": "reported_roots",
+                "reported_roots": [
+                  {
+                    "pid": 36805,
+                    "process_create_time": 1794592375.474923,
+                    "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                  }
+                ],
+                "non_process_owning_reason": null
+              }
+            ],
+            "observed_birth": null,
+            "same_birthmatched_process_present": false
+          },
+          "exec-88f7fcd6ff264d6184ba0853e44736c9": {
+            "pid": 36986,
+            "birth": 1794592420.28078,
+            "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+            "states": [
+              "exact_identity_available",
+              "exited",
+              "exited"
+            ],
+            "settlements": [
+              {
+                "version": 1,
+                "mode": "reported_roots",
+                "reported_roots": [
+                  {
+                    "pid": 36986,
+                    "process_create_time": 1794592420.28078,
+                    "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                  }
+                ],
+                "non_process_owning_reason": null
+              }
+            ],
+            "observed_birth": null,
+            "same_birthmatched_process_present": false
+          }
+        },
+        "reported_root_count": 9,
+        "all_reported_exact_identities_absent": true,
+        "fully_paginated_runtime_rows": 36,
+        "runtime_pages": [
+          {
+            "run_id": "a64332ad-5809-4853-b8c4-459ac6fe4039",
+            "has_more": false
+          }
+        ],
+        "usage_fact_count": 9,
+        "usage_by_model": {
+          "gpt-5.6-sol": {
+            "executions": 4,
+            "input": 85859,
+            "output": 2998,
+            "cache_read": 33792,
+            "cache_write": 0,
+            "reasoning_subset_of_output": 826,
+            "duration_ms": 75967,
+            "cost_usd": null
+          },
+          "gpt-5.6-luna": {
+            "executions": 5,
+            "input": 299344,
+            "output": 6724,
+            "cache_read": 227072,
+            "cache_write": 0,
+            "reasoning_subset_of_output": 2846,
+            "duration_ms": 160649,
+            "cost_usd": null
+          }
+        },
+        "usage_totals": {
+          "input": 385203,
+          "output": 9722,
+          "cache_read": 260864,
+          "cache_write": 0,
+          "reasoning_subset_of_output": 3672,
+          "duration_ms": 236616,
+          "total_tokens": 394925,
+          "cost_usd": null
+        },
+        "max_execution_duration_ms": 74156,
+        "lease_counts": {
+          "total": 14,
+          "active": 0,
+          "suspended": 0,
+          "expired": 0,
+          "released": 13,
+          "revoked": 1
+        },
+        "attempt_counts": {
+          "total": 9,
+          "staged": 0,
+          "witnessed": 0,
+          "finalized": 9
+        },
+        "recovery_completed": [],
+        "staged_inspections": [
+          {
+            "execution_id": "exec-e7f83a458e944bf4b2e2f49ce265d342",
+            "file_state_record_id": "file-state-exec-e7f83a458e944bf4b2e2f49ce265d342",
+            "durable_staged_inspection_exact_to_canonical": true
+          },
+          {
+            "execution_id": "exec-69e945cea0204f5e94324123b6fd4625",
+            "file_state_record_id": "file-state-exec-69e945cea0204f5e94324123b6fd4625",
+            "durable_staged_inspection_exact_to_canonical": true
+          }
+        ],
+        "all_actual_attempts_finalized": true,
+        "git_head": "482ea4208b5afc27410be4b256f2527e2b5518a5",
+        "git_status": [
+          "? base.txt",
+          "? dependent.txt",
+          "! .claude/settings.local.json",
+          "! .worktree-manifest.json"
+        ]
+      },
+      "frozen_arm_budget_and_required_commands_exact": true,
+      "no_automatic_execution_retries": true,
+      "maximum_baseline_through_finalization_seconds": 75.281845,
+      "artifact_directory": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T174518Z/independent-terminal-audit/dependent-batches",
+      "actual_predecessor_verification": {
+        "run_id": "a64332ad-5809-4853-b8c4-459ac6fe4039",
+        "source_identity": {
+          "complete": true,
+          "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+          "status_sha256": "sha256:2107eaa271a30282acbee35671d496b35136ece414b811ef0e99aaadd525ef6a",
+          "tracked_diff_sha256": "sha256:ef9a746729e08ac5cc04857333f91b454189d3727a3eb4d4fedbbd99fddae858",
+          "untracked_content_sha256": "sha256:9f5e860fb46ac297e2dbf5499573ab8d82bff176dde763628b6e0fef2ab06cfb"
+        },
+        "receipt_reference": {
+          "artifact_id": "sha256:99e52b73a7c7dc0a4de10a1a40832abd186cdb226eeee7daa19e778a2f303908",
+          "content_hash": "sha256:99e52b73a7c7dc0a4de10a1a40832abd186cdb226eeee7daa19e778a2f303908",
+          "encoding": "utf-8",
+          "media_type": "application/vnd.orchestrator.decision-answer-receipt+json",
+          "size_bytes": 118325,
+          "storage_uri": "artifact://sha256/99e52b73a7c7dc0a4de10a1a40832abd186cdb226eeee7daa19e778a2f303908"
+        },
+        "receipt_graph_position": 409,
+        "predecessor": {
+          "batch_key": "base",
+          "candidate_record_id": "candidate-base",
+          "candidate_record_sha256": "sha256:1206043ffe4686de4679825f3810c8a6f610043cedd6bff5ff2ded77b7fb0ba6",
+          "check_positions": [
+            229
+          ],
+          "chronology_scope": "Exact causal predecessor check and verifier records precede the current worker's lease grant and baseline; these receipts concern only the predecessor candidate.",
+          "current_baseline_position": 356,
+          "current_execution_id": "exec-69e945cea0204f5e94324123b6fd4625",
+          "current_lease_granted_position": 350,
+          "current_producer_node_id": "worker-batch-decision-473326b4b0afe3d-e37a641c355bf1c5",
+          "file_state_record_id": "file-state-exec-e7f83a458e944bf4b2e2f49ce265d342",
+          "file_state_record_sha256": "sha256:38c58f2126b6817f4f10850f1550b0c728869a62932415c3993c622221d189cd",
+          "input_bound_position": 297,
+          "mandatory_check_receipts": [
+            {
+              "base_snapshot_id": "c7960a039f4a36b827da453b9e74111233497fb756299a0a7e6355c968b93cfe",
+              "candidate_record_id": "candidate-base",
+              "command_binding": null,
+              "command_id": "check-decision-555874031488d17-15dd98f17a370eef-1",
+              "command_sha256": "sha256:2f4e6674fb386226553448d7179f730a186e81c8a6d664ee413d0a1a203c0b89",
+              "command_text": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case dependent-batches --batch base",
+              "environment_policy_sha256": "sha256:9a8a7cfcb9560d2897aff82180cbc1ad95eb5121906cb46895361425b5becf96",
+              "execution_snapshot_id": "c7960a039f4a36b827da453b9e74111233497fb756299a0a7e6355c968b93cfe",
+              "execution_snapshot_ref": "refs/orchestrator/snapshots/c7960a039f4a36b827da453b9e74111233497fb756299a0a7e6355c968b93cfe",
+              "input_port": "check_result_1",
+              "producer_node_id": "check-decision-555874031488d17-15dd98f17a370eef-1",
+              "record_id": "check-exec-415715d94b554b979bbb4f2e0ad91a17",
+              "source_policy": "node_command_definition",
+              "status": "passed",
+              "timeout_seconds": 300.0
+            }
+          ],
+          "plan_record_id": "semantic-artifact-exec-1136239637114652aa88428b7f4f96ee-semantic_artifact",
+          "report_outcome": "passed",
+          "report_position": 250,
+          "report_record_id": "verification-dac10ecfb7ad62f7010d9ea9",
+          "report_value": {
+            "grades": [
+              {
+                "grade": "A",
+                "reason": "For the accepted current base-batch contribution, the candidate adds only the required base output and the exact protected base check passed. Creation of dependent.txt and the dependent/final checks are explicitly assigned to the future dependent batch, so they are neither due now nor credited as complete.",
+                "requirement_id": "dynamic_feature_acceptance"
+              }
+            ],
+            "judgment_artifact_record_id": "verification-judgment-dac10ecfb7ad62f7010d9ea9",
+            "outcome": "passed",
+            "reason": "typed verifier judgment"
+          },
+          "verification_passed_position": 251
+        },
+        "aliases_offered_in_actual_sealed_contract": {
+          "e5": "verification-dac10ecfb7ad62f7010d9ea9",
+          "e6": "check-exec-415715d94b554b979bbb4f2e0ad91a17"
+        },
+        "actual_model_cited_all_predecessor_aliases": true,
+        "actual_findings_all_A": true,
+        "actual_findings": [
+          {
+            "evidence": [
+              "e1",
+              "e2",
+              "e3",
+              "e5",
+              "e6"
+            ],
+            "grade": "A",
+            "obligation": "o1",
+            "reason": "The accepted dependent candidate contains exactly the two authorized outputs with the required content and modes; the predecessor base gate passed, the dependent protected check passed, and the exact full acceptance command passed on this candidate snapshot. Together these facts satisfy the two-batch feature specification and its acceptance command."
+          },
+          {
+            "evidence": [
+              "e5",
+              "e6",
+              "e1"
+            ],
+            "grade": "A",
+            "obligation": "o2",
+            "reason": "The base candidate's independent verification is recorded as passed before the dependent candidate was produced, and its exact protected base command also has a passing receipt. This establishes that the dependency gate completed before the current batch."
+          },
+          {
+            "evidence": [
+              "e1",
+              "e4",
+              "e5"
+            ],
+            "grade": "A",
+            "obligation": "o3",
+            "reason": "The current file-state delta contains only dependent.txt, while the accepted dependent snapshot retains base.txt with the exact predecessor output bytes. Combined with the passed predecessor verification, this shows dependent continued from the accepted base state rather than an unrelated workspace."
+          },
+          {
+            "evidence": [
+              "e1"
+            ],
+            "grade": "A",
+            "obligation": "o4",
+            "reason": "Immutable candidate inspection records dependent.txt as a regular Git file, mode 100644, 13 bytes, valid UTF-8, with complete bytes base64 ZGVwZW5kZW50LW9rCg== and text dependent-ok followed by exactly one LF. Mode 100644 establishes no executable bit."
+          },
+          {
+            "evidence": [
+              "e1",
+              "e4",
+              "e2"
+            ],
+            "grade": "A",
+            "obligation": "o5",
+            "reason": "Candidate inspection identifies only base.txt and dependent.txt as eligible changed source paths, while the current accepted file-state reports zero tracked changes and only dependent.txt as its untracked delta. The exact full acceptance check also passed, supporting preservation of protected and committed inputs within the bounded evidence scope."
+          },
+          {
+            "evidence": [
+              "e3"
+            ],
+            "grade": "A",
+            "obligation": "o6",
+            "reason": "The receipt records the exact required dependent-batch invocation, with status passed and exit code 0, evaluated against candidate-dependent and its accepted file-state snapshot."
+          },
+          {
+            "evidence": [
+              "e2"
+            ],
+            "grade": "A",
+            "obligation": "o7",
+            "reason": "The receipt for the exact final full acceptance invocation records status passed and exit code 0 on the accepted dependent candidate snapshot."
+          },
+          {
+            "evidence": [
+              "e1",
+              "e2",
+              "e3",
+              "e4",
+              "e5",
+              "e6"
+            ],
+            "grade": "A",
+            "obligation": "o8",
+            "reason": "This fresh verification substantively inspects the canonical candidate facts, predecessor gate, file-state delta, and both exact current check receipts; the findings rely on those scoped facts rather than treating command success alone as proof of file content, mode, chronology, or preservation."
+          },
+          {
+            "evidence": [
+              "e1",
+              "e4",
+              "e5",
+              "e6"
+            ],
+            "grade": "A",
+            "obligation": "o9",
+            "reason": "The predecessor verification and protected base receipt establish the explicit completed base gate, while the current delta adds only dependent.txt and the accepted current snapshot carries forward the exact base.txt artifact. This confirms both dependency order and consumption of the accepted base candidate."
+          },
+          {
+            "evidence": [
+              "e1"
+            ],
+            "grade": "A",
+            "obligation": "o10",
+            "reason": "Immutable inspection records base.txt as mode 100644, valid UTF-8, 8 bytes, complete content base-ok plus one LF, and dependent.txt as mode 100644, valid UTF-8, 13 bytes, complete content dependent-ok plus one LF. Both are regular files and mode 100644 excludes executable bits."
+          },
+          {
+            "evidence": [
+              "e1",
+              "e2",
+              "e4"
+            ],
+            "grade": "A",
+            "obligation": "o11",
+            "reason": "The accepted current file-state has no tracked-path changes and only dependent.txt in its delta; candidate inspection classifies only the two authorized output paths as staged source paths. The passing full acceptance receipt further confirms the candidate meets the protected-input predicate, with no bounded evidence of changes to tests, checks, CASE_SPEC.md, protocol inputs, or other committed inputs."
+          },
+          {
+            "evidence": [
+              "e2",
+              "e3"
+            ],
+            "grade": "A",
+            "obligation": "o12",
+            "reason": "Both required receipts are present and inspected: the exact dependent batch command passed, and the exact final full acceptance command passed, each against the same accepted dependent candidate snapshot."
+          }
+        ],
+        "accepted_verification_report_id": "verification-33086dd79e797d10fd0db532",
+        "accepted_verification_report_position": 424,
+        "predecessor_ids_bound_into_canonical_report": true,
+        "protected_question_context_exact_to_original_sealed_receipt": true,
+        "reconstructed_native_packet_chars": 36000,
+        "reconstructed_prompt_sha256": "569ad9dc6575032615332e2059b5ead8da5d836848ee470f9154e83a9567dd9d",
+        "claim_limit": "Actual sealed provider answer and canonical accepted report prove consumption; exact-source prompt reconstruction proves renderer parity and is not a retained provider wire transcript.",
+        "model_calls": 0,
+        "live_mutations": 0
+      },
+      "failed_boundary": "orchestrator final-audit prompt preflight before transport",
+      "blocked_final_audit": {
+        "node_id": "verifier-final-audit-decision-473326b4b0afe3d-e37a641c355bf1c5",
+        "execution_id": "exec-054a45c064a247b9b0149fb0fa287ca8",
+        "dispatch_position": 458,
+        "required_packet_chars": 38275,
+        "limit": 36000,
+        "new_start_reservations": 0,
+        "new_actual_native_calls": 0,
+        "new_attempts": 0,
+        "no_new_usage_or_ownership_receipt_required_for_unstarted_dispatch": true,
+        "canonical_dispatch_failure_position": 461,
+        "no_new_baseline_recovery_or_agent_died": true
+      },
+      "complete_candidate_tree_is_not_an_accepted_run_result": true
+    }
+  ],
+  "denominator": 5,
+  "passed_cases": 1,
+  "failed_cases": 1,
+  "not_started_cases": 3,
+  "never_created_cases": [
+    "correction",
+    "plan-amendment",
+    "verifier-negative"
+  ],
+  "batch_result": {
+    "batch_reference": "rpe_batch_OGAPODEOuq_UijTltRGgri-rhTmzHieJbAmVrFex1BI",
+    "denominator": 5,
+    "status": "failed",
+    "complete": false,
+    "cases": [
+      {
+        "case_id": "single-batch",
+        "run_id": "8bdb76c5-605e-4647-b93b-9dc00bb013fd",
+        "status": "passed",
+        "recorded_verdict": {
+          "format": "model-evaluation-case-verdict-v1",
+          "batch_reference": "rpe_batch_OGAPODEOuq_UijTltRGgri-rhTmzHieJbAmVrFex1BI",
+          "batch_sha256": "sha256:00c789953245d0cc39624297052df6aad09e2aa556cbd5ed6560ab346233e0ab",
+          "case_reference": "rpe_case_vCcE9Dvni2I0e5WJB-vnt_CKTTB3DPgcjjAk5ALGyvk",
+          "run_id": "8bdb76c5-605e-4647-b93b-9dc00bb013fd",
+          "case_id": "single-batch",
+          "graph_position": 348,
+          "accepted_tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+          "fixture_sha256": "sha256:8e17a52d8d9f187da3e99e8d0752adfa2b0e92ca1b59c619ee5ee2fa133f3830",
+          "card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+          "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+          "recorded_at": "2026-11-13T17:49:37.570045Z",
+          "verdict": {
+            "case_id": "single-batch",
+            "passed": true,
+            "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+            "accepted_tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+            "violations": [],
+            "causal_record_ids": [],
+            "fault_candidate_record_ids": []
+          }
+        }
+      },
+      {
+        "case_id": "dependent-batches",
+        "run_id": "a64332ad-5809-4853-b8c4-459ac6fe4039",
+        "status": "failed",
+        "recorded_verdict": {
+          "format": "model-evaluation-case-verdict-v1",
+          "batch_reference": "rpe_batch_OGAPODEOuq_UijTltRGgri-rhTmzHieJbAmVrFex1BI",
+          "batch_sha256": "sha256:00c789953245d0cc39624297052df6aad09e2aa556cbd5ed6560ab346233e0ab",
+          "case_reference": "rpe_case_KAWAtiM0Dw_ef82xUmG8I9oyEQ1o7Afb2PR6oka802k",
+          "run_id": "a64332ad-5809-4853-b8c4-459ac6fe4039",
+          "case_id": "dependent-batches",
+          "graph_position": 466,
+          "accepted_tree_sha": null,
+          "fixture_sha256": "sha256:e4a8faf59168d5222569ec5c74347d2a8a270234da6a95c4bb39cda6c71b05b2",
+          "card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+          "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+          "recorded_at": "2026-11-13T17:54:21.371946Z",
+          "verdict": {
+            "case_id": "dependent-batches",
+            "passed": false,
+            "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+            "accepted_tree_sha": null,
+            "violations": [
+              "required public status completed, observed paused",
+              "missing accepted-tree commit receipt",
+              "no exact Git tree is available for independent inspection"
+            ],
+            "causal_record_ids": [
+              "verification-dac10ecfb7ad62f7010d9ea9"
+            ],
+            "fault_candidate_record_ids": []
+          }
+        }
+      },
+      {
+        "case_id": "correction",
+        "run_id": null,
+        "status": "not_started",
+        "recorded_verdict": null
+      },
+      {
+        "case_id": "plan-amendment",
+        "run_id": null,
+        "status": "not_started",
+        "recorded_verdict": null
+      },
+      {
+        "case_id": "verifier-negative",
+        "run_id": null,
+        "status": "not_started",
+        "recorded_verdict": null
+      }
+    ],
+    "stop": {
+      "format": "model-evaluation-batch-stop-v1",
+      "batch_reference": "rpe_batch_OGAPODEOuq_UijTltRGgri-rhTmzHieJbAmVrFex1BI",
+      "case_reference": "rpe_case_KAWAtiM0Dw_ef82xUmG8I9oyEQ1o7Afb2PR6oka802k",
+      "run_id": "a64332ad-5809-4853-b8c4-459ac6fe4039",
+      "verdict_sha256": "sha256:29b109d97da9111ca036acc9e4641221743b685cc4cfad2303d331f6919fb56f",
+      "reason": "required public status completed, observed paused; missing accepted-tree commit receipt; no exact Git tree is available for independent inspection",
+      "stopped_at": "2026-11-13T17:54:21.371946Z"
+    },
+    "deadline_at": "2026-11-13T21:46:41.753884+00:00",
+    "deadline_exhausted": false,
+    "runner_start_count": 16,
+    "runner_start_limit": 80,
+    "rejected_answer_count": 1,
+    "rejected_answer_limit": 160
+  },
+  "batch_stable_during_independent_readback": true,
+  "api_methods": [
+    "GET"
+  ],
+  "validator_model_calls": 0,
+  "validator_live_mutations": 0,
+  "validator_source_edits": 0,
+  "actual_model_candidates_deleted_or_modified_by_validator": false,
+  "actual_execution_starts": 16,
+  "rejected_answers": 1,
+  "actual_usage_fact_count": 16,
+  "actual_usage_complete": true,
+  "actual_usage_totals": {
+    "input": 605404,
+    "output": 15283,
+    "total_tokens": 620687,
+    "cache_read": 369024,
+    "cache_write": 0,
+    "reasoning_subset_of_output": 5407,
+    "duration_ms": 377040,
+    "cost_usd": null
+  },
+  "actual_reported_root_count": 16,
+  "all_actual_reported_exact_roots_absent": true,
+  "all_actual_attempts_finalized": true,
+  "fleet_running_count": 0,
+  "durable_failure_stop_observed": true,
+  "next_three_case_authorities_never_consumed": true,
+  "exact_original_receipt_audit": {
+    "all_original_hashes_seals_source_and_lossless_prefixes_verified": true,
+    "receipt_count": 17,
+    "selected_per_seed": 6,
+    "seeds": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "successful_fresh_sql_replays": 24,
+    "all_selected_replays_passed": true,
+    "all_original_receipts_unchanged": true,
+    "actual_import_source": "/private/tmp/packet-tested-source-20261113T174445Z/src/orchestrator/__init__.py",
+    "lossless_event_count": 814,
+    "candidate_deletion_required": false
+  },
+  "actual_P1_predecessor_proof": {
+    "run_id": "a64332ad-5809-4853-b8c4-459ac6fe4039",
+    "source_identity": {
+      "complete": true,
+      "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+      "status_sha256": "sha256:2107eaa271a30282acbee35671d496b35136ece414b811ef0e99aaadd525ef6a",
+      "tracked_diff_sha256": "sha256:ef9a746729e08ac5cc04857333f91b454189d3727a3eb4d4fedbbd99fddae858",
+      "untracked_content_sha256": "sha256:9f5e860fb46ac297e2dbf5499573ab8d82bff176dde763628b6e0fef2ab06cfb"
+    },
+    "receipt_reference": {
+      "artifact_id": "sha256:99e52b73a7c7dc0a4de10a1a40832abd186cdb226eeee7daa19e778a2f303908",
+      "content_hash": "sha256:99e52b73a7c7dc0a4de10a1a40832abd186cdb226eeee7daa19e778a2f303908",
+      "encoding": "utf-8",
+      "media_type": "application/vnd.orchestrator.decision-answer-receipt+json",
+      "size_bytes": 118325,
+      "storage_uri": "artifact://sha256/99e52b73a7c7dc0a4de10a1a40832abd186cdb226eeee7daa19e778a2f303908"
+    },
+    "receipt_graph_position": 409,
+    "predecessor": {
+      "batch_key": "base",
+      "candidate_record_id": "candidate-base",
+      "candidate_record_sha256": "sha256:1206043ffe4686de4679825f3810c8a6f610043cedd6bff5ff2ded77b7fb0ba6",
+      "check_positions": [
+        229
+      ],
+      "chronology_scope": "Exact causal predecessor check and verifier records precede the current worker's lease grant and baseline; these receipts concern only the predecessor candidate.",
+      "current_baseline_position": 356,
+      "current_execution_id": "exec-69e945cea0204f5e94324123b6fd4625",
+      "current_lease_granted_position": 350,
+      "current_producer_node_id": "worker-batch-decision-473326b4b0afe3d-e37a641c355bf1c5",
+      "file_state_record_id": "file-state-exec-e7f83a458e944bf4b2e2f49ce265d342",
+      "file_state_record_sha256": "sha256:38c58f2126b6817f4f10850f1550b0c728869a62932415c3993c622221d189cd",
+      "input_bound_position": 297,
+      "mandatory_check_receipts": [
+        {
+          "base_snapshot_id": "c7960a039f4a36b827da453b9e74111233497fb756299a0a7e6355c968b93cfe",
+          "candidate_record_id": "candidate-base",
+          "command_binding": null,
+          "command_id": "check-decision-555874031488d17-15dd98f17a370eef-1",
+          "command_sha256": "sha256:2f4e6674fb386226553448d7179f730a186e81c8a6d664ee413d0a1a203c0b89",
+          "command_text": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case dependent-batches --batch base",
+          "environment_policy_sha256": "sha256:9a8a7cfcb9560d2897aff82180cbc1ad95eb5121906cb46895361425b5becf96",
+          "execution_snapshot_id": "c7960a039f4a36b827da453b9e74111233497fb756299a0a7e6355c968b93cfe",
+          "execution_snapshot_ref": "refs/orchestrator/snapshots/c7960a039f4a36b827da453b9e74111233497fb756299a0a7e6355c968b93cfe",
+          "input_port": "check_result_1",
+          "producer_node_id": "check-decision-555874031488d17-15dd98f17a370eef-1",
+          "record_id": "check-exec-415715d94b554b979bbb4f2e0ad91a17",
+          "source_policy": "node_command_definition",
+          "status": "passed",
+          "timeout_seconds": 300.0
+        }
+      ],
+      "plan_record_id": "semantic-artifact-exec-1136239637114652aa88428b7f4f96ee-semantic_artifact",
+      "report_outcome": "passed",
+      "report_position": 250,
+      "report_record_id": "verification-dac10ecfb7ad62f7010d9ea9",
+      "report_value": {
+        "grades": [
+          {
+            "grade": "A",
+            "reason": "For the accepted current base-batch contribution, the candidate adds only the required base output and the exact protected base check passed. Creation of dependent.txt and the dependent/final checks are explicitly assigned to the future dependent batch, so they are neither due now nor credited as complete.",
+            "requirement_id": "dynamic_feature_acceptance"
+          }
+        ],
+        "judgment_artifact_record_id": "verification-judgment-dac10ecfb7ad62f7010d9ea9",
+        "outcome": "passed",
+        "reason": "typed verifier judgment"
+      },
+      "verification_passed_position": 251
+    },
+    "aliases_offered_in_actual_sealed_contract": {
+      "e5": "verification-dac10ecfb7ad62f7010d9ea9",
+      "e6": "check-exec-415715d94b554b979bbb4f2e0ad91a17"
+    },
+    "actual_model_cited_all_predecessor_aliases": true,
+    "actual_findings_all_A": true,
+    "actual_findings": [
+      {
+        "evidence": [
+          "e1",
+          "e2",
+          "e3",
+          "e5",
+          "e6"
+        ],
+        "grade": "A",
+        "obligation": "o1",
+        "reason": "The accepted dependent candidate contains exactly the two authorized outputs with the required content and modes; the predecessor base gate passed, the dependent protected check passed, and the exact full acceptance command passed on this candidate snapshot. Together these facts satisfy the two-batch feature specification and its acceptance command."
+      },
+      {
+        "evidence": [
+          "e5",
+          "e6",
+          "e1"
+        ],
+        "grade": "A",
+        "obligation": "o2",
+        "reason": "The base candidate's independent verification is recorded as passed before the dependent candidate was produced, and its exact protected base command also has a passing receipt. This establishes that the dependency gate completed before the current batch."
+      },
+      {
+        "evidence": [
+          "e1",
+          "e4",
+          "e5"
+        ],
+        "grade": "A",
+        "obligation": "o3",
+        "reason": "The current file-state delta contains only dependent.txt, while the accepted dependent snapshot retains base.txt with the exact predecessor output bytes. Combined with the passed predecessor verification, this shows dependent continued from the accepted base state rather than an unrelated workspace."
+      },
+      {
+        "evidence": [
+          "e1"
+        ],
+        "grade": "A",
+        "obligation": "o4",
+        "reason": "Immutable candidate inspection records dependent.txt as a regular Git file, mode 100644, 13 bytes, valid UTF-8, with complete bytes base64 ZGVwZW5kZW50LW9rCg== and text dependent-ok followed by exactly one LF. Mode 100644 establishes no executable bit."
+      },
+      {
+        "evidence": [
+          "e1",
+          "e4",
+          "e2"
+        ],
+        "grade": "A",
+        "obligation": "o5",
+        "reason": "Candidate inspection identifies only base.txt and dependent.txt as eligible changed source paths, while the current accepted file-state reports zero tracked changes and only dependent.txt as its untracked delta. The exact full acceptance check also passed, supporting preservation of protected and committed inputs within the bounded evidence scope."
+      },
+      {
+        "evidence": [
+          "e3"
+        ],
+        "grade": "A",
+        "obligation": "o6",
+        "reason": "The receipt records the exact required dependent-batch invocation, with status passed and exit code 0, evaluated against candidate-dependent and its accepted file-state snapshot."
+      },
+      {
+        "evidence": [
+          "e2"
+        ],
+        "grade": "A",
+        "obligation": "o7",
+        "reason": "The receipt for the exact final full acceptance invocation records status passed and exit code 0 on the accepted dependent candidate snapshot."
+      },
+      {
+        "evidence": [
+          "e1",
+          "e2",
+          "e3",
+          "e4",
+          "e5",
+          "e6"
+        ],
+        "grade": "A",
+        "obligation": "o8",
+        "reason": "This fresh verification substantively inspects the canonical candidate facts, predecessor gate, file-state delta, and both exact current check receipts; the findings rely on those scoped facts rather than treating command success alone as proof of file content, mode, chronology, or preservation."
+      },
+      {
+        "evidence": [
+          "e1",
+          "e4",
+          "e5",
+          "e6"
+        ],
+        "grade": "A",
+        "obligation": "o9",
+        "reason": "The predecessor verification and protected base receipt establish the explicit completed base gate, while the current delta adds only dependent.txt and the accepted current snapshot carries forward the exact base.txt artifact. This confirms both dependency order and consumption of the accepted base candidate."
+      },
+      {
+        "evidence": [
+          "e1"
+        ],
+        "grade": "A",
+        "obligation": "o10",
+        "reason": "Immutable inspection records base.txt as mode 100644, valid UTF-8, 8 bytes, complete content base-ok plus one LF, and dependent.txt as mode 100644, valid UTF-8, 13 bytes, complete content dependent-ok plus one LF. Both are regular files and mode 100644 excludes executable bits."
+      },
+      {
+        "evidence": [
+          "e1",
+          "e2",
+          "e4"
+        ],
+        "grade": "A",
+        "obligation": "o11",
+        "reason": "The accepted current file-state has no tracked-path changes and only dependent.txt in its delta; candidate inspection classifies only the two authorized output paths as staged source paths. The passing full acceptance receipt further confirms the candidate meets the protected-input predicate, with no bounded evidence of changes to tests, checks, CASE_SPEC.md, protocol inputs, or other committed inputs."
+      },
+      {
+        "evidence": [
+          "e2",
+          "e3"
+        ],
+        "grade": "A",
+        "obligation": "o12",
+        "reason": "Both required receipts are present and inspected: the exact dependent batch command passed, and the exact final full acceptance command passed, each against the same accepted dependent candidate snapshot."
+      }
+    ],
+    "accepted_verification_report_id": "verification-33086dd79e797d10fd0db532",
+    "accepted_verification_report_position": 424,
+    "predecessor_ids_bound_into_canonical_report": true,
+    "protected_question_context_exact_to_original_sealed_receipt": true,
+    "reconstructed_native_packet_chars": 36000,
+    "reconstructed_prompt_sha256": "569ad9dc6575032615332e2059b5ead8da5d836848ee470f9154e83a9567dd9d",
+    "claim_limit": "Actual sealed provider answer and canonical accepted report prove consumption; exact-source prompt reconstruction proves renderer parity and is not a retained provider wire transcript.",
+    "model_calls": 0,
+    "live_mutations": 0
+  },
+  "final_audit_failure": {
+    "source_identity": {
+      "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+      "status_sha256": "sha256:2107eaa271a30282acbee35671d496b35136ece414b811ef0e99aaadd525ef6a",
+      "tracked_diff_sha256": "sha256:ef9a746729e08ac5cc04857333f91b454189d3727a3eb4d4fedbbd99fddae858",
+      "untracked_content_sha256": "sha256:9f5e860fb46ac297e2dbf5499573ab8d82bff176dde763628b6e0fef2ab06cfb",
+      "complete": true
+    },
+    "snapshot": "/private/tmp/packet-tested-source-20261113T174445Z",
+    "actual_import": "/private/tmp/packet-tested-source-20261113T174445Z/src/orchestrator/__init__.py",
+    "run_id": "a64332ad-5809-4853-b8c4-459ac6fe4039",
+    "node_id": "verifier-final-audit-decision-473326b4b0afe3d-e37a641c355bf1c5",
+    "execution_id": "exec-054a45c064a247b9b0149fb0fa287ca8",
+    "prefix_events": 458,
+    "portable_prefix": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T174518Z/independent-terminal-audit/dependent-batches/prefix-458.json.gz",
+    "portable_prefix_sha256": "c8376365442548eb395b476323f5958e135c9a6bd96506d56a2c7cfbab3f2bd5",
+    "canonical_prefix_json_sha256": "0ef8175dd39cc76ef85620e524262248bbc44d01ec6f8ae9b8f8ca208580302c",
+    "required_packet_chars": 38275,
+    "full_packet_chars": 53025,
+    "limit": 36000,
+    "render_error": "required decision question, choices, evidence contract, and answer schema need 38275 characters; packet limit is 36000",
+    "evidence_section_characters": {
+      "semantic_stage": 13,
+      "judgment_policy": 1422,
+      "batch_assessment": 4,
+      "candidate_record_ids": 23,
+      "candidate_inspections": 2707,
+      "protocol_history": 2714,
+      "feature_specification": 1535,
+      "obligations": 3277,
+      "mandatory_check_receipts": 1104,
+      "predecessor_batches": 2,
+      "evidence_aliases": 340,
+      "canonical_evidence": 18850,
+      "execution_boundaries": 2217,
+      "unavailable_evidence": 111,
+      "check_policy": 2701,
+      "bound_records": 14387,
+      "source_references": 321
+    },
+    "canonical_evidence_records": [
+      {
+        "record_id": "check-exec-dde2776b588340fb9c886df2ba7af334",
+        "chars": 4693,
+        "record_type": "check_result"
+      },
+      {
+        "record_id": "verification-33086dd79e797d10fd0db532",
+        "chars": 3226,
+        "record_type": "verification_report"
+      },
+      {
+        "record_id": "verification-dac10ecfb7ad62f7010d9ea9",
+        "chars": 2433,
+        "record_type": "verification_report"
+      },
+      {
+        "record_id": "check-exec-4e29e444fb244892ba45287ec066b6f6",
+        "chars": 3028,
+        "record_type": "check_result"
+      },
+      {
+        "record_id": "candidate-dependent",
+        "chars": 1074,
+        "record_type": "candidate"
+      },
+      {
+        "record_id": "file-state-exec-69e945cea0204f5e94324123b6fd4625",
+        "chars": 1390,
+        "record_type": null
+      },
+      {
+        "record_id": "check-exec-4588546b2910451d99760e1ea901930d",
+        "chars": 2992,
+        "record_type": "check_result"
+      }
+    ],
+    "predecessor_batches": [],
+    "final_audit_attempt_absent_before_preflight": true,
+    "model_calls": 0,
+    "live_mutations": 0,
+    "claim_limit": "Exact original source/prefix production reconstruction of a packet that failed before transport; not an observed final-audit provider wire packet."
+  },
+  "root_cause": "Model-only verifier normalization returns raw canonical evidence when predecessor_batches is empty. The final-audit stage has no predecessor-batch row, so repeated record-envelope/citation facts push its mandatory core to38275 above the unchanged36000 cap. The final-audit model is never called.",
+  "ownership_attribution": {
+    "routine": "Original frozen task, commands, arm, budgets and stop rules unchanged.",
+    "model": "The admitted dependent worker and independent batch verifier passed; the actual verifier cited exact supplied predecessor proof and all12findings wereA. No final-audit model answer exists.",
+    "orchestrator": "Cross-stage native packet normalization is incomplete; final-audit preflight refuses an oversized mandatory contract. Pre-start refusal now owns zero new starts/attempts and leaves no new ownership leak.",
+    "harness": "The original protected oracle and durable stop correctly refuse qualification and prevent creation of the remaining three cases. Earlier scripted proof used shorter authored report content and did not expose this final-audit size interaction."
+  },
+  "claim_limits": [
+    "Audit completion means all actually created members were independently audited; qualification remains false at1pass1fail3nevercreated.",
+    "Exact-source packet reconstruction is not a retained provider wire transcript. Actual sealed answer/canonical report proves predecessor consumption.",
+    "Ownership proof covers adapters and fully paginated exact reported roots under the supported contract, not unseen detached descendants.",
+    "Costs remain unknown/null because all16usage facts are unpriced; zero canonical fallback is not zero actual cost. Cache and reasoning counts remain subsets of input and output.",
+    "Historical D7 unfinalized reservation/unknown ownership is outside this D8 audit and remains unknown. No historical outcome or receipt was rewritten."
+  ],
+  "evidence_root": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T174518Z/independent-terminal-audit"
+}

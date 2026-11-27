@@ -1,0 +1,152 @@
+{
+  "evidence_kind": "five-whys-root-cause-diagnosis",
+  "failure_run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+  "source_evidence": "/Users/peter/code/task-world/.orchestrator/evaluations/20261112T221905Z",
+  "baseline_source_snapshot": "/private/tmp/plan-recovery-source-before-20261113T034409Z",
+  "retained_receipt_replay": "/Users/peter/code/task-world/.orchestrator/evaluations/plan-recovery-20261113T034409Z/retained-real-receipt-replay.json",
+  "plan_verification": {
+    "five_whys": [
+      {
+        "why": "Why did the plan fail verification?",
+        "cause": "The initial planner explicitly requested current tracked/untracked single.txt and worktree facts before planning. The proposed plan deferred collecting those facts. Typed findings o3 and o8 were F; the implementation requirement grade summarized as B.",
+        "confidence": "observed exact authored brief, generated verifier obligations and retained full judgment"
+      },
+      {
+        "why": "Why were selected discovery questions unanswered?",
+        "cause": "The discovery worker returned instructions for a future implementer to establish the baseline instead of recording the requested present-state observation.",
+        "confidence": "observed plan and typed findings; the original rejection remains substantively justified"
+      },
+      {
+        "why": "Why did the handoff permit this stage mismatch?",
+        "cause": "The actual worker work_contract DID contain the full objective and selected discovery questions, but lacked explicit stage responsibilities to collect read-only answers now and record them in the plan. The typed verifier separately omitted the existing stage policy. Protected ImplementationPlan receipt context also omitted the same discovery data even though the actual worker saw it.",
+        "confidence": "exact original actual prompt, protected context and current generated-packet probes; original model internal rationale remains inferred"
+      },
+      {
+        "why": "Why can an implementation prerequisite become unwanted mandatory discovery?",
+        "cause": "Initial question selection does not clearly distinguish facts needed to choose a safe plan from procedures that should occur during implementation, and the original schema requires at least one question even for a fully specified task. Selected questions are then mandatory plan-verification obligations.",
+        "confidence": "schema and compiler contract observed; influence on the original model choice inferred"
+      },
+      {
+        "why": "Why was this not caught by deterministic preflight?",
+        "cause": "Scripted generic briefs and success judgments did not test an explicit current-fact question deferred into future work, nor demonstrate that such unresolved discovery must keep failing while ordinary prospective implementation requirements can be planned.",
+        "confidence": "cross-stage coverage gap and new explicit unresolved-discovery failure control"
+      }
+    ],
+    "correction": "DiscoveryBrief v3 keeps questions required but permits explicit [] with substantive rationale when no unresolved fact is needed. Selected questions remain mandatory. Initial/discovery/verifier packets define stage duties and seal the same objective/obligations/policy; discovery records requested observations in the existing plan summary. Every full initial replacement preserves the exact root verifier acceptance/rubric and failed report read-set. DecisionPlan1 hash and strict grades remain unchanged.",
+    "diagnostic_correction": "Earlier draft suggested the verifier wrongly demanded future implementation evidence. Inspection of the exact initial authored brief disproved that interpretation: the current-state observation was expressly requested before planning.",
+    "data_propagation_correction": "Original worker data was present and untruncated; the fix clarifies required action and aligns receipt identity, rather than claiming questions were lost on the actual worker path."
+  },
+  "initial_plan_correction": {
+    "five_whys": [
+      {
+        "why": "Why did the correction execution stop?",
+        "cause": "Two authored amendments were rejected, reaching the existing two-rejection limit in one execution.",
+        "confidence": "canonical positions130/131 and retained budget-stop record"
+      },
+      {
+        "why": "Why were the amendments rejected?",
+        "cause": "The first repeated batch key single under additional_batches; the second repeated an existing protected check under refinements. Both violated additive amendment rules.",
+        "confidence": "both original receipts replayed through the full replay entry point against the exact source identity"
+      },
+      {
+        "why": "Why did initial-plan repair use those rules?",
+        "cause": "The compiler treated the rejected initial proposal as the baseline for conservative amendment despite there being no accepted plan. The model-facing packet also omitted correction_phase and the full plan.",
+        "confidence": "protected context versus emitted packet and compiler source"
+      },
+      {
+        "why": "Why was there no coherent replacement operation?",
+        "cause": "One correction answer family conflated replacing an unaccepted initial plan with amending an already accepted plan. Its schema did not expose the phase distinction or all additive restrictions.",
+        "confidence": "generated schema and phase-specific counterexamples"
+      },
+      {
+        "why": "Why did deterministic proof miss this composition?",
+        "cause": "Scripted repair supplied compatible refinements; it did not require complete rejected-plan replacement followed by fresh independent verification while preserving accepted-plan restrictions.",
+        "confidence": "regression coverage review and new red replacement case"
+      }
+    ],
+    "correction": "Use an explicit full replace_plan contract only before any accepted plan/effectful execution; keep plan_revision conservative for accepted plans. Bind advertised choices, schema identity, frozen requirements/checks and independent re-verification to the actual correction phase.",
+    "additional_integration_root_cause": {
+      "observed_counterexample": "Repeated full initial replacements renamed proposal batches, but successor gate union still included superseded proposals that never passed verification.",
+      "owner": "effective declared-batch authority query",
+      "correction": "Omit exact superseded unverified proposals only; retain every independently passed ancestor and parallel lineage.",
+      "proof": "New old-code red counterexample plus verified-ancestor control; repeated F replacement then A replacement and finalized successor passed production dispatch in21.18s."
+    }
+  },
+  "recovery_metadata": {
+    "five_whys": [
+      {
+        "why": "Why did binding validation later report changed metadata?",
+        "cause": "Both .worktree-manifest.json and .claude/settings.local.json were absent after recovery.",
+        "confidence": "independent post-run filesystem observation"
+      },
+      {
+        "why": "Why were both files absent?",
+        "cause": "runner_recovery_completed explicitly recorded .claude and .worktree-manifest.json in removed_paths with no restored_paths.",
+        "confidence": "canonical event133; no inference about the model deleting them"
+      },
+      {
+        "why": "Why did recovery remove rather than restore them?",
+        "cause": "The authority baseline tree excluded the files as ignored cache data, while cleanup selected their roots. Restore therefore found no baseline bytes for those paths.",
+        "confidence": "baseline event126, request132, completion133, real-Git/SQLite red counterexample"
+      },
+      {
+        "why": "Why were server identity files treated as disposable cache?",
+        "cause": "Baseline capture reused the candidate/source cache exclusion policy, conflating the recovery authority baseline with the final product tree.",
+        "confidence": "capture/restore source ownership"
+      },
+      {
+        "why": "Why did preparation tests not catch the loss?",
+        "cause": "They did not compose a sealed prepared checkout, real rejected execution recovery, and subsequent public lifecycle/binding readback.",
+        "confidence": "new composed counterexample failed with the manifest missing"
+      }
+    ],
+    "correction": "Include only exact trusted checkout metadata in the durable recovery baseline while excluding it from candidate/final source trees. Preserve source isolation, tamper refusal, and ownership/cancellation drain; do not remint authority or repair the historical failed worktree."
+  },
+  "usage_telemetry": {
+    "five_whys": [
+      {
+        "why": "Why were tokens and costs unavailable?",
+        "cause": "Four real executions produced no canonical usage facts; trace usage was null and UI defaults displayed zeros.",
+        "confidence": "retained public trace/digest; actual historical counts are unknown"
+      },
+      {
+        "why": "Why can owned completion lose already observed usage?",
+        "cause": "The owned-terminal branch overwrote accumulated counters with synthetic zeros from a turn/completed message that contained no usage. Exceptional exits also bypassed ordinary result-based publication.",
+        "confidence": "source/protocol proof and real subprocess stream counterexamples; exact historical wire ordering unavailable"
+      },
+      {
+        "why": "Why did absent terminal data overwrite totals?",
+        "cause": "Extraction represented missing terminal usage as zeros and the owned branch used update, unlike the normal branch's cumulative merge. The native Turn schema has no usage field; usage arrives in a separate notification.",
+        "confidence": "installed native schema and reproduced old behavior"
+      },
+      {
+        "why": "Why were absence, zero, cumulative values and publication conflated?",
+        "cause": "The data path inferred observation from nonzero totals, searched nested last/total values by order, and tied persistence to successful return rather than an owned once-only finalization boundary. It also added reasoning to output even though native output already includes reasoning.",
+        "confidence": "source inspection, parser/zero cases and native public API proof"
+      },
+      {
+        "why": "Why did existing tests pass?",
+        "cause": "They did not combine the actual current native message shape, owned terminal ordering, late pipe-tail usage, exceptional/cancelled exits and canonical API usage readback.",
+        "confidence": "new physical subprocess peer and API counterexamples reproduce the omissions"
+      }
+    ],
+    "correction": "Select cumulative native totals explicitly, preserve observed totals when terminal usage is absent, distinguish observed zero from missing data, retain exact execution/thread/turn identity, and publish final usage once after bounded owned cleanup/drain even on failure/cancellation. Keep unavailable pricing unknown and do not create another model turn.",
+    "historical_limit": "The original isolated native session logs were removed on close. No historical wire sequence or missing token counts are fabricated or reconstructed from the deterministic synthetic-count probes."
+  },
+  "validation_status": "Full required make test and static gates passed. Independent final-source API/Git/metadata/native-usage/stop/source proof passed. Original verifier current-fact rejection remains justified. All production fixes held stable. Guarded delivery and one original-card paid rerun pending; no new paid batch started.",
+  "fixed_card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+  "fixed_oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+  "builder_reports": [
+    "plan-contract-builder-2026-11-12.json",
+    "recovery-metadata-builder-2026-11-12.json",
+    "usage-telemetry-builder-2026-11-12.json"
+  ],
+  "required_gate": {
+    "default_passed": 6567,
+    "default_skipped": 4,
+    "graph_passed": 275,
+    "ui_passed": 516,
+    "make_exit_code": 0,
+    "source_manifest_sha256": "db9ccc71a00efada93c3a5cd666469f5a9916f510c9184a3bc5fcc7378613564"
+  }
+}

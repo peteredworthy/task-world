@@ -1,0 +1,292 @@
+{
+  "attribution": {
+    "model_authored_plan": "Correct two batches and exact protected commands; initial plan independent PASS. Amendment only reinforces dependent stage; no dropped batch/dependency.",
+    "model_behavior": "First verifier uses whole-feature interpretation; later verifier uses stage interpretation. Invalid no_gap was correctly rejected, then model selected conservative amendment.",
+    "orchestrator": "Ambiguous global-versus-stage verifier contract plus deterministic missing exact next-horizon authority in corrective constructor.",
+    "sealed_input": "Correctly demands distinct base then dependent depends_on base with independent base gate. No missing dependency."
+  },
+  "canonical_events": [
+    {
+      "event_id": "event-52fae6a754ca4033bb19b693db6224e0",
+      "event_type": "output_record_accepted",
+      "node_id": "worker-discovery-decision-1bee35f52b48585-3f62e022166aab85",
+      "position": 86,
+      "record_id": "semantic-artifact-exec-68baf987419c4a478cb7f6835fd3e674-semantic_artifact"
+    },
+    {
+      "event_id": "event-6a404bf09aef47fb97f5bfddffc80006",
+      "event_type": "output_record_accepted",
+      "node_id": "verifier-plan-decision-1bee35f52b48585-3f62e022166aab85",
+      "position": 115,
+      "record_id": "verification-1ec1af2356292e3b7b0bee44"
+    },
+    {
+      "event_id": "event-1c4b57d25353447886c72abc88378f5e",
+      "event_type": "output_record_accepted",
+      "node_id": "planner-successor-decision-1bee35f52b48585-3f62e022166aab85",
+      "position": 178,
+      "record_id": "decision-answer-b273f1b47a59ac1c6e0f1342"
+    },
+    {
+      "event_id": "event-6994c88ac11d477a8e3a4c499c87a3aa",
+      "event_type": "output_record_accepted",
+      "node_id": "worker-batch-decision-b273f1b47a59ac1-722dbf6548136376",
+      "position": 210,
+      "record_id": "decision-answer-169dd460ec3f7cd83504b440"
+    },
+    {
+      "event_id": "event-1909107b8f8742d1a077a796c1283d52",
+      "event_type": "output_record_accepted",
+      "node_id": "worker-batch-decision-b273f1b47a59ac1-722dbf6548136376",
+      "position": 211,
+      "record_id": "candidate-base"
+    },
+    {
+      "event_id": "event-ba4e915f0f4c4cf69331e7c183743aeb",
+      "event_type": "output_record_accepted",
+      "node_id": "check-decision-b273f1b47a59ac1-722dbf6548136376-1",
+      "position": 227,
+      "record_id": "check-exec-0bfac1959c4144f1baa6759c62f15936"
+    },
+    {
+      "event_id": "event-1e11fb016f784e489c3b53a11caaf15e",
+      "event_type": "output_record_accepted",
+      "node_id": "verifier-batch-decision-b273f1b47a59ac1-722dbf6548136376",
+      "position": 248,
+      "record_id": "decision-answer-db5484b780264509ce770b40"
+    },
+    {
+      "event_id": "event-d2db9e84ca454bc6be80fcdd2afa456f",
+      "event_type": "output_record_accepted",
+      "node_id": "verifier-batch-decision-b273f1b47a59ac1-722dbf6548136376",
+      "position": 250,
+      "record_id": "verification-db5484b780264509ce770b40"
+    },
+    {
+      "event_id": "event-75f3f88e239d41f8ad0cd4655ba7cb65",
+      "event_type": "decision_answer_rejected",
+      "node_id": "planner-gap-batch-decision-b273f1b47a59ac1-722dbf6548136376",
+      "position": 270,
+      "record_id": null
+    },
+    {
+      "event_id": "event-3110cf53c33a4fb590c09e9f52fc0d34",
+      "event_type": "output_record_accepted",
+      "node_id": "planner-gap-batch-decision-b273f1b47a59ac1-722dbf6548136376",
+      "position": 300,
+      "record_id": "decision-answer-9a60d4e957d73f096ce9a1fb"
+    },
+    {
+      "event_id": "event-1df9952fa48f49f79e3d00aec0c44e36",
+      "event_type": "output_record_accepted",
+      "node_id": "planner-gap-batch-decision-b273f1b47a59ac1-722dbf6548136376",
+      "position": 302,
+      "record_id": "semantic-artifact-amendment-9a60d4e957d73f096ce9a1fb"
+    },
+    {
+      "event_id": "event-ccdcf861456b4b13ac445d629d576e63",
+      "event_type": "output_record_accepted",
+      "node_id": "verifier-plan-amendment-decision-9a60d4e957d73f0-d3e0bb9cbad0e882",
+      "position": 332,
+      "record_id": "verification-9b87e701634e1fc95bdaa08f"
+    },
+    {
+      "event_id": "event-de7e7103ae604543848d4c06ca270db8",
+      "event_type": "node_created",
+      "node_id": "planner-successor-corrective-decision-99c907fce649f0f-53b18596d0f1a037",
+      "position": 379,
+      "record_id": null
+    },
+    {
+      "event_id": "event-319c1c783a674435baf10286f81986f3",
+      "event_type": "output_record_accepted",
+      "node_id": "planner-successor-amendment-decision-9a60d4e957d73f0-d3e0bb9cbad0e882",
+      "position": 392,
+      "record_id": "decision-answer-99c907fce649f0ff9df30ce3"
+    },
+    {
+      "event_id": "event-b7beee31a4784ce6b626937d5c990165",
+      "event_type": "output_record_accepted",
+      "node_id": "worker-corrective-decision-99c907fce649f0f-53b18596d0f1a037",
+      "position": 426,
+      "record_id": "decision-answer-c9873752c9ac243963f27f63"
+    },
+    {
+      "event_id": "event-593264d074f34be796d422c46bbc346c",
+      "event_type": "output_record_accepted",
+      "node_id": "check-corrective_work_region-1",
+      "position": 443,
+      "record_id": "check-exec-1ae63910e06f4865852e8c8bdb5e4e8a"
+    },
+    {
+      "event_id": "event-8e8ef72a219c42a3b4971679f29bb8e1",
+      "event_type": "output_record_accepted",
+      "node_id": "verifier-corrective-decision-99c907fce649f0f-53b18596d0f1a037",
+      "position": 464,
+      "record_id": "decision-answer-d0a27033965ee01f57e3cf99"
+    },
+    {
+      "event_id": "event-42f0b560b49d4f9d8443d0ef45a2c2a6",
+      "event_type": "output_record_accepted",
+      "node_id": "verifier-corrective-decision-99c907fce649f0f-53b18596d0f1a037",
+      "position": 466,
+      "record_id": "verification-d0a27033965ee01f57e3cf99"
+    },
+    {
+      "event_id": "event-5954208b84824d0b9230990b1817f58a",
+      "event_type": "output_record_accepted",
+      "node_id": "planner-successor-corrective-decision-99c907fce649f0f-53b18596d0f1a037",
+      "position": 486,
+      "record_id": "failure-planner-successor-corrective-decision-99c907fce649f0f-53b18596d0f1a037-lease-cf65c47a42714424acf65ed4c9f4ed86"
+    }
+  ],
+  "evidence_directory": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T143334Z",
+  "five_whys": [
+    {
+      "finding": "Run paused because corrective successor dispatch could not resolve its required exact accepted plan. Failure record accepted at486; lease revoked485.",
+      "why": 1
+    },
+    {
+      "finding": "Correction constructor emitted a decision-v1 horizon2 successor with only verification_report and routine_snapshot authority, and inherited base scope. It omitted the active amended plan, its exact independent verifier, and next-batch requirements. Normal multibatch constructor supplies these.",
+      "why": 2
+    },
+    {
+      "finding": "That corrective topology was entered after a conservative dependent-stage plan amendment passed independent plan verification. The original base verifier had failed an otherwise correct base-only candidate; the amendment successor appropriately replayed current base at horizon1, then the correction constructor lost its authority when advancing.",
+      "why": 3
+    },
+    {
+      "finding": "Original base verifier assigned F solely to global requirement o1 because dependent.txt and final overall acceptance were absent, despite all o2-o8 batch-specific findings A and exact base check passed. Later corrective verifier assigned A to the same stage interpretation and explicitly recognized dependent absence as required.",
+      "why": 4
+    },
+    {
+      "finding": "Verification resolver forwards whole-feature requirement text unchanged at every effectful_batch/corrective_work stage, while generic completed-candidate judgment requires each obligation satisfied. It supplies no explicit stage-contribution assessment scope. Frozen spec and valid accepted two-batch plan require base independently pass before dependent, making the global-at-each-batch reading contradictory. This is orchestrator contract ambiguity, compounded by correction constructor missing authority.",
+      "why": 5
+    }
+  ],
+  "fix_constraints": [
+    "Define explicit stage-contribution scope for effectful_batch and corrective_work while retaining requirement identity and minimum grade; final_audit must still require whole-feature satisfaction. Preserve plan verification complete coverage.",
+    "Corrective successor must use independently accepted active plan and exact verifier, selected next batch scope and next requirement bindings, following reliable_plan_horizon.py normal decision-parent path. Do not weaken resolve_batch_decision_context.",
+    "Keep all exact command, mandatory receipt, preservation, protocol, and final hidden-oracle obligations strict."
+  ],
+  "minimal_fix_files": [
+    "src/orchestrator/graph/verification_decision.py",
+    "src/orchestrator/graph/reliable_plan_amendment.py",
+    "tests/integration/test_amendment_dispatch_causality.py",
+    "tests/unit/test_graph_decisions.py"
+  ],
+  "models_invoked": 0,
+  "offline_proof": {
+    "amendment_answer_sha256": "sha256:1de4dbbcb0f0b565ac8dc0aff79abb049c31d165391153a9f7fdac705aa4b840",
+    "amendment_value_sha256": "sha256:9576fbf5966430f5eb665a70ae1ee09e531aa7f006607ef263e5579a381d2f36",
+    "boundary": "Fresh real SQLite imported through public GraphEventStore, loaded with public GraphController, then public decision resolver and compiler. No mocking, patching, transport, or model.",
+    "captured_prefix451_confirms_generated_successor": true,
+    "exact_prefixes_through": [
+      265,
+      351,
+      451
+    ],
+    "expected_next_scope": "dependent",
+    "full_terminal_lossless_replay_claimed": false,
+    "lossless_prefix_sha256": {
+      "265": "sha256:5b4d3a5960fd6f016d2090114385a438944a70dfb4712e3d27f703ff25e665eb",
+      "351": "sha256:5e3a6685d126832039383a25e7abc809b2122abb54e301f5b5ebef3ba382c8cc",
+      "451": "sha256:b1bbad160c90cc2dc24fc99a76955940b17615de529673bd87e993471dff51f4"
+    },
+    "observed_successor": {
+      "missing_inputs": [
+        "semantic_artifact",
+        "plan_verification_report",
+        "requirement_1"
+      ],
+      "planning_horizon": 2,
+      "required_inputs": [
+        "verification_report",
+        "routine_snapshot"
+      ],
+      "scope": "base"
+    },
+    "output": "/private/tmp/diagnose-dependent-plan-lineage-output.txt",
+    "output_sha256": "3edf55e3ec8bc3cb2f69a2f420f11c5ccdba2d96f850e45991af0913aa0fa069",
+    "passed": true,
+    "prefix_sources": "Original protected receipts independently collected by validator; compressed prefixes decoded with public decode_decision_prefix and canonical SHA256 verified. No bounded API suffix reconstruction is used in this proof.",
+    "regenerated_successor_node_id": "planner-successor-corrective-decision-99c907fce649f0f-53b18596d0f1a037",
+    "script": "/private/tmp/diagnose-dependent-plan-lineage.py",
+    "script_sha256": "4d443eb293443abec4b19a4cfe251deffc20900f30dd052f420aec78e2cdfbdb"
+  },
+  "position_semantics": "Canonical event envelope position fields are used in canonical_events and five_whys. receipt.graph_position is the frozen request prefix, not the eventual answer/result acceptance. Both mappings are explicitly recorded; neither is array index. The amendment successor request prefix351 emits its patch node379 before its answer acceptance392.",
+  "prefix_proof": {
+    "expected_prefix_sha256": "sha256:5b4d3a5960fd6f016d2090114385a438944a70dfb4712e3d27f703ff25e665eb",
+    "graph_position": 265,
+    "matches": true,
+    "observed_prefix_sha256": "sha256:5b4d3a5960fd6f016d2090114385a438944a70dfb4712e3d27f703ff25e665eb",
+    "prefix_count": 265,
+    "receipt_path": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T143334Z/dependent-batches-rejection-270-ead4bd15cc68d327f1c96c7be5dc40834309ca8159ec8555e38c012dbfd0ab38.json",
+    "receipt_sha256": "ead4bd15cc68d327f1c96c7be5dc40834309ca8159ec8555e38c012dbfd0ab38"
+  },
+  "production_files_edited": [],
+  "receipt_prefix_to_acceptance_positions": [
+    {
+      "accepted_answer_event_position": null,
+      "accepted_result_event_position": 86,
+      "receipt_graph_position": 64,
+      "subject": "discovery implementation plan"
+    },
+    {
+      "accepted_answer_event_position": 113,
+      "accepted_result_event_position": 115,
+      "receipt_graph_position": 102,
+      "subject": "initial plan verification"
+    },
+    {
+      "accepted_answer_event_position": 210,
+      "accepted_result_event_position": 211,
+      "receipt_graph_position": 196,
+      "subject": "base worker"
+    },
+    {
+      "accepted_answer_event_position": 248,
+      "accepted_result_event_position": 250,
+      "receipt_graph_position": 235,
+      "subject": "base verification"
+    },
+    {
+      "accepted_answer_event_position": 300,
+      "accepted_result_event_position": 302,
+      "receipt_graph_position": 265,
+      "subject": "gap correction / amendment"
+    },
+    {
+      "accepted_answer_event_position": 330,
+      "accepted_result_event_position": 332,
+      "receipt_graph_position": 319,
+      "subject": "amendment verification"
+    },
+    {
+      "accepted_answer_event_position": 392,
+      "accepted_result_event_position": null,
+      "receipt_graph_position": 351,
+      "subject": "amendment successor proceed"
+    },
+    {
+      "accepted_answer_event_position": 426,
+      "accepted_result_event_position": 427,
+      "receipt_graph_position": 412,
+      "subject": "base corrective worker"
+    },
+    {
+      "accepted_answer_event_position": 464,
+      "accepted_result_event_position": 466,
+      "receipt_graph_position": 451,
+      "subject": "corrective base verification"
+    }
+  ],
+  "run_id": "ebe949d5-0c73-4272-8cbb-c314c31a6a86",
+  "status": "diagnosed_stopped_no_retry",
+  "test_plan": [
+    "Actual captured prefix reproduces bad successor before source changes; after fix load generated correction and passing corrective report through fresh public GraphController and resolve horizon2 dependent context including exact active amendment plan/verifier and requirement.",
+    "Use distinct current/next requirement aliases to prove next batch receives its own exact record IDs; reject stale original plan or wrong plan verifier and wrong predecessor.",
+    "Base-only candidate with valid base bytes and receipt can satisfy current-stage contribution while dependent remains deferred; missing/wrong base bytes, protected input modification or failed mandatory check must still fail.",
+    "Final audit of same base-only candidate must still fail whole-feature acceptance; full valid two-file candidate can pass with exact evidence.",
+    "Plan-verification contract must still require complete two-batch coverage and executable exact command declarations."
+  ]
+}

@@ -17,6 +17,7 @@ from orchestrator.git.diff import (
     get_modified_files,
     get_task_diff,
 )
+from orchestrator.git.coordination import coordination_file_exists, open_process_lock_file
 from orchestrator.git.errors import (
     BranchError,
     BranchNotFoundError,
@@ -123,9 +124,12 @@ from orchestrator.git.worktree import (
     WorktreeManager,
     get_agent_cache_write_paths,
     get_worktree_git_write_paths,
+    get_worktree_preparation_lock_path,
 )
 
 __all__ = [
+    "open_process_lock_file",
+    "coordination_file_exists",
     "dirty_paths",
     "find_leaked_paths",
     "resolve_main_worktree",
@@ -211,6 +215,7 @@ __all__ = [
     "get_task_diff",
     "get_agent_cache_write_paths",
     "get_worktree_git_write_paths",
+    "get_worktree_preparation_lock_path",
     "init_project",
     "list_branches",
     "list_repos",

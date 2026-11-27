@@ -193,7 +193,14 @@ def _unchanged(before: GraphProjection, after: GraphProjection) -> None:
 
 def _assert_event_outcome(event_type: str, before: GraphProjection, after: GraphProjection) -> None:
     """Assert the externally observable domain fact owned by one event type."""
-    if event_type == "run_lifecycle_changed":
+    if event_type == "outbox_requeued":
+        assert (
+            projection_to_checkpoint(after)["state"]["lifecycle"]["intervention_history"][
+                "manual_outbox_requeues"
+            ]
+            == 1
+        )
+    elif event_type == "run_lifecycle_changed":
         assert run_state(after) == "active"
     elif event_type == "clarification_requested":
         request = clarifications_for_task(after, "task-1")[0]
@@ -452,12 +459,12 @@ _NEUTRAL_QUERIES: dict[str, QueryProbe] = {
     "heartbeat_recorded": lambda state: lease_by_id(state, "lease-1"),
     "runner_boundary_mismatch": lambda state: projection_to_checkpoint(state)["state"]["execution"],
     "runner_close_requested": lambda state: projection_to_checkpoint(state)["state"]["execution"],
-    "outbox_requeued": lambda state: run_state(state),
     "revision_created": lambda state: state.nodes,
 }
 
 
 _CHANGING_QUERIES: dict[str, QueryProbe] = {
+    "outbox_requeued": lambda state: projection_to_checkpoint(state)["state"]["lifecycle"],
     "run_lifecycle_changed": lambda state: run_state(state),
     "clarification_requested": lambda state: clarifications_for_task(state, "task-1"),
     "clarification_answered": lambda state: clarifications_for_task(state, "task-1"),
@@ -529,6 +536,7 @@ _FROZEN_QUERY_EVENTS = frozenset(
 
 
 _REPLACED_PATHS: dict[str, tuple[ProjectionPath, ...]] = {
+    "outbox_requeued": (("lifecycle",),),
     "lease_granted": (("nodes", "worker-1"),),
     "clarification_answered": (("governance", "clarifications_by_id", "request-1"),),
     "run_lifecycle_changed": (("lifecycle",),),
@@ -584,6 +592,19 @@ _SHARED_PATHS: dict[str, tuple[ProjectionPath, ...]] = {
     "cleanup_requested": (("nodes", "worker-1"),),
     "cleanup_applied": (("nodes", "worker-1"),),
     "callback_accepted": (("nodes", "worker-1"),),
+}
+
+
+OUTBOX_REQUEUED_PAYLOAD: dict[str, object] = {
+    "run_id": "matrix-run",
+    "outbox_id": 1,
+    "event_id": "event-1",
+    "kind": "callback",
+    "previous_status": "failed",
+    "previous_attempts": 1,
+    "previous_last_error": "transient",
+    "operator": "operator-1",
+    "graph_position": 1,
 }
 
 
@@ -672,17 +693,6 @@ NEUTRAL_PAYLOADS: dict[str, dict[str, object]] = {
         "lease_generation": 1,
         "close_request_id": "close-1",
         "close_timeout_seconds": 180,
-    },
-    "outbox_requeued": {
-        "run_id": "matrix-run",
-        "outbox_id": 1,
-        "event_id": "event-1",
-        "kind": "callback",
-        "previous_status": "failed",
-        "previous_attempts": 1,
-        "previous_last_error": "transient",
-        "operator": "operator-1",
-        "graph_position": 1,
     },
     "revision_created": {
         "node": {"node_id": "revision-1", "kind": "worker"},
@@ -1006,6 +1016,7 @@ def behavior_cases() -> tuple[ProjectionBehaviorCase, ...]:
         tuple[str, tuple[EventEnvelope, ...], dict[str, object], frozenset[str]], ...
     ] = (
         ("run_lifecycle_changed", (), {"to_state": "active"}, frozenset({"lifecycle"})),
+        ("outbox_requeued", (), OUTBOX_REQUEUED_PAYLOAD, frozenset({"lifecycle"})),
         (
             "clarification_requested",
             (worker,),

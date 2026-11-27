@@ -55,6 +55,10 @@ class GraphLifecycleQuiescenceError(RuntimeError):
     """Raised when a graph run cannot prove all execution ownership is gone."""
 
 
+class _ConsumerStopping(Exception):
+    """Leave an accepted activation pending for a later consumer."""
+
+
 def _parse_utc_timestamp(value: str) -> datetime:
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
@@ -282,6 +286,8 @@ class SignalConsumer:
         self._run_tasks: dict[str, asyncio.Task[None]] = {}
 
         self._stop_event = asyncio.Event()
+        self._startup_task: asyncio.Task[None] | None = None
+        self._shutdown_task: asyncio.Task[None] | None = None
         self._poll_task: asyncio.Task[None] | None = None
         self._graph_reconcile_task: asyncio.Task[None] | None = None
 
@@ -298,28 +304,72 @@ class SignalConsumer:
     # ------------------------------------------------------------------
 
     async def start(self) -> None:
-        """Start the consumer: rebuild projector, redeliver crashed signals, begin polling."""
+        """Start the consumer without giving a caller ownership of shared startup."""
+        if self._stop_event.is_set():
+            return
+        task = self._startup_task
+        if task is not None and task.done() and (task.cancelled() or task.exception() is not None):
+            task = None
+        if task is None:
+            task = asyncio.create_task(self._start_owned())
+            self._startup_task = task
+            task.add_done_callback(self._forget_failed_startup)
+        # A cancelled caller must not cancel startup for other callers. The
+        # consumer retains the task, and stop() joins it before disposing work.
+        await asyncio.shield(task)
+
+    def _forget_failed_startup(self, task: asyncio.Task[None]) -> None:
+        # Observe errors even if all callers cancelled; keep successful startup
+        # cached, but let a later start retry a failed or cancelled attempt.
+        failed = task.cancelled() or task.exception() is not None
+        if failed and self._startup_task is task:
+            self._startup_task = None
+
+    async def _start_owned(self) -> None:
         await self._redeliver_on_startup()
+        if self._stop_event.is_set():
+            return
         await self._retry_blocked_graph_obligations_once()
+        if self._stop_event.is_set():
+            return
         self._poll_task = asyncio.create_task(self._poll_loop())
         if self._graph_runner is not None:
             self._graph_reconcile_task = asyncio.create_task(self._graph_reconcile_loop())
 
     async def stop(self) -> None:
-        """Stop the consumer gracefully."""
+        """Drain owned work before allowing the caller to dispose its dependencies.
+
+        The shared shutdown task continues even if one or more callers are
+        cancelled. Cancellation is propagated only after it has finished.
+        """
         self._stop_event.set()
-        if self._poll_task is not None:
-            self._poll_task.cancel()
-            try:
-                await self._poll_task
-            except asyncio.CancelledError:
-                pass
-        if self._graph_reconcile_task is not None:
-            self._graph_reconcile_task.cancel()
-            try:
-                await self._graph_reconcile_task
-            except asyncio.CancelledError:
-                pass
+        task = self._shutdown_task
+        if task is None:
+            task = asyncio.create_task(self._stop_owned())
+            self._shutdown_task = task
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            while not task.done():
+                try:
+                    await asyncio.shield(task)
+                except asyncio.CancelledError:
+                    continue
+                except Exception:
+                    break
+            task.result()
+            raise
+
+    async def _stop_owned(self) -> None:
+        startup_task = self._startup_task
+        if startup_task is not None:
+            await asyncio.gather(startup_task, return_exceptions=True)
+        loops = [task for task in (self._poll_task, self._graph_reconcile_task) if task is not None]
+        await asyncio.gather(*loops, return_exceptions=True)
+        # The poller has stopped creating per-run work. Finish each signal
+        # handler before taking the driver snapshot: START/RESUME may still own
+        # physical preparation, and PAUSE/CANCEL must finish their quiescence.
+        await asyncio.gather(*self._run_tasks.values(), return_exceptions=True)
         for run_id in tuple(self._graph_driver_tasks):
             # Shutdown is a lifecycle transition, not merely cancellation of
             # the outer driver task.  Fence new admission, cancel the exact
@@ -344,12 +394,10 @@ class SignalConsumer:
         """Periodically recover graph rows that lost their in-process driver."""
         while not self._stop_event.is_set():
             try:
-                await asyncio.wait_for(
-                    asyncio.shield(self._stop_event.wait()),
-                    timeout=self._graph_reconcile_interval,
-                )
+                async with asyncio.timeout(self._graph_reconcile_interval):
+                    await self._stop_event.wait()
                 return
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
             try:
                 await self.reconcile_graph_liveness_once()
@@ -369,12 +417,16 @@ class SignalConsumer:
         async with self._session_factory() as session:
             run_ids = await pending_graph_lifecycle_run_ids(session, include_blocked=True)
         for run_id in run_ids:
+            if self._stop_event.is_set():
+                return
             active_task = self._run_tasks.get(run_id)
             if active_task is not None and not active_task.done():
                 continue
             async with self._session_factory() as session:
                 obligations = await GraphLifecycleSignalAcceptor().pending(session, run_id)
             for obligation in obligations:
+                if self._stop_event.is_set():
+                    return
                 if obligation.status != "blocked":
                     continue
                 if not await self._apply_graph_obligation(run_id, obligation.obligation_id):
@@ -420,6 +472,8 @@ class SignalConsumer:
         failed: list[str] = []
 
         for record in graph_runs:
+            if self._stop_event.is_set():
+                break
             ownership = self.graph_driver_ownership(record.id)
             try:
                 observation, progress_changed, runtime_stall = await self._observe_graph_runtime(
@@ -446,6 +500,8 @@ class SignalConsumer:
                 )
                 continue
 
+            if self._stop_event.is_set():
+                break
             attempts = 0 if progress_changed else observation.no_progress_attempts
             if (
                 runtime_stall is not None
@@ -480,6 +536,8 @@ class SignalConsumer:
                     continue
                 ownership = self.graph_driver_ownership(record.id)
 
+            if self._stop_event.is_set():
+                break
             if attempts < self._graph_reconcile_max_attempts:
                 self._graph_admission_blocked.discard(record.id)
                 if await self.arm_graph_run(record.id):
@@ -517,6 +575,8 @@ class SignalConsumer:
             try:
                 async with self._session_factory() as session:
                     service = await self._create_graph_lifecycle_service(session)
+                    if self._stop_event.is_set():
+                        break
                     await service.pause_run(
                         record.id,
                         reason="graph_driver_liveness_exhausted",
@@ -939,18 +999,18 @@ class SignalConsumer:
 
             # Sleep for the poll interval, but exit immediately if stopped.
             try:
-                await asyncio.wait_for(
-                    asyncio.shield(self._stop_event.wait()),
-                    timeout=self._poll_interval,
-                )
+                async with asyncio.timeout(self._poll_interval):
+                    await self._stop_event.wait()
                 break  # stop_event fired
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass  # normal — continue polling
 
     async def _tick(self) -> None:
         """One poll cycle: find run_ids with pending signals, ensure tasks exist."""
         run_ids = await self._find_pending_run_ids()
         for run_id in run_ids:
+            if self._stop_event.is_set():
+                return
             existing = self._run_tasks.get(run_id)
             if existing is None or existing.done():
                 self._run_tasks[run_id] = asyncio.create_task(self._process_run(run_id))
@@ -1014,11 +1074,13 @@ class SignalConsumer:
 
     async def _process_run(self, run_id: str) -> None:
         """Drain all pending signals for *run_id* serially in FIFO (position) order."""
+        if self._stop_event.is_set():
+            return
         if not await self._apply_pending_graph_obligations(run_id):
             return
-        while True:
+        while not self._stop_event.is_set():
             signal_data = await self._fetch_next_event_signal(run_id)
-            if signal_data is None:
+            if signal_data is None or self._stop_event.is_set():
                 break
             if not await self._dispatch_event_signal(run_id, signal_data):
                 break
@@ -1029,6 +1091,8 @@ class SignalConsumer:
         async with self._session_factory() as session:
             obligations = await GraphLifecycleSignalAcceptor().pending(session, run_id)
         for obligation in obligations:
+            if self._stop_event.is_set():
+                return False
             if obligation.status != "pending":
                 continue
             if not await self._apply_graph_obligation(run_id, obligation.obligation_id):
@@ -1068,8 +1132,12 @@ class SignalConsumer:
                         await GraphLifecycleSignalAcceptor().mark_applied(session, obligation_id)
                         await commit_with_event_outbox(session)
                     return True
+            if self._stop_event.is_set():
+                return False
             async with self._session_factory() as session:
                 service = await self._create_service(session)
+                if self._stop_event.is_set():
+                    raise _ConsumerStopping()
                 await self._handle_signal(
                     run_id,
                     signal_type,
@@ -1093,6 +1161,8 @@ class SignalConsumer:
                 await GraphLifecycleSignalAcceptor().mark_applied(session, obligation_id)
                 await commit_with_event_outbox(session)
             return True
+        except _ConsumerStopping:
+            return False
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -1246,14 +1316,20 @@ class SignalConsumer:
         """Prepare the graph worktree and arm its driver."""
         current_run = await service.get_run(run_id)
         ensure_executable_agent_runner(current_run.agent_runner_type)
+        if self._stop_event.is_set():
+            raise _ConsumerStopping()
         if self._workflow_preparer is not None:
             prepared = await self._workflow_preparer(run_id, payload)
             if not prepared:
                 raise GraphLifecycleQuiescenceError("graph start preparation did not complete")
+        if self._stop_event.is_set():
+            raise _ConsumerStopping()
         self._graph_admission_blocked.discard(run_id)
         if await self.arm_graph_run(run_id, allow_unseeded=True):
             logger.info("SignalConsumer: RUN_START for %s — graph driver registered", run_id)
         elif not self.graph_driver_ownership(run_id).owned:
+            if self._stop_event.is_set():
+                raise _ConsumerStopping()
             raise GraphLifecycleQuiescenceError(
                 "graph start accepted but no graph driver could be armed"
             )
@@ -1346,10 +1422,14 @@ class SignalConsumer:
                     before.reason,
                 )
                 return
+        if self._stop_event.is_set():
+            raise _ConsumerStopping()
         if self._workflow_preparer is not None:
             prepared = await self._workflow_preparer(run_id, payload)
             if not prepared:
                 raise GraphLifecycleQuiescenceError("graph resume preparation did not complete")
+        if self._stop_event.is_set():
+            raise _ConsumerStopping()
         if requested_continuation is not None:
             from orchestrator.graph import decide_graph_continuation_delivery
             from orchestrator.graph_runtime import read_graph_continuation_facts
@@ -1369,6 +1449,8 @@ class SignalConsumer:
                     after.reason,
                 )
                 return
+        if self._stop_event.is_set():
+            raise _ConsumerStopping()
         if agent_runner_type is not None or agent_runner_config is not None:
             graph_service = await self._create_graph_lifecycle_service(session)
             await graph_service.apply_graph_runner_selection(
@@ -1376,6 +1458,8 @@ class SignalConsumer:
                 agent_runner_type=agent_runner_type,
                 agent_runner_config=agent_runner_config,
             )
+        if self._stop_event.is_set():
+            raise _ConsumerStopping()
         accepted = await self._accept_graph_resume(
             run_id,
             payload,
@@ -1396,6 +1480,8 @@ class SignalConsumer:
             return
         self._graph_admission_blocked.discard(run_id)
         if not await self.arm_graph_run(run_id) and not self.graph_driver_ownership(run_id).owned:
+            if self._stop_event.is_set():
+                raise _ConsumerStopping()
             from orchestrator.graph_runtime import read_graph_lifecycle_view
 
             async with self._session_factory() as view_session:
@@ -1634,7 +1720,7 @@ class SignalConsumer:
         re-arm after a restart resumes the run from its durable graph position
         without re-seeding.
         """
-        if self._graph_runner is None:
+        if self._graph_runner is None or self._stop_event.is_set():
             return False
         if run_id in self._graph_admission_blocked:
             return False
@@ -1650,7 +1736,12 @@ class SignalConsumer:
             or (view.run_state in {None, "draft", "queued"} and allow_unseeded)
             or view.status in {"finalizing", "finalization_failed"}
         )
-        if not active or view.pending_stop or run_id in self._graph_admission_blocked:
+        if (
+            not active
+            or view.pending_stop
+            or run_id in self._graph_admission_blocked
+            or self._stop_event.is_set()
+        ):
             return False
         if run_id in self._active_graph_runs:
             return False

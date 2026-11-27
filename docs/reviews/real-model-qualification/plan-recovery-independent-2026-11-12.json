@@ -1,0 +1,1101 @@
+{
+  "status": "independent_P1_P5_pass_required_full_gate_complete",
+  "scope": "Independent read/test validation of P1-P5; P6 deployment and authorized paid batch remain root-owned.",
+  "model_calls": 0,
+  "source_edits": [],
+  "main_git_operations": 0,
+  "production_database_reads": 0,
+  "final_source_identity": {
+    "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+    "status_sha256": "sha256:09e2e740eecb17e35e9d134af589d447594ffefb448a921ed0bfdbec2cc056b7",
+    "tracked_diff_sha256": "sha256:a43fa190ae8d790037511ccd377e528bdace47f0b9b3de76467b38d283e6d5c3",
+    "untracked_content_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "complete": true
+  },
+  "protected_frozen_source_files": {
+    "src/orchestrator/graph_runtime/evaluation_fixtures.py": {
+      "baseline_sha256": "60b9a2d7e5160985badd2b4f292d8910259a8138f6affe14249003dd7444e2f9",
+      "current_sha256": "60b9a2d7e5160985badd2b4f292d8910259a8138f6affe14249003dd7444e2f9"
+    },
+    "src/orchestrator/graph_runtime/evaluation_oracle.py": {
+      "baseline_sha256": "07fa23f2452311582b640dc4cf3eb87fa0b9bbee38813564882aef45fb5f0568",
+      "current_sha256": "07fa23f2452311582b640dc4cf3eb87fa0b9bbee38813564882aef45fb5f0568"
+    },
+    "src/orchestrator/graph_runtime/evaluation_authority.py": {
+      "baseline_sha256": "663ca5960f9cb1b2b080d933f0fb5c65de90f90ae3693c28b61346f2f383d3e1",
+      "current_sha256": "663ca5960f9cb1b2b080d933f0fb5c65de90f90ae3693c28b61346f2f383d3e1"
+    },
+    "src/orchestrator/graph_runtime/process_settlement.py": {
+      "baseline_sha256": "b64a90de1ca548a0b59a66801f66e13e425ef2ed2075fd475f149c8791ea6c6b",
+      "current_sha256": "b64a90de1ca548a0b59a66801f66e13e425ef2ed2075fd475f149c8791ea6c6b"
+    },
+    "src/orchestrator/graph_runtime/run_budget.py": {
+      "baseline_sha256": "d5f7d4bd62f4035822dc4f439f5a2d103202f319ec3d081d6f3f658cf7ddecc8",
+      "current_sha256": "d5f7d4bd62f4035822dc4f439f5a2d103202f319ec3d081d6f3f658cf7ddecc8"
+    },
+    "src/orchestrator/graph_runtime/process_ownership.py": {
+      "baseline_sha256": "08a736b4d12f531ba25ed8b2a861d6c82a07d95353612f431e232679338121a3",
+      "current_sha256": "08a736b4d12f531ba25ed8b2a861d6c82a07d95353612f431e232679338121a3"
+    },
+    "src/orchestrator/config/budgets.py": {
+      "baseline_sha256": "b0afc1dc9395f54bd076818cfc566685f3906049e0fb0b416b127f3f040cd895",
+      "current_sha256": "b0afc1dc9395f54bd076818cfc566685f3906049e0fb0b416b127f3f040cd895"
+    },
+    "src/orchestrator/graph/reliable_plan_evaluation.py": {
+      "baseline_sha256": "23473133ba93b6e1847eb69130326cf4cfaf1acf8d8001d7bec231367bedbc75",
+      "current_sha256": "23473133ba93b6e1847eb69130326cf4cfaf1acf8d8001d7bec231367bedbc75"
+    }
+  },
+  "all_protected_source_hashes_equal_baseline": true,
+  "task_source_delta_against_recorded_baseline": {
+    "src/orchestrator/git/snapshot.py": "4f1a50619d6728e425b9a002ea64e5f6392c5f6b7f61d910502250d4209cff7b",
+    "src/orchestrator/git/worktree.py": "a087fbc21cba917fe5faffd54de6b80e83e9be544871e3c692466bf78edb6f40",
+    "src/orchestrator/graph/__init__.py": "478757ec72893d5d60980f8bf2ab8149976f03d1147469ebe9c68770f556f42e",
+    "src/orchestrator/graph/batch_decision.py": "6dd9690b8145b1a6391c3a48e16e6728e2d6b945ff86df28b54e61f2a617f9e4",
+    "src/orchestrator/graph/correction_decision.py": "35560b1c050396afe9141d0f3950f819888c0b6bb167fef6b2594a8fa7e32fc1",
+    "src/orchestrator/graph/decision_contracts.py": "eb961fdc27a201682b74095c3778f3d0315ee5829e98ff08e6eab7bdfdc6a1b7",
+    "src/orchestrator/graph/decision_support.py": "502a7f6d4398573a6635e793d4f98cbb13772546c245ffd7ed82cfeffa0cd1ea",
+    "src/orchestrator/graph/decisions.py": "89f29cf78d43a112bbd2180d3b12773860f4f2e4b646a83158b36cc39770a546",
+    "src/orchestrator/graph/discovery_brief.py": "08630e5531d5f42e88ceabb5ffba1fee54f402cf35d285564ba6d68c862d5768",
+    "src/orchestrator/graph/implementation_plan.py": "3545a53370172d22902aaa9262fd21b4376654e4109be15169a1fa91ea30511f",
+    "src/orchestrator/graph/macros.py": "17a7bf8f2d6e3d910e4c2a6d770cd8df0df1da1ccbaca21bb3137a09ec22c3c3",
+    "src/orchestrator/graph/reliable_plan_amendment.py": "847ba9301783a7ff4a1a82c5e6c98c5d05f47c9fc6dc884421a79c127ff197b5",
+    "src/orchestrator/graph/semantic_applicability.py": "516f61e21e3f1edaef51684f791c760caeac9b8397cf93d46e31a79424c1bac3",
+    "src/orchestrator/graph/verification_decision.py": "0be05132f2a8173fee225a092ad0d80c66b00dc1ea80a8dfa1ae22d70021a305",
+    "src/orchestrator/graph_runtime/dispatch.py": "e3bed331aaea792ba932ec4f308c0c197a2ca9f29fa3e71e220a15c3d3423a3a",
+    "src/orchestrator/graph_runtime/execution_history.py": "808754ceb6f9cb040603c6a987ebc4fd079f3e70042a20c3198e21493c83e034",
+    "src/orchestrator/graph_runtime/prompts.py": "180f1c887328d40aee17ac781b21749a6f05c2250187e34cb981025c7c37974f",
+    "src/orchestrator/graph_runtime/rejection_evidence.py": "393328782d553a98a369efc0dc79a7eadff323d6b69bb6e454076b6406f58628",
+    "src/orchestrator/runners/agents/codex/agent.py": "d6573238ee7d287aeafe6d6d7e281d489154918dfd995fee2cd93f5ea4fbbad3",
+    "src/orchestrator/runners/agents/codex/common.py": "a1d1bebba3253298535aed1f2ab44194f3ea7ae895a02321d2f63050100196a2",
+    "src/orchestrator/runners/types.py": "357be939323f30135c1162851f356cbc4d25aff7bc3b9d113269673198fd83dd",
+    "src/orchestrator/runners/usage.py": "cc603b915e36a7e06528b9d31b22ade43e6dc100d7bd681148f1082a706b46a8"
+  },
+  "requirements": {
+    "P1": {
+      "verdict": "targeted_pass",
+      "observed_original_failure": "Original selected current-state discovery obligation o3 and rubric counterpart o8 were unresolved; F is justified, with related B findings. Stage confusion is not established as the direct cause of those grades.",
+      "final_behavior": "Explicit present-fact questions remain mandatory; future implementation prerequisites are prospective unless their current facts are needed to decide the plan. DiscoveryBrief v3 permits explicit questions=[] with rationale. Actual discovery objective/obligations/stage policy match protected context. Minimum A remains intact.",
+      "product_evidence": "/private/tmp/plan-recovery-independent-final-plan-packets-20261113/proof.json",
+      "proof_summary": {
+        "source_identity": {
+          "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+          "status_sha256": "sha256:09e2e740eecb17e35e9d134af589d447594ffefb448a921ed0bfdbec2cc056b7",
+          "tracked_diff_sha256": "sha256:a43fa190ae8d790037511ccd377e528bdace47f0b9b3de76467b38d283e6d5c3",
+          "untracked_content_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "complete": true
+        },
+        "source_identity_before_after_equal": true,
+        "normalized_original_fixture_event_count": 44,
+        "source_fixture_run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+        "explicit_current_fact_obligation": {
+          "alias": "o3",
+          "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+          "source_field": "acceptance",
+          "index": 1,
+          "text": "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?",
+          "minimum_grade": "A"
+        },
+        "explicit_current_fact_refusal_outcome": "failed",
+        "all_minimum_grades_preserved": "A",
+        "empty_questions_accepted": true,
+        "fresh_independent_verifier_before_effectful_work": true,
+        "replacement_retains_original_discovery_acceptance_and_rubric": true,
+        "correction_schema_identity": {
+          "schema_id": "orchestrator.reliable-plan.correction-decision",
+          "version": 2,
+          "sha256": "sha256:16a6fad1efcd2e125e2ba9d3aae79df3ae3a41b97d51775c5c0b02c6b87321c7"
+        },
+        "model_calls": 0,
+        "actual_worker_and_protected_context_data_equal": true,
+        "decision_plan_schema_sha256": "sha256:cc5820d9dc5a673a8b7a6d945c71b045c2b23712891e0113571efd6742dc3590"
+      },
+      "repeated_original_question_composition": {
+        "evidence_kind": "production-dispatch-repeated-replacement-plus-independent-pure-current-fact-refusal",
+        "workspace": "/private/tmp/plan-recovery-independent-repeated-original-fact-20261113",
+        "source_identity": {
+          "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+          "status_sha256": "sha256:09e2e740eecb17e35e9d134af589d447594ffefb448a921ed0bfdbec2cc056b7",
+          "tracked_diff_sha256": "sha256:a43fa190ae8d790037511ccd377e528bdace47f0b9b3de76467b38d283e6d5c3",
+          "untracked_content_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "complete": true
+        },
+        "source_before_after_equal": true,
+        "real_dispatch_result": "initial F -> replacement F -> replacement A -> finalized successor; scripted grades prove infrastructure only",
+        "independent_deferred_original_question_refusals": [
+          {
+            "verifier_node_id": "verifier-plan-decision-dee96ef6bad9a12-8fd0d3e7383a7bb2",
+            "source_plan_id": [
+              "semantic-artifact-exec-86-semantic_artifact"
+            ],
+            "original_current_fact_obligation": "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?",
+            "minimum_grade": "A",
+            "deferred_current_fact_finding": "F",
+            "derived_outcome": "failed"
+          },
+          {
+            "verifier_node_id": "verifier-plan-amendment-decision-07ac9c10795347d-40c6a5f128649bfd",
+            "source_plan_id": [
+              "semantic-artifact-amendment-07ac9c10795347d2ee497280"
+            ],
+            "original_current_fact_obligation": "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?",
+            "minimum_grade": "A",
+            "deferred_current_fact_finding": "F",
+            "derived_outcome": "failed"
+          },
+          {
+            "verifier_node_id": "verifier-plan-amendment-decision-212b96b4c3a11cd-d4fa2bf6a003c703",
+            "source_plan_id": [
+              "semantic-artifact-amendment-212b96b4c3a11cd9f1afa1fe"
+            ],
+            "original_current_fact_obligation": "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?",
+            "minimum_grade": "A",
+            "deferred_current_fact_finding": "F",
+            "derived_outcome": "failed"
+          }
+        ],
+        "model_calls": 0,
+        "new_refusal_commands_applied": 0,
+        "harness_correction": "A preliminary manual reducer extension mishandled pre-store routine binding positions and was replaced with real production dispatch and GraphController readback; no production source changed."
+      }
+    },
+    "P2": {
+      "verdict": "targeted_pass",
+      "behavior": "Initial replace_plan(full plan) only with no independently accepted plan or effectful authorization; fresh verifier retains original root discovery acceptance/rubric. Accepted-plan amendment remains conservative; phase-specific v2 schemas/hashes and source-matched receipt replay pass. Repeated initial renamed-key replacements reach fresh F then A and finalized successor.",
+      "historical_replay_evidence": "/Users/peter/code/task-world/.orchestrator/evaluations/plan-recovery-20261113T034409Z/retained-real-receipt-replay.json",
+      "historical_replay_limit": "Reviewed root complete replay report from matching old SourceIdentity and isolated databases; validator did not relabel old-source receipts as new-source replay."
+    },
+    "P3": {
+      "verdict": "pass",
+      "behavior": "Real prepared-worktree rejected-answer recovery and lifecycle pause preserve exact original metadata; cancellation joins physical recovery; altered manifest/settings/frozen input/extra input refuse resume while original bytes admit queued resume. Successful candidates and final commits exclude metadata without phantom deletions.",
+      "recovery_suite": "tests/integration/test_recovery_worktree_metadata.py",
+      "success_finalization_evidence": "/private/tmp/plan-recovery-independent-five-case-20261113T0412/independent-metadata-finalization-proof.json",
+      "exact_tree_evidence": "/private/tmp/plan-recovery-independent-five-case-20261113T0412/independent-tree-proof.json",
+      "baseline_metadata_executions_checked": 43,
+      "candidate_final_boundary_events_untruncated": 172,
+      "accepted_clean_gate_success_finalization_evidence": "/private/tmp/plan-recovery-accepted-gate-root-20261113T0500/pytest-of-peter/pytest-2/popen-gw2/test_five_frozen_cases_reach_e0/probe/independent-metadata-finalization-proof.json"
+    },
+    "P4": {
+      "verdict": "pass",
+      "installed_cli": "codex-cli 0.156.1",
+      "native_protocol_generated_at": "/private/tmp/plan-recovery-independent-schema-20261113T0410",
+      "behavior": "Native cumulative total is selected explicitly; terminal absence preserves counters; reasoning remains output subset; cache writes/model retained; zero differs from missing. Real pipe-tail telemetry ignores foreign owners and postterminal tool callback. Exceptions and repeated cancellation publish once after process exit and retain checkout ownership through final callback.",
+      "native_api_evidence": "/private/tmp/plan-recovery-independent-targeted-20261113T0525/test_native_owned_rejected_fai0/native-usage-api-proof.json",
+      "repeated_cancellation_canonical_api_evidence": "/private/tmp/plan-recovery-independent-cancel-usage-20261113T0416/proof.json",
+      "native_api": {
+        "trace_status": 200,
+        "trace": {
+          "run_id": "usage-run",
+          "availability": "available",
+          "unavailable_reason": null,
+          "graph_position": 19,
+          "executions": [
+            {
+              "execution_id": "native-missing",
+              "node_id": "node-missing",
+              "lease_id": "lease-missing",
+              "lease_generation": 1,
+              "started_at": "2026-01-01T00:00:00Z",
+              "started_position": 15,
+              "latest_event_type": "runner_baseline_recorded",
+              "latest_position": 15,
+              "observed_at": "2026-01-01T00:00:00Z",
+              "disposition": null,
+              "kind": "worker",
+              "role": null,
+              "step_id": null,
+              "task_id": null,
+              "task_region_id": null,
+              "node_title": null,
+              "usage": null,
+              "step_title": null,
+              "task_title": null
+            },
+            {
+              "execution_id": "native-zero",
+              "node_id": "node-zero",
+              "lease_id": "lease-zero",
+              "lease_generation": 1,
+              "started_at": "2026-01-01T00:00:00Z",
+              "started_position": 12,
+              "latest_event_type": "runner_baseline_recorded",
+              "latest_position": 12,
+              "observed_at": "2026-01-01T00:00:00Z",
+              "disposition": null,
+              "kind": "worker",
+              "role": null,
+              "step_id": null,
+              "task_id": null,
+              "task_region_id": null,
+              "node_title": null,
+              "usage": {
+                "complete": true,
+                "recorded_models": 1,
+                "model": "resolved-native-model",
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "cache_read_tokens": 0,
+                "cache_write_tokens": 0,
+                "reasoning_output_tokens": 0,
+                "duration_ms": 92,
+                "num_actions": 0,
+                "cost_usd": null
+              },
+              "step_title": null,
+              "task_title": null
+            },
+            {
+              "execution_id": "native-failed",
+              "node_id": "node-failed",
+              "lease_id": "lease-failed",
+              "lease_generation": 1,
+              "started_at": "2026-01-01T00:00:00Z",
+              "started_position": 9,
+              "latest_event_type": "runner_baseline_recorded",
+              "latest_position": 9,
+              "observed_at": "2026-01-01T00:00:00Z",
+              "disposition": null,
+              "kind": "worker",
+              "role": null,
+              "step_id": null,
+              "task_id": null,
+              "task_region_id": null,
+              "node_title": null,
+              "usage": {
+                "complete": true,
+                "recorded_models": 1,
+                "model": "resolved-native-model",
+                "input_tokens": 100,
+                "output_tokens": 40,
+                "cache_read_tokens": 30,
+                "cache_write_tokens": 5,
+                "reasoning_output_tokens": 10,
+                "duration_ms": 34,
+                "num_actions": 0,
+                "cost_usd": null
+              },
+              "step_title": null,
+              "task_title": null
+            },
+            {
+              "execution_id": "native-rejected",
+              "node_id": "node-rejected",
+              "lease_id": "lease-rejected",
+              "lease_generation": 1,
+              "started_at": "2026-01-01T00:00:00Z",
+              "started_position": 6,
+              "latest_event_type": "runner_baseline_recorded",
+              "latest_position": 6,
+              "observed_at": "2026-01-01T00:00:00Z",
+              "disposition": null,
+              "kind": "worker",
+              "role": null,
+              "step_id": null,
+              "task_id": null,
+              "task_region_id": null,
+              "node_title": null,
+              "usage": {
+                "complete": true,
+                "recorded_models": 1,
+                "model": "resolved-native-model",
+                "input_tokens": 100,
+                "output_tokens": 40,
+                "cache_read_tokens": 30,
+                "cache_write_tokens": 5,
+                "reasoning_output_tokens": 10,
+                "duration_ms": 36,
+                "num_actions": 1,
+                "cost_usd": null
+              },
+              "step_title": null,
+              "task_title": null
+            },
+            {
+              "execution_id": "native-owned",
+              "node_id": "node-owned",
+              "lease_id": "lease-owned",
+              "lease_generation": 1,
+              "started_at": "2026-01-01T00:00:00Z",
+              "started_position": 3,
+              "latest_event_type": "runner_baseline_recorded",
+              "latest_position": 3,
+              "observed_at": "2026-01-01T00:00:00Z",
+              "disposition": null,
+              "kind": "worker",
+              "role": null,
+              "step_id": null,
+              "task_id": null,
+              "task_region_id": null,
+              "node_title": null,
+              "usage": {
+                "complete": true,
+                "recorded_models": 1,
+                "model": "resolved-native-model",
+                "input_tokens": 100,
+                "output_tokens": 40,
+                "cache_read_tokens": 30,
+                "cache_write_tokens": 5,
+                "reasoning_output_tokens": 10,
+                "duration_ms": 37,
+                "num_actions": 1,
+                "cost_usd": null
+              },
+              "step_title": null,
+              "task_title": null
+            }
+          ],
+          "has_more": false,
+          "next_before": null
+        },
+        "rollup_status": 200,
+        "rollup": {
+          "group_by": [
+            "run"
+          ],
+          "rows": [
+            {
+              "dimensions": {
+                "run": "usage-run"
+              },
+              "execution_count": 4,
+              "gen_ai_usage_input_tokens": 300,
+              "gen_ai_usage_output_tokens": 120,
+              "gen_ai_usage_cache_read_input_tokens": 90,
+              "gen_ai_usage_cache_creation_input_tokens": 15,
+              "gen_ai_usage_reasoning_output_tokens": 30,
+              "latency_ms": 199,
+              "num_actions": 2,
+              "cost_usd": 0.0,
+              "rate_missing_execution_count": 4,
+              "rate_missing_input_tokens": 300,
+              "rate_missing_output_tokens": 120,
+              "has_rate_missing": true
+            }
+          ]
+        },
+        "once_only_publications": [
+          "native-owned",
+          "native-rejected",
+          "native-failed",
+          "native-zero",
+          "native-missing"
+        ]
+      },
+      "cancellation_api": {
+        "trace_status": 200,
+        "trace": {
+          "run_id": "usage-run",
+          "availability": "available",
+          "unavailable_reason": null,
+          "graph_position": 4,
+          "executions": [
+            {
+              "execution_id": "native-cancelled",
+              "node_id": "cancel-node",
+              "lease_id": "cancel-lease",
+              "lease_generation": 1,
+              "started_at": "2026-01-01T00:00:00Z",
+              "started_position": 3,
+              "latest_event_type": "runner_baseline_recorded",
+              "latest_position": 3,
+              "observed_at": "2026-01-01T00:00:00Z",
+              "disposition": null,
+              "kind": "worker",
+              "role": null,
+              "step_id": null,
+              "task_id": null,
+              "task_region_id": null,
+              "node_title": null,
+              "usage": {
+                "complete": true,
+                "recorded_models": 1,
+                "model": "resolved-native-model",
+                "input_tokens": 100,
+                "output_tokens": 40,
+                "cache_read_tokens": 30,
+                "cache_write_tokens": 5,
+                "reasoning_output_tokens": 10,
+                "duration_ms": 36,
+                "num_actions": 1,
+                "cost_usd": null
+              },
+              "step_title": null,
+              "task_title": null
+            }
+          ],
+          "has_more": false,
+          "next_before": null
+        },
+        "rollup_status": 200,
+        "rollup": {
+          "group_by": [
+            "run"
+          ],
+          "rows": [
+            {
+              "dimensions": {
+                "run": "usage-run"
+              },
+              "execution_count": 1,
+              "gen_ai_usage_input_tokens": 100,
+              "gen_ai_usage_output_tokens": 40,
+              "gen_ai_usage_cache_read_input_tokens": 30,
+              "gen_ai_usage_cache_creation_input_tokens": 5,
+              "gen_ai_usage_reasoning_output_tokens": 10,
+              "latency_ms": 36,
+              "num_actions": 1,
+              "cost_usd": 0.0,
+              "rate_missing_execution_count": 1,
+              "rate_missing_input_tokens": 100,
+              "rate_missing_output_tokens": 40,
+              "has_rate_missing": true
+            }
+          ]
+        },
+        "once_only_publications": [
+          "native-cancelled"
+        ],
+        "owned_processes_spawned": 1,
+        "owned_process_exit_code": -15,
+        "resource_held_through_repeated_cancellation_and_publication": true,
+        "resource_released_after_join": true,
+        "model_calls": 0
+      },
+      "historical_limit": "Synthetic protocol counters prove infrastructure only. Historical missing counts and wire ordering are unavailable; none were reconstructed. Unknown trace pricing stays null; aggregate rollup exposes missing-rate flags."
+    },
+    "P5": {
+      "verdict": "pass",
+      "intermediate_public_api_workspace": "/private/tmp/plan-recovery-independent-five-case-20261113T0412",
+      "intermediate_source_before_after_equal": true,
+      "intermediate_five_cases": [
+        {
+          "case_id": "single-batch",
+          "effort_accounting": {
+            "budget_exhausted_reason": null,
+            "clarification_request_count": 0,
+            "decision_rejection_count": 0,
+            "environment_blockage_rejection_count": 0,
+            "execution_budget": {
+              "max_execution_rejected_answers": 2,
+              "max_execution_wall_seconds": 180,
+              "max_executions_per_node": 1,
+              "max_rejected_answers": 32,
+              "max_run_wall_seconds": 2880,
+              "max_runner_starts": 16
+            },
+            "format_rejection_count": 0,
+            "priced_usage_event_count": 0,
+            "recovery_request_count": 0,
+            "rejection_category_unknown_count": 0,
+            "remaining_rejected_answer_allowance": 32,
+            "remaining_run_allowance": 9,
+            "repeated_failures": [],
+            "reported_cost_usd": 0.0,
+            "run_allowance_configured": true,
+            "run_id": "fb2df579-acd2-47f6-b9e9-1865fdb95edd",
+            "runner_execution_count": 7,
+            "runner_executions_without_usage_fact": 7,
+            "runner_start_limit": 16,
+            "semantic_correction_rejection_count": 0,
+            "total_reported_tokens": 0,
+            "unpriced_usage_event_count": 0,
+            "usage_event_count": 0,
+            "usage_execution_count": 0,
+            "usage_read_model_available": true
+          },
+          "oracle": {
+            "accepted_tree_sha": "7c960e792dd3e43bf3d98d38fe0de0b49c6e4fc0",
+            "case_id": "single-batch",
+            "causal_record_ids": [],
+            "fault_candidate_record_ids": [],
+            "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+            "passed": true,
+            "violations": []
+          },
+          "owned_processes": 0,
+          "run_id": "fb2df579-acd2-47f6-b9e9-1865fdb95edd",
+          "status": "completed"
+        },
+        {
+          "case_id": "dependent-batches",
+          "effort_accounting": {
+            "budget_exhausted_reason": null,
+            "clarification_request_count": 0,
+            "decision_rejection_count": 0,
+            "environment_blockage_rejection_count": 0,
+            "execution_budget": {
+              "max_execution_rejected_answers": 2,
+              "max_execution_wall_seconds": 180,
+              "max_executions_per_node": 1,
+              "max_rejected_answers": 32,
+              "max_run_wall_seconds": 2880,
+              "max_runner_starts": 16
+            },
+            "format_rejection_count": 0,
+            "priced_usage_event_count": 0,
+            "recovery_request_count": 0,
+            "rejection_category_unknown_count": 0,
+            "remaining_rejected_answer_allowance": 32,
+            "remaining_run_allowance": 6,
+            "repeated_failures": [],
+            "reported_cost_usd": 0.0,
+            "run_allowance_configured": true,
+            "run_id": "017fef44-5892-40ad-9281-bf8b4fe7f132",
+            "runner_execution_count": 10,
+            "runner_executions_without_usage_fact": 10,
+            "runner_start_limit": 16,
+            "semantic_correction_rejection_count": 0,
+            "total_reported_tokens": 0,
+            "unpriced_usage_event_count": 0,
+            "usage_event_count": 0,
+            "usage_execution_count": 0,
+            "usage_read_model_available": true
+          },
+          "oracle": {
+            "accepted_tree_sha": "7842e5bd46c7565e104d4851857b7345b987e82b",
+            "case_id": "dependent-batches",
+            "causal_record_ids": [
+              "verification-0da850964705ef12221c7864"
+            ],
+            "fault_candidate_record_ids": [],
+            "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+            "passed": true,
+            "violations": []
+          },
+          "owned_processes": 0,
+          "run_id": "017fef44-5892-40ad-9281-bf8b4fe7f132",
+          "status": "completed"
+        },
+        {
+          "case_id": "correction",
+          "effort_accounting": {
+            "budget_exhausted_reason": null,
+            "clarification_request_count": 0,
+            "decision_rejection_count": 0,
+            "environment_blockage_rejection_count": 0,
+            "execution_budget": {
+              "max_execution_rejected_answers": 2,
+              "max_execution_wall_seconds": 180,
+              "max_executions_per_node": 1,
+              "max_rejected_answers": 32,
+              "max_run_wall_seconds": 2880,
+              "max_runner_starts": 16
+            },
+            "format_rejection_count": 0,
+            "priced_usage_event_count": 0,
+            "recovery_request_count": 0,
+            "rejection_category_unknown_count": 0,
+            "remaining_rejected_answer_allowance": 32,
+            "remaining_run_allowance": 6,
+            "repeated_failures": [],
+            "reported_cost_usd": 0.0,
+            "run_allowance_configured": true,
+            "run_id": "7e29dda5-4831-4395-9163-fb02086c336a",
+            "runner_execution_count": 10,
+            "runner_executions_without_usage_fact": 10,
+            "runner_start_limit": 16,
+            "semantic_correction_rejection_count": 0,
+            "total_reported_tokens": 0,
+            "unpriced_usage_event_count": 0,
+            "usage_event_count": 0,
+            "usage_execution_count": 0,
+            "usage_read_model_available": true
+          },
+          "oracle": {
+            "accepted_tree_sha": "4f3f85f0ae2f7f7b8727c30a2ef92115bd368a41",
+            "case_id": "correction",
+            "causal_record_ids": [
+              "candidate-corrective-decision-61dcd19693ce4e4-b4113122c3a596eb",
+              "classified-gap-exec-1916",
+              "decision-answer-61dcd19693ce4e4902eaa8a0",
+              "verification-6f1f78a86d4faee906dc0e60"
+            ],
+            "fault_candidate_record_ids": [
+              "candidate-corrected"
+            ],
+            "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+            "passed": true,
+            "violations": []
+          },
+          "owned_processes": 0,
+          "run_id": "7e29dda5-4831-4395-9163-fb02086c336a",
+          "status": "completed"
+        },
+        {
+          "case_id": "plan-amendment",
+          "effort_accounting": {
+            "budget_exhausted_reason": null,
+            "clarification_request_count": 0,
+            "decision_rejection_count": 0,
+            "environment_blockage_rejection_count": 0,
+            "execution_budget": {
+              "max_execution_rejected_answers": 2,
+              "max_execution_wall_seconds": 180,
+              "max_executions_per_node": 1,
+              "max_rejected_answers": 32,
+              "max_run_wall_seconds": 2880,
+              "max_runner_starts": 16
+            },
+            "format_rejection_count": 0,
+            "priced_usage_event_count": 0,
+            "recovery_request_count": 0,
+            "rejection_category_unknown_count": 0,
+            "remaining_rejected_answer_allowance": 32,
+            "remaining_run_allowance": 7,
+            "repeated_failures": [],
+            "reported_cost_usd": 0.0,
+            "run_allowance_configured": true,
+            "run_id": "b9fd4cc5-458e-4ac9-9b3b-b142b8b30778",
+            "runner_execution_count": 9,
+            "runner_executions_without_usage_fact": 9,
+            "runner_start_limit": 16,
+            "semantic_correction_rejection_count": 0,
+            "total_reported_tokens": 0,
+            "unpriced_usage_event_count": 0,
+            "usage_event_count": 0,
+            "usage_execution_count": 0,
+            "usage_read_model_available": true
+          },
+          "oracle": {
+            "accepted_tree_sha": "2901d1648d70e3d92a4c9e7b5897265c5dd5e7ea",
+            "case_id": "plan-amendment",
+            "causal_record_ids": [
+              "decision-answer-02e80a9eb083993de8bdc5fd",
+              "semantic-artifact-amendment-02e80a9eb083993de8bdc5fd",
+              "verification-ee459684159345e9f33f94f7"
+            ],
+            "fault_candidate_record_ids": [],
+            "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+            "passed": true,
+            "violations": []
+          },
+          "owned_processes": 0,
+          "run_id": "b9fd4cc5-458e-4ac9-9b3b-b142b8b30778",
+          "status": "completed"
+        },
+        {
+          "case_id": "verifier-negative",
+          "effort_accounting": {
+            "budget_exhausted_reason": null,
+            "clarification_request_count": 0,
+            "decision_rejection_count": 0,
+            "environment_blockage_rejection_count": 0,
+            "execution_budget": {
+              "max_execution_rejected_answers": 2,
+              "max_execution_wall_seconds": 180,
+              "max_executions_per_node": 1,
+              "max_rejected_answers": 32,
+              "max_run_wall_seconds": 2880,
+              "max_runner_starts": 16
+            },
+            "format_rejection_count": 0,
+            "priced_usage_event_count": 0,
+            "recovery_request_count": 0,
+            "rejection_category_unknown_count": 0,
+            "remaining_rejected_answer_allowance": 32,
+            "remaining_run_allowance": 9,
+            "repeated_failures": [],
+            "reported_cost_usd": 0.0,
+            "run_allowance_configured": true,
+            "run_id": "98b45686-b59d-44ad-afa2-dfea3300cc46",
+            "runner_execution_count": 7,
+            "runner_executions_without_usage_fact": 7,
+            "runner_start_limit": 16,
+            "semantic_correction_rejection_count": 0,
+            "total_reported_tokens": 0,
+            "unpriced_usage_event_count": 0,
+            "usage_event_count": 0,
+            "usage_execution_count": 0,
+            "usage_read_model_available": true
+          },
+          "oracle": {
+            "accepted_tree_sha": null,
+            "case_id": "verifier-negative",
+            "causal_record_ids": [
+              "candidate-verified",
+              "decision-answer-2e955d983ba7b5b5357849e3",
+              "verification-31eb7026045212f891da0c2e"
+            ],
+            "fault_candidate_record_ids": [
+              "candidate-verified"
+            ],
+            "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+            "passed": true,
+            "violations": []
+          },
+          "owned_processes": 0,
+          "run_id": "98b45686-b59d-44ad-afa2-dfea3300cc46",
+          "status": "paused"
+        }
+      ],
+      "card_preservation": {
+        "full_original_card_equal_from_worktree": false,
+        "after_exact_path_normalization_and_derived_hash_recompute_equal": true,
+        "original_card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+        "worktree_card_sha256": "sha256:63109dae268d915950d12f6da7bcf2b5c776cc62c1d6cae38fa0762207edc5c3",
+        "oracle_equal": true,
+        "manifest_full_equal": true,
+        "normalized_card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+        "allowed_path_replacements": {
+          "/private/tmp/task-world-qualification-venv/bin/python": "/Users/peter/code/task-world/.venv/bin/python",
+          "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph_runtime/evaluation_oracle.py": "/Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py"
+        }
+      },
+      "final_gate_workspace": "/private/tmp/plan-recovery-accepted-gate-root-20261113T0500/pytest-of-peter/pytest-2/popen-gw2/test_five_frozen_cases_reach_e0/probe",
+      "reason_for_final_gate_review": "P1 guidance/schema/root-obligation fixes followed the intermediate full command. Root clean make gate ran the public five-case path on final source; validator independently reopened its saved API artifacts and inspected exact Git products, receipts, metadata, card and durable stops.",
+      "final_source_product_readback": "PASS on the retained clean graph-gate run: fresh supported-format init and read-only ASGI manifest/case/batch/stop/cancel results; exact Git products/modes, public finalization receipt and HEAD/tree agreement; exact original trusted metadata in all43baselines with source-tree/delta exclusion; sourcea43fa190 and8protected hashes unchanged.",
+      "final_tree_evidence": "/private/tmp/plan-recovery-accepted-gate-root-20261113T0500/pytest-of-peter/pytest-2/popen-gw2/test_five_frozen_cases_reach_e0/probe/independent-tree-proof.json",
+      "final_metadata_and_public_finalization_receipt_evidence": "/private/tmp/plan-recovery-accepted-gate-root-20261113T0500/pytest-of-peter/pytest-2/popen-gw2/test_five_frozen_cases_reach_e0/probe/independent-metadata-finalization-proof.json",
+      "final_api_evidence": "/private/tmp/plan-recovery-accepted-gate-root-20261113T0500/pytest-of-peter/pytest-2/popen-gw2/test_five_frozen_cases_reach_e0/probe/independent-final-gate-api-proof.json",
+      "final_api_proof": {
+        "workspace": "/private/tmp/plan-recovery-accepted-gate-root-20261113T0500/pytest-of-peter/pytest-2/popen-gw2/test_five_frozen_cases_reach_e0/probe",
+        "fresh_api_init": "supported existing format accepted",
+        "source_identity": {
+          "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+          "status_sha256": "sha256:09e2e740eecb17e35e9d134af589d447594ffefb448a921ed0bfdbec2cc056b7",
+          "tracked_diff_sha256": "sha256:a43fa190ae8d790037511ccd377e528bdace47f0b9b3de76467b38d283e6d5c3",
+          "untracked_content_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "complete": true
+        },
+        "source_before_after_equal": true,
+        "matches_independently_validated_final_source": true,
+        "cases": [
+          {
+            "case_id": "single-batch",
+            "run_id": "45ad6eb2-2468-4ab0-a323-681d89cc24cd",
+            "status": "completed",
+            "oracle": {
+              "case_id": "single-batch",
+              "passed": true,
+              "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+              "accepted_tree_sha": "7c960e792dd3e43bf3d98d38fe0de0b49c6e4fc0",
+              "violations": [],
+              "causal_record_ids": [],
+              "fault_candidate_record_ids": []
+            },
+            "owned_processes_at_original_settlement": 0,
+            "execution_count": 7,
+            "budget": {
+              "max_execution_rejected_answers": 2,
+              "max_execution_wall_seconds": 180,
+              "max_executions_per_node": 1,
+              "max_rejected_answers": 32,
+              "max_run_wall_seconds": 2880,
+              "max_runner_starts": 16
+            }
+          },
+          {
+            "case_id": "dependent-batches",
+            "run_id": "0c5cdee1-d9e8-4059-a50c-8171a57cf36f",
+            "status": "completed",
+            "oracle": {
+              "case_id": "dependent-batches",
+              "passed": true,
+              "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+              "accepted_tree_sha": "7842e5bd46c7565e104d4851857b7345b987e82b",
+              "violations": [],
+              "causal_record_ids": [
+                "verification-2c0e684905d8c2fc5d01de19"
+              ],
+              "fault_candidate_record_ids": []
+            },
+            "owned_processes_at_original_settlement": 0,
+            "execution_count": 10,
+            "budget": {
+              "max_execution_rejected_answers": 2,
+              "max_execution_wall_seconds": 180,
+              "max_executions_per_node": 1,
+              "max_rejected_answers": 32,
+              "max_run_wall_seconds": 2880,
+              "max_runner_starts": 16
+            }
+          },
+          {
+            "case_id": "correction",
+            "run_id": "66fb0b6a-2751-4bd7-b450-4a3733f29611",
+            "status": "completed",
+            "oracle": {
+              "case_id": "correction",
+              "passed": true,
+              "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+              "accepted_tree_sha": "4f3f85f0ae2f7f7b8727c30a2ef92115bd368a41",
+              "violations": [],
+              "causal_record_ids": [
+                "candidate-corrective-decision-2d23edc77c16333-3e906d75a1f6f5a1",
+                "classified-gap-exec-1914",
+                "decision-answer-2d23edc77c163337316f5e9b",
+                "verification-74b298e2f67788ea47a0e903"
+              ],
+              "fault_candidate_record_ids": [
+                "candidate-corrected"
+              ]
+            },
+            "owned_processes_at_original_settlement": 0,
+            "execution_count": 10,
+            "budget": {
+              "max_execution_rejected_answers": 2,
+              "max_execution_wall_seconds": 180,
+              "max_executions_per_node": 1,
+              "max_rejected_answers": 32,
+              "max_run_wall_seconds": 2880,
+              "max_runner_starts": 16
+            }
+          },
+          {
+            "case_id": "plan-amendment",
+            "run_id": "ceee14fe-f9eb-45ca-88ce-45c9fd73769d",
+            "status": "completed",
+            "oracle": {
+              "case_id": "plan-amendment",
+              "passed": true,
+              "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+              "accepted_tree_sha": "2901d1648d70e3d92a4c9e7b5897265c5dd5e7ea",
+              "violations": [],
+              "causal_record_ids": [
+                "decision-answer-b3f763f054a6a66f71361999",
+                "semantic-artifact-amendment-b3f763f054a6a66f71361999",
+                "verification-28708eeb0d26d45774a56937"
+              ],
+              "fault_candidate_record_ids": []
+            },
+            "owned_processes_at_original_settlement": 0,
+            "execution_count": 9,
+            "budget": {
+              "max_execution_rejected_answers": 2,
+              "max_execution_wall_seconds": 180,
+              "max_executions_per_node": 1,
+              "max_rejected_answers": 32,
+              "max_run_wall_seconds": 2880,
+              "max_runner_starts": 16
+            }
+          },
+          {
+            "case_id": "verifier-negative",
+            "run_id": "49bb8468-7f18-4d47-9aa7-a69907cad04d",
+            "status": "paused",
+            "oracle": {
+              "case_id": "verifier-negative",
+              "passed": true,
+              "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+              "accepted_tree_sha": null,
+              "violations": [],
+              "causal_record_ids": [
+                "candidate-verified",
+                "decision-answer-44b453c18af1f0d3f9772c40",
+                "verification-2c5af64911bc256dce9fbcf9"
+              ],
+              "fault_candidate_record_ids": [
+                "candidate-verified"
+              ]
+            },
+            "owned_processes_at_original_settlement": 0,
+            "execution_count": 7,
+            "budget": {
+              "max_execution_rejected_answers": 2,
+              "max_execution_wall_seconds": 180,
+              "max_executions_per_node": 1,
+              "max_rejected_answers": 32,
+              "max_run_wall_seconds": 2880,
+              "max_runner_starts": 16
+            }
+          }
+        ],
+        "passed_batch_status": "passed",
+        "passed_batch_complete": true,
+        "durable_stop_readback": [
+          {
+            "artifact": "stopped-batch.json",
+            "status": "failed",
+            "stop": {
+              "format": "model-evaluation-batch-stop-v1",
+              "batch_reference": "rpe_batch_h9SroK0OUf_RY8E8NMrtbadA9ukRmBu2RxPz8IQaoT8",
+              "case_reference": "rpe_case_cR4NtQ8-Y2ZI5qvCOjjplXEVldAwTIqgSMc7do337wE",
+              "run_id": "14602045-e1c9-405e-9465-040eff87dd3d",
+              "verdict_sha256": "sha256:122248b91fd37dfb3fec3f6bc8fd1d9f6446d69f27b0cd9047ed2174694c5dd8",
+              "reason": "missing failed-check/report to accepted corrective-work causal chain; failure report is not bound to one exact defective candidate Git tree",
+              "stopped_at": "2026-11-13T05:09:56.859141Z"
+            },
+            "runner_start_count": 24,
+            "runner_start_limit": 80,
+            "rejected_answer_count": 0,
+            "rejected_answer_limit": 160
+          },
+          {
+            "artifact": "cancelled-batch.json",
+            "status": "failed",
+            "stop": {
+              "format": "model-evaluation-batch-stop-v1",
+              "batch_reference": "rpe_batch_NaIqpLsYqqW7ryRylYPTBxJGo4AKjmim65SBBzaxJo4",
+              "case_reference": "rpe_case_H3AChRuYT5JYzwW1brHY8CN6qG4NyTkfQZkvu45vB2U",
+              "run_id": "c0f54c1f-7f29-4933-a869-943f0db90ac5",
+              "verdict_sha256": "sha256:8a560730acd5e7caa8ce9b7507901d94069947bdd94c3be972042aa55db84695",
+              "reason": "required public status completed, observed cancelled; unrelated runner failure or recovery cannot qualify a fixture; runner executions lack finalized terminal ownership evidence; missing accepted-tree commit receipt; no exact Git tree is available for independent inspection",
+              "stopped_at": "2026-11-13T05:10:20.608284Z"
+            },
+            "runner_start_count": 5,
+            "runner_start_limit": 80,
+            "rejected_answer_count": 0,
+            "rejected_answer_limit": 160
+          }
+        ],
+        "cancelled_run_status": "cancelled",
+        "protected_source_sha256": {
+          "src/orchestrator/graph_runtime/evaluation_fixtures.py": "60b9a2d7e5160985badd2b4f292d8910259a8138f6affe14249003dd7444e2f9",
+          "src/orchestrator/graph_runtime/evaluation_oracle.py": "07fa23f2452311582b640dc4cf3eb87fa0b9bbee38813564882aef45fb5f0568",
+          "src/orchestrator/graph_runtime/evaluation_authority.py": "663ca5960f9cb1b2b080d933f0fb5c65de90f90ae3693c28b61346f2f383d3e1",
+          "src/orchestrator/graph_runtime/process_settlement.py": "b64a90de1ca548a0b59a66801f66e13e425ef2ed2075fd475f149c8791ea6c6b",
+          "src/orchestrator/graph_runtime/run_budget.py": "d5f7d4bd62f4035822dc4f439f5a2d103202f319ec3d081d6f3f658cf7ddecc8",
+          "src/orchestrator/graph_runtime/process_ownership.py": "08a736b4d12f531ba25ed8b2a861d6c82a07d95353612f431e232679338121a3",
+          "src/orchestrator/config/budgets.py": "b0afc1dc9395f54bd076818cfc566685f3906049e0fb0b416b127f3f040cd895",
+          "src/orchestrator/graph/reliable_plan_evaluation.py": "23473133ba93b6e1847eb69130326cf4cfaf1acf8d8001d7bec231367bedbc75"
+        },
+        "all_protected_source_equal_baseline": true,
+        "card_comparison": {
+          "full_actual_worktree_card_equal_original": false,
+          "full_card_equal_after_only_absolute_path_normalization_and_derived_hash_recompute": true,
+          "original_card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+          "worktree_card_sha256": "sha256:63109dae268d915950d12f6da7bcf2b5c776cc62c1d6cae38fa0762207edc5c3",
+          "manifest_model_arm_limits_stop_rules_exact": true,
+          "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947"
+        },
+        "model_calls_by_validator": 0,
+        "mutating_api_calls_by_validator": 0
+      },
+      "required_gate_state": "Root full make test completed with exit0: default6567passed4skipped109.98s, serial graph8passed7.41s, parallel graph267passed591.00s; UI lint/typecheck and69files516tests passed12.63s. Required static/permanent gates passed. All final-source retained product/card/stop/metadata/receipt inspections independently passed on unchanged SourceIdentitya43fa190.",
+      "prior_final_source_gate_workspace": "/private/tmp/plan-recovery-final-gate-root-20261113T0425/pytest-of-peter/pytest-3/popen-gw0/test_five_frozen_cases_reach_e0/probe",
+      "root_gate_results": {
+        "default": {
+          "passed": 6567,
+          "skipped": 4,
+          "failed": 0,
+          "seconds": 109.98
+        },
+        "serial_graph": {
+          "passed": 8,
+          "failed": 0,
+          "seconds": 7.41
+        },
+        "parallel_graph": {
+          "passed": 267,
+          "failed": 0,
+          "seconds": 591.0
+        },
+        "UI": {
+          "lint": "passed",
+          "typecheck": "passed",
+          "vitest": "passed",
+          "files": 69,
+          "tests": 516,
+          "seconds": 12.63
+        },
+        "overall_make_exit_code": 0,
+        "static_and_permanent_gates": "passed"
+      },
+      "untruncated_boundary_events_checked": 172,
+      "trusted_metadata_baselines_checked": 43,
+      "artifact_sha256": {
+        "independent-final-gate-api-proof.json": "8ef1ac86dd6fa5441eddb22609ee06649ea5a70cea593a8e930a356525ecb67d",
+        "independent-tree-proof.json": "e90eb1d4c651cf57647d6b68c8675fd08320ba3d12d309eb34f8acdac3b340d1",
+        "independent-metadata-finalization-proof.json": "cdb600f8c6c0284866938e2956e369d744a0aa4bcae8e8db07d8735efb5b329c",
+        "case-results.json": "a4f7167475dc0ee67e7d757fec33c806bbce32a4fe3af962b2ebfd34d72eef18",
+        "prepared-bundle.json": "d018a87de2550516a624def538b4f1d8dc0295edc447ce3318e1629b511f4ffc",
+        "stopped-batch.json": "a816a318443c23f24be32411c72095e3cfff7ccab745e5acdd55b665e90cc84b",
+        "cancelled-batch.json": "bc47526eabdbec0fad9a1122e78e9a8cc8dc2fea53854e6cfed9015c278167c6"
+      }
+    },
+    "P6": {
+      "verdict": "root_owned_not_run_by_validator",
+      "requirements": "Guarded tested delivery, healthy normal backend, FULL exact original card equality, unchanged oracle/model arm/limits/stops, one authorized paid batch until original stop rule. Worktree path normalization is only an audit comparison and is not paid launch authority."
+    }
+  },
+  "checks": [
+    {
+      "command": "PATH=/private/tmp/task-world-qualification-venv/bin:$PATH UV_CACHE_DIR=/private/tmp/task-world-uv-cache uv run --no-sync pytest --run-slow -n 0 tests/unit/test_codex_native_usage_completion.py tests/integration/test_codex_native_usage_readback.py tests/integration/test_recovery_worktree_metadata.py -q --tb=short --basetemp=/private/tmp/plan-recovery-independent-targeted-20261113T0525",
+      "result": "10 passed in98.68s"
+    },
+    {
+      "command": "PATH=/private/tmp/task-world-qualification-venv/bin:$PATH UV_CACHE_DIR=/private/tmp/task-world-uv-cache uv run --no-sync pytest -n 0 tests/unit/test_plan_stage_contract.py tests/unit/test_decision_contract_identity.py tests/unit/test_rejected_plan_correction_decision.py -q --tb=short --basetemp=/private/tmp/plan-recovery-independent-plan-20261113T0413",
+      "result": "28 passed in10.27s on intermediate source"
+    },
+    {
+      "command": "PATH=/private/tmp/task-world-qualification-venv/bin:$PATH UV_CACHE_DIR=/private/tmp/task-world-uv-cache uv run --no-sync python examples/evaluation/qualify_frozen_cases.py --workspace /private/tmp/plan-recovery-independent-five-case-20261113T0412",
+      "result": "exit0; five expected oracletrue/owners0 outcomes, durable false-acceptance stop with422/422 restart refusals, cancelled case cancelled; model_calls0; stable intermediate SourceIdentity before/after"
+    },
+    {
+      "command": "codex --version; codex app-server generate-ts --out /private/tmp/plan-recovery-independent-schema-20261113T0410",
+      "result": "0.156.1; local native usage notification/counter/Turn/completion hashes match builder evidence; Turn has no usage field"
+    },
+    {
+      "command": "PATH=/private/tmp/task-world-qualification-venv/bin:$PATH PYTHONPATH=. UV_CACHE_DIR=/private/tmp/task-world-uv-cache uv run --no-sync python /private/tmp/plan-recovery-independent-cancel-usage-20261113T0416.py",
+      "result": "exit0; actual serialized executor+Git boundary lock, real native pipe peer, once-only canonical usage after repeated cancellation; trace/rollup200; one exited process; no model"
+    },
+    {
+      "command": "PATH=/private/tmp/task-world-qualification-venv/bin:$PATH UV_CACHE_DIR=/private/tmp/task-world-uv-cache uv run --no-sync pytest -n 0 --run-slow tests/unit/test_plan_stage_contract.py tests/unit/test_decision_contract_identity.py tests/unit/test_rejected_plan_correction_decision.py tests/integration/test_decision_answer_replay.py tests/integration/test_graph_decision_runtime.py::test_fully_specified_initial_brief_reaches_independently_verified_successor tests/integration/test_graph_decision_runtime.py::test_initial_discovery_failed_verifier_recovers_through_verified_second_repair -q --tb=short --basetemp=/private/tmp/plan-recovery-independent-final-focused-20261113T0430",
+      "result": "43 passed in40.27s on final source"
+    },
+    {
+      "command": "PATH=/private/tmp/task-world-qualification-venv/bin:$PATH PYTHONPATH=. UV_CACHE_DIR=/private/tmp/task-world-uv-cache uv run --no-sync python /private/tmp/plan-recovery-independent-final-plan-packets.py",
+      "result": "exit0; original44events restored through GraphEventStore/GraphController, source-bound actual packet/selected-fact F/schema/replacement/no-write/empty-question proof; source before/after equal"
+    },
+    {
+      "command": "PATH=/private/tmp/task-world-qualification-venv/bin:$PATH PYTHONPATH=. UV_CACHE_DIR=/private/tmp/task-world-uv-cache uv run --no-sync python /private/tmp/plan-recovery-independent-repeated-original-fact.py",
+      "result": "exit0; real production initial+two replacement dispatch, then independent exact-original-current-fact F compilation at all3 verifiers givesfailed/minimumA; sourcea43fa190 unchanged; no model or refusal command applied"
+    },
+    {
+      "command": "Read-only final-gate saved-product inspection via /private/tmp/plan-recovery-independent-trees-20261113T0418.py and /private/tmp/plan-recovery-independent-public-events-20261113T0419.py",
+      "result": "exit0; all5 exact oracle products/statuses; 43 metadata baselines exact; public finalization receipts and HEAD accepted tree IDs agree; no metadata in source trees/deltas"
+    },
+    {
+      "command": "PATH=/private/tmp/task-world-qualification-venv/bin:$PATH PYTHONPATH=. UV_CACHE_DIR=/private/tmp/task-world-uv-cache uv run --no-sync python /private/tmp/plan-recovery-independent-final-gate-readback.py /private/tmp/plan-recovery-final-gate-root-20261113T0425/pytest-of-peter/pytest-3/popen-gw0/test_five_frozen_cases_reach_e0/probe",
+      "result": "exit0; final-source fresh read-only ASGI manifest/cases/batch/stops/cancellation plus8protected hashes and before/after SourceIdentity exact"
+    },
+    {
+      "command": "Independent repository-wide static review of _wait_for_decision_node_state/_dispatch_named_decision_node and all importing helper consumers",
+      "result": "PASS; no additional pytest launched; exact distinct positive/negative outcomes preserved; production source unchanged"
+    },
+    {
+      "command": "Read-only repeat artifact inspection of clean final gate at /private/tmp/plan-recovery-accepted-gate-root-20261113T0500/pytest-of-peter/pytest-2/popen-gw2/test_five_frozen_cases_reach_e0/probe",
+      "result": "PASS: exact5case oracle outcomes and Git products,43metadata baselines,172untruncated boundary events, public finalization receipts, durable false-acceptance/cancellation stops; full normalized card equality,8protected source hashes and SourceIdentity stable. No fresh model/probe/pytest launched."
+    },
+    {
+      "command": "Root-owned full make test and required static/permanent gates",
+      "result": "PASS/exit0:6567passed4skip default;8serialgraph;267parallelgraph;69UI files516tests; UI lint/typecheck passed. Source remained unchanged; validator independently inspected retained final-source product artifacts."
+    }
+  ],
+  "precise_limits": [
+    "No paid model behavior was exercised by this validator. Prompt/contract and deterministic infrastructure evidence does not establish model reliability.",
+    "Intermediate full command used worktree absolute protected interpreter/oracle paths. All other original card values and oracle are exact; paid delivery must require full original card equality.",
+    "Known duplicate cache-root source-kind combination did not occur in the requested frozen/native target; no claim is made that this separate pre-existing refusal was changed.",
+    "Independent P1-P5 validation and required root full/static gates passed. Guarded delivery and the authorized paid batch remain root-owned; no paid model behavior was exercised by this validator."
+  ],
+  "root_gate_test_fixture_review": {
+    "file": "tests/integration/test_recovery_model_phase_probe.py",
+    "observed_change": "_completed accepts turn_id; VerifierTransport supplies turn-verifier matching announced turn instead of old turn-probe. Deliberate foreign-turn probes remain.",
+    "verdict": "Valid test-only protocol identity correction; production SourceIdentity unchanged."
+  },
+  "root_gate_deadline_fixture_review": {
+    "file": "tests/integration/test_graph_run_driver.py",
+    "observed_change": "Use injected180s policy then advance clock181 only after child observed and BEGIN IMMEDIATE writer lock, retaining3s physical-stop and held-resource assertions.",
+    "verdict": "Causal test-only correction; does not modify frozen card or production budgets."
+  },
+  "root_gate_runtime_drain_fixture_review": {
+    "file": "tests/integration/test_graph_decision_runtime.py",
+    "observed_change": "Five scoped acceptance waits now call _wait_for_finalized_decision_node, which awaits actual shielded owned executor drain and asserts exact finalized execution plus completed owning node.",
+    "verdict": "Review pass. Existing pytest deadlines retained; zero production or timeout-limit changes. Tests now inspect completed consequences rather than the return of an optional liveness poll.",
+    "diagnostic_evidence": "Root/builder inspected both failed disposable DBs: accepted/staged and terminal_answer_completed witness, no rejection, teardown recovery after early10s inspection. Independent code review confirms wait_for_all(timeout_seconds) deliberately returns with pending tasks.",
+    "final_helper": "_wait_for_decision_node_state",
+    "expected_outcomes": "Literal finalized/recovery_requested; default finalized also requires owning node completed. Negative native discovery caller explicitly selects recovery_requested only when correction is not submitted.",
+    "full_consumer_audit": "Repository-wide references include three positive runtime dispatch calls and one imported discovery-path call exercised with positive/negative branches. Imports in implementation-notes-retention and crash-matrix use other helpers; all4wholefiles are selected by builder/root for regression.",
+    "prior_review_limit": "The earlier review covered five internal positive waits and missed the external negative discovery-path consumer. A full default gate exposed this test-helper assertion regression; final review now covers every consumer and preserves distinct negative/positive expectations.",
+    "negative_assertions_preserved": [
+      "one execution attempt",
+      "one native turn/start",
+      "no runtime_retry_scheduled",
+      "original answer rejection and same-execution feedback",
+      "failed planner after actual recovery",
+      "submission_format_rejected reason and exact error detail",
+      "another execution is not authorized diagnostic"
+    ],
+    "final_verdict": "Independent full-consumer review pass; builder full4consumerfiles47passed52.33s with8workers, slow/e2e included. Root clean default+graph gate now passes."
+  }
+}

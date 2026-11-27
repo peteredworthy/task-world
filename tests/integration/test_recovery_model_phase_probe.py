@@ -76,13 +76,13 @@ def _tool_call(request_id: int, tool: str, arguments: dict[str, Any]) -> dict[st
     }
 
 
-def _completed() -> dict[str, Any]:
+def _completed(turn_id: str = "turn-probe") -> dict[str, Any]:
     return {
         "jsonrpc": "2.0",
         "method": "turn/completed",
         "params": {
             "turn": {
-                "id": "turn-probe",
+                "id": turn_id,
                 "status": "completed",
                 "items": [],
                 "error": None,
@@ -323,7 +323,7 @@ class VerifierTransport:
         if self._execute_commands and self._commands_after_submit:
             for receipt in receipts:
                 self._queue.put_nowait(receipt)
-        self._queue.put_nowait(_completed())
+        self._queue.put_nowait(_completed("turn-verifier"))
 
     async def recv(self) -> dict[str, Any]:
         return await self._queue.get()

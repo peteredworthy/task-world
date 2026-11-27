@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from dataclasses import replace
 
 import pytest
 from pathlib import Path
@@ -30,6 +31,7 @@ from orchestrator.graph import (
     leases_view,
     output_record_payloads_view,
     node_states_view,
+    execution_attempts_view,
 )
 from orchestrator.graph_runtime import (
     GraphController,
@@ -38,6 +40,7 @@ from orchestrator.graph_runtime import (
     read_graph_lifecycle_view,
     seed_run,
     OutboxItem,
+    read_execution_budget_state,
 )
 from orchestrator.runners import (
     AgentConfigError,
@@ -52,20 +55,37 @@ from tests.integration.test_graph_run_driver import (
     _create_service,
     _init_repo,
     _routine,
+    SubmitAgent,
 )
-from orchestrator.workflow import GraphRunDriver
+from orchestrator.workflow import GraphRunDriver, SignalConsumer
 
 
 class InvalidContractFactory:
     """Concrete collaborator that throws inside the dispatch typed catch."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, late: bool = False) -> None:
         self.create_calls = 0
         self.execute_starts = 0
+        self.late = late
 
     def create_runner(self, context: Any) -> Any:
         self.create_calls += 1
+        if self.late:
+            return LateInvalidContractRunner(self)
         raise AgentConfigError("scripted", "durable runner configuration invalid")
+
+
+class LateInvalidContractRunner(SubmitAgent):
+    def __init__(self, factory: InvalidContractFactory) -> None:
+        super().__init__()
+        self.factory = factory
+
+    async def execute(self, context: Any, *args: Any, **kwargs: Any) -> Any:
+        from orchestrator.graph_runtime.errors import InvalidExecutionContractError
+
+        self.factory.execute_starts += 1
+        (Path(context.working_dir) / "late-contract.txt").write_text("unaccepted mutation\n")
+        raise InvalidExecutionContractError("late adapter contract defect")
 
 
 async def _new_agent(session_factory: Any, name: str) -> str:
@@ -89,7 +109,14 @@ async def _run_case(root: Path, case: str) -> dict[str, Any]:
     agent_id = await _new_agent(session_factory, f"probe-{case}")
     routine = _routine().model_copy(update={"builder_agent": agent_id})
     run_id = f"probe-{case}"
-    await _create_graph_run(session_factory, routine, run_id=run_id, repo=repo)
+    budget_config = (
+        {"graph_execution_budget": {"max_runner_starts": 16, "max_executions_per_node": 1}}
+        if case in {"invalid_prompt_contract", "late_invalid_contract"}
+        else None
+    )
+    await _create_graph_run(
+        session_factory, routine, run_id=run_id, repo=repo, config=budget_config
+    )
     clock = FixedClock()
     ids = SequentialIds()
     await seed_run(session_factory, routine, run_id=run_id, clock=clock, id_gen=ids)
@@ -102,7 +129,7 @@ async def _run_case(root: Path, case: str) -> dict[str, Any]:
         # source is checked separately because this probe has no live API app.
         async with session_factory() as session:
             await AgentService(session).delete_agent(agent_id)
-    contract_factory = InvalidContractFactory()
+    contract_factory = InvalidContractFactory(late=case == "late_invalid_contract")
 
     class TransientContextExecutor(GraphDispatchExecutor):
         """Real delivery collaborator with a single DB transport interruption."""
@@ -113,7 +140,14 @@ async def _run_case(root: Path, case: str) -> dict[str, Any]:
             self.delivery_calls += 1
             if case == "transient_delivery" and self.delivery_calls == 1:
                 raise OperationalError("SELECT graph context", {}, OSError("temporary DB I/O"))
-            return await super()._build_dispatch_context(item)
+            context = await super()._build_dispatch_context(item)
+            if case == "invalid_prompt_contract":
+                return replace(
+                    context,
+                    node_kind="verifier",
+                    node_payload={"semantic_stage": "plan_verification"},
+                )
+            return context
 
     stores: list[Any] = []
 
@@ -164,6 +198,11 @@ async def _run_case(root: Path, case: str) -> dict[str, Any]:
         returned_before_timeout = False
         outcome = {"timeout_seconds": 15.0, "driver_cancelled": True}
 
+    if case == "late_invalid_contract":
+        consumer = SignalConsumer(session_factory, _create_service, graph_runner=driver.run)
+        await consumer._process_run(run_id)
+        await consumer.stop()
+
     async with session_factory() as session:
         events = await GraphEventStore(session).read_run(run_id)
         outbox_rows = (
@@ -189,6 +228,7 @@ async def _run_case(root: Path, case: str) -> dict[str, Any]:
         health = await GraphEventStore(session).read_bounded_graph_health(run_id, detail_limit=1)
         lifecycle = await read_graph_lifecycle_view(session, run_id)
         legacy_run = await RunRepository(session).get(run_id)
+        budget = await read_execution_budget_state(session, run_id, now=clock.now())
 
     # Redelivery after an acknowledgement loss/restart uses a fresh executor.
     head_before = await controller.current_position(run_id)
@@ -287,6 +327,12 @@ async def _run_case(root: Path, case: str) -> dict[str, Any]:
         "agent_row_exists_after_case": agent_exists,
         "factory_create_runner_calls": contract_factory.create_calls,
         "actual_execute_starts": contract_factory.execute_starts,
+        "durable_attempt_states": [
+            attempt.state for attempt in execution_attempts_view(fresh).values()
+        ],
+        "baseline_count": event_types.count("runner_baseline_recorded"),
+        "budget_runner_starts": budget.runner_starts if budget else None,
+        "late_mutation_present": (repo / "late-contract.txt").exists(),
         "agent_id": agent_id,
         "api_response": api_response,
         "replay_and_redelivery_verified": True,
@@ -303,6 +349,8 @@ def _assert_no_start_failure(result: dict[str, Any], case: str) -> None:
     assert result["actual_execute_starts"] == 0
     assert result["agent_died_event_count"] == 0
     assert result["recovery_retry_event_count"] == 0
+    assert result["durable_attempt_states"] == []
+    assert result["baseline_count"] == 0
     dispatch = [row for row in result["outbox"] if row["kind"] == "agent_dispatch"]
     assert len(dispatch) == 1
     assert dispatch[0]["attempts"] == (2 if case == "transient_delivery" else 1)
@@ -336,6 +384,37 @@ async def test_deleted_agent_has_causal_no_start_failure(tmp_path: Path) -> None
 async def test_factory_configuration_has_causal_no_start_failure(tmp_path: Path) -> None:
     _assert_no_start_failure(
         await _run_case(tmp_path, "caught_agent_config_error"), "caught_agent_config_error"
+    )
+
+
+async def test_prompt_contract_is_preflighted_before_factory_and_baseline(tmp_path: Path) -> None:
+    result = await _run_case(tmp_path, "invalid_prompt_contract")
+    assert result["factory_create_runner_calls"] == 0
+    assert result["actual_execute_starts"] == 0
+    assert result["active_lease_ids"] == []
+    assert result["agent_died_event_count"] == 0
+    assert result["recovery_retry_event_count"] == 0
+    assert result["durable_attempt_states"] == []
+    assert result["baseline_count"] == result["budget_runner_starts"] == 0
+    assert "complete stage contract" in result["public_lifecycle"]["last_error"]
+
+
+async def test_late_owned_contract_defect_restores_and_terminates_without_retry(
+    tmp_path: Path,
+) -> None:
+    result = await _run_case(tmp_path, "late_invalid_contract")
+    assert result["driver_returned_before_timeout"]
+    assert result["actual_execute_starts"] == result["factory_create_runner_calls"] == 1
+    assert result["durable_attempt_states"] == ["recovered"]
+    assert result["baseline_count"] == result["budget_runner_starts"] == 1
+    assert result["agent_died_event_count"] == result["recovery_retry_event_count"] == 0
+    assert result["active_lease_ids"] == []
+    assert not result["late_mutation_present"]
+    assert result["api_response"]["status"] == "paused"
+    assert "late adapter contract defect" in result["api_response"]["last_error"]
+    assert any(
+        "late adapter contract defect" in str(record)
+        for record in result["accepted_failure_records"]
     )
 
 

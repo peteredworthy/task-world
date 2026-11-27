@@ -301,7 +301,7 @@ class _ScriptedRunner:
             answer: dict[str, Any] = {
                 "questions": ["Which exact file and checks satisfy the smoke requirement?"],
                 "rationale": "The repository and acceptance boundary must be inspected.",
-                "focus": ["SMOKE_SPEC.md"],
+                "paths_to_inspect": ["SMOKE_SPEC.md"],
             }
         elif family == "implementation_plan":
             answer = {

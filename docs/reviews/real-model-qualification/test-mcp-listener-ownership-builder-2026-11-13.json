@@ -1,0 +1,117 @@
+{
+  "requirement": "Keep the live test MCP listener owned until the execution using its client session has joined; dispose owned execution on exceptional exit.",
+  "scope": "Only the target CLI integration test caller changed. No production files, ordinary 120-second watchdog or existing pytest/default/graph/model deadlines changed.",
+  "five_whys": [
+    "The full graph gate surfaced a five-second embedded-server shutdown timeout in the live CLI/MCP test.",
+    "The listener context was closing while an execution could still own an active SSE client/session.",
+    "The caller used wait_for_all(timeout_seconds=10), which intentionally performs a bounded soft poll and may return while execution remains running.",
+    "The test treated any return as completed execution, then entered listener teardown without asserting quiescence or retaining cancellation cleanup ownership.",
+    "The caller used the polling form where it needed a join, and lacked a deliberately expired-poll counterexample."
+  ],
+  "observed_full_gate": {
+    "source_revision": "eab9 (screensaver-confounded full gate)",
+    "failure_boundary": "tests/integration/test_graph_decision_runtime.py _listening_graph_mcp finally: await asyncio.wait_for(serving,5)",
+    "server_wait": "uvicorn.Server._wait_tasks_to_complete waiting for active requests",
+    "captured_secondary_error": "MCP SSE post_writer httpx.ConnectError after listener closure",
+    "interpretation_limit": "Power/screensaver is a separate unresolved timing confounder. This caller-ownership fix is proven through an intentionally expired poll and is not credited to a power-state change."
+  },
+  "red": {
+    "private_copy": {
+      "source": "/Users/peter/code/task-world/worktrees/graph-only-cutover/tests/integration/test_graph_decision_runtime.py",
+      "source_sha256": "810ff5e6f4dc2e64096729821edba792138b01d29d1acde73ac256c27f471791",
+      "copy": "/private/tmp/cli-mcp-ownership-red-20261113/test_cli_mcp_soft_wait.py",
+      "copy_sha256": "0c97d831f62ee5fc9e6dbe268303ae9fead227187e694c6ef6d734b8c19038b1",
+      "only_mutation": "await executor.wait_for_all(timeout_seconds=10) -> await executor.wait_for_all(timeout_seconds=0)"
+    },
+    "only_behavior_mutation": "Target bounded soft wait 10 -> 0; all original assertions unchanged.",
+    "result": "1 failed in 1.77s: expected len(answers)==1, observed 0",
+    "real_boundaries": [
+      "Real SQLite and Git worktree",
+      "Real TCP localhost listener and MCP SDK SSE client",
+      "Production controller and dispatch executor",
+      "Scripted runner; no paid model transport"
+    ],
+    "source_assertion_after_pytest_config": {
+      "expected_source": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src",
+      "orchestrator": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/__init__.py",
+      "projection_queries": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph/projection_queries.py"
+    },
+    "log": "/private/tmp/cli-mcp-ownership-red-20261113/pytest.log",
+    "execution_permissions": "Loopback-capable execution, matching full gate. Earlier sandbox bind failures are not red behavioral evidence.",
+    "pytest_config": "Original pyproject.toml explicitly supplied; default 30-second guard unchanged."
+  },
+  "implementation": [
+    "Use await executor.wait_for_all() for a real join before listener closure.",
+    "Assert the exact lease execution is no longer running before leaving the listener context.",
+    "On exceptional exit, cancel any still-owned execution and join it before teardown; preserve original exception."
+  ],
+  "green": {
+    "actual_target": "1 passed in 3.99 s, call 3.62 s",
+    "expired_poll_then_join": "Private corrected test copy adds a zero-duration soft poll immediately before the actual real join; all assertions and cleanup retained: 1 passed in 4.62 s, call 3.58 s",
+    "focused_actual_cli_cases": "2 passed, 22 deselected in 4.47 s; live MCP decision call 3.58 s, owned CLI process/MCP scope call 0.61 s",
+    "source_assertions": [
+      {
+        "expected_source": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src",
+        "orchestrator": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/__init__.py",
+        "projection_queries": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph/projection_queries.py"
+      },
+      {
+        "expected_source": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src",
+        "orchestrator": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/__init__.py",
+        "projection_queries": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph/projection_queries.py"
+      },
+      {
+        "expected_source": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src",
+        "orchestrator": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/__init__.py",
+        "projection_queries": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph/projection_queries.py"
+      }
+    ],
+    "static": [
+      "Ruff check passed",
+      "Ruff format check: 1 file already formatted"
+    ]
+  },
+  "preserved_original_assertions": 9,
+  "other_module_functions_AST_unchanged": 40,
+  "test_sha256_before": "810ff5e6f4dc2e64096729821edba792138b01d29d1acde73ac256c27f471791",
+  "test_sha256_after": "17422fb3539068fc2385afe969b21403b12acb39d3ab6370db3219b43850f8f6",
+  "functional_manifest_comparison": {
+    "baseline": "/Users/peter/code/task-world/.orchestrator/evaluations/alias-contract-20261113T110221Z/tested-source-manifest-screensaver-confounded.json",
+    "file_count": 153,
+    "only_changed_file": [
+      "tests/integration/test_graph_decision_runtime.py"
+    ],
+    "protected_eight_unchanged": true
+  },
+  "artifacts": {
+    "pytest.log": {
+      "path": "/private/tmp/cli-mcp-ownership-red-20261113/pytest.log",
+      "sha256": "b212f362e01ad0c3853d3d3d6ffee54db47b70557303a579a43155dc01561f4e"
+    },
+    "actual-green.log": {
+      "path": "/private/tmp/cli-mcp-ownership-red-20261113/actual-green.log",
+      "sha256": "d437193135ae7ac0f97d252eec7d675027e8b4122449866213e214f2c8cb50b9"
+    },
+    "expired-poll-green.log": {
+      "path": "/private/tmp/cli-mcp-ownership-red-20261113/expired-poll-green.log",
+      "sha256": "9f506e1d0a47e8f25e63be17b621510e686e726fb51be74a3886d80282fe7721"
+    },
+    "focused-green.log": {
+      "path": "/private/tmp/cli-mcp-ownership-red-20261113/focused-green.log",
+      "sha256": "85d34ed15b019619efa3002e7cb37f085a38e02c4070badc00658aa55c34d66c"
+    },
+    "copy-receipt.json": {
+      "path": "/private/tmp/cli-mcp-ownership-red-20261113/copy-receipt.json",
+      "sha256": "32af52d7191670e6575c08176da84ef056c31d6638aa062a669ed5bf0334d03e"
+    },
+    "green-copy-receipt.json": {
+      "path": "/private/tmp/cli-mcp-ownership-red-20261113/green-copy-receipt.json",
+      "sha256": "2862ef96340e684208b5093e5ae9bc49237ba341564f350adc1c08bfc7e21fa9"
+    }
+  },
+  "remaining": [
+    "Root independent check and functional manifest refresh",
+    "Controlled awake/caffeinated full gate with ordinary 120-second watchdog unchanged",
+    "No power attribution or whole-project performance expansion from this pass"
+  ]
+}

@@ -6,11 +6,11 @@ import asyncio
 import fcntl
 import hashlib
 import os
-import tempfile
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TypeVar
 
+from orchestrator.git import open_process_lock_file
 
 _T = TypeVar("_T")
 
@@ -18,9 +18,9 @@ _T = TypeVar("_T")
 class WorktreeMutationCoordinator:
     """Serialize and drain mutations through a process-external file lock.
 
-    Each checkout maps to a deterministic advisory-lock file in the system temp
-    directory. Independent request, executor, and worker service instances can
-    therefore coordinate without sharing process-local locks or registries.
+    Checkouts map to deterministic advisory-lock files in the fixed system
+    temporary directory, independent of per-process TMPDIR. The identity
+    remains stable even if a checkout disappears while an owner holds it.
 
     Once an operation owns a worktree, cancellation is delayed until its exact
     async task finishes.  Blocking Git work can therefore run in a worker
@@ -33,16 +33,46 @@ class WorktreeMutationCoordinator:
         self,
         worktree_path: str | Path,
         operation: Callable[[], Awaitable[_T]],
+        *,
+        lock_file: str | Path | None = None,
     ) -> _T:
         """Run ``operation`` with exclusive, cancellation-safe checkout ownership."""
-        lock_path = self._lock_path(worktree_path)
-        descriptor = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        selected = (
+            Path(lock_file)
+            if lock_file is not None
+            else await asyncio.to_thread(self._stable_gate_path, worktree_path)
+        )
+        descriptor = await self._open_and_acquire(selected, create_parent=lock_file is not None)
         try:
-            await self._acquire(descriptor)
             worker = asyncio.ensure_future(operation())
             return await self._await_drained(worker)
         finally:
             os.close(descriptor)
+
+    @classmethod
+    async def _open_and_acquire(cls, selected: Path, *, create_parent: bool) -> int:
+        opening = asyncio.create_task(
+            asyncio.to_thread(open_process_lock_file, selected, create_parent=create_parent)
+        )
+        try:
+            descriptor = await asyncio.shield(opening)
+        except asyncio.CancelledError:
+            while not opening.done():
+                try:
+                    await asyncio.shield(opening)
+                except asyncio.CancelledError:
+                    continue
+                except OSError:
+                    break
+            if not opening.cancelled() and opening.exception() is None:
+                os.close(opening.result())
+            raise
+        try:
+            await cls._acquire(descriptor)
+        except BaseException:
+            os.close(descriptor)
+            raise
+        return descriptor
 
     @staticmethod
     async def _acquire(descriptor: int) -> None:
@@ -74,7 +104,7 @@ class WorktreeMutationCoordinator:
             raise
 
     @staticmethod
-    def _lock_path(worktree_path: str | Path) -> str:
+    def _stable_gate_path(worktree_path: str | Path) -> Path:
         canonical_path = os.path.realpath(worktree_path)
         digest = hashlib.sha256(os.fsencode(canonical_path)).hexdigest()
-        return str(Path(tempfile.gettempdir()) / f"orchestrator-worktree-{digest}.lock")
+        return Path("/tmp") / f"orchestrator-worktree-gate-{digest}.lock"

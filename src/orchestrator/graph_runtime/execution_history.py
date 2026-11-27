@@ -25,6 +25,7 @@ class GraphExecutionUsage(BaseModel):
     output_tokens: int
     cache_read_tokens: int
     cache_write_tokens: int
+    reasoning_output_tokens: int = 0
     duration_ms: int
     num_actions: int
     cost_usd: float | None = None
@@ -196,6 +197,7 @@ async def read_graph_execution_history(
         "gen_ai_usage_output_tokens",
         "gen_ai_usage_cache_read_input_tokens",
         "gen_ai_usage_cache_creation_input_tokens",
+        "gen_ai_usage_reasoning_output_tokens",
         "latency_ms",
         "num_actions",
         "cost_usd",
@@ -236,6 +238,7 @@ async def read_graph_execution_history(
             func.sum(usage.gen_ai_usage_output_tokens).label("output_tokens"),
             func.sum(usage.gen_ai_usage_cache_read_input_tokens).label("cache_read_tokens"),
             func.sum(usage.gen_ai_usage_cache_creation_input_tokens).label("cache_write_tokens"),
+            func.sum(usage.gen_ai_usage_reasoning_output_tokens).label("reasoning_output_tokens"),
             func.sum(case((usage.usage_index == 0, usage.latency_ms), else_=0)).label(
                 "duration_ms"
             ),

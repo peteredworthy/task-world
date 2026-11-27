@@ -124,6 +124,10 @@ class DecisionAnswerBudgetExhaustedError(GraphRuntimeError, ValueError):
         )
 
 
+class GraphExecutionBudgetExhaustedError(GraphRuntimeError, ValueError):
+    """A durable evaluation allowance forbids more work or accepted effects."""
+
+
 class DecisionAnswerDeliveryConflictError(GraphRuntimeError, ValueError):
     """Raised when one trusted delivery identity carries different content."""
 
@@ -240,7 +244,8 @@ def classify_failure(
         error,
         CacheScanBudgetExceededError
         | SubmissionRepairExhaustedError
-        | DecisionAnswerBudgetExhaustedError,
+        | DecisionAnswerBudgetExhaustedError
+        | GraphExecutionBudgetExhaustedError,
     ):
         return _diagnostic(
             "budget_exhaustion",

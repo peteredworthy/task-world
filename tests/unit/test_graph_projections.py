@@ -15,6 +15,7 @@ from orchestrator.graph import (
     file_state_records_view,
     initial_projection,
     latest_routine_snapshot_record,
+    lifecycle_intervention_history_view,
     node_command_definitions_view,
     node_states_view,
     output_record_payloads_view,
@@ -524,8 +525,11 @@ def test_reducer_rejects_malformed_canonical_event_payload() -> None:
         reduce_event(initial_projection(), malformed)
 
 
-def test_outbox_requeue_audit_event_is_exactly_projection_neutral() -> None:
+def test_outbox_requeue_updates_only_exact_lifecycle_intervention_history() -> None:
     projection = build_projection([_worker("worker-1", 0)])
+    before = projection_to_checkpoint(projection)
+    initial_history = lifecycle_intervention_history_view(projection)
+    assert initial_history is not None
     audit_event = _event(
         "outbox_requeued",
         {
@@ -542,7 +546,40 @@ def test_outbox_requeue_audit_event_is_exactly_projection_neutral() -> None:
         1,
     )
 
-    assert reduce_event(projection, audit_event) is projection
+    updated = reduce_event(projection, audit_event)
+    assert updated is not projection
+    assert updated.lifecycle is not projection.lifecycle
+    history = lifecycle_intervention_history_view(updated)
+    assert history is not None
+    assert history.manual_outbox_requeues == initial_history.manual_outbox_requeues + 1
+    assert history.last_observed_position == audit_event.position == 1
+    assert history.model_dump(exclude={"manual_outbox_requeues", "last_observed_position"}) == (
+        initial_history.model_dump(exclude={"manual_outbox_requeues", "last_observed_position"})
+    )
+    assert updated.lifecycle.run_state == projection.lifecycle.run_state
+    assert (
+        updated.lifecycle.completion_decision_passed
+        == projection.lifecycle.completion_decision_passed
+    )
+    for group in type(projection).model_fields:
+        if group != "lifecycle":
+            assert getattr(updated, group) is getattr(projection, group)
+    assert projection_to_checkpoint(projection) == before
+
+    unrelated = reduce_event(updated, _worker("worker-2", 5))
+    assert unrelated.lifecycle is updated.lifecycle
+    second = reduce_event(
+        unrelated,
+        audit_event.model_copy(update={"event_id": "second-requeue", "position": 8}),
+    )
+    second_history = lifecycle_intervention_history_view(second)
+    assert second_history is not None
+    assert second_history.manual_outbox_requeues == initial_history.manual_outbox_requeues + 2
+    assert second_history.last_observed_position == 8
+    assert history.last_observed_position == 1
+    for group in type(projection).model_fields:
+        if group != "lifecycle":
+            assert getattr(second, group) is getattr(unrelated, group)
 
 
 def test_reducer_replays_historical_routine_snapshot_without_value() -> None:

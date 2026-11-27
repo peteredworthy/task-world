@@ -1,0 +1,3813 @@
+{
+  "source_run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+  "source_receipt_integrity_sha256": [
+    "sha256:2bb77db4af89024513b47c238c8df7dce92ce0b1d3e63e6ec90fb3262596b518",
+    "sha256:14aa7fb5e0d821872f4c7c3d4a91c5c73bd12b50f84782ae9fe2d86534287d25"
+  ],
+  "source_graph_prefix_sha256": "sha256:ac3e43dfc14dd2983f6a12be692d818397d5e0cb8e0c69f2a13b11ccf4879854",
+  "retained_event_selection": "Exact unmodified node_created, edge_created, output_record_accepted, and input_bound events from first rejection prefix; no live state.",
+  "events": [
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "compile_routine",
+      "correlation_id": "root",
+      "event_id": "event-68c1ffe2a0ce4ca894e3b3e0ab11ee1d",
+      "event_type": "node_created",
+      "payload": {
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+        "kind": "root",
+        "node_id": "root",
+        "outputs": [
+          {
+            "direction": "output",
+            "port": "run_context",
+            "record_layers": [
+              "graph_record"
+            ],
+            "schema": "RunContext"
+          },
+          {
+            "direction": "output",
+            "port": "routine_snapshot",
+            "record_layers": [
+              "graph_record"
+            ],
+            "schema": "RoutineSnapshot"
+          }
+        ],
+        "planner_generation_budget": 8,
+        "profile": "architect",
+        "reliable_plan_assignment_carrier": {
+          "arm": {
+            "arm_id": "luna-bounded-workers",
+            "correction_worker": {
+              "model": "gpt-5.6-luna",
+              "profile": "coder",
+              "runner_type": "codex_server"
+            },
+            "discovery_worker": {
+              "model": "gpt-5.6-luna",
+              "profile": "summarizer",
+              "runner_type": "codex_server"
+            },
+            "implementation_worker": {
+              "model": "gpt-5.6-luna",
+              "profile": "coder",
+              "runner_type": "codex_server"
+            },
+            "planner": {
+              "model": "gpt-5.6-sol",
+              "profile": "architect",
+              "runner_type": "codex_server"
+            },
+            "successor_planner": {
+              "model": "gpt-5.6-luna",
+              "profile": "architect",
+              "runner_type": "codex_server"
+            },
+            "verifier": {
+              "model": "gpt-5.6-sol",
+              "profile": "coder",
+              "runner_type": "codex_server"
+            }
+          },
+          "selected_runner_type": "codex_server",
+          "skeleton_id": "reliable-plan-fff4f6b7-v1"
+        },
+        "reliable_plan_assignment_role": "planner",
+        "reliable_plan_one_horizon_authorized": true,
+        "reliable_plan_qualification_evidence_hash": "sha256:f97c53de39a6801504c5c9a763b98e4c382f7783713849d6f0ee9ec990072c65",
+        "reliable_plan_remaining_horizons": 2,
+        "reliable_plan_selected_runner_type": "codex_server",
+        "reliable_plan_skeleton_id": "reliable-plan-fff4f6b7-v1",
+        "role": "run_root",
+        "routine": {
+          "id": "dynamic-graph-feature",
+          "name": "Frozen model evaluation: single-batch"
+        },
+        "run_context_record": {
+          "port": "run_context",
+          "producer_node_id": "root",
+          "record_id": "run-context",
+          "record_kind": "graph_record",
+          "record_type": "run_context",
+          "schema": "RunContext",
+          "value": {
+            "planner_generation_budget": 8,
+            "routine_id": "dynamic-graph-feature",
+            "routine_name": "Frozen model evaluation: single-batch"
+          }
+        },
+        "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+        "runner_model_override": "gpt-5.6-sol",
+        "state": "completed"
+      },
+      "position": 1,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:23.913930Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "compile_routine",
+      "correlation_id": null,
+      "event_id": "event-c4551241da0c47b7b3e257a23500e32b",
+      "event_type": "output_record_accepted",
+      "payload": {
+        "created_at": "2026-11-12T22:20:23.913969+00:00",
+        "graph_position": 2,
+        "payload": {
+          "planner_generation_budget": 8,
+          "routine_id": "dynamic-graph-feature",
+          "routine_name": "Frozen model evaluation: single-batch"
+        },
+        "port": "run_context",
+        "producer_node_id": "root",
+        "producer_port": "run_context",
+        "record_id": "run-context",
+        "record_kind": "graph_record",
+        "record_type": "run_context",
+        "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+        "schema": "RunContext",
+        "schema_version": 1,
+        "value": {
+          "planner_generation_budget": 8,
+          "routine_id": "dynamic-graph-feature",
+          "routine_name": "Frozen model evaluation: single-batch"
+        }
+      },
+      "position": 2,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:23.913969Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "compile_routine",
+      "correlation_id": "routine-snapshot",
+      "event_id": "event-565b6eaa2c6b4e8295bef1092303fff2",
+      "event_type": "node_created",
+      "payload": {
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+        "kind": "artifact",
+        "node_id": "routine-snapshot",
+        "outputs": [
+          {
+            "direction": "output",
+            "port": "snapshot",
+            "record_layers": [
+              "graph_record"
+            ],
+            "schema": "RoutineSnapshot"
+          },
+          {
+            "direction": "output",
+            "port": "semantic_schema_declaration",
+            "record_layers": [
+              "graph_record"
+            ],
+            "required": false,
+            "schema": "SemanticSchemaDeclaration"
+          }
+        ],
+        "role": "routine_snapshot",
+        "routine_snapshot_record": {
+          "port": "snapshot",
+          "producer_node_id": "routine-snapshot",
+          "record_id": "routine-snapshot-record",
+          "record_kind": "graph_record",
+          "record_type": "routine_snapshot",
+          "schema": "RoutineSnapshot",
+          "value": {
+            "agent_interaction_contract": "decision-v1",
+            "builder_agent": null,
+            "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+            "cache_authority_preimage": "{\"declarations\":[],\"scan_budget\":{\"max_bytes\":1073741824,\"max_entries\":10000},\"secret_entropy_threshold\":4.0,\"secret_name_patterns\":[\"*.pem\",\".env\",\".env*\",\"id_rsa\",\"id_rsa*\",\"*credentials*\"],\"tool_cache_patterns\":[\"__pycache__/**\",\"**/__pycache__/**\",\".pytest_cache/**\",\"**/.pytest_cache/**\",\".hypothesis/**\",\"**/.hypothesis/**\",\"node_modules/**\",\"**/node_modules/**\",\".ruff_cache/**\",\"**/.ruff_cache/**\",\".venv/**\",\"**/.venv/**\",\".mypy_cache/**\",\"**/.mypy_cache/**\",\".claude/**\",\"**/.claude/**\",\".worktree-manifest.json\"],\"version\":\"cache-authority-v1\"}",
+            "cache_authority_version": "cache-authority-v1",
+            "content_hash": "1e0da8b9f5c6b1b0218ebe589bded79ead9ff35d2571bf5c1313e8c997f2f4ba",
+            "description": null,
+            "dynamic_feature": {
+              "acceptance_command": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+              "acceptance_command_timeout_seconds": 10.0,
+              "feature_spec_content": "Use decision-v1 reliable-plan decisions. Preserve every committed input file. Only the listed output files may change; they must be ordinary non-executable UTF-8 files (mode100644), with exactly the specified bytes. Declare the listed batch keys and dependencies in the initial implementation plan. Each batch must use the server-provided protected batch command shown in the run configuration. A verifier must independently inspect the bound candidate and record accurate findings; passing a command is not a substitute for the substantive requirement. Do not edit tests, checks, CASE_SPEC.md, or protocol inputs.\nOne batch, key single: create single.txt containing exactly single-ok followed by one LF. Finish without correction, plan amendment or operator intervention.\n\nProtected batch commands (copy each exact command into its declared batch):\n- single: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single\n",
+              "feature_spec_path": "CASE_SPEC.md",
+              "gap_policy_profile": "standard",
+              "hidden_oracle_command": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+              "max_planner_executions_per_node": 1,
+              "max_rejected_plan_proposals_per_planner": 2,
+              "patch_budget": 8
+            },
+            "name": "Frozen model evaluation: single-batch",
+            "routine_id": "dynamic-graph-feature",
+            "source_path": null,
+            "source_ref": null,
+            "step_count": 1,
+            "task_count": 0,
+            "verifier_agent": null
+          }
+        },
+        "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+        "snapshot": {
+          "agent_interaction_contract": "decision-v1",
+          "builder_agent": null,
+          "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+          "cache_authority_preimage": "{\"declarations\":[],\"scan_budget\":{\"max_bytes\":1073741824,\"max_entries\":10000},\"secret_entropy_threshold\":4.0,\"secret_name_patterns\":[\"*.pem\",\".env\",\".env*\",\"id_rsa\",\"id_rsa*\",\"*credentials*\"],\"tool_cache_patterns\":[\"__pycache__/**\",\"**/__pycache__/**\",\".pytest_cache/**\",\"**/.pytest_cache/**\",\".hypothesis/**\",\"**/.hypothesis/**\",\"node_modules/**\",\"**/node_modules/**\",\".ruff_cache/**\",\"**/.ruff_cache/**\",\".venv/**\",\"**/.venv/**\",\".mypy_cache/**\",\"**/.mypy_cache/**\",\".claude/**\",\"**/.claude/**\",\".worktree-manifest.json\"],\"version\":\"cache-authority-v1\"}",
+          "cache_authority_version": "cache-authority-v1",
+          "content_hash": "1e0da8b9f5c6b1b0218ebe589bded79ead9ff35d2571bf5c1313e8c997f2f4ba",
+          "description": null,
+          "dynamic_feature": {
+            "acceptance_command": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+            "acceptance_command_timeout_seconds": 10.0,
+            "feature_spec_content": "Use decision-v1 reliable-plan decisions. Preserve every committed input file. Only the listed output files may change; they must be ordinary non-executable UTF-8 files (mode100644), with exactly the specified bytes. Declare the listed batch keys and dependencies in the initial implementation plan. Each batch must use the server-provided protected batch command shown in the run configuration. A verifier must independently inspect the bound candidate and record accurate findings; passing a command is not a substitute for the substantive requirement. Do not edit tests, checks, CASE_SPEC.md, or protocol inputs.\nOne batch, key single: create single.txt containing exactly single-ok followed by one LF. Finish without correction, plan amendment or operator intervention.\n\nProtected batch commands (copy each exact command into its declared batch):\n- single: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single\n",
+            "feature_spec_path": "CASE_SPEC.md",
+            "gap_policy_profile": "standard",
+            "hidden_oracle_command": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+            "max_planner_executions_per_node": 1,
+            "max_rejected_plan_proposals_per_planner": 2,
+            "patch_budget": 8
+          },
+          "name": "Frozen model evaluation: single-batch",
+          "routine_id": "dynamic-graph-feature",
+          "source_path": null,
+          "source_ref": null,
+          "step_count": 1,
+          "task_count": 0,
+          "verifier_agent": null
+        },
+        "state": "completed"
+      },
+      "position": 3,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:23.914121Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "compile_routine",
+      "correlation_id": null,
+      "event_id": "event-02926c76d48b44089f7239f55033a03d",
+      "event_type": "output_record_accepted",
+      "payload": {
+        "created_at": "2026-11-12T22:20:23.914158+00:00",
+        "graph_position": 4,
+        "payload": {
+          "agent_interaction_contract": "decision-v1",
+          "builder_agent": null,
+          "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+          "cache_authority_preimage": "{\"declarations\":[],\"scan_budget\":{\"max_bytes\":1073741824,\"max_entries\":10000},\"secret_entropy_threshold\":4.0,\"secret_name_patterns\":[\"*.pem\",\".env\",\".env*\",\"id_rsa\",\"id_rsa*\",\"*credentials*\"],\"tool_cache_patterns\":[\"__pycache__/**\",\"**/__pycache__/**\",\".pytest_cache/**\",\"**/.pytest_cache/**\",\".hypothesis/**\",\"**/.hypothesis/**\",\"node_modules/**\",\"**/node_modules/**\",\".ruff_cache/**\",\"**/.ruff_cache/**\",\".venv/**\",\"**/.venv/**\",\".mypy_cache/**\",\"**/.mypy_cache/**\",\".claude/**\",\"**/.claude/**\",\".worktree-manifest.json\"],\"version\":\"cache-authority-v1\"}",
+          "cache_authority_version": "cache-authority-v1",
+          "content_hash": "1e0da8b9f5c6b1b0218ebe589bded79ead9ff35d2571bf5c1313e8c997f2f4ba",
+          "description": null,
+          "dynamic_feature": {
+            "acceptance_command": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+            "acceptance_command_timeout_seconds": 10.0,
+            "feature_spec_content": "Use decision-v1 reliable-plan decisions. Preserve every committed input file. Only the listed output files may change; they must be ordinary non-executable UTF-8 files (mode100644), with exactly the specified bytes. Declare the listed batch keys and dependencies in the initial implementation plan. Each batch must use the server-provided protected batch command shown in the run configuration. A verifier must independently inspect the bound candidate and record accurate findings; passing a command is not a substitute for the substantive requirement. Do not edit tests, checks, CASE_SPEC.md, or protocol inputs.\nOne batch, key single: create single.txt containing exactly single-ok followed by one LF. Finish without correction, plan amendment or operator intervention.\n\nProtected batch commands (copy each exact command into its declared batch):\n- single: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single\n",
+            "feature_spec_path": "CASE_SPEC.md",
+            "gap_policy_profile": "standard",
+            "hidden_oracle_command": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+            "max_planner_executions_per_node": 1,
+            "max_rejected_plan_proposals_per_planner": 2,
+            "patch_budget": 8
+          },
+          "name": "Frozen model evaluation: single-batch",
+          "routine_id": "dynamic-graph-feature",
+          "source_path": null,
+          "source_ref": null,
+          "step_count": 1,
+          "task_count": 0,
+          "verifier_agent": null
+        },
+        "port": "snapshot",
+        "producer_node_id": "routine-snapshot",
+        "producer_port": "snapshot",
+        "record_id": "routine-snapshot-record",
+        "record_kind": "graph_record",
+        "record_type": "routine_snapshot",
+        "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+        "schema": "RoutineSnapshot",
+        "schema_version": 1,
+        "value": {
+          "agent_interaction_contract": "decision-v1",
+          "builder_agent": null,
+          "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+          "cache_authority_preimage": "{\"declarations\":[],\"scan_budget\":{\"max_bytes\":1073741824,\"max_entries\":10000},\"secret_entropy_threshold\":4.0,\"secret_name_patterns\":[\"*.pem\",\".env\",\".env*\",\"id_rsa\",\"id_rsa*\",\"*credentials*\"],\"tool_cache_patterns\":[\"__pycache__/**\",\"**/__pycache__/**\",\".pytest_cache/**\",\"**/.pytest_cache/**\",\".hypothesis/**\",\"**/.hypothesis/**\",\"node_modules/**\",\"**/node_modules/**\",\".ruff_cache/**\",\"**/.ruff_cache/**\",\".venv/**\",\"**/.venv/**\",\".mypy_cache/**\",\"**/.mypy_cache/**\",\".claude/**\",\"**/.claude/**\",\".worktree-manifest.json\"],\"version\":\"cache-authority-v1\"}",
+          "cache_authority_version": "cache-authority-v1",
+          "content_hash": "1e0da8b9f5c6b1b0218ebe589bded79ead9ff35d2571bf5c1313e8c997f2f4ba",
+          "description": null,
+          "dynamic_feature": {
+            "acceptance_command": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+            "acceptance_command_timeout_seconds": 10.0,
+            "feature_spec_content": "Use decision-v1 reliable-plan decisions. Preserve every committed input file. Only the listed output files may change; they must be ordinary non-executable UTF-8 files (mode100644), with exactly the specified bytes. Declare the listed batch keys and dependencies in the initial implementation plan. Each batch must use the server-provided protected batch command shown in the run configuration. A verifier must independently inspect the bound candidate and record accurate findings; passing a command is not a substitute for the substantive requirement. Do not edit tests, checks, CASE_SPEC.md, or protocol inputs.\nOne batch, key single: create single.txt containing exactly single-ok followed by one LF. Finish without correction, plan amendment or operator intervention.\n\nProtected batch commands (copy each exact command into its declared batch):\n- single: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single\n",
+            "feature_spec_path": "CASE_SPEC.md",
+            "gap_policy_profile": "standard",
+            "hidden_oracle_command": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+            "max_planner_executions_per_node": 1,
+            "max_rejected_plan_proposals_per_planner": 2,
+            "patch_budget": 8
+          },
+          "name": "Frozen model evaluation: single-batch",
+          "routine_id": "dynamic-graph-feature",
+          "source_path": null,
+          "source_ref": null,
+          "step_count": 1,
+          "task_count": 0,
+          "verifier_agent": null
+        }
+      },
+      "position": 4,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:23.914158Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "compile_routine",
+      "correlation_id": null,
+      "event_id": "event-4e25b2f5380645b1aa7550a646de6677",
+      "event_type": "output_record_accepted",
+      "payload": {
+        "created_at": "2026-11-12T22:20:23.928781+00:00",
+        "graph_position": 5,
+        "payload": {
+          "authority": "routine_snapshot",
+          "json_schema": {
+            "$defs": {
+              "Batch": {
+                "additionalProperties": false,
+                "properties": {
+                  "acceptance": {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "title": "Acceptance",
+                    "type": "array"
+                  },
+                  "checks": {
+                    "items": {
+                      "$ref": "#/$defs/CheckChoice"
+                    },
+                    "minItems": 1,
+                    "title": "Checks",
+                    "type": "array"
+                  },
+                  "depends_on": {
+                    "items": {
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                      "type": "string"
+                    },
+                    "title": "Depends On",
+                    "type": "array"
+                  },
+                  "key": {
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                    "title": "Key",
+                    "type": "string"
+                  },
+                  "objective": {
+                    "minLength": 1,
+                    "title": "Objective",
+                    "type": "string"
+                  },
+                  "requirements": {
+                    "items": {
+                      "pattern": "^r[1-9][0-9]*$",
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "title": "Requirements",
+                    "type": "array"
+                  },
+                  "review_points": {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "title": "Review Points",
+                    "type": "array"
+                  },
+                  "scope": {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "title": "Scope",
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "key",
+                  "objective",
+                  "scope",
+                  "requirements",
+                  "acceptance",
+                  "checks"
+                ],
+                "title": "Batch",
+                "type": "object"
+              },
+              "CheckChoice": {
+                "additionalProperties": false,
+                "description": "One executable check choice without controller-owned identities.",
+                "oneOf": [
+                  {
+                    "required": [
+                      "command_binding"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "command_definition"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "command_binding": {
+                    "const": "dynamic_feature_hidden_oracle",
+                    "title": "Command Binding",
+                    "type": "string"
+                  },
+                  "command_definition": {
+                    "additionalProperties": true,
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "argv": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "minItems": 1,
+                            "prefixItems": [
+                              {
+                                "description": "Executable name; must contain non-whitespace text.",
+                                "pattern": "\\S",
+                                "type": "string"
+                              }
+                            ],
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "argv"
+                        ]
+                      },
+                      {
+                        "properties": {
+                          "cmd": {
+                            "pattern": "\\S",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "cmd"
+                        ]
+                      },
+                      {
+                        "properties": {
+                          "command": {
+                            "pattern": "\\S",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "command"
+                        ]
+                      }
+                    ],
+                    "description": "One executable command using non-empty argv, cmd, or command. Optional id and positive timeout_seconds metadata are supported.",
+                    "properties": {
+                      "argv": {
+                        "description": "Argument-vector command. Used only when it is a non-empty string array whose executable contains non-whitespace text."
+                      },
+                      "cmd": {
+                        "description": "Shell command fallback; must contain non-whitespace text."
+                      },
+                      "command": {
+                        "description": "Legacy shell command fallback; must contain non-whitespace text."
+                      },
+                      "id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "timeout_seconds": {
+                        "exclusiveMinimum": 0,
+                        "type": "number"
+                      }
+                    },
+                    "title": "Command Definition",
+                    "type": "object"
+                  },
+                  "name": {
+                    "minLength": 1,
+                    "title": "Name",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "title": "CheckChoice",
+                "type": "object"
+              }
+            },
+            "additionalProperties": false,
+            "properties": {
+              "batches": {
+                "items": {
+                  "$ref": "#/$defs/Batch"
+                },
+                "minItems": 1,
+                "title": "Batches",
+                "type": "array"
+              },
+              "summary": {
+                "minLength": 1,
+                "title": "Summary",
+                "type": "string"
+              }
+            },
+            "required": [
+              "summary",
+              "batches"
+            ],
+            "title": "ImplementationPlan",
+            "type": "object"
+          },
+          "schema_id": "orchestrator.reliable-plan.decision-plan",
+          "semantic_role": "implementation_plan",
+          "version": 1
+        },
+        "port": "semantic_schema_declaration",
+        "producer_node_id": "routine-snapshot",
+        "producer_port": "semantic_schema_declaration",
+        "record_id": "semantic-schema-orchestrator.reliable-plan.decision-plan-v1",
+        "record_kind": "graph_record",
+        "record_type": "semantic_schema_declaration",
+        "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+        "schema": "SemanticSchemaDeclaration",
+        "schema_version": 1,
+        "value": {
+          "authority": "routine_snapshot",
+          "json_schema": {
+            "$defs": {
+              "Batch": {
+                "additionalProperties": false,
+                "properties": {
+                  "acceptance": {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "title": "Acceptance",
+                    "type": "array"
+                  },
+                  "checks": {
+                    "items": {
+                      "$ref": "#/$defs/CheckChoice"
+                    },
+                    "minItems": 1,
+                    "title": "Checks",
+                    "type": "array"
+                  },
+                  "depends_on": {
+                    "items": {
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                      "type": "string"
+                    },
+                    "title": "Depends On",
+                    "type": "array"
+                  },
+                  "key": {
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                    "title": "Key",
+                    "type": "string"
+                  },
+                  "objective": {
+                    "minLength": 1,
+                    "title": "Objective",
+                    "type": "string"
+                  },
+                  "requirements": {
+                    "items": {
+                      "pattern": "^r[1-9][0-9]*$",
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "title": "Requirements",
+                    "type": "array"
+                  },
+                  "review_points": {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "title": "Review Points",
+                    "type": "array"
+                  },
+                  "scope": {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "title": "Scope",
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "key",
+                  "objective",
+                  "scope",
+                  "requirements",
+                  "acceptance",
+                  "checks"
+                ],
+                "title": "Batch",
+                "type": "object"
+              },
+              "CheckChoice": {
+                "additionalProperties": false,
+                "description": "One executable check choice without controller-owned identities.",
+                "oneOf": [
+                  {
+                    "required": [
+                      "command_binding"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "command_definition"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "command_binding": {
+                    "const": "dynamic_feature_hidden_oracle",
+                    "title": "Command Binding",
+                    "type": "string"
+                  },
+                  "command_definition": {
+                    "additionalProperties": true,
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "argv": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "minItems": 1,
+                            "prefixItems": [
+                              {
+                                "description": "Executable name; must contain non-whitespace text.",
+                                "pattern": "\\S",
+                                "type": "string"
+                              }
+                            ],
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "argv"
+                        ]
+                      },
+                      {
+                        "properties": {
+                          "cmd": {
+                            "pattern": "\\S",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "cmd"
+                        ]
+                      },
+                      {
+                        "properties": {
+                          "command": {
+                            "pattern": "\\S",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "command"
+                        ]
+                      }
+                    ],
+                    "description": "One executable command using non-empty argv, cmd, or command. Optional id and positive timeout_seconds metadata are supported.",
+                    "properties": {
+                      "argv": {
+                        "description": "Argument-vector command. Used only when it is a non-empty string array whose executable contains non-whitespace text."
+                      },
+                      "cmd": {
+                        "description": "Shell command fallback; must contain non-whitespace text."
+                      },
+                      "command": {
+                        "description": "Legacy shell command fallback; must contain non-whitespace text."
+                      },
+                      "id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "timeout_seconds": {
+                        "exclusiveMinimum": 0,
+                        "type": "number"
+                      }
+                    },
+                    "title": "Command Definition",
+                    "type": "object"
+                  },
+                  "name": {
+                    "minLength": 1,
+                    "title": "Name",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "title": "CheckChoice",
+                "type": "object"
+              }
+            },
+            "additionalProperties": false,
+            "properties": {
+              "batches": {
+                "items": {
+                  "$ref": "#/$defs/Batch"
+                },
+                "minItems": 1,
+                "title": "Batches",
+                "type": "array"
+              },
+              "summary": {
+                "minLength": 1,
+                "title": "Summary",
+                "type": "string"
+              }
+            },
+            "required": [
+              "summary",
+              "batches"
+            ],
+            "title": "ImplementationPlan",
+            "type": "object"
+          },
+          "schema_id": "orchestrator.reliable-plan.decision-plan",
+          "semantic_role": "implementation_plan",
+          "version": 1
+        }
+      },
+      "position": 5,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:23.928781Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "compile_routine",
+      "correlation_id": null,
+      "event_id": "event-89505086711949ca99140fad995880cf",
+      "event_type": "output_record_accepted",
+      "payload": {
+        "created_at": "2026-11-12T22:20:23.928924+00:00",
+        "graph_position": 6,
+        "payload": {
+          "authority": "routine_snapshot",
+          "json_schema": {
+            "$defs": {
+              "Finding": {
+                "additionalProperties": false,
+                "properties": {
+                  "evidence": {
+                    "items": {
+                      "pattern": "^e[1-9][0-9]*$",
+                      "type": "string"
+                    },
+                    "title": "Evidence",
+                    "type": "array"
+                  },
+                  "grade": {
+                    "enum": [
+                      "A",
+                      "B",
+                      "C",
+                      "D",
+                      "F"
+                    ],
+                    "title": "Grade",
+                    "type": "string"
+                  },
+                  "obligation": {
+                    "pattern": "^o[1-9][0-9]*$",
+                    "title": "Obligation",
+                    "type": "string"
+                  },
+                  "reason": {
+                    "minLength": 1,
+                    "title": "Reason",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "obligation",
+                  "grade",
+                  "reason",
+                  "evidence"
+                ],
+                "title": "Finding",
+                "type": "object"
+              },
+              "MandatoryCheckReceipt": {
+                "additionalProperties": false,
+                "description": "Frozen exact mechanical evidence bound to one verifier request.",
+                "properties": {
+                  "base_snapshot_id": {
+                    "minLength": 1,
+                    "title": "Base Snapshot Id",
+                    "type": "string"
+                  },
+                  "candidate_record_id": {
+                    "minLength": 1,
+                    "title": "Candidate Record Id",
+                    "type": "string"
+                  },
+                  "command_binding": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "title": "Command Binding"
+                  },
+                  "command_id": {
+                    "minLength": 1,
+                    "title": "Command Id",
+                    "type": "string"
+                  },
+                  "command_sha256": {
+                    "title": "Command Sha256",
+                    "type": "string"
+                  },
+                  "command_text": {
+                    "minLength": 1,
+                    "title": "Command Text",
+                    "type": "string"
+                  },
+                  "environment_policy_sha256": {
+                    "title": "Environment Policy Sha256",
+                    "type": "string"
+                  },
+                  "execution_snapshot_id": {
+                    "minLength": 1,
+                    "title": "Execution Snapshot Id",
+                    "type": "string"
+                  },
+                  "execution_snapshot_ref": {
+                    "minLength": 1,
+                    "title": "Execution Snapshot Ref",
+                    "type": "string"
+                  },
+                  "input_port": {
+                    "minLength": 1,
+                    "title": "Input Port",
+                    "type": "string"
+                  },
+                  "producer_node_id": {
+                    "minLength": 1,
+                    "title": "Producer Node Id",
+                    "type": "string"
+                  },
+                  "record_id": {
+                    "minLength": 1,
+                    "title": "Record Id",
+                    "type": "string"
+                  },
+                  "source_policy": {
+                    "minLength": 1,
+                    "title": "Source Policy",
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": [
+                      "passed",
+                      "failed",
+                      "timeout"
+                    ],
+                    "title": "Status",
+                    "type": "string"
+                  },
+                  "timeout_seconds": {
+                    "exclusiveMinimum": 0,
+                    "title": "Timeout Seconds",
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "input_port",
+                  "record_id",
+                  "producer_node_id",
+                  "candidate_record_id",
+                  "command_id",
+                  "command_sha256",
+                  "command_text",
+                  "timeout_seconds",
+                  "base_snapshot_id",
+                  "execution_snapshot_id",
+                  "execution_snapshot_ref",
+                  "environment_policy_sha256",
+                  "source_policy",
+                  "status"
+                ],
+                "title": "MandatoryCheckReceipt",
+                "type": "object"
+              },
+              "VerificationObligation": {
+                "additionalProperties": false,
+                "description": "One ordered, runtime-owned obligation in a verifier request.",
+                "properties": {
+                  "alias": {
+                    "pattern": "^o[1-9][0-9]*$",
+                    "title": "Alias",
+                    "type": "string"
+                  },
+                  "index": {
+                    "minimum": 0,
+                    "title": "Index",
+                    "type": "integer"
+                  },
+                  "minimum_grade": {
+                    "enum": [
+                      "A",
+                      "B",
+                      "C",
+                      "D",
+                      "F"
+                    ],
+                    "title": "Minimum Grade",
+                    "type": "string"
+                  },
+                  "source_field": {
+                    "minLength": 1,
+                    "title": "Source Field",
+                    "type": "string"
+                  },
+                  "source_record_or_node_identity": {
+                    "minLength": 1,
+                    "title": "Source Record Or Node Identity",
+                    "type": "string"
+                  },
+                  "text": {
+                    "minLength": 1,
+                    "title": "Text",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "alias",
+                  "source_record_or_node_identity",
+                  "source_field",
+                  "index",
+                  "text",
+                  "minimum_grade"
+                ],
+                "title": "VerificationObligation",
+                "type": "object"
+              }
+            },
+            "additionalProperties": false,
+            "description": "Versioned public evidence joining frozen obligations to authored findings.",
+            "properties": {
+              "candidate_record_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Candidate Record Ids",
+                "type": "array"
+              },
+              "decision_request_id": {
+                "minLength": 1,
+                "title": "Decision Request Id",
+                "type": "string"
+              },
+              "evidence_aliases": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "title": "Evidence Aliases",
+                "type": "object"
+              },
+              "findings": {
+                "items": {
+                  "$ref": "#/$defs/Finding"
+                },
+                "title": "Findings",
+                "type": "array"
+              },
+              "mandatory_check_receipts": {
+                "items": {
+                  "$ref": "#/$defs/MandatoryCheckReceipt"
+                },
+                "title": "Mandatory Check Receipts",
+                "type": "array"
+              },
+              "obligations": {
+                "items": {
+                  "$ref": "#/$defs/VerificationObligation"
+                },
+                "title": "Obligations",
+                "type": "array"
+              },
+              "outcome": {
+                "enum": [
+                  "passed",
+                  "failed"
+                ],
+                "title": "Outcome",
+                "type": "string"
+              },
+              "semantic_stage": {
+                "enum": [
+                  "plan_verification",
+                  "effectful_batch",
+                  "corrective_work",
+                  "final_audit"
+                ],
+                "title": "Semantic Stage",
+                "type": "string"
+              }
+            },
+            "required": [
+              "decision_request_id",
+              "semantic_stage",
+              "candidate_record_ids",
+              "obligations",
+              "mandatory_check_receipts",
+              "evidence_aliases",
+              "findings",
+              "outcome"
+            ],
+            "title": "VerificationJudgmentArtifact",
+            "type": "object"
+          },
+          "schema_id": "orchestrator.reliable-plan.verification-judgment",
+          "semantic_role": "verification_judgment",
+          "version": 1
+        },
+        "port": "semantic_schema_declaration",
+        "producer_node_id": "routine-snapshot",
+        "producer_port": "semantic_schema_declaration",
+        "record_id": "semantic-schema-orchestrator.reliable-plan.verification-judgment-v1",
+        "record_kind": "graph_record",
+        "record_type": "semantic_schema_declaration",
+        "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+        "schema": "SemanticSchemaDeclaration",
+        "schema_version": 1,
+        "value": {
+          "authority": "routine_snapshot",
+          "json_schema": {
+            "$defs": {
+              "Finding": {
+                "additionalProperties": false,
+                "properties": {
+                  "evidence": {
+                    "items": {
+                      "pattern": "^e[1-9][0-9]*$",
+                      "type": "string"
+                    },
+                    "title": "Evidence",
+                    "type": "array"
+                  },
+                  "grade": {
+                    "enum": [
+                      "A",
+                      "B",
+                      "C",
+                      "D",
+                      "F"
+                    ],
+                    "title": "Grade",
+                    "type": "string"
+                  },
+                  "obligation": {
+                    "pattern": "^o[1-9][0-9]*$",
+                    "title": "Obligation",
+                    "type": "string"
+                  },
+                  "reason": {
+                    "minLength": 1,
+                    "title": "Reason",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "obligation",
+                  "grade",
+                  "reason",
+                  "evidence"
+                ],
+                "title": "Finding",
+                "type": "object"
+              },
+              "MandatoryCheckReceipt": {
+                "additionalProperties": false,
+                "description": "Frozen exact mechanical evidence bound to one verifier request.",
+                "properties": {
+                  "base_snapshot_id": {
+                    "minLength": 1,
+                    "title": "Base Snapshot Id",
+                    "type": "string"
+                  },
+                  "candidate_record_id": {
+                    "minLength": 1,
+                    "title": "Candidate Record Id",
+                    "type": "string"
+                  },
+                  "command_binding": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "title": "Command Binding"
+                  },
+                  "command_id": {
+                    "minLength": 1,
+                    "title": "Command Id",
+                    "type": "string"
+                  },
+                  "command_sha256": {
+                    "title": "Command Sha256",
+                    "type": "string"
+                  },
+                  "command_text": {
+                    "minLength": 1,
+                    "title": "Command Text",
+                    "type": "string"
+                  },
+                  "environment_policy_sha256": {
+                    "title": "Environment Policy Sha256",
+                    "type": "string"
+                  },
+                  "execution_snapshot_id": {
+                    "minLength": 1,
+                    "title": "Execution Snapshot Id",
+                    "type": "string"
+                  },
+                  "execution_snapshot_ref": {
+                    "minLength": 1,
+                    "title": "Execution Snapshot Ref",
+                    "type": "string"
+                  },
+                  "input_port": {
+                    "minLength": 1,
+                    "title": "Input Port",
+                    "type": "string"
+                  },
+                  "producer_node_id": {
+                    "minLength": 1,
+                    "title": "Producer Node Id",
+                    "type": "string"
+                  },
+                  "record_id": {
+                    "minLength": 1,
+                    "title": "Record Id",
+                    "type": "string"
+                  },
+                  "source_policy": {
+                    "minLength": 1,
+                    "title": "Source Policy",
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": [
+                      "passed",
+                      "failed",
+                      "timeout"
+                    ],
+                    "title": "Status",
+                    "type": "string"
+                  },
+                  "timeout_seconds": {
+                    "exclusiveMinimum": 0,
+                    "title": "Timeout Seconds",
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "input_port",
+                  "record_id",
+                  "producer_node_id",
+                  "candidate_record_id",
+                  "command_id",
+                  "command_sha256",
+                  "command_text",
+                  "timeout_seconds",
+                  "base_snapshot_id",
+                  "execution_snapshot_id",
+                  "execution_snapshot_ref",
+                  "environment_policy_sha256",
+                  "source_policy",
+                  "status"
+                ],
+                "title": "MandatoryCheckReceipt",
+                "type": "object"
+              },
+              "VerificationObligation": {
+                "additionalProperties": false,
+                "description": "One ordered, runtime-owned obligation in a verifier request.",
+                "properties": {
+                  "alias": {
+                    "pattern": "^o[1-9][0-9]*$",
+                    "title": "Alias",
+                    "type": "string"
+                  },
+                  "index": {
+                    "minimum": 0,
+                    "title": "Index",
+                    "type": "integer"
+                  },
+                  "minimum_grade": {
+                    "enum": [
+                      "A",
+                      "B",
+                      "C",
+                      "D",
+                      "F"
+                    ],
+                    "title": "Minimum Grade",
+                    "type": "string"
+                  },
+                  "source_field": {
+                    "minLength": 1,
+                    "title": "Source Field",
+                    "type": "string"
+                  },
+                  "source_record_or_node_identity": {
+                    "minLength": 1,
+                    "title": "Source Record Or Node Identity",
+                    "type": "string"
+                  },
+                  "text": {
+                    "minLength": 1,
+                    "title": "Text",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "alias",
+                  "source_record_or_node_identity",
+                  "source_field",
+                  "index",
+                  "text",
+                  "minimum_grade"
+                ],
+                "title": "VerificationObligation",
+                "type": "object"
+              }
+            },
+            "additionalProperties": false,
+            "description": "Versioned public evidence joining frozen obligations to authored findings.",
+            "properties": {
+              "candidate_record_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Candidate Record Ids",
+                "type": "array"
+              },
+              "decision_request_id": {
+                "minLength": 1,
+                "title": "Decision Request Id",
+                "type": "string"
+              },
+              "evidence_aliases": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "title": "Evidence Aliases",
+                "type": "object"
+              },
+              "findings": {
+                "items": {
+                  "$ref": "#/$defs/Finding"
+                },
+                "title": "Findings",
+                "type": "array"
+              },
+              "mandatory_check_receipts": {
+                "items": {
+                  "$ref": "#/$defs/MandatoryCheckReceipt"
+                },
+                "title": "Mandatory Check Receipts",
+                "type": "array"
+              },
+              "obligations": {
+                "items": {
+                  "$ref": "#/$defs/VerificationObligation"
+                },
+                "title": "Obligations",
+                "type": "array"
+              },
+              "outcome": {
+                "enum": [
+                  "passed",
+                  "failed"
+                ],
+                "title": "Outcome",
+                "type": "string"
+              },
+              "semantic_stage": {
+                "enum": [
+                  "plan_verification",
+                  "effectful_batch",
+                  "corrective_work",
+                  "final_audit"
+                ],
+                "title": "Semantic Stage",
+                "type": "string"
+              }
+            },
+            "required": [
+              "decision_request_id",
+              "semantic_stage",
+              "candidate_record_ids",
+              "obligations",
+              "mandatory_check_receipts",
+              "evidence_aliases",
+              "findings",
+              "outcome"
+            ],
+            "title": "VerificationJudgmentArtifact",
+            "type": "object"
+          },
+          "schema_id": "orchestrator.reliable-plan.verification-judgment",
+          "semantic_role": "verification_judgment",
+          "version": 1
+        }
+      },
+      "position": 6,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:23.928924Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "compile_routine",
+      "correlation_id": "requirement-dynamic-feature-acceptance",
+      "event_id": "event-879085bbd33842b885bc9959e2c8eb71",
+      "event_type": "node_created",
+      "payload": {
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+        "kind": "requirement",
+        "node_id": "requirement-dynamic-feature-acceptance",
+        "outputs": [
+          {
+            "direction": "output",
+            "port": "requirement",
+            "record_layers": [
+              "graph_record"
+            ],
+            "schema": "RequirementRecord"
+          }
+        ],
+        "requirement": {
+          "desc": "Feature specification at CASE_SPEC.md must be satisfied. Acceptance command: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+          "id": "dynamic_feature_acceptance",
+          "must": true,
+          "priority": "critical",
+          "source": "routine",
+          "text": "Feature specification at CASE_SPEC.md must be satisfied. Acceptance command: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+          "version": "initial"
+        },
+        "requirement_record": {
+          "port": "requirement",
+          "producer_node_id": "requirement-dynamic-feature-acceptance",
+          "record_id": "requirement-dynamic-feature-acceptance",
+          "record_kind": "graph_record",
+          "record_type": "requirement_record",
+          "schema": "RequirementRecord",
+          "value": {
+            "desc": "Feature specification at CASE_SPEC.md must be satisfied. Acceptance command: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+            "id": "dynamic_feature_acceptance",
+            "must": true,
+            "priority": "critical",
+            "source": "routine",
+            "text": "Feature specification at CASE_SPEC.md must be satisfied. Acceptance command: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+            "version": "initial"
+          }
+        },
+        "role": "requirement",
+        "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+        "state": "completed"
+      },
+      "position": 7,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:23.929040Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "compile_routine",
+      "correlation_id": null,
+      "event_id": "event-fba7c61a59434528b99939dc89935985",
+      "event_type": "output_record_accepted",
+      "payload": {
+        "created_at": "2026-11-12T22:20:23.929067+00:00",
+        "graph_position": 8,
+        "payload": {
+          "desc": "Feature specification at CASE_SPEC.md must be satisfied. Acceptance command: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+          "id": "dynamic_feature_acceptance",
+          "must": true,
+          "priority": "critical",
+          "source": "routine",
+          "text": "Feature specification at CASE_SPEC.md must be satisfied. Acceptance command: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+          "version": "initial"
+        },
+        "port": "requirement",
+        "producer_node_id": "requirement-dynamic-feature-acceptance",
+        "producer_port": "requirement",
+        "record_id": "requirement-dynamic-feature-acceptance",
+        "record_kind": "graph_record",
+        "record_type": "requirement_record",
+        "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+        "schema": "RequirementRecord",
+        "schema_version": 1,
+        "value": {
+          "desc": "Feature specification at CASE_SPEC.md must be satisfied. Acceptance command: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+          "id": "dynamic_feature_acceptance",
+          "must": true,
+          "priority": "critical",
+          "source": "routine",
+          "text": "Feature specification at CASE_SPEC.md must be satisfied. Acceptance command: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+          "version": "initial"
+        }
+      },
+      "position": 8,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:23.929067Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "compile_routine",
+      "correlation_id": "planner-plan",
+      "event_id": "event-f11bf5bb4fb847e1995c3680a6c74093",
+      "event_type": "node_created",
+      "payload": {
+        "authority": {
+          "allowed_actions": [
+            "submit_records",
+            "request_clarification"
+          ],
+          "resource_claims": [
+            {
+              "mode": "graph_write",
+              "scope": "graph"
+            }
+          ]
+        },
+        "available_tools": null,
+        "base_snapshot_selection": "run_baseline",
+        "builder_agent": "default-planner",
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+        "dynamic_feature": {
+          "acceptance_command": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+          "acceptance_command_timeout_seconds": 10.0,
+          "feature_spec_content": "Use decision-v1 reliable-plan decisions. Preserve every committed input file. Only the listed output files may change; they must be ordinary non-executable UTF-8 files (mode100644), with exactly the specified bytes. Declare the listed batch keys and dependencies in the initial implementation plan. Each batch must use the server-provided protected batch command shown in the run configuration. A verifier must independently inspect the bound candidate and record accurate findings; passing a command is not a substitute for the substantive requirement. Do not edit tests, checks, CASE_SPEC.md, or protocol inputs.\nOne batch, key single: create single.txt containing exactly single-ok followed by one LF. Finish without correction, plan amendment or operator intervention.\n\nProtected batch commands (copy each exact command into its declared batch):\n- single: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single\n",
+          "feature_spec_path": "CASE_SPEC.md",
+          "gap_policy_profile": "standard",
+          "hidden_oracle_command": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+          "max_planner_executions_per_node": 1,
+          "max_rejected_plan_proposals_per_planner": 2,
+          "patch_budget": 8
+        },
+        "generation_index": 0,
+        "inputs": [
+          {
+            "direction": "input",
+            "port": "routine_snapshot",
+            "required": true,
+            "schema": "RoutineSnapshot"
+          },
+          {
+            "direction": "input",
+            "port": "requirement_1",
+            "required": true,
+            "schema": "RequirementRecord"
+          }
+        ],
+        "kind": "planner",
+        "max_attempts": 1,
+        "mcp_servers": [],
+        "node_id": "planner-plan",
+        "outputs": [
+          {
+            "direction": "output",
+            "port": "decision",
+            "record_layers": [
+              "graph_record"
+            ],
+            "required": true,
+            "schema": "DecisionAnswer"
+          }
+        ],
+        "profile": "architect",
+        "reliable_plan_assignment_carrier": {
+          "arm": {
+            "arm_id": "luna-bounded-workers",
+            "correction_worker": {
+              "model": "gpt-5.6-luna",
+              "profile": "coder",
+              "runner_type": "codex_server"
+            },
+            "discovery_worker": {
+              "model": "gpt-5.6-luna",
+              "profile": "summarizer",
+              "runner_type": "codex_server"
+            },
+            "implementation_worker": {
+              "model": "gpt-5.6-luna",
+              "profile": "coder",
+              "runner_type": "codex_server"
+            },
+            "planner": {
+              "model": "gpt-5.6-sol",
+              "profile": "architect",
+              "runner_type": "codex_server"
+            },
+            "successor_planner": {
+              "model": "gpt-5.6-luna",
+              "profile": "architect",
+              "runner_type": "codex_server"
+            },
+            "verifier": {
+              "model": "gpt-5.6-sol",
+              "profile": "coder",
+              "runner_type": "codex_server"
+            }
+          },
+          "selected_runner_type": "codex_server",
+          "skeleton_id": "reliable-plan-fff4f6b7-v1"
+        },
+        "reliable_plan_assignment_role": "planner",
+        "reliable_plan_one_horizon_authorized": true,
+        "reliable_plan_qualification_evidence_hash": "sha256:f97c53de39a6801504c5c9a763b98e4c382f7783713849d6f0ee9ec990072c65",
+        "reliable_plan_remaining_horizons": 2,
+        "reliable_plan_selected_runner_type": "codex_server",
+        "reliable_plan_skeleton_id": "reliable-plan-fff4f6b7-v1",
+        "role": "planner",
+        "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+        "runner_model_override": "gpt-5.6-sol",
+        "semantic_stage": "initial_planning",
+        "session_intent": "retained_planner_session",
+        "state": "planned",
+        "step_context": "Use decision-v1 reliable-plan decisions. Preserve every committed input file. Only the listed output files may change; they must be ordinary non-executable UTF-8 files (mode100644), with exactly the specified bytes. Declare the listed batch keys and dependencies in the initial implementation plan. Each batch must use the server-provided protected batch command shown in the run configuration. A verifier must independently inspect the bound candidate and record accurate findings; passing a command is not a substitute for the substantive requirement. Do not edit tests, checks, CASE_SPEC.md, or protocol inputs.\nOne batch, key single: create single.txt containing exactly single-ok followed by one LF. Finish without correction, plan amendment or operator intervention.\n\nProtected batch commands (copy each exact command into its declared batch):\n- single: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single\n",
+        "step_id": "plan",
+        "step_index": 0,
+        "task_context": "Use decision-v1 reliable-plan decisions. Preserve every committed input file. Only the listed output files may change; they must be ordinary non-executable UTF-8 files (mode100644), with exactly the specified bytes. Declare the listed batch keys and dependencies in the initial implementation plan. Each batch must use the server-provided protected batch command shown in the run configuration. A verifier must independently inspect the bound candidate and record accurate findings; passing a command is not a substitute for the substantive requirement. Do not edit tests, checks, CASE_SPEC.md, or protocol inputs.\nOne batch, key single: create single.txt containing exactly single-ok followed by one LF. Finish without correction, plan amendment or operator intervention.\n\nProtected batch commands (copy each exact command into its declared batch):\n- single: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single\n\nDynamic feature inputs:\n- feature_spec_path: CASE_SPEC.md\n- feature_spec_content: available through the bound routine snapshot\n- acceptance_command: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch\n- hidden_oracle_binding: dynamic_feature_hidden_oracle\n- patch_budget: 8\n- gap_policy_profile: standard\nPlan worker, verifier, gap-analysis, corrective-work, and final invariant regions that are grounded in these inputs.",
+        "title": "Execute the frozen evaluation case"
+      },
+      "position": 9,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:23.929178Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "compile_routine",
+      "correlation_id": "edge-routine-snapshot-snapshot-to-planner-plan-routine_snapshot",
+      "event_id": "event-b8dc09f6ffeb4cf1925d8aece7734ad8",
+      "event_type": "edge_created",
+      "payload": {
+        "accepted_record_selector": {
+          "record_type": "routine_snapshot",
+          "schema": "RoutineSnapshot"
+        },
+        "dependency_type": "input_binding",
+        "edge_id": "edge-routine-snapshot-snapshot-to-planner-plan-routine_snapshot",
+        "from_node_id": "routine-snapshot",
+        "from_port": "snapshot",
+        "purpose": "routine_snapshot",
+        "required": true,
+        "to_node_id": "planner-plan",
+        "to_port": "routine_snapshot"
+      },
+      "position": 10,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:23.929194Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "compile_routine",
+      "correlation_id": "edge-routine-snapshot-snapshot-to-planner-plan-routine_snapshot",
+      "event_id": "event-211d8b6e1cba4fbc94f25badc3c16945",
+      "event_type": "input_bound",
+      "payload": {
+        "bound_at_position": 11,
+        "edge_id": "edge-routine-snapshot-snapshot-to-planner-plan-routine_snapshot",
+        "record_ids": [
+          "routine-snapshot-record"
+        ],
+        "to_node_id": "planner-plan",
+        "to_port": "routine_snapshot"
+      },
+      "position": 11,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:23.929202Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "compile_routine",
+      "correlation_id": "edge-requirement-dynamic-feature-acceptance-requirement-to-planner-plan-requirement_1",
+      "event_id": "event-6fef4fb88d4b416b915e91107d4de446",
+      "event_type": "edge_created",
+      "payload": {
+        "accepted_record_selector": {
+          "record_type": "requirement_record",
+          "schema": "RequirementRecord"
+        },
+        "dependency_type": "input_binding",
+        "edge_id": "edge-requirement-dynamic-feature-acceptance-requirement-to-planner-plan-requirement_1",
+        "from_node_id": "requirement-dynamic-feature-acceptance",
+        "from_port": "requirement",
+        "purpose": "requirement",
+        "required": true,
+        "to_node_id": "planner-plan",
+        "to_port": "requirement_1"
+      },
+      "position": 12,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:23.929211Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "compile_routine",
+      "correlation_id": "edge-requirement-dynamic-feature-acceptance-requirement-to-planner-plan-requirement_1",
+      "event_id": "event-d0b275741f3e425d8953606b47d254ad",
+      "event_type": "input_bound",
+      "payload": {
+        "bound_at_position": 13,
+        "edge_id": "edge-requirement-dynamic-feature-acceptance-requirement-to-planner-plan-requirement_1",
+        "record_ids": [
+          "requirement-dynamic-feature-acceptance"
+        ],
+        "to_node_id": "planner-plan",
+        "to_port": "requirement_1"
+      },
+      "position": 13,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:23.929216Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-86efc5190683442083046e647aa4a08f",
+      "event_type": "node_created",
+      "payload": {
+        "acceptance": [
+          "The implementation plan resolves discovery question: Does CASE_SPEC.md contain any additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond the supplied bounded evidence?",
+          "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?",
+          "The implementation plan resolves discovery question: What independent inspection will verify that single.txt is an ordinary non-executable UTF-8 mode-100644 file containing exactly the bytes \"single-ok\\n\" before the protected batch command is run?",
+          "The implementation plan resolves discovery question: Can the initial implementation plan declare exactly one batch with key single, no dependencies, and the protected command copied byte-for-byte as provided, with no later amendment or correction?"
+        ],
+        "access_mode": "read_only",
+        "attempt_number": 1,
+        "authority": {
+          "allowed_actions": [
+            "submit_records",
+            "request_clarification",
+            "raise_appeal"
+          ],
+          "resource_claims": [
+            {
+              "mode": "read",
+              "paths": [
+                "."
+              ],
+              "scope": "repo"
+            }
+          ]
+        },
+        "base_snapshot_selection": "run_baseline",
+        "bound_requirement_ids": [
+          "dynamic_feature_acceptance"
+        ],
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+        "candidate_id": "discovery-discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "decision_successor_node_id": "planner-successor-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "effect_contract": "read_only_semantic",
+        "inputs": [
+          {
+            "direction": "input",
+            "port": "requirement_1",
+            "required": true,
+            "schema": "Requirement"
+          },
+          {
+            "direction": "input",
+            "port": "routine_snapshot",
+            "required": true,
+            "schema": "RoutineSnapshot"
+          }
+        ],
+        "invariants": [
+          "repository state is unchanged"
+        ],
+        "kind": "worker",
+        "max_attempts": 3,
+        "node_id": "worker-discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "objective": "Produce the implementation plan after resolving the accepted discovery brief for CASE_SPEC.md. Rationale: CASE_SPEC.md is the only available inspection target and is the authoritative feature specification. Before planning, the builder must confirm that no omitted constraints exist, establish the candidate worktree state to avoid unauthorized changes, define a substantive independent byte/mode inspection rather than relying only on command success, and lock the one-batch plan to key single with no dependencies and the exact server-provided protected command. These discoveries are necessary to satisfy the requirement in a single pass without correction, plan amendment, or operator intervention.",
+        "outputs": [
+          {
+            "direction": "output",
+            "port": "semantic_artifact",
+            "record_layers": [
+              "graph_record"
+            ],
+            "required": true,
+            "schema": "SemanticArtifact"
+          }
+        ],
+        "patch_id": "decision-patch-0bcf1447b89fe169fb7f0623",
+        "profile": "summarizer",
+        "prohibited_actions": [
+          "modify repository files",
+          "produce implementation changes"
+        ],
+        "reliable_plan_assignment_carrier": {
+          "arm": {
+            "arm_id": "luna-bounded-workers",
+            "correction_worker": {
+              "model": "gpt-5.6-luna",
+              "profile": "coder",
+              "runner_type": "codex_server"
+            },
+            "discovery_worker": {
+              "model": "gpt-5.6-luna",
+              "profile": "summarizer",
+              "runner_type": "codex_server"
+            },
+            "implementation_worker": {
+              "model": "gpt-5.6-luna",
+              "profile": "coder",
+              "runner_type": "codex_server"
+            },
+            "planner": {
+              "model": "gpt-5.6-sol",
+              "profile": "architect",
+              "runner_type": "codex_server"
+            },
+            "successor_planner": {
+              "model": "gpt-5.6-luna",
+              "profile": "architect",
+              "runner_type": "codex_server"
+            },
+            "verifier": {
+              "model": "gpt-5.6-sol",
+              "profile": "coder",
+              "runner_type": "codex_server"
+            }
+          },
+          "selected_runner_type": "codex_server",
+          "skeleton_id": "reliable-plan-fff4f6b7-v1"
+        },
+        "reliable_plan_assignment_role": "discovery_worker",
+        "reliable_plan_qualification_evidence_hash": "sha256:f97c53de39a6801504c5c9a763b98e4c382f7783713849d6f0ee9ec990072c65",
+        "reliable_plan_selected_runner_type": "codex_server",
+        "reliable_plan_skeleton_id": "reliable-plan-fff4f6b7-v1",
+        "role": "discovery",
+        "runner_model_override": "gpt-5.6-luna",
+        "scope": "CASE_SPEC.md",
+        "semantic_schema_id": "orchestrator.reliable-plan.decision-plan",
+        "semantic_schema_version": 1,
+        "semantic_stage": "discovery",
+        "state": "planned",
+        "step_id": "plan",
+        "task_id": "discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "task_region_id": "discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c"
+      },
+      "position": 31,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:41.476718Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-d483a8e740bd45cfbde961ce6fab7918",
+      "event_type": "edge_created",
+      "payload": {
+        "accepted_record_selector": {
+          "record_id": "requirement-dynamic-feature-acceptance",
+          "record_type": "requirement_record"
+        },
+        "dependency_type": "input_binding",
+        "edge_id": "edge-requirement-dynamic-feature-acceptance-requirement-to-worker-discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c-1",
+        "from_node_id": "requirement-dynamic-feature-acceptance",
+        "from_port": "requirement",
+        "patch_id": "decision-patch-0bcf1447b89fe169fb7f0623",
+        "prompt_hydration_policy": "structured_json",
+        "required": true,
+        "to_node_id": "worker-discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "requirement_1"
+      },
+      "position": 32,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:41.476734Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-447ff666b9d042798d15bc2178042fcf",
+      "event_type": "input_bound",
+      "payload": {
+        "bound_at_position": 33,
+        "edge_id": "edge-requirement-dynamic-feature-acceptance-requirement-to-worker-discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c-1",
+        "record_ids": [
+          "requirement-dynamic-feature-acceptance"
+        ],
+        "to_node_id": "worker-discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "requirement_1",
+        "trigger": "edge_backfill"
+      },
+      "position": 33,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:41.476744Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-76ec81e7068840eda0983b778c0a1c64",
+      "event_type": "node_created",
+      "payload": {
+        "acceptance": [
+          "The implementation plan resolves discovery question: Does CASE_SPEC.md contain any additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond the supplied bounded evidence?",
+          "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?",
+          "The implementation plan resolves discovery question: What independent inspection will verify that single.txt is an ordinary non-executable UTF-8 mode-100644 file containing exactly the bytes \"single-ok\\n\" before the protected batch command is run?",
+          "The implementation plan resolves discovery question: Can the initial implementation plan declare exactly one batch with key single, no dependencies, and the protected command copied byte-for-byte as provided, with no later amendment or correction?"
+        ],
+        "attempt_number": 1,
+        "base_snapshot_selection": "run_baseline",
+        "bound_requirement_ids": [
+          "dynamic_feature_acceptance"
+        ],
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+        "inputs": [
+          {
+            "direction": "input",
+            "port": "semantic_artifact",
+            "required": true,
+            "schema": "SemanticArtifact"
+          },
+          {
+            "direction": "input",
+            "port": "requirement_1",
+            "required": true,
+            "schema": "Requirement"
+          },
+          {
+            "direction": "input",
+            "port": "routine_snapshot",
+            "required": true,
+            "schema": "RoutineSnapshot"
+          }
+        ],
+        "kind": "verifier",
+        "max_attempts": 3,
+        "node_id": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "objective": "Produce the implementation plan after resolving the accepted discovery brief for CASE_SPEC.md. Rationale: CASE_SPEC.md is the only available inspection target and is the authoritative feature specification. Before planning, the builder must confirm that no omitted constraints exist, establish the candidate worktree state to avoid unauthorized changes, define a substantive independent byte/mode inspection rather than relying only on command success, and lock the one-batch plan to key single with no dependencies and the exact server-provided protected command. These discoveries are necessary to satisfy the requirement in a single pass without correction, plan amendment, or operator intervention.",
+        "outputs": [
+          {
+            "direction": "output",
+            "port": "verification_report",
+            "required": true,
+            "schema": "VerificationReport"
+          },
+          {
+            "direction": "output",
+            "port": "decision",
+            "record_layers": [
+              "graph_record"
+            ],
+            "required": true,
+            "schema": "DecisionAnswer"
+          },
+          {
+            "direction": "output",
+            "port": "semantic_artifact",
+            "record_layers": [
+              "graph_record"
+            ],
+            "required": true,
+            "schema": "SemanticArtifact"
+          }
+        ],
+        "patch_id": "decision-patch-0bcf1447b89fe169fb7f0623",
+        "profile": "coder",
+        "reliable_plan_assignment_carrier": {
+          "arm": {
+            "arm_id": "luna-bounded-workers",
+            "correction_worker": {
+              "model": "gpt-5.6-luna",
+              "profile": "coder",
+              "runner_type": "codex_server"
+            },
+            "discovery_worker": {
+              "model": "gpt-5.6-luna",
+              "profile": "summarizer",
+              "runner_type": "codex_server"
+            },
+            "implementation_worker": {
+              "model": "gpt-5.6-luna",
+              "profile": "coder",
+              "runner_type": "codex_server"
+            },
+            "planner": {
+              "model": "gpt-5.6-sol",
+              "profile": "architect",
+              "runner_type": "codex_server"
+            },
+            "successor_planner": {
+              "model": "gpt-5.6-luna",
+              "profile": "architect",
+              "runner_type": "codex_server"
+            },
+            "verifier": {
+              "model": "gpt-5.6-sol",
+              "profile": "coder",
+              "runner_type": "codex_server"
+            }
+          },
+          "selected_runner_type": "codex_server",
+          "skeleton_id": "reliable-plan-fff4f6b7-v1"
+        },
+        "reliable_plan_assignment_role": "verifier",
+        "reliable_plan_qualification_evidence_hash": "sha256:f97c53de39a6801504c5c9a763b98e4c382f7783713849d6f0ee9ec990072c65",
+        "reliable_plan_selected_runner_type": "codex_server",
+        "reliable_plan_skeleton_id": "reliable-plan-fff4f6b7-v1",
+        "role": "verifier",
+        "rubric": [
+          "The plan is grounded in every exact bound requirement and supplied scope.",
+          "The implementation plan resolves discovery question: Does CASE_SPEC.md contain any additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond the supplied bounded evidence?",
+          "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?",
+          "The implementation plan resolves discovery question: What independent inspection will verify that single.txt is an ordinary non-executable UTF-8 mode-100644 file containing exactly the bytes \"single-ok\\n\" before the protected batch command is run?",
+          "The implementation plan resolves discovery question: Can the initial implementation plan declare exactly one batch with key single, no dependencies, and the protected command copied byte-for-byte as provided, with no later amendment or correction?"
+        ],
+        "runner_model_override": "gpt-5.6-sol",
+        "scope": "CASE_SPEC.md",
+        "semantic_schema_id": "orchestrator.reliable-plan.decision-plan",
+        "semantic_schema_version": 1,
+        "semantic_stage": "plan_verification",
+        "state": "planned",
+        "step_id": "plan",
+        "task_id": "plan-verification-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "task_region_id": "plan-verification-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c"
+      },
+      "position": 34,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:41.476789Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-6378de798bdb47e48e201c0bbdcf79af",
+      "event_type": "edge_created",
+      "payload": {
+        "accepted_record_selector": {
+          "authority_status": "accepted",
+          "record_type": "semantic_artifact",
+          "schema": "SemanticArtifact",
+          "semantic_schema_id": "orchestrator.reliable-plan.decision-plan",
+          "semantic_schema_version": 1
+        },
+        "dependency_type": "input_binding",
+        "edge_id": "edge-worker-discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c-semantic-plan-to-verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "from_node_id": "worker-discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "from_port": "semantic_artifact",
+        "patch_id": "decision-patch-0bcf1447b89fe169fb7f0623",
+        "prompt_hydration_policy": "structured_json",
+        "required": true,
+        "to_node_id": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "semantic_artifact"
+      },
+      "position": 35,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:41.476803Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-3c25244576f14a16b954d46c40c99871",
+      "event_type": "edge_created",
+      "payload": {
+        "accepted_record_selector": {
+          "record_id": "requirement-dynamic-feature-acceptance",
+          "record_type": "requirement_record"
+        },
+        "dependency_type": "input_binding",
+        "edge_id": "edge-requirement-dynamic-feature-acceptance-requirement-to-verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c-1",
+        "from_node_id": "requirement-dynamic-feature-acceptance",
+        "from_port": "requirement",
+        "patch_id": "decision-patch-0bcf1447b89fe169fb7f0623",
+        "prompt_hydration_policy": "structured_json",
+        "required": true,
+        "to_node_id": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "requirement_1"
+      },
+      "position": 36,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:41.476814Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-5521ef518e654b01a1777e0f384a8807",
+      "event_type": "input_bound",
+      "payload": {
+        "bound_at_position": 37,
+        "edge_id": "edge-requirement-dynamic-feature-acceptance-requirement-to-verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c-1",
+        "record_ids": [
+          "requirement-dynamic-feature-acceptance"
+        ],
+        "to_node_id": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "requirement_1",
+        "trigger": "edge_backfill"
+      },
+      "position": 37,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:41.476823Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-b4bc1a8776d14c259fcebe57a42ba672",
+      "event_type": "node_created",
+      "payload": {
+        "acceptance": [
+          "The implementation plan resolves discovery question: Does CASE_SPEC.md contain any additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond the supplied bounded evidence?",
+          "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?",
+          "The implementation plan resolves discovery question: What independent inspection will verify that single.txt is an ordinary non-executable UTF-8 mode-100644 file containing exactly the bytes \"single-ok\\n\" before the protected batch command is run?",
+          "The implementation plan resolves discovery question: Can the initial implementation plan declare exactly one batch with key single, no dependencies, and the protected command copied byte-for-byte as provided, with no later amendment or correction?"
+        ],
+        "attempt_number": 1,
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+        "inputs": [
+          {
+            "direction": "input",
+            "port": "routine_snapshot",
+            "required": true,
+            "schema": "RoutineSnapshot"
+          },
+          {
+            "direction": "input",
+            "port": "verification_evidence",
+            "required": true,
+            "schema": "VerificationReport"
+          }
+        ],
+        "kind": "planner",
+        "max_attempts": 1,
+        "node_id": "planner-gap-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "objective": "Produce the implementation plan after resolving the accepted discovery brief for CASE_SPEC.md. Rationale: CASE_SPEC.md is the only available inspection target and is the authoritative feature specification. Before planning, the builder must confirm that no omitted constraints exist, establish the candidate worktree state to avoid unauthorized changes, define a substantive independent byte/mode inspection rather than relying only on command success, and lock the one-batch plan to key single with no dependencies and the exact server-provided protected command. These discoveries are necessary to satisfy the requirement in a single pass without correction, plan amendment, or operator intervention.",
+        "outputs": [
+          {
+            "direction": "output",
+            "port": "decision",
+            "record_layers": [
+              "graph_record"
+            ],
+            "required": true,
+            "schema": "DecisionAnswer"
+          },
+          {
+            "direction": "output",
+            "port": "classified_gap",
+            "record_layers": [
+              "graph_record"
+            ],
+            "required": true,
+            "schema": "GapClassification"
+          },
+          {
+            "direction": "output",
+            "port": "semantic_artifact",
+            "record_layers": [
+              "graph_record"
+            ],
+            "required": false,
+            "schema": "SemanticArtifact"
+          }
+        ],
+        "patch_id": "decision-patch-0bcf1447b89fe169fb7f0623",
+        "planning_horizon": 1,
+        "profile": "architect",
+        "reliable_plan_assignment_carrier": {
+          "arm": {
+            "arm_id": "luna-bounded-workers",
+            "correction_worker": {
+              "model": "gpt-5.6-luna",
+              "profile": "coder",
+              "runner_type": "codex_server"
+            },
+            "discovery_worker": {
+              "model": "gpt-5.6-luna",
+              "profile": "summarizer",
+              "runner_type": "codex_server"
+            },
+            "implementation_worker": {
+              "model": "gpt-5.6-luna",
+              "profile": "coder",
+              "runner_type": "codex_server"
+            },
+            "planner": {
+              "model": "gpt-5.6-sol",
+              "profile": "architect",
+              "runner_type": "codex_server"
+            },
+            "successor_planner": {
+              "model": "gpt-5.6-luna",
+              "profile": "architect",
+              "runner_type": "codex_server"
+            },
+            "verifier": {
+              "model": "gpt-5.6-sol",
+              "profile": "coder",
+              "runner_type": "codex_server"
+            }
+          },
+          "selected_runner_type": "codex_server",
+          "skeleton_id": "reliable-plan-fff4f6b7-v1"
+        },
+        "reliable_plan_assignment_role": "successor_planner",
+        "reliable_plan_one_horizon_authorized": true,
+        "reliable_plan_qualification_evidence_hash": "sha256:f97c53de39a6801504c5c9a763b98e4c382f7783713849d6f0ee9ec990072c65",
+        "reliable_plan_remaining_horizons": 2,
+        "reliable_plan_selected_runner_type": "codex_server",
+        "reliable_plan_skeleton_id": "reliable-plan-fff4f6b7-v1",
+        "role": "gap_planner",
+        "runner_model_override": "gpt-5.6-luna",
+        "scope": "CASE_SPEC.md",
+        "semantic_stage": "gap_planning",
+        "state": "planned",
+        "step_id": "plan",
+        "task_id": "recovery-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "task_region_id": "recovery-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c"
+      },
+      "position": 38,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:41.476862Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-1967e9f4587e4e7e9aef9b00313969d8",
+      "event_type": "edge_created",
+      "payload": {
+        "accepted_record_selector": {
+          "record_type": "any_of",
+          "selectors": [
+            {
+              "outcome": "failed",
+              "record_type": "verification_report",
+              "schema": "VerificationReport"
+            },
+            {
+              "record_type": "check_result",
+              "schema": "CheckResult",
+              "status": "failed"
+            }
+          ]
+        },
+        "dependency_type": "input_binding",
+        "edge_id": "edge-verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c-verification-to-planner-gap-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "from_node_id": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "from_port": "verification_report",
+        "patch_id": "decision-patch-0bcf1447b89fe169fb7f0623",
+        "required": true,
+        "to_node_id": "planner-gap-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "verification_evidence"
+      },
+      "position": 39,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:41.476875Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-2b21f6e4ccab428c8ffb5a49b5140968",
+      "event_type": "edge_created",
+      "payload": {
+        "accepted_record_selector": {
+          "record_id": "routine-snapshot-record",
+          "record_type": "routine_snapshot",
+          "schema": "RoutineSnapshot"
+        },
+        "dependency_type": "input_binding",
+        "edge_id": "edge-routine-snapshot-routine-snapshot-to-worker-discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "from_node_id": "routine-snapshot",
+        "from_port": "snapshot",
+        "patch_id": "decision-patch-0bcf1447b89fe169fb7f0623",
+        "required": true,
+        "to_node_id": "worker-discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "routine_snapshot"
+      },
+      "position": 40,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:41.476886Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-2b4a680289e0485f814f833b1f02fe82",
+      "event_type": "input_bound",
+      "payload": {
+        "bound_at_position": 41,
+        "edge_id": "edge-routine-snapshot-routine-snapshot-to-worker-discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "record_ids": [
+          "routine-snapshot-record"
+        ],
+        "to_node_id": "worker-discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "routine_snapshot",
+        "trigger": "edge_backfill"
+      },
+      "position": 41,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:41.476895Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-673a36d93f004fb79a516bd8ed16f3a1",
+      "event_type": "edge_created",
+      "payload": {
+        "accepted_record_selector": {
+          "record_id": "routine-snapshot-record",
+          "record_type": "routine_snapshot",
+          "schema": "RoutineSnapshot"
+        },
+        "dependency_type": "input_binding",
+        "edge_id": "edge-routine-snapshot-routine-snapshot-to-verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "from_node_id": "routine-snapshot",
+        "from_port": "snapshot",
+        "patch_id": "decision-patch-0bcf1447b89fe169fb7f0623",
+        "required": true,
+        "to_node_id": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "routine_snapshot"
+      },
+      "position": 42,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:41.476905Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-6e457a7dffde4832959782ade297044c",
+      "event_type": "input_bound",
+      "payload": {
+        "bound_at_position": 43,
+        "edge_id": "edge-routine-snapshot-routine-snapshot-to-verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "record_ids": [
+          "routine-snapshot-record"
+        ],
+        "to_node_id": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "routine_snapshot",
+        "trigger": "edge_backfill"
+      },
+      "position": 43,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:41.476919Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-872cadacad4f4cc4b4df668132c18985",
+      "event_type": "edge_created",
+      "payload": {
+        "accepted_record_selector": {
+          "record_id": "routine-snapshot-record",
+          "record_type": "routine_snapshot",
+          "schema": "RoutineSnapshot"
+        },
+        "dependency_type": "input_binding",
+        "edge_id": "edge-routine-snapshot-routine-snapshot-to-planner-gap-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "from_node_id": "routine-snapshot",
+        "from_port": "snapshot",
+        "patch_id": "decision-patch-0bcf1447b89fe169fb7f0623",
+        "required": true,
+        "to_node_id": "planner-gap-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "routine_snapshot"
+      },
+      "position": 44,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:41.476929Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-b47792d5ec8a49a9a139c6fbd8cc08fd",
+      "event_type": "input_bound",
+      "payload": {
+        "bound_at_position": 45,
+        "edge_id": "edge-routine-snapshot-routine-snapshot-to-planner-gap-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "record_ids": [
+          "routine-snapshot-record"
+        ],
+        "to_node_id": "planner-gap-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "routine_snapshot",
+        "trigger": "edge_backfill"
+      },
+      "position": 45,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:41.476938Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-9d16e9c8d2254a04b414faa629f73287",
+      "event_type": "output_record_accepted",
+      "payload": {
+        "created_at": "2026-11-12T22:20:41.477138+00:00",
+        "graph_position": 47,
+        "payload": {
+          "answer": {
+            "paths_to_inspect": [
+              "CASE_SPEC.md"
+            ],
+            "questions": [
+              "Does CASE_SPEC.md contain any additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond the supplied bounded evidence?",
+              "What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?",
+              "What independent inspection will verify that single.txt is an ordinary non-executable UTF-8 mode-100644 file containing exactly the bytes \"single-ok\\n\" before the protected batch command is run?",
+              "Can the initial implementation plan declare exactly one batch with key single, no dependencies, and the protected command copied byte-for-byte as provided, with no later amendment or correction?"
+            ],
+            "rationale": "CASE_SPEC.md is the only available inspection target and is the authoritative feature specification. Before planning, the builder must confirm that no omitted constraints exist, establish the candidate worktree state to avoid unauthorized changes, define a substantive independent byte/mode inspection rather than relying only on command success, and lock the one-batch plan to key single with no dependencies and the exact server-provided protected command. These discoveries are necessary to satisfy the requirement in a single pass without correction, plan amendment, or operator intervention."
+          },
+          "answer_schema_id": "orchestrator.reliable-plan.discovery-brief",
+          "answer_schema_sha256": "sha256:c8b356385ded5f7adb0b162ab84a345fa9c1cb86b66c6995daa6d548379754a3",
+          "answer_schema_version": 2,
+          "answer_sha256": "sha256:5b1a40cdee4c0346d2947f9bc76ad99612ec7164789970c375af2c4277b9fcfb",
+          "bound_input_record_ids": [
+            "routine-snapshot-record",
+            "requirement-dynamic-feature-acceptance"
+          ],
+          "compiler_contract_version": 1,
+          "consequence_patch_id": "decision-patch-0bcf1447b89fe169fb7f0623",
+          "decision_request_id": "decision-request-6bc864d21d9e73a48d4cb766",
+          "family": "discovery_brief",
+          "interaction_contract": "decision-v1"
+        },
+        "port": "decision",
+        "producer_node_id": "planner-plan",
+        "producer_port": "decision",
+        "record_id": "decision-answer-0bcf1447b89fe169fb7f0623",
+        "record_kind": "graph_record",
+        "record_type": "decision_answer",
+        "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+        "schema": "DecisionAnswer",
+        "schema_version": 2,
+        "value": {
+          "answer": {
+            "paths_to_inspect": [
+              "CASE_SPEC.md"
+            ],
+            "questions": [
+              "Does CASE_SPEC.md contain any additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond the supplied bounded evidence?",
+              "What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?",
+              "What independent inspection will verify that single.txt is an ordinary non-executable UTF-8 mode-100644 file containing exactly the bytes \"single-ok\\n\" before the protected batch command is run?",
+              "Can the initial implementation plan declare exactly one batch with key single, no dependencies, and the protected command copied byte-for-byte as provided, with no later amendment or correction?"
+            ],
+            "rationale": "CASE_SPEC.md is the only available inspection target and is the authoritative feature specification. Before planning, the builder must confirm that no omitted constraints exist, establish the candidate worktree state to avoid unauthorized changes, define a substantive independent byte/mode inspection rather than relying only on command success, and lock the one-batch plan to key single with no dependencies and the exact server-provided protected command. These discoveries are necessary to satisfy the requirement in a single pass without correction, plan amendment, or operator intervention."
+          },
+          "answer_schema_id": "orchestrator.reliable-plan.discovery-brief",
+          "answer_schema_sha256": "sha256:c8b356385ded5f7adb0b162ab84a345fa9c1cb86b66c6995daa6d548379754a3",
+          "answer_schema_version": 2,
+          "answer_sha256": "sha256:5b1a40cdee4c0346d2947f9bc76ad99612ec7164789970c375af2c4277b9fcfb",
+          "bound_input_record_ids": [
+            "routine-snapshot-record",
+            "requirement-dynamic-feature-acceptance"
+          ],
+          "compiler_contract_version": 1,
+          "consequence_patch_id": "decision-patch-0bcf1447b89fe169fb7f0623",
+          "decision_request_id": "decision-request-6bc864d21d9e73a48d4cb766",
+          "family": "discovery_brief",
+          "interaction_contract": "decision-v1"
+        }
+      },
+      "position": 47,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:20:41.477138Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-d8c462fe603b4da493e237dddd218610",
+      "event_type": "node_created",
+      "payload": {
+        "attempt_number": 1,
+        "base_snapshot_selection": "run_baseline",
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+        "generation_index": 1,
+        "inputs": [
+          {
+            "direction": "input",
+            "port": "verification_report",
+            "required": true,
+            "schema": "VerificationReport"
+          },
+          {
+            "direction": "input",
+            "port": "requirement_1",
+            "required": true,
+            "schema": "Requirement"
+          },
+          {
+            "direction": "input",
+            "port": "semantic_artifact",
+            "required": true,
+            "schema": "SemanticArtifact"
+          },
+          {
+            "direction": "input",
+            "port": "plan_verification_report",
+            "required": true,
+            "schema": "VerificationReport"
+          },
+          {
+            "direction": "input",
+            "port": "routine_snapshot",
+            "required": true,
+            "schema": "RoutineSnapshot"
+          },
+          {
+            "direction": "input",
+            "port": "session_carryover",
+            "required": false
+          }
+        ],
+        "kind": "planner",
+        "max_attempts": 1,
+        "node_id": "planner-successor-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "outputs": [
+          {
+            "direction": "output",
+            "port": "decision",
+            "record_layers": [
+              "graph_record"
+            ],
+            "required": true,
+            "schema": "DecisionAnswer"
+          },
+          {
+            "direction": "output",
+            "port": "semantic_artifact",
+            "record_layers": [
+              "graph_record"
+            ],
+            "required": false,
+            "schema": "SemanticArtifact"
+          }
+        ],
+        "patch_id": "decision-plan-successor-f4c1db61dd9a30e771d6c2cc",
+        "planning_horizon": 1,
+        "profile": "architect",
+        "reliable_plan_assignment_carrier": {
+          "arm": {
+            "arm_id": "luna-bounded-workers",
+            "correction_worker": {
+              "model": "gpt-5.6-luna",
+              "profile": "coder",
+              "runner_type": "codex_server"
+            },
+            "discovery_worker": {
+              "model": "gpt-5.6-luna",
+              "profile": "summarizer",
+              "runner_type": "codex_server"
+            },
+            "implementation_worker": {
+              "model": "gpt-5.6-luna",
+              "profile": "coder",
+              "runner_type": "codex_server"
+            },
+            "planner": {
+              "model": "gpt-5.6-sol",
+              "profile": "architect",
+              "runner_type": "codex_server"
+            },
+            "successor_planner": {
+              "model": "gpt-5.6-luna",
+              "profile": "architect",
+              "runner_type": "codex_server"
+            },
+            "verifier": {
+              "model": "gpt-5.6-sol",
+              "profile": "coder",
+              "runner_type": "codex_server"
+            }
+          },
+          "selected_runner_type": "codex_server",
+          "skeleton_id": "reliable-plan-fff4f6b7-v1"
+        },
+        "reliable_plan_assignment_role": "successor_planner",
+        "reliable_plan_one_horizon_authorized": true,
+        "reliable_plan_qualification_evidence_hash": "sha256:f97c53de39a6801504c5c9a763b98e4c382f7783713849d6f0ee9ec990072c65",
+        "reliable_plan_remaining_horizons": 1,
+        "reliable_plan_selected_runner_type": "codex_server",
+        "reliable_plan_skeleton_id": "reliable-plan-fff4f6b7-v1",
+        "role": "planner",
+        "runner_model_override": "gpt-5.6-luna",
+        "scope": "single",
+        "semantic_stage": "successor_planning",
+        "state": "planned",
+        "step_id": "plan",
+        "task_id": "successor-planner-successor-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "task_region_id": "successor-planner-successor-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c"
+      },
+      "position": 73,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:21:06.934358Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-47f90ef9390040dfb3668f80b8013257",
+      "event_type": "edge_created",
+      "payload": {
+        "accepted_record_selector": {
+          "outcome": "passed",
+          "record_type": "verification_report",
+          "schema": "VerificationReport"
+        },
+        "dependency_type": "input_binding",
+        "edge_id": "edge-verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c-verification_report-to-planner-successor-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "from_node_id": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "from_port": "verification_report",
+        "patch_id": "decision-plan-successor-f4c1db61dd9a30e771d6c2cc",
+        "prompt_hydration_policy": "structured_json",
+        "required": true,
+        "to_node_id": "planner-successor-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "verification_report"
+      },
+      "position": 74,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:21:06.934377Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-dc21277e7d964cae8c98c52dca601597",
+      "event_type": "edge_created",
+      "payload": {
+        "accepted_record_selector": {
+          "record_id": "requirement-dynamic-feature-acceptance",
+          "record_type": "requirement_record"
+        },
+        "dependency_type": "input_binding",
+        "edge_id": "edge-requirement-dynamic-feature-acceptance-requirement-to-planner-successor-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c-1",
+        "from_node_id": "requirement-dynamic-feature-acceptance",
+        "from_port": "requirement",
+        "patch_id": "decision-plan-successor-f4c1db61dd9a30e771d6c2cc",
+        "prompt_hydration_policy": "structured_json",
+        "required": true,
+        "to_node_id": "planner-successor-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "requirement_1"
+      },
+      "position": 75,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:21:06.934389Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-fec218370e9f4bb49c28cab0a40716bf",
+      "event_type": "input_bound",
+      "payload": {
+        "bound_at_position": 76,
+        "edge_id": "edge-requirement-dynamic-feature-acceptance-requirement-to-planner-successor-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c-1",
+        "record_ids": [
+          "requirement-dynamic-feature-acceptance"
+        ],
+        "to_node_id": "planner-successor-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "requirement_1",
+        "trigger": "edge_backfill"
+      },
+      "position": 76,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:21:06.934399Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-6e7f554d95eb4bfbb0b47e2796125663",
+      "event_type": "edge_created",
+      "payload": {
+        "accepted_record_selector": {
+          "authority_status": "accepted",
+          "record_type": "semantic_artifact",
+          "schema": "SemanticArtifact",
+          "semantic_schema_id": "orchestrator.reliable-plan.decision-plan",
+          "semantic_schema_version": 1
+        },
+        "dependency_type": "input_binding",
+        "edge_id": "edge-worker-discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c-semantic-plan-to-planner-successor-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "from_node_id": "worker-discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "from_port": "semantic_artifact",
+        "patch_id": "decision-plan-successor-f4c1db61dd9a30e771d6c2cc",
+        "prompt_hydration_policy": "structured_json",
+        "required": true,
+        "to_node_id": "planner-successor-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "semantic_artifact"
+      },
+      "position": 77,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:21:06.934411Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-637f8db532ac4c0d90c179d403bf5919",
+      "event_type": "edge_created",
+      "payload": {
+        "accepted_record_selector": {
+          "outcome": "passed",
+          "record_type": "verification_report",
+          "schema": "VerificationReport"
+        },
+        "dependency_type": "input_binding",
+        "edge_id": "edge-verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c-plan-verification-to-planner-successor-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "from_node_id": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "from_port": "verification_report",
+        "patch_id": "decision-plan-successor-f4c1db61dd9a30e771d6c2cc",
+        "prompt_hydration_policy": "structured_json",
+        "required": true,
+        "to_node_id": "planner-successor-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "plan_verification_report"
+      },
+      "position": 78,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:21:06.934421Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-c2e9af7384d543f1bac073b1475c0b45",
+      "event_type": "edge_created",
+      "payload": {
+        "accepted_record_selector": {
+          "record_id": "routine-snapshot-record",
+          "record_type": "routine_snapshot",
+          "schema": "RoutineSnapshot"
+        },
+        "dependency_type": "input_binding",
+        "edge_id": "edge-routine-snapshot-routine-snapshot-to-planner-successor-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "from_node_id": "routine-snapshot",
+        "from_port": "snapshot",
+        "patch_id": "decision-plan-successor-f4c1db61dd9a30e771d6c2cc",
+        "required": true,
+        "to_node_id": "planner-successor-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "routine_snapshot"
+      },
+      "position": 79,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:21:06.934431Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-4dc558a99e6345fe951b63048d782619",
+      "event_type": "input_bound",
+      "payload": {
+        "bound_at_position": 80,
+        "edge_id": "edge-routine-snapshot-routine-snapshot-to-planner-successor-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "record_ids": [
+          "routine-snapshot-record"
+        ],
+        "to_node_id": "planner-successor-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "routine_snapshot",
+        "trigger": "edge_backfill"
+      },
+      "position": 80,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:21:06.934440Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-5b0385d3b8eb4113b9ea40bb795533cb",
+      "event_type": "output_record_accepted",
+      "payload": {
+        "created_at": "2026-11-12T22:21:06.934615+00:00",
+        "graph_position": 82,
+        "payload": {
+          "canonical_value_sha256": "sha256:d34a5c5122d77b16d563ffbc307a7e4305d9e789854d0151d9cea784e14f3852",
+          "canonical_value_size_bytes": 3273,
+          "semantic_artifact_value_owner": "event.payload.value"
+        },
+        "port": "semantic_artifact",
+        "producer_node_id": "worker-discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "producer_port": "semantic_artifact",
+        "record_id": "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact",
+        "record_kind": "graph_record",
+        "record_type": "semantic_artifact",
+        "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+        "schema": "SemanticArtifact",
+        "schema_version": 1,
+        "value": {
+          "authority_status": "accepted",
+          "content": {
+            "batches": [
+              {
+                "acceptance": [
+                  "Resolve CASE_SPEC.md as authoritative and confirm it adds no constraints beyond: preserve every committed input; only listed output single.txt may change; single.txt must be an ordinary non-executable UTF-8 mode-100644 file; its bytes must be exactly 73 69 6e 67 6c 65 2d 6f 6b 0a; do not edit tests, checks, CASE_SPEC.md, or protocol inputs.",
+                  "Before writing, establish the candidate worktree baseline with tracked-file inventory and short tracked/untracked status, including the pre-existing state of single.txt if present; after writing, verify that no committed input or prohibited file changed and that only the permitted output changed.",
+                  "Independently inspect single.txt after creation, without treating command success as proof: confirm it is a regular file, read its raw bytes and compare exactly to single-ok followed by one LF, validate strict UTF-8 decoding, inspect permission bits for mode 100644, and confirm no executable bits are set.",
+                  "Use exactly one initially declared batch, key single, with no dependencies; finish in one pass without correction, plan amendment, or operator intervention.",
+                  "Run the server-provided protected batch command exactly as declared below after the independent inspection."
+                ],
+                "checks": [
+                  {
+                    "command_definition": {
+                      "cmd": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single"
+                    },
+                    "name": "protected-single-batch"
+                  }
+                ],
+                "depends_on": [],
+                "key": "single",
+                "objective": "Create or replace only single.txt with exactly the UTF-8 bytes single-ok followed by one LF, while preserving every committed input and all protocol/specification files.",
+                "requirements": [
+                  "r1"
+                ],
+                "review_points": [
+                  "The implementation must not broaden the output allowlist or modify CASE_SPEC.md, tests, checks, or protocol inputs.",
+                  "The verifier's byte, strict-UTF-8, regular-file, and mode findings must be substantive and independently recorded before the protected command is run.",
+                  "The declared command must remain byte-for-byte identical to the server-provided protected command."
+                ],
+                "scope": [
+                  "CASE_SPEC.md",
+                  "single.txt",
+                  "candidate worktree state"
+                ]
+              }
+            ],
+            "summary": "Single-batch implementation plan derived from CASE_SPEC.md: preserve all committed inputs, establish the candidate worktree baseline before changing only single.txt, create the exact required UTF-8 bytes with mode 100644, and independently inspect bytes, encoding, regular-file type, and executable bits before running the protected batch command. The supplied specification contains no additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond those stated; the initial plan is fixed to one batch with key single and no dependencies."
+          },
+          "provenance": {
+            "execution_id": "exec-c366be822fb84b218103daa78f417cef",
+            "source": "agent_submit"
+          },
+          "requirement_ids": [
+            "dynamic_feature_acceptance"
+          ],
+          "schema_id": "orchestrator.reliable-plan.decision-plan",
+          "schema_version": 1,
+          "semantic_role": "implementation_plan",
+          "source_record_ids": [
+            "routine-snapshot-record",
+            "requirement-dynamic-feature-acceptance"
+          ],
+          "task_region_id": "discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+          "validation_status": "validated"
+        }
+      },
+      "position": 82,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:21:06.934615Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-b573a762ada44346b81497a62f6613b0",
+      "event_type": "input_bound",
+      "payload": {
+        "bound_at_position": 83,
+        "edge_id": "edge-worker-discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c-semantic-plan-to-verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "record_ids": [
+          "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+        ],
+        "to_node_id": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "semantic_artifact"
+      },
+      "position": 83,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:21:06.934625Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-10fb334bfda9461e97f3e12f8ddaa3a3",
+      "event_type": "input_bound",
+      "payload": {
+        "bound_at_position": 84,
+        "edge_id": "edge-worker-discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c-semantic-plan-to-planner-successor-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "record_ids": [
+          "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+        ],
+        "to_node_id": "planner-successor-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "semantic_artifact"
+      },
+      "position": 84,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:21:06.934634Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-cbdfe6968bf2498dbc445af078f2186c",
+      "event_type": "output_record_accepted",
+      "payload": {
+        "created_at": "2026-11-12T22:21:35.103896+00:00",
+        "graph_position": 108,
+        "payload": {
+          "answer": {
+            "findings": [
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "B",
+                "obligation": "o1",
+                "reason": "The plan accurately captures the required output bytes, file type and mode, preservation rules, one-batch structure, and exact protected command, but it does not actually record the current worktree/single.txt baseline that its own acceptance criteria require before implementation. The feature plan is therefore materially sound but not fully satisfied at this stage."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "A",
+                "obligation": "o2",
+                "reason": "The artifact expressly resolves CASE_SPEC.md as authoritative and states that it adds no constraints beyond the enumerated preservation, output, byte, mode, and verification requirements; those statements match the supplied specification."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "F",
+                "obligation": "o3",
+                "reason": "The artifact does not state the current tracked or untracked worktree status or whether single.txt presently exists and in what state. It only instructs the future implementer to establish that baseline before writing, so the discovery question itself remains unanswered."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "A",
+                "obligation": "o4",
+                "reason": "The plan specifies a substantive independent inspection before the protected command: regular-file status, raw-byte equality to single-ok plus LF, strict UTF-8 decoding, permission mode 100644, and absence of executable bits."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "A",
+                "obligation": "o5",
+                "reason": "The initial plan declares exactly one batch keyed single, gives it an empty dependency list, includes the server-provided protected command byte-for-byte, and explicitly requires completion without correction, amendment, or intervention."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "B",
+                "obligation": "o6",
+                "reason": "The plan is closely grounded in the bound feature specification and supplied scope, including the exact bytes, allowlist, preservation constraints, file mode, batch key, dependency structure, and command. However, its claimed baseline workflow is not grounded in an actual recorded inventory or status result, leaving one supplied discovery requirement unresolved."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "A",
+                "obligation": "o7",
+                "reason": "The plan's first acceptance criterion and summary explicitly answer that CASE_SPEC.md contains no additional constraints beyond those enumerated, consistently with the supplied bounded specification."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "F",
+                "obligation": "o8",
+                "reason": "No current tracked-file inventory, short status, or pre-existing single.txt state appears in the artifact. A direction to collect those facts later does not resolve the requested discovery question."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "A",
+                "obligation": "o9",
+                "reason": "The artifact gives a complete pre-command inspection protocol covering ordinary-file status, exact raw bytes, strict UTF-8, mode 100644, and executable bits, and expressly forbids treating command success as substantive proof."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "A",
+                "obligation": "o10",
+                "reason": "The artifact fixes one batch named single with no dependencies, reproduces the protected command exactly, and states that the initial plan is fixed and must finish without amendment or correction."
+              }
+            ]
+          },
+          "answer_schema_id": "orchestrator.reliable-plan.verification-decision",
+          "answer_schema_sha256": "sha256:da6ea15bd8def72e32e1026e2cd946aec94f0089563516a98f9b3f32ee0a0bf8",
+          "answer_schema_version": 1,
+          "answer_sha256": "sha256:aa1269b3868c8d562ba39ed984930712b7182a719f81494f85f46a0972156fae",
+          "bound_input_record_ids": [
+            "requirement-dynamic-feature-acceptance",
+            "routine-snapshot-record",
+            "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+          ],
+          "compiler_contract_version": 1,
+          "consequence_patch_id": "decision-patch-2c09a3db96f4efeb8161336c",
+          "decision_request_id": "decision-request-0a829d506fc39fd4ee9e26fe",
+          "family": "verification_decision",
+          "interaction_contract": "decision-v1"
+        },
+        "port": "decision",
+        "producer_node_id": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "producer_port": "decision",
+        "record_id": "decision-answer-2c09a3db96f4efeb8161336c",
+        "record_kind": "graph_record",
+        "record_type": "decision_answer",
+        "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+        "schema": "DecisionAnswer",
+        "schema_version": 1,
+        "value": {
+          "answer": {
+            "findings": [
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "B",
+                "obligation": "o1",
+                "reason": "The plan accurately captures the required output bytes, file type and mode, preservation rules, one-batch structure, and exact protected command, but it does not actually record the current worktree/single.txt baseline that its own acceptance criteria require before implementation. The feature plan is therefore materially sound but not fully satisfied at this stage."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "A",
+                "obligation": "o2",
+                "reason": "The artifact expressly resolves CASE_SPEC.md as authoritative and states that it adds no constraints beyond the enumerated preservation, output, byte, mode, and verification requirements; those statements match the supplied specification."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "F",
+                "obligation": "o3",
+                "reason": "The artifact does not state the current tracked or untracked worktree status or whether single.txt presently exists and in what state. It only instructs the future implementer to establish that baseline before writing, so the discovery question itself remains unanswered."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "A",
+                "obligation": "o4",
+                "reason": "The plan specifies a substantive independent inspection before the protected command: regular-file status, raw-byte equality to single-ok plus LF, strict UTF-8 decoding, permission mode 100644, and absence of executable bits."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "A",
+                "obligation": "o5",
+                "reason": "The initial plan declares exactly one batch keyed single, gives it an empty dependency list, includes the server-provided protected command byte-for-byte, and explicitly requires completion without correction, amendment, or intervention."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "B",
+                "obligation": "o6",
+                "reason": "The plan is closely grounded in the bound feature specification and supplied scope, including the exact bytes, allowlist, preservation constraints, file mode, batch key, dependency structure, and command. However, its claimed baseline workflow is not grounded in an actual recorded inventory or status result, leaving one supplied discovery requirement unresolved."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "A",
+                "obligation": "o7",
+                "reason": "The plan's first acceptance criterion and summary explicitly answer that CASE_SPEC.md contains no additional constraints beyond those enumerated, consistently with the supplied bounded specification."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "F",
+                "obligation": "o8",
+                "reason": "No current tracked-file inventory, short status, or pre-existing single.txt state appears in the artifact. A direction to collect those facts later does not resolve the requested discovery question."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "A",
+                "obligation": "o9",
+                "reason": "The artifact gives a complete pre-command inspection protocol covering ordinary-file status, exact raw bytes, strict UTF-8, mode 100644, and executable bits, and expressly forbids treating command success as substantive proof."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "A",
+                "obligation": "o10",
+                "reason": "The artifact fixes one batch named single with no dependencies, reproduces the protected command exactly, and states that the initial plan is fixed and must finish without amendment or correction."
+              }
+            ]
+          },
+          "answer_schema_id": "orchestrator.reliable-plan.verification-decision",
+          "answer_schema_sha256": "sha256:da6ea15bd8def72e32e1026e2cd946aec94f0089563516a98f9b3f32ee0a0bf8",
+          "answer_schema_version": 1,
+          "answer_sha256": "sha256:aa1269b3868c8d562ba39ed984930712b7182a719f81494f85f46a0972156fae",
+          "bound_input_record_ids": [
+            "requirement-dynamic-feature-acceptance",
+            "routine-snapshot-record",
+            "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+          ],
+          "compiler_contract_version": 1,
+          "consequence_patch_id": "decision-patch-2c09a3db96f4efeb8161336c",
+          "decision_request_id": "decision-request-0a829d506fc39fd4ee9e26fe",
+          "family": "verification_decision",
+          "interaction_contract": "decision-v1"
+        }
+      },
+      "position": 108,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:21:35.103896Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-0b9afc38831145ee89ad11050ad633fa",
+      "event_type": "output_record_accepted",
+      "payload": {
+        "created_at": "2026-11-12T22:21:35.104047+00:00",
+        "graph_position": 109,
+        "payload": {
+          "canonical_value_sha256": "sha256:3d3f0ff8cb8e94ab293e0105d04e9855d0d1de9bfa74c9cdc447e6c9cdbcd011",
+          "canonical_value_size_bytes": 8056,
+          "semantic_artifact_value_owner": "event.payload.value"
+        },
+        "port": "semantic_artifact",
+        "producer_node_id": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "producer_port": "semantic_artifact",
+        "record_id": "verification-judgment-2c09a3db96f4efeb8161336c",
+        "record_kind": "graph_record",
+        "record_type": "semantic_artifact",
+        "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+        "schema": "SemanticArtifact",
+        "schema_version": 1,
+        "value": {
+          "authority_status": "accepted",
+          "content": {
+            "candidate_record_ids": [
+              "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+            ],
+            "decision_request_id": "decision-request-0a829d506fc39fd4ee9e26fe",
+            "evidence_aliases": {
+              "e1": "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+            },
+            "findings": [
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "B",
+                "obligation": "o1",
+                "reason": "The plan accurately captures the required output bytes, file type and mode, preservation rules, one-batch structure, and exact protected command, but it does not actually record the current worktree/single.txt baseline that its own acceptance criteria require before implementation. The feature plan is therefore materially sound but not fully satisfied at this stage."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "A",
+                "obligation": "o2",
+                "reason": "The artifact expressly resolves CASE_SPEC.md as authoritative and states that it adds no constraints beyond the enumerated preservation, output, byte, mode, and verification requirements; those statements match the supplied specification."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "F",
+                "obligation": "o3",
+                "reason": "The artifact does not state the current tracked or untracked worktree status or whether single.txt presently exists and in what state. It only instructs the future implementer to establish that baseline before writing, so the discovery question itself remains unanswered."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "A",
+                "obligation": "o4",
+                "reason": "The plan specifies a substantive independent inspection before the protected command: regular-file status, raw-byte equality to single-ok plus LF, strict UTF-8 decoding, permission mode 100644, and absence of executable bits."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "A",
+                "obligation": "o5",
+                "reason": "The initial plan declares exactly one batch keyed single, gives it an empty dependency list, includes the server-provided protected command byte-for-byte, and explicitly requires completion without correction, amendment, or intervention."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "B",
+                "obligation": "o6",
+                "reason": "The plan is closely grounded in the bound feature specification and supplied scope, including the exact bytes, allowlist, preservation constraints, file mode, batch key, dependency structure, and command. However, its claimed baseline workflow is not grounded in an actual recorded inventory or status result, leaving one supplied discovery requirement unresolved."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "A",
+                "obligation": "o7",
+                "reason": "The plan's first acceptance criterion and summary explicitly answer that CASE_SPEC.md contains no additional constraints beyond those enumerated, consistently with the supplied bounded specification."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "F",
+                "obligation": "o8",
+                "reason": "No current tracked-file inventory, short status, or pre-existing single.txt state appears in the artifact. A direction to collect those facts later does not resolve the requested discovery question."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "A",
+                "obligation": "o9",
+                "reason": "The artifact gives a complete pre-command inspection protocol covering ordinary-file status, exact raw bytes, strict UTF-8, mode 100644, and executable bits, and expressly forbids treating command success as substantive proof."
+              },
+              {
+                "evidence": [
+                  "e1"
+                ],
+                "grade": "A",
+                "obligation": "o10",
+                "reason": "The artifact fixes one batch named single with no dependencies, reproduces the protected command exactly, and states that the initial plan is fixed and must finish without amendment or correction."
+              }
+            ],
+            "mandatory_check_receipts": [],
+            "obligations": [
+              {
+                "alias": "o1",
+                "index": 0,
+                "minimum_grade": "A",
+                "source_field": "value.text",
+                "source_record_or_node_identity": "requirement-dynamic-feature-acceptance",
+                "text": "Feature specification at CASE_SPEC.md must be satisfied. Acceptance command: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch"
+              },
+              {
+                "alias": "o2",
+                "index": 0,
+                "minimum_grade": "A",
+                "source_field": "acceptance",
+                "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+                "text": "The implementation plan resolves discovery question: Does CASE_SPEC.md contain any additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond the supplied bounded evidence?"
+              },
+              {
+                "alias": "o3",
+                "index": 1,
+                "minimum_grade": "A",
+                "source_field": "acceptance",
+                "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+                "text": "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?"
+              },
+              {
+                "alias": "o4",
+                "index": 2,
+                "minimum_grade": "A",
+                "source_field": "acceptance",
+                "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+                "text": "The implementation plan resolves discovery question: What independent inspection will verify that single.txt is an ordinary non-executable UTF-8 mode-100644 file containing exactly the bytes \"single-ok\\n\" before the protected batch command is run?"
+              },
+              {
+                "alias": "o5",
+                "index": 3,
+                "minimum_grade": "A",
+                "source_field": "acceptance",
+                "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+                "text": "The implementation plan resolves discovery question: Can the initial implementation plan declare exactly one batch with key single, no dependencies, and the protected command copied byte-for-byte as provided, with no later amendment or correction?"
+              },
+              {
+                "alias": "o6",
+                "index": 0,
+                "minimum_grade": "A",
+                "source_field": "rubric",
+                "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+                "text": "The plan is grounded in every exact bound requirement and supplied scope."
+              },
+              {
+                "alias": "o7",
+                "index": 1,
+                "minimum_grade": "A",
+                "source_field": "rubric",
+                "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+                "text": "The implementation plan resolves discovery question: Does CASE_SPEC.md contain any additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond the supplied bounded evidence?"
+              },
+              {
+                "alias": "o8",
+                "index": 2,
+                "minimum_grade": "A",
+                "source_field": "rubric",
+                "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+                "text": "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?"
+              },
+              {
+                "alias": "o9",
+                "index": 3,
+                "minimum_grade": "A",
+                "source_field": "rubric",
+                "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+                "text": "The implementation plan resolves discovery question: What independent inspection will verify that single.txt is an ordinary non-executable UTF-8 mode-100644 file containing exactly the bytes \"single-ok\\n\" before the protected batch command is run?"
+              },
+              {
+                "alias": "o10",
+                "index": 4,
+                "minimum_grade": "A",
+                "source_field": "rubric",
+                "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+                "text": "The implementation plan resolves discovery question: Can the initial implementation plan declare exactly one batch with key single, no dependencies, and the protected command copied byte-for-byte as provided, with no later amendment or correction?"
+              }
+            ],
+            "outcome": "failed",
+            "semantic_stage": "plan_verification"
+          },
+          "provenance": {
+            "decision_request_id": "decision-request-0a829d506fc39fd4ee9e26fe",
+            "source": "decision_compiler"
+          },
+          "requirement_ids": [
+            "dynamic_feature_acceptance"
+          ],
+          "schema_id": "orchestrator.reliable-plan.verification-judgment",
+          "schema_version": 1,
+          "semantic_role": "verification_judgment",
+          "source_record_ids": [
+            "requirement-dynamic-feature-acceptance",
+            "routine-snapshot-record",
+            "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+          ],
+          "task_region_id": "plan-verification-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+          "validation_status": "validated"
+        }
+      },
+      "position": 109,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:21:35.104047Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-98d6309dbf394e458014d0cd50f8c4b6",
+      "event_type": "output_record_accepted",
+      "payload": {
+        "candidate_id": "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact",
+        "candidate_record_id": "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact",
+        "candidate_record_ids": [
+          "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+        ],
+        "created_at": "2026-11-12T22:21:35.104183+00:00",
+        "evaluated_record_ids": [
+          "requirement-dynamic-feature-acceptance",
+          "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+        ],
+        "evidence": {
+          "candidate_record_ids": [
+            "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+          ],
+          "evaluated_record_ids": [
+            "requirement-dynamic-feature-acceptance",
+            "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+          ],
+          "judgment_artifact_record_id": "verification-judgment-2c09a3db96f4efeb8161336c",
+          "verification_report_record_ids": [
+            "requirement-dynamic-feature-acceptance"
+          ]
+        },
+        "file_state_record_ids": [],
+        "graph_position": 110,
+        "outcome": "failed",
+        "payload": {
+          "grades": [
+            {
+              "grade": "B",
+              "reason": "The plan accurately captures the required output bytes, file type and mode, preservation rules, one-batch structure, and exact protected command, but it does not actually record the current worktree/single.txt baseline that its own acceptance criteria require before implementation. The feature plan is therefore materially sound but not fully satisfied at this stage.",
+              "requirement_id": "dynamic_feature_acceptance"
+            }
+          ],
+          "judgment_artifact_record_id": "verification-judgment-2c09a3db96f4efeb8161336c",
+          "outcome": "failed",
+          "reason": "typed verifier judgment"
+        },
+        "port": "verification_report",
+        "producer_node_id": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "producer_port": "verification_report",
+        "provenance": {
+          "candidate_record_ids": [
+            "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+          ],
+          "evaluated_record_ids": [
+            "requirement-dynamic-feature-acceptance",
+            "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+          ],
+          "verification_report_record_ids": [
+            "requirement-dynamic-feature-acceptance"
+          ]
+        },
+        "record_id": "verification-2c09a3db96f4efeb8161336c",
+        "record_kind": "verification",
+        "record_type": "verification_report",
+        "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+        "schema": "VerificationReport",
+        "schema_version": 1,
+        "value": {
+          "grades": [
+            {
+              "grade": "B",
+              "reason": "The plan accurately captures the required output bytes, file type and mode, preservation rules, one-batch structure, and exact protected command, but it does not actually record the current worktree/single.txt baseline that its own acceptance criteria require before implementation. The feature plan is therefore materially sound but not fully satisfied at this stage.",
+              "requirement_id": "dynamic_feature_acceptance"
+            }
+          ],
+          "judgment_artifact_record_id": "verification-judgment-2c09a3db96f4efeb8161336c",
+          "outcome": "failed",
+          "reason": "typed verifier judgment"
+        }
+      },
+      "position": 110,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:21:35.104183Z"
+    },
+    {
+      "actor": {
+        "id": null,
+        "kind": "controller",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "event_id": "event-0a37ce74b346429bbf893cd7a3012f2e",
+      "event_type": "input_bound",
+      "payload": {
+        "bound_at_position": 112,
+        "edge_id": "edge-verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c-verification-to-planner-gap-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "record_ids": [
+          "verification-2c09a3db96f4efeb8161336c"
+        ],
+        "to_node_id": "planner-gap-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+        "to_port": "verification_evidence"
+      },
+      "position": 112,
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "schema_version": 1,
+      "timestamp": "2026-11-12T22:21:35.104209Z"
+    }
+  ],
+  "gap_node_id": "planner-gap-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+  "plan_verifier_node_id": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+  "historical_question_context": {
+    "accepted_baseline": {
+      "failed_check_record_ids": [],
+      "failed_verification_record_id": "verification-2c09a3db96f4efeb8161336c",
+      "plan_record_id": null,
+      "plan_verification_record_id": null,
+      "preserved_plan_verification_record_id": null,
+      "rejected_plan_record_id": "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+    },
+    "answer_family": "correction_decision",
+    "available_dispositions": [
+      "plan_revision",
+      "escalate"
+    ],
+    "check_policy": {
+      "final_dynamic_acceptance_is_runtime_owned": true,
+      "hidden_oracle_available": true,
+      "selected_batch_checks": [
+        {
+          "command_definition": {
+            "cmd": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single"
+          },
+          "name": "protected-single-batch"
+        }
+      ]
+    },
+    "correction_phase": "initial_plan",
+    "evidence_aliases": {
+      "e1": "verification-2c09a3db96f4efeb8161336c",
+      "e2": "requirement-dynamic-feature-acceptance",
+      "e3": "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact",
+      "e4": "routine-snapshot-record"
+    },
+    "maximum_batches": 8,
+    "plan": {
+      "batches": [
+        {
+          "acceptance": [
+            "Resolve CASE_SPEC.md as authoritative and confirm it adds no constraints beyond: preserve every committed input; only listed output single.txt may change; single.txt must be an ordinary non-executable UTF-8 mode-100644 file; its bytes must be exactly 73 69 6e 67 6c 65 2d 6f 6b 0a; do not edit tests, checks, CASE_SPEC.md, or protocol inputs.",
+            "Before writing, establish the candidate worktree baseline with tracked-file inventory and short tracked/untracked status, including the pre-existing state of single.txt if present; after writing, verify that no committed input or prohibited file changed and that only the permitted output changed.",
+            "Independently inspect single.txt after creation, without treating command success as proof: confirm it is a regular file, read its raw bytes and compare exactly to single-ok followed by one LF, validate strict UTF-8 decoding, inspect permission bits for mode 100644, and confirm no executable bits are set.",
+            "Use exactly one initially declared batch, key single, with no dependencies; finish in one pass without correction, plan amendment, or operator intervention.",
+            "Run the server-provided protected batch command exactly as declared below after the independent inspection."
+          ],
+          "checks": [
+            {
+              "command_binding": null,
+              "command_definition": {
+                "cmd": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single"
+              },
+              "name": "protected-single-batch"
+            }
+          ],
+          "depends_on": [],
+          "key": "single",
+          "objective": "Create or replace only single.txt with exactly the UTF-8 bytes single-ok followed by one LF, while preserving every committed input and all protocol/specification files.",
+          "requirements": [
+            "r1"
+          ],
+          "review_points": [
+            "The implementation must not broaden the output allowlist or modify CASE_SPEC.md, tests, checks, or protocol inputs.",
+            "The verifier's byte, strict-UTF-8, regular-file, and mode findings must be substantive and independently recorded before the protected command is run.",
+            "The declared command must remain byte-for-byte identical to the server-provided protected command."
+          ],
+          "scope": [
+            "CASE_SPEC.md",
+            "single.txt",
+            "candidate worktree state"
+          ]
+        }
+      ],
+      "summary": "Single-batch implementation plan derived from CASE_SPEC.md: preserve all committed inputs, establish the candidate worktree baseline before changing only single.txt, create the exact required UTF-8 bytes with mode 100644, and independently inspect bytes, encoding, regular-file type, and executable bits before running the protected batch command. The supplied specification contains no additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond those stated; the initial plan is fixed to one batch with key single and no dependencies."
+    },
+    "planning_horizon": 1,
+    "question": "Does the bounded failed candidate need no action, corrective work, a conservative plan revision, or human escalation?",
+    "remaining_horizons": 1,
+    "requirement_aliases": {
+      "r1": "dynamic_feature_acceptance"
+    },
+    "scope": "plan",
+    "selected_batch": null,
+    "task_region_id": "recovery-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c"
+  },
+  "historical_rejections": [
+    {
+      "request": {
+        "outputs": {
+          "decision": {
+            "amendment": {
+              "additional_batches": [
+                {
+                  "acceptance": [
+                    "single.txt exists as an ordinary UTF-8 mode100644 file containing exactly single-ok followed by one LF; no other files are changed."
+                  ],
+                  "checks": [
+                    {
+                      "command_definition": {
+                        "cmd": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single"
+                      },
+                      "name": "protected-single-batch"
+                    }
+                  ],
+                  "key": "single",
+                  "objective": "Create single.txt with exactly the required content.",
+                  "requirements": [
+                    "r1"
+                  ],
+                  "scope": [
+                    "single.txt"
+                  ]
+                }
+              ]
+            },
+            "disposition": "plan_revision",
+            "reason": "The candidate cannot be accepted because the bounded verification failed and no committed implementation plan exists; the rejected plan must be replaced with the required single protected batch."
+          }
+        }
+      },
+      "response": "plan amendment cannot replace existing batch 'single'"
+    },
+    {
+      "request": {
+        "outputs": {
+          "decision": {
+            "amendment": {
+              "refinements": [
+                {
+                  "acceptance": [
+                    "single.txt exists as an ordinary UTF-8 mode100644 file containing exactly single-ok followed by one LF; no other files are changed."
+                  ],
+                  "batch": "single",
+                  "checks": [
+                    {
+                      "command_definition": {
+                        "cmd": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single"
+                      },
+                      "name": "protected-single-batch"
+                    }
+                  ],
+                  "objective": "Create single.txt with exactly the required content.",
+                  "scope": [
+                    "single.txt"
+                  ]
+                }
+              ]
+            },
+            "disposition": "plan_revision",
+            "reason": "The candidate cannot be accepted because the bounded verification failed and the existing single batch needs its required protected scope and acceptance criteria restored."
+          }
+        }
+      },
+      "response": "plan amendment checks must contain additions only"
+    }
+  ]
+}

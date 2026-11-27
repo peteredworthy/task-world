@@ -1,0 +1,8 @@
+{
+  "probe": "Unknown graph declaration accepted then discarded by current RoutineConfig",
+  "input_contains_graph": true,
+  "validated_model_contains_graph": false,
+  "extra_fields_policy": "ignore (Pydantic default)",
+  "live_state_changes": 0,
+  "model_calls": 0
+}

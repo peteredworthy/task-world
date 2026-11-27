@@ -59,6 +59,12 @@ _STALE_MUTATION_TOOLS = [
     "create_effectful_batch",
 ]
 
+_FROZEN_FEATURE_SPEC_PATH = "docs/core-feature.md"
+_FROZEN_FEATURE_SPEC_CONTENT = (
+    "Implement the bounded core in src/core.py. Preserve existing public behavior; "
+    "declare an executable unit check and require independent verification before completion."
+)
+
 
 def test_graph_mcp_adapter_uses_only_public_fastmcp_and_runner_boundaries() -> None:
     source = inspect.getsource(graph_mcp_tools)
@@ -69,7 +75,20 @@ def test_graph_mcp_adapter_uses_only_public_fastmcp_and_runner_boundaries() -> N
 
 
 def _compiled_successor_context() -> GraphDispatchContext:
-    events = decision_successor_events()
+    events = []
+    for item in decision_successor_events():
+        if (
+            item.event_type == "output_record_accepted"
+            and item.payload.get("record_id") == "routine-snapshot-record"
+        ):
+            value = dict(item.payload["value"])
+            value["dynamic_feature"] = {
+                **value["dynamic_feature"],
+                "feature_spec_path": _FROZEN_FEATURE_SPEC_PATH,
+                "feature_spec_content": _FROZEN_FEATURE_SPEC_CONTENT,
+            }
+            item = item.model_copy(update={"payload": {**item.payload, "value": value}})
+        events.append(item)
     projection = build_projection(events)
     return GraphDispatchContext(
         run_id="run-1",
@@ -169,7 +188,9 @@ def test_compiled_successor_uses_a_decision_packet_and_generated_batch_schema() 
 
     assert contract is not None
     assert contract.interaction_contract == "decision-v1"
-    assert contract.outputs[0].content_json_schema == batch_decision_schema()
+    expected = batch_decision_schema()
+    expected["$defs"]["Batch"]["properties"]["requirements"]["items"]["enum"] = ["r1"]
+    assert contract.outputs[0].content_json_schema == expected
     assert can_submit_graph_patch(context) is False
 
     prompt = _prompt_for_node(context)
@@ -179,6 +200,18 @@ def test_compiled_successor_uses_a_decision_packet_and_generated_batch_schema() 
     assert '"available_choices": ["proceed", "revise_plan", "blocked"]' in prompt
     assert '"answer_schema"' in prompt
     assert '"implementation_notes"' in prompt
+    packet, _ = json.JSONDecoder().raw_decode(prompt.removeprefix("Decision packet:\n"))
+    assert packet["bound_evidence"]["feature_specification"] == {
+        "availability": "available",
+        "source_record_id": "routine-snapshot-record",
+        "source_field": "value.dynamic_feature",
+        "path": _FROZEN_FEATURE_SPEC_PATH,
+        "content": _FROZEN_FEATURE_SPEC_CONTENT,
+    }
+    # One bound normative provenance ID is required; runtime bookkeeping still
+    # must not leak into the answer contract or the model's mutation vocabulary.
+    assert prompt.count("routine-snapshot-record") == 1
+    prompt_without_task_provenance = prompt.replace("routine-snapshot-record", "", 1)
     for internal_or_legacy_term in (
         "routine-snapshot-record",
         "accepted-decision-plan",
@@ -191,7 +224,7 @@ def test_compiled_successor_uses_a_decision_packet_and_generated_batch_schema() 
         "submit_graph_patch",
         "plain submit",
     ):
-        assert internal_or_legacy_term not in prompt
+        assert internal_or_legacy_term not in prompt_without_task_provenance
 
     summary = _prompt_summary_for_node(context)
     assert summary["packet_type"] == "decision_packet"

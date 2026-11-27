@@ -57,6 +57,7 @@ from orchestrator.graph.projection_queries import (
     failed_verification_results_by_record_id_view,
     file_state_records_view,
     input_bindings_view,
+    input_bindings_for_node_view,
     last_deferred_reasons_view,
     latest_routine_snapshot_record,
     leases_view,
@@ -81,7 +82,7 @@ from orchestrator.graph.projection_queries import (
     recovery_blockers_by_node_view,
     recovery_nodes_by_record_id_view,
     retry_not_before_by_node_view,
-    output_record_payloads_view,
+    output_record_payload_view,
     run_state as query_run_state,
     task_candidates_view,
     task_region_snapshot_authority_view,
@@ -448,7 +449,7 @@ def _base_snapshot_id_for_node(
 
 
 def _legacy_bound_snapshot_id(projection: GraphProjection, node_id: str) -> str | None:
-    bindings = input_bindings_view(projection).get(node_id, {})
+    bindings = input_bindings_for_node_view(projection, node_id)
     for port in ("base_snapshot", "root_snapshot", "routine_snapshot"):
         binding = bindings.get(port)
         record_ids = binding.record_ids if binding is not None else None
@@ -461,11 +462,11 @@ def _legacy_bound_snapshot_id(projection: GraphProjection, node_id: str) -> str 
 
 
 def _bound_candidate_under_test_id(projection: GraphProjection, node_id: str) -> str | None:
-    binding = input_bindings_view(projection).get(node_id, {}).get("candidate_under_test")
+    binding = input_bindings_for_node_view(projection, node_id).get("candidate_under_test")
     if binding is None or not binding.record_ids:
         return None
     record_id = binding.record_ids[0]
-    record = output_record_payloads_view(projection).get(record_id)
+    record = output_record_payload_view(projection, record_id)
     if record is None:
         return record_id
     candidate_id = getattr(record, "candidate_id", None)
@@ -490,10 +491,10 @@ def _candidate_bound_check_snapshot_id(projection: GraphProjection, node_id: str
     selection = node_base_snapshot_selections_view(projection).get(node_id)
     if selection is None or selection.get("selection") != "candidate_under_test":
         return None
-    binding = input_bindings_view(projection).get(node_id, {}).get("candidate_under_test")
+    binding = input_bindings_for_node_view(projection, node_id).get("candidate_under_test")
     if binding is None or len(binding.record_ids) != 1:
         return None
-    candidate = output_record_payloads_view(projection).get(binding.record_ids[0])
+    candidate = output_record_payload_view(projection, binding.record_ids[0])
     if not isinstance(candidate, CandidateRecord):
         return None
     file_state_ids = set(candidate.file_state_record_ids)
@@ -868,7 +869,7 @@ def _node_schedule_info(
             for claim in node_resource_claims_view(projection).get(node_id, [])
         ],
         required_edges=required_edges,
-        satisfied_input_ports=set(input_bindings_view(projection).get(node_id, {})),
+        satisfied_input_ports=set(input_bindings_for_node_view(projection, node_id)),
         upstream_states={
             upstream_node_id: node_states_view(projection)[upstream_node_id]
             for upstream_node_id in upstream_node_ids
@@ -1655,7 +1656,7 @@ def _final_checks_waiting_for_verification_evidence(
             continue
         if node_states_view(projection).get(node_id) not in {"planned", "blocked", "ready"}:
             continue
-        if "verification_evidence" in input_bindings_view(projection).get(node_id, {}):
+        if "verification_evidence" in input_bindings_for_node_view(projection, node_id):
             continue
         waiting.append(node_id)
     return waiting
@@ -1911,7 +1912,7 @@ def _failed_check_has_verification_owner(
     failed_check: dict[str, str],
 ) -> bool:
     """Whether an exact live verifier is already responsible for this check."""
-    record = output_record_payloads_view(projection).get(failed_check["record_id"])
+    record = output_record_payload_view(projection, failed_check["record_id"])
     if not isinstance(record, CheckResultRecord):
         return False
     record_payload = record.model_dump(mode="json")
@@ -1925,8 +1926,8 @@ def _failed_check_has_verification_owner(
             or not record_selector_matches(edge.accepted_record_selector, record_payload)
         ):
             continue
-        candidate_binding = (
-            input_bindings_view(projection).get(edge.to_node_id, {}).get("candidate_under_test")
+        candidate_binding = input_bindings_for_node_view(projection, edge.to_node_id).get(
+            "candidate_under_test"
         )
         verifier_payload = node_payload_view(projection, edge.to_node_id) or {}
         if verifier_payload.get("candidate_id") == record.candidate_id or (

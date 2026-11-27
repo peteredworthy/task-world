@@ -380,6 +380,18 @@ fresh isolated database and matching orchestrator source. The separate
 `model_phase_probe.py` commands execute paid model phases and are not part of
 deterministic validation.
 
+Frozen model-evaluation inputs, launch authority and independent correctness
+checks live in `graph_runtime/evaluation_fixtures.py`, `evaluation_authority.py`
+and `evaluation_oracle.py`; public preparation/readback is owned by
+`api/routers/model_evaluation.py`. Evaluation limits share the strict config
+model in `config/budgets.py` and canonical admission in
+`graph_runtime/run_budget.py`/`controller.py`. Preserve ordinary starts-only
+budgets, task-based runner liveness, and single-use case/batch authority. Keep
+protected checks outside candidate worktrees and use the frozen tasks for both
+scripted infrastructure proof and any separately requested model evaluation.
+See `docs/reviews/real-model-qualification/requirements-ledger.md` for current
+acceptance evidence and remaining work.
+
 `examples/recovery/successor_planner_probe.py` separately prepares the production
 successor boundary with scripted setup. Its default/deterministic command uses
 no model transport. Its paid command requires explicit authorization and an

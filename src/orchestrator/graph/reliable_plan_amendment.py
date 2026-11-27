@@ -14,6 +14,8 @@ from orchestrator.graph.decision_contracts import (
     DECISION_PLAN_SCHEMA_ID,
     DECISION_PLAN_SCHEMA_VERSION,
 )
+from orchestrator.graph.reliable_plan_successor import create_decision_successor_ops
+from orchestrator.graph.decisions import resolve_decision_applicability
 from orchestrator.graph.models import (
     CheckResultRecord,
     GapClassificationRecord,
@@ -23,10 +25,11 @@ from orchestrator.graph.models import (
 from orchestrator.graph.projection_models import GraphProjection
 from orchestrator.graph.projection_queries import (
     effective_active_node_ids_view,
-    input_bindings_view,
+    input_bindings_for_node_view,
     leases_view,
     node_kinds_view,
     node_payload_view,
+    output_record_payload_view,
     output_record_payloads_view,
 )
 
@@ -119,6 +122,10 @@ def compile_reliable_plan_amendment_ops(
     trusted_successor_requirement_record_ids: tuple[str, ...],
     horizon_verification_source_node_id: str,
     primitives: ReliablePlanAmendmentPrimitives,
+    preserves_verified_plan: bool = True,
+    initial_discovery_acceptance: list[str] | None = None,
+    initial_discovery_rubric: list[str] | None = None,
+    failed_batch_verification_record_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Build only the independently verified replacement-plan handoff."""
     parent = node_payload_view(projection, proposed_by_node_id) or {}
@@ -150,11 +157,22 @@ def compile_reliable_plan_amendment_ops(
     )
     verifier_id = f"verifier-plan-amendment-{token}"
     successor_id = f"planner-successor-amendment-{token}"
-    acceptance = [
-        "The superseding plan preserves every accepted batch and all existing requirements.",
-        "Refinements are addition-only, within frozen scope, and dependency ordered.",
-        f"The amendment addresses the bounded reason: {reason}",
-    ]
+    acceptance = (
+        [
+            "The superseding plan preserves every accepted batch and all existing requirements.",
+            "Refinements are addition-only, within frozen scope, and dependency ordered.",
+            f"The amendment addresses the bounded reason: {reason}",
+        ]
+        if preserves_verified_plan
+        else [
+            *(initial_discovery_acceptance or []),
+            "The full corrected initial plan covers every frozen requirement and resolves "
+            "the failed independent plan-verification findings.",
+            "The proposed work and substantive validation are feasible, safe, and correctly "
+            "ordered before implementation; no completed implementation evidence is required.",
+            f"The replacement addresses the bounded reason: {reason}",
+        ]
+    )
     ops = [
         *primitives.create_plan_verification(
             {
@@ -166,7 +184,11 @@ def compile_reliable_plan_amendment_ops(
                 "requirement_source_node_ids": requirement_sources,
                 "artifact_source_node_id": proposed_by_node_id,
                 "verifier_id": verifier_id,
-                "rubric": acceptance,
+                "rubric": (
+                    acceptance
+                    if preserves_verified_plan
+                    else list(dict.fromkeys([*(initial_discovery_rubric or []), *acceptance]))
+                ),
             }
         ),
         *primitives.create_successor_planner(
@@ -206,6 +228,52 @@ def compile_reliable_plan_amendment_ops(
         if node.get("node_id") == successor_id:
             node["reliable_plan_remaining_horizons"] = remaining_horizons
             node["scope"] = selected["key"]
+            if failed_batch_verification_record_id is not None:
+                failure = output_record_payload_view(
+                    projection, failed_batch_verification_record_id
+                )
+                if not isinstance(failure, VerificationReportRecord) or failure.outcome != "failed":
+                    raise ValueError("amendment rework requires exact failed verification")
+                node["recovery_of_record_id"] = failure.record_id
+                node["recovery_of_node_id"] = failure.producer_node_id
+                node["recovery_reason"] = "failed_verification"
+                node["failed_candidate_id"] = failure.candidate_id
+                node["inputs"].append(
+                    {
+                        "port": "verification_evidence",
+                        "direction": "input",
+                        "schema": "VerificationReport",
+                        "required": True,
+                    }
+                )
+                node.setdefault("outputs", []).append(
+                    {
+                        "port": "classified_gap",
+                        "direction": "output",
+                        "schema": "GapClassification",
+                        "record_layers": ["graph_record"],
+                        "required": False,
+                    }
+                )
+                ops.append(
+                    {
+                        "op": "create_edge",
+                        "edge_id": f"edge-{failure.producer_node_id}-failed-rework-to-{successor_id}",
+                        "from_node_id": failure.producer_node_id,
+                        "from_port": "verification_report",
+                        "to_node_id": successor_id,
+                        "to_port": "verification_evidence",
+                        "required": True,
+                        "dependency_type": "input_binding",
+                        "accepted_record_selector": {
+                            "record_id": failure.record_id,
+                            "record_type": "verification_report",
+                            "schema": "VerificationReport",
+                            "outcome": "failed",
+                        },
+                        "prompt_hydration_policy": "structured_json",
+                    }
+                )
     for operation in ops:
         if (
             operation.get("op") != "create_edge"
@@ -277,7 +345,7 @@ def construct_reliable_plan_batch_correction(
         if isinstance(recovery_record_id, str)
         else {
             record_id
-            for binding in input_bindings_view(projection).get(proposed_by_node_id, {}).values()
+            for binding in input_bindings_for_node_view(projection, proposed_by_node_id).values()
             for record_id in binding.record_ids
         }
     )
@@ -342,7 +410,7 @@ def construct_reliable_plan_batch_correction(
             "acceptance, or final audit result"
         )
     failed_verifier = node_payload_view(projection, failed_report.producer_node_id) or {}
-    plan_record, _plan_verifier_id = primitives.accepted_plan_and_verifier(
+    plan_record, plan_verifier_id = primitives.accepted_plan_and_verifier(
         projection, scope, bound_node_id=proposed_by_node_id
     )
     declared_batch_ids = primitives.declared_batch_ids_from_plan(plan_record)
@@ -369,6 +437,23 @@ def construct_reliable_plan_batch_correction(
             or (correction_trigger != "failed_final_audit" and record.value.status == "failed")
         )
     ]
+    if not evidence_checks and correction_trigger == "failed_batch":
+        evidence_checks = [
+            record
+            for record_id, record in records.items()
+            if record_id in evaluated_ids
+            and isinstance(record, CheckResultRecord)
+            and record.value.status == "passed"
+            and record.candidate_id == failed_report.candidate_id
+            and (node_payload_view(projection, record.producer_node_id) or {}).get(
+                "declared_batch_id"
+            )
+            == scope
+            and (node_payload_view(projection, record.producer_node_id) or {}).get("task_region_id")
+            == failed_verifier.get("task_region_id")
+        ]
+        if evidence_checks:
+            correction_trigger = "failed_semantic_verification"
     if not evidence_checks:
         raise ValueError(
             "reliable-plan correction requires exact acceptance/check evidence in its closure"
@@ -390,9 +475,14 @@ def construct_reliable_plan_batch_correction(
             "rubric": rubric,
             "classified_gap_source_node_id": proposed_by_node_id,
             "failed_verification_source_node_id": failed_report.producer_node_id,
-            "failed_check_source_node_ids": [record.producer_node_id for record in evidence_checks],
+            "evidence_check_source_node_ids": [
+                record.producer_node_id for record in evidence_checks
+            ],
+            "evidence_check_record_ids": [record.record_id for record in evidence_checks],
             "failed_verification_record_id": failed_report.record_id,
-            "failed_check_record_ids": [record.record_id for record in evidence_checks],
+            "failed_check_record_ids": [
+                record.record_id for record in evidence_checks if record.value.status == "failed"
+            ],
             "classified_gap_record_id": classification_record_id,
             "declared_batch_id": scope,
             "planning_horizon": horizon,
@@ -453,7 +543,11 @@ def construct_reliable_plan_batch_correction(
         ],
         *primitives.requirement_input_ports({"requirement_source_node_ids": requirement_sources}),
     ]
-    expected_check_status = "passed" if correction_trigger == "failed_final_audit" else "failed"
+    expected_check_status = (
+        "passed"
+        if correction_trigger in {"failed_final_audit", "failed_semantic_verification"}
+        else "failed"
+    )
     expected_report_outcome = (
         "passed" if correction_trigger == "failed_final_acceptance" else "failed"
     )
@@ -500,18 +594,38 @@ def construct_reliable_plan_batch_correction(
             and (stale_successor or stale_finalization or stale_final_recovery)
         ):
             ops.append({"op": "retire_node", "node_id": node_id})
+    successor_requirement_bindings: list[tuple[str, str]] = []
     if horizon < len(declared_batch_ids):
-        ops.extend(
-            primitives.create_successor_planner(
-                {
-                    "region_id": f"successor-corrective-{token}",
-                    "node_id": f"planner-successor-corrective-{token}",
-                    "evidence_source_node_id": correction_verifier_id,
-                    "evidence_source_port": "verification_report",
-                    "planning_horizon": horizon + 1,
-                }
+        successor_args = {
+            "region_id": f"successor-corrective-{token}",
+            "node_id": f"planner-successor-corrective-{token}",
+            "evidence_source_node_id": correction_verifier_id,
+            "planning_horizon": horizon + 1,
+        }
+        if resolve_decision_applicability(projection, proposed_by_node_id) is not None:
+            successor_ops = create_decision_successor_ops(
+                projection=projection,
+                plan_record=plan_record,
+                plan_verifier_node_id=plan_verifier_id,
+                create_successor_planner=primitives.create_successor_planner,
+                region_id=f"successor-corrective-{token}",
+                node_id=f"planner-successor-corrective-{token}",
+                evidence_source_node_id=correction_verifier_id,
+                planning_horizon=horizon + 1,
             )
-        )
+            successor_requirement_bindings = [
+                (op["accepted_record_selector"]["record_id"], op["from_node_id"])
+                for op in successor_ops
+                if op.get("op") == "create_edge"
+                and str(op.get("to_port", "")).startswith("requirement_")
+            ]
+            ops.extend(successor_ops)
+        else:
+            ops.extend(
+                primitives.create_successor_planner(
+                    {**successor_args, "evidence_source_port": "verification_report"}
+                )
+            )
         ops.extend(
             primitives.create_gap_planner(
                 {
@@ -558,6 +672,14 @@ def construct_reliable_plan_batch_correction(
                     }
                 )
             )
+    for operation in ops:
+        node = operation.get("node")
+        if (
+            operation.get("op") == "create_node"
+            and isinstance(node, dict)
+            and cast(dict[str, Any], node).get("role") == "gap_planner"
+        ):
+            cast(dict[str, Any], node)["planning_horizon"] = horizon
     primitives.stamp_semantic_decisions(
         ops,
         scope=scope,
@@ -570,4 +692,10 @@ def construct_reliable_plan_batch_correction(
         operation_key=str(args["operation_key"]),
     )
     primitives.bind_exact_requirements(ops, requirement_bindings)
+    if successor_requirement_bindings:
+        primitives.bind_exact_requirements(
+            ops,
+            successor_requirement_bindings,
+            target_node_ids={f"planner-successor-corrective-{token}"},
+        )
     return ops

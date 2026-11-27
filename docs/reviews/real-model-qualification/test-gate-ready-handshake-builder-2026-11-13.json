@@ -1,0 +1,98 @@
+{
+  "status": "Test-only builder pass held; independent validation and full gate remain required.",
+  "observed_awake_gate_failure": {
+    "boundary": "ValueError before task.cancel at ready-file split",
+    "cause": "Shell redirection created the marker before printf completed its payload. Existence was not a complete readiness handshake.",
+    "not_observed": "The awake failure did not reach the two-second cancellation observation or demonstrate a new production ownership failure."
+  },
+  "five_whys": [
+    "The new rapid-ready regression failed before it could request cancellation.",
+    "Its reader parsed a just-created file with missing PID/HOME content.",
+    "The producer redirection created the file before writing the printf payload.",
+    "The test used file existence as its readiness contract, exposing a scheduling race under the full gate.",
+    "The regression had not tested a deliberately published empty marker followed by delayed payload completion."
+  ],
+  "readiness_red": {
+    "private_copy_mutation": "Only create an empty ready file and delay 50 ms before the original printf; reader and assertions unchanged.",
+    "result": "1 failed in 1.17 s: expected 2 ready fields, got 1, before cancellation.",
+    "source_assertion": {
+      "expected_source": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src",
+      "orchestrator": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/__init__.py",
+      "projection_queries": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph/projection_queries.py"
+    }
+  },
+  "implementation": [
+    "Publish newline-terminated PID/HOME payload and wait for a complete, parseable line.",
+    "Use the same complete-line handshake in the two new repeated-cancellation cases.",
+    "Keep immediate post-ready child creation and zero-delay reader polling; no extra mv/process after readiness.",
+    "Correct the separate two-second diagnostic predicate: observe actual owned PGID/leader/known child existence before emergency signal; pending whole API cleanup is not classified as a pipe leak.",
+    "Record physical state and coroutine await chain before emergency cleanup.",
+    "Then await original CancelledError, HOME removal and Git worktree registration cleanup under the unchanged outer watchdog."
+  ],
+  "separate_physical_boundary_control": {
+    "conceptual_gap": "The former settled set measured the entire enforce API including Git cleanup and could not prove surviving pipes. This was not the observed awake failure.",
+    "old_source": "/private/tmp/alias-source-before-cancellation-20261113T1259Z/src",
+    "same_two_second_window": true,
+    "result": "1 failed in 2.71 s on the ACTUAL physical-resource assertion, after complete readiness and cancellation.",
+    "observed_before_emergency_signal": {
+      "leader_pid": 32321,
+      "child_pid": 32322,
+      "group_exists": true,
+      "leader_exists": false,
+      "child_exists": true,
+      "enforce_task_done": false,
+      "await_chain_before_emergency_signal": [
+        "enforce_submission_quality_gate:501",
+        "_run_command:812",
+        "_terminate_gate_process:938"
+      ]
+    },
+    "source_assertion": {
+      "expected_source": "/private/tmp/alias-source-before-cancellation-20261113T1259Z/src",
+      "orchestrator": "/private/tmp/alias-source-before-cancellation-20261113T1259Z/src/orchestrator/__init__.py",
+      "projection_queries": "/private/tmp/alias-source-before-cancellation-20261113T1259Z/src/orchestrator/graph/projection_queries.py"
+    },
+    "cleanup": "Second exact-group SIGKILL, then await API CancelledError before reporting expected assertion failure."
+  },
+  "green": {
+    "same_empty_file_delay_control": "1 passed in 3.77 s, 16 attempts, call 3.07 s; all physical-resource and cleanup assertions retained.",
+    "actual_gate_file": "36 passed in 10.95 s; ready-boundary 16 attempts 2.50 s.",
+    "static": [
+      "Ruff check passed",
+      "Ruff format: 1 file already formatted"
+    ],
+    "current_source_assertion": {
+      "expected_source": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src",
+      "orchestrator": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/__init__.py",
+      "projection_queries": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph/projection_queries.py"
+    }
+  },
+  "scope": {
+    "only_changed_functional_file": [
+      "tests/unit/test_graph_submission_gate.py"
+    ],
+    "functional_manifest_baseline": "/Users/peter/code/task-world/.orchestrator/evaluations/alias-contract-20261113T110221Z/tested-source-manifest.json",
+    "production_files_unchanged": true,
+    "existing_HEAD_function_ASTs_unchanged": 31,
+    "existing_outer_watchdogs_unchanged": true,
+    "ordinary_120_watchdogs_unchanged": true,
+    "frozen_model_180_and_2880_budgets_unchanged": true
+  },
+  "test_sha256": "d567bab0a43047e3f6e43fe7789d36c2bdbbaf5b66aac381c07914ef8d20c491",
+  "stable_evidence": {
+    "red.log": "/Users/peter/code/task-world/.orchestrator/evaluations/alias-contract-20261113T110221Z/gate-ready-handshake-red.log",
+    "green.log": "/Users/peter/code/task-world/.orchestrator/evaluations/alias-contract-20261113T110221Z/gate-ready-handshake-green.log",
+    "physical-old.log": "/Users/peter/code/task-world/.orchestrator/evaluations/alias-contract-20261113T110221Z/gate-ready-handshake-physical-old.log",
+    "red-source-proof.json": "/Users/peter/code/task-world/.orchestrator/evaluations/alias-contract-20261113T110221Z/gate-ready-handshake-red-source-proof.json",
+    "green-source-proof.json": "/Users/peter/code/task-world/.orchestrator/evaluations/alias-contract-20261113T110221Z/gate-ready-handshake-green-source-proof.json",
+    "physical-old-source-proof.json": "/Users/peter/code/task-world/.orchestrator/evaluations/alias-contract-20261113T110221Z/gate-ready-handshake-physical-old-source-proof.json",
+    "red-copy-receipt.json": "/Users/peter/code/task-world/.orchestrator/evaluations/alias-contract-20261113T110221Z/gate-ready-handshake-red-copy-receipt.json",
+    "green-copy-receipt.json": "/Users/peter/code/task-world/.orchestrator/evaluations/alias-contract-20261113T110221Z/gate-ready-handshake-green-copy-receipt.json",
+    "old-resource-control": "/Users/peter/code/task-world/.orchestrator/evaluations/alias-contract-20261113T110221Z/gate-ready-handshake-old-resource-control.json"
+  },
+  "remaining": [
+    "Root independent check and manifest refresh",
+    "Separate bounded 17-phase diagnostic owned by fresh agent",
+    "Unchanged final full gate after authorized test-only changes"
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "status": "Builder pass complete and source held. Fresh independent validation and full gate required.",
+  "owning_boundary": "Unprotected graph_runtime/process_observation.py adapts platform inspection failures while delegating exact identity, signalling and exit observation to unchanged protected process_ownership.py.",
+  "five_whys": [
+    "The full graph gate failed inside exact-root recovery after the stop request, before the original root/child assertions.",
+    "The macOS psutil proc_cmdline C extension raised SystemError with a chained PermissionError from sysctl(KERN_PROCARGS2).",
+    "psutil 7.2.2 returned its malformed C-extension error outside the usual AccessDenied/OSError exception contract.",
+    "The protected observer correctly treats expected access failures as UNKNOWN but cannot catch that different exception without changing frozen source.",
+    "The unprotected runtime caller lacked a narrow I/O boundary preserving UNKNOWN, one total stop deadline and exact-identity ownership across this upstream error."
+  ],
+  "primary_real_counterexample": {
+    "log": "/Users/peter/code/task-world/.orchestrator/evaluations/batch-boundary-repair-20261113T145846Z/make-test-final-process-inspection-systemerror.log",
+    "result": "1 failed, 425 graph tests passed; process recovery failed at protected stop_exact_runner_process line153 post-stop observation.",
+    "exception": "SystemError: <built-in function proc_cmdline> returned a result with an exception set",
+    "chain": "PermissionError errno 13: force permission denied (sysctl(KERN_PROCARGS2))",
+    "scope_limit": "No evidence attributes this platform exception to scope/successor logic, power or load."
+  },
+  "upstream": {
+    "installed_and_locked_psutil": "7.2.2",
+    "official_source": "https://github.com/giampaolo/psutil/blob/master/docs/changelog.rst",
+    "issue": 2854,
+    "root_verified_note": "Unreleased 8.0 changelog records macOS cmdline/environ SystemError instead of AccessDenied; no upgrade, unpinning, environment suppression or installed-package patch was applied."
+  },
+  "implementation": [
+    "Recognize only proc_cmdline/proc_environ returned-result-with-exception SystemError carrying PermissionError or psutil.AccessDenied in its cause/context chain. Classify it UNKNOWN, never GONE.",
+    "Pass the safe observer to the unchanged exact-stop helper. Do not recreate OS identity or signalling logic.",
+    "If the protected signaller raw re-observation emits the same recognized error, retry the complete original exact guard using only the remaining monotonic deadline.",
+    "Keep one 5-second total deadline including outer retries. Persistent UNKNOWN raises ProcessQuiescenceError; unrelated SystemError propagates.",
+    "Shield the owned stop task and join it through repeated caller cancellation; a refused physical stop remains an explicit ownership failure.",
+    "Use the boundary at the two existing dispatch stop sites. Export its public functions/types and add the required architecture module-map entry."
+  ],
+  "red_green": {
+    "initial_new_API_red": "1 collection error in 0.38 s before implementation because public boundary/types did not exist. The actual full-gate SystemError is the primary behavioral counterexample.",
+    "new_DI_cases": "13 passed in 0.35 s: known cmdline/environ permission chains, unrelated errors, UNKNOWN\u2192GONE, persistent UNKNOWN refusal, exact remaining deadline 0.05\u21920.03\u21920.01, raw signal-recheck retry and repeated-cancel ownership join.",
+    "old_archived_real_case": "Original root/child recovery case passed isolated 0.26 s.",
+    "old_archived_real_24_case_probe": {
+      "artifact": "/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/process-observation-real-repeat-2kis3r6d/report.json",
+      "count": 24,
+      "reproduced": false
+    },
+    "stochastic_limit": "The 24 original before cases did not reproduce the rare C-extension failure; they are not credited as disproving it.",
+    "current_focused_suite": "27 passed in 5.31 s across the original process-ownership integration file, new boundary tests and ownership unit regressions. Original target rootGONE/childALIVE case passed 0.22 s.",
+    "current_real_unknown_and_positive_probe": {
+      "unknown_refusal": "runner process exit is unconfirmed (pid=34657, state=unknown)",
+      "unknown_refusal_seconds": 0.05128841707482934,
+      "root_after_unknown": "alive",
+      "child_after_unknown": "alive",
+      "root_after_positive": "gone",
+      "child_after_positive": "alive"
+    },
+    "no_wrong_signal": "During known inspection-denial injection, both actual root and unreported child remained ALIVE; subsequent normal stop observed rootGONE and childALIVE.",
+    "static": [
+      "Ruff check passed",
+      "Ruff format passed",
+      "pyright 0 errors, 0 warnings"
+    ]
+  },
+  "source_scope": {
+    "existing_source_files_changed": [
+      "src/orchestrator/graph_runtime/dispatch.py",
+      "src/orchestrator/graph_runtime/__init__.py"
+    ],
+    "new_source": "src/orchestrator/graph_runtime/process_observation.py",
+    "new_regression": "tests/unit/test_process_observation_boundary.py",
+    "source_sha256": {
+      "src/orchestrator/graph_runtime/process_observation.py": "9429a4547c78275c61b04efaaf30055308b11bcf6e42897903b106e402a7daa7",
+      "src/orchestrator/graph_runtime/dispatch.py": "59ff8dbff556622fb889349c0cb172f6220c80474d4f6f73d4de9919e909ea8d",
+      "src/orchestrator/graph_runtime/__init__.py": "a43103512636ccdec7839575b4f6db809e1662b27d2f0c9d9ef7c3a121e74ef7",
+      "tests/unit/test_process_observation_boundary.py": "9b1b86c78d231ddf1325216e32ef13c4ae98ca652b97a6d0efaa80024c034df9",
+      "docs/ARCHITECTURE.md": "85fbc13fbbbebf65913007f7b7508a3891f2d5c018d8721b3663c3593b2ab4c2"
+    },
+    "protected_process_sources_byte_exact": {
+      "src/orchestrator/graph_runtime/process_ownership.py": "08a736b4d12f531ba25ed8b2a861d6c82a07d95353612f431e232679338121a3",
+      "src/orchestrator/graph_runtime/process_settlement.py": "b64a90de1ca548a0b59a66801f66e13e425ef2ed2075fd475f149c8791ea6c6b"
+    },
+    "all_other_existing_src_files_match_archived_source": true,
+    "original_test_bodies_guards_unchanged": true,
+    "model_schema_card_oracle_and_budgets_unchanged": true
+  },
+  "stable_evidence": {
+    "process-observation-boundary-red.log": "/Users/peter/code/task-world/.orchestrator/evaluations/batch-boundary-repair-20261113T145846Z/process-observation-boundary-red.log",
+    "process-observation-real-before.log": "/Users/peter/code/task-world/.orchestrator/evaluations/batch-boundary-repair-20261113T145846Z/process-observation-real-before.log",
+    "process-observation-real-before-source.json": "/Users/peter/code/task-world/.orchestrator/evaluations/batch-boundary-repair-20261113T145846Z/process-observation-real-before-source.json",
+    "process-observation-real-repeat-before.log": "/Users/peter/code/task-world/.orchestrator/evaluations/batch-boundary-repair-20261113T145846Z/process-observation-real-repeat-before.log",
+    "process-observation-real-boundary-proof.log": "/Users/peter/code/task-world/.orchestrator/evaluations/batch-boundary-repair-20261113T145846Z/process-observation-real-boundary-proof.log",
+    "process-observation-boundary-focused.log": "/Users/peter/code/task-world/.orchestrator/evaluations/batch-boundary-repair-20261113T145846Z/process-observation-boundary-focused.log",
+    "real-before-24-report": "/Users/peter/code/task-world/.orchestrator/evaluations/batch-boundary-repair-20261113T145846Z/process-observation-real-before-24-report.json",
+    "real-boundary-report": "/Users/peter/code/task-world/.orchestrator/evaluations/batch-boundary-repair-20261113T145846Z/process-observation-real-boundary-report.json"
+  },
+  "limitations": [
+    "Only the recognized upstream access-error shape is adapted. Other SystemErrors remain visible.",
+    "Protected settlement and ownership source remain byte exact; no shadow OS observer or weaker signalling authorization exists.",
+    "This pass does not claim a dependency-level repair or complete operating-system fault recovery.",
+    "Only a fresh full gate and final-source API/native qualification can establish acceptance."
+  ]
+}

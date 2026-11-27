@@ -1,17 +1,50 @@
 """Git worktree management for run isolation."""
 
+import fcntl
+import hashlib
 import json
 import logging
 import os
 import re
+import secrets
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import cast
 
-from orchestrator.git.errors import GitCommandError, WorktreeExistsError, WorktreeNotFoundError
+from orchestrator.git.coordination import (
+    ensure_coordination_directory,
+    open_process_lock_file,
+    read_coordination_record,
+    unlink_coordination_record,
+    write_coordination_record,
+)
+from orchestrator.git.errors import (
+    GitCommandError,
+    WorktreeError,
+    WorktreeExistsError,
+    WorktreeNotFoundError,
+)
 
 logger = logging.getLogger(__name__)
+
+# Exact files authored by WorktreeManager. They are outside candidate source
+# trees, but a recovery baseline must retain their original checkout bytes.
+WORKTREE_METADATA_PATHS = (".worktree-manifest.json", ".claude/settings.local.json")
+
+
+@contextmanager
+def _worktree_process_lock(lock_path: Path) -> Iterator[None]:
+    """Own one allocation boundary across independent processes and threads."""
+    descriptor = open_process_lock_file(lock_path, create_parent=True)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(descriptor)
 
 
 @dataclass
@@ -21,6 +54,7 @@ class WorktreeInfo:
     path: Path
     branch: str
     commit: str
+    created: bool = False
 
 
 def get_worktree_git_write_paths(worktree_path: Path) -> list[Path]:
@@ -68,6 +102,34 @@ def get_worktree_git_write_paths(worktree_path: Path) -> list[Path]:
             if commondir not in paths:
                 paths.append(commondir)
     return paths
+
+
+def _git_common_directory(worktree_path: Path) -> Path | None:
+    paths = get_worktree_git_write_paths(worktree_path)
+    if paths:
+        return paths[-1]
+    # Bare repositories have no .git child. Callers resolve this fallback in
+    # a worker thread, never on the API event loop.
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--git-common-dir"],
+            cwd=worktree_path,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return (worktree_path / result.stdout.strip()).resolve()
+
+
+def get_worktree_preparation_lock_path(repo_path: Path, run_id: str) -> Path | None:
+    """Locate exact-run preparation ownership in the shared Git common dir."""
+    common_dir = _git_common_directory(repo_path)
+    if common_dir is None:
+        return None
+    digest = hashlib.sha256(os.fsencode(run_id)).hexdigest()
+    return common_dir / "orchestrator-locks" / f"prepare-{digest}.lock"
 
 
 def get_agent_cache_write_paths() -> list[Path]:
@@ -120,11 +182,400 @@ class WorktreeManager:
         max_n = 0
         if self._worktree_dir.is_dir():
             for entry in self._worktree_dir.iterdir():
-                if entry.is_dir():
-                    m = self._COUNTER_RE.match(entry.name)
-                    if m:
-                        max_n = max(max_n, int(m.group(1)))
+                m = self._COUNTER_RE.match(entry.name)
+                if m:
+                    max_n = max(max_n, int(m.group(1)))
         return max_n + 1
+
+    def _repository_identity(self) -> Path:
+        paths = get_worktree_git_write_paths(self._repo)
+        if paths:
+            return paths[-1]
+        # Preserve Git's normal error for an invalid repository and support
+        # repositories whose common Git directory is not a '.git' child.
+        cmd = ["git", "rev-parse", "--git-common-dir"]
+        try:
+            result = subprocess.run(cmd, cwd=self._repo, check=True, capture_output=True, text=True)
+        except subprocess.CalledProcessError as exc:
+            raise GitCommandError(" ".join(cmd), exc.returncode, exc.stderr) from exc
+        return (self._repo / result.stdout.strip()).resolve()
+
+    def _coordination_path(self, kind: str, run_id: str | None = None) -> Path:
+        root = self._repository_identity() / "orchestrator-locks"
+        if run_id is None:
+            return root / f"{kind}.lock"
+        digest = hashlib.sha256(os.fsencode(run_id)).hexdigest()
+        return root / f"{kind}-{digest}.lock"
+
+    def _reserve_short_path(self) -> Path:
+        """Reserve one short path atomically in the shared worktree directory."""
+        self._worktree_dir.mkdir(parents=True, exist_ok=True)
+        while True:
+            candidate = self._worktree_dir / f"r{self._next_counter()}"
+            try:
+                candidate.mkdir()
+            except FileExistsError:
+                continue
+            return candidate
+
+    @staticmethod
+    def _discard_empty_reservation(path: Path) -> None:
+        """Remove only our empty reservation after Git refuses to add it."""
+        try:
+            path.rmdir()
+        except OSError:
+            # Git may already have removed it or left files needing inspection.
+            pass
+
+    def _pending_paths(self, run_id: str, token: str) -> tuple[Path, Path]:
+        marker = self._coordination_path("pending", run_id)
+        repo_digest = hashlib.sha256(os.fsencode(self._repository_identity())).hexdigest()
+        proof = (
+            self._worktree_dir / ".orchestrator-pending" / f"{repo_digest}-{marker.name}-{token}"
+        )
+        return marker, proof
+
+    def _write_pending_record(self, path: Path, value: str, *, exclusive: bool) -> None:
+        write_coordination_record(path, value, exclusive=exclusive)
+
+    def _unlink_pending_record(self, path: Path) -> None:
+        unlink_coordination_record(path)
+
+    def _update_pending(self, run_id: str, **updates: object) -> None:
+        pending = self._pending_data(run_id)
+        if pending is None:
+            raise ValueError("pending worktree marker disappeared")
+        marker, old_proof, data = pending
+        data.update(updates)
+        token = secrets.token_hex(16)
+        data["proof_token"] = token
+        _, new_proof = self._pending_paths(run_id, token)
+        encoded = json.dumps(data, sort_keys=True)
+        # The marker is the commit point. A crash before its atomic replace
+        # leaves the previous immutable proof authoritative; a crash after it
+        # leaves the new proof authoritative. Orphans never block a retry.
+        self._write_pending_record(new_proof, encoded, exclusive=True)
+        try:
+            self._write_pending_record(marker, encoded, exclusive=False)
+        except BaseException:
+            try:
+                self._unlink_pending_record(new_proof)
+            except OSError:
+                pass
+            raise
+        try:
+            self._unlink_pending_record(old_proof)
+        except OSError:
+            logger.warning("Could not remove superseded worktree proof: %s", old_proof)
+
+    def _record_pending_base(self, run_id: str, ref: str) -> None:
+        result = subprocess.run(
+            ["git", "rev-parse", "--verify", f"{ref}^{{commit}}"],
+            cwd=self._repo,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        self._update_pending(run_id, base_commit=result.stdout.strip())
+
+    def _record_pending_metadata(self, run_id: str, path: Path, names: tuple[str, ...]) -> None:
+        metadata = {name: hashlib.sha256((path / name).read_bytes()).hexdigest() for name in names}
+        self._update_pending(run_id, metadata=metadata)
+
+    def _pending_data(self, run_id: str) -> tuple[Path, Path, dict[str, object]] | None:
+        marker = self._coordination_path("pending", run_id)
+        try:
+            marker_text = read_coordination_record(marker)
+        except FileNotFoundError:
+            return None
+        raw_marker: object = json.loads(marker_text)
+        if not isinstance(raw_marker, dict):
+            raise ValueError("pending worktree origin is not proven")
+        marker_data = cast(dict[str, object], raw_marker)
+        token = marker_data.get("proof_token")
+        if not isinstance(token, str) or not re.fullmatch(r"[0-9a-f]{32}", token):
+            raise ValueError("pending worktree proof identity is invalid")
+        _, proof = self._pending_paths(run_id, token)
+        proof_data = json.loads(read_coordination_record(proof))
+        if marker_data != proof_data:
+            raise ValueError("pending worktree origin is not proven")
+        return marker, proof, marker_data
+
+    def _check_pending_checkout_clean(self, path: Path, data: dict[str, object]) -> None:
+        raw_expected = data.get("metadata")
+        if not isinstance(raw_expected, dict):
+            raise ValueError("pending metadata evidence is invalid")
+        expected = cast(dict[str, object], raw_expected)
+        managed_venv = data.get("venv_setup_started") is True
+        venv = path / ".venv"
+        if managed_venv and venv.is_symlink():
+            raise ValueError("pending worktree virtual environment is a symlink")
+        for name, digest in expected.items():
+            if name not in WORKTREE_METADATA_PATHS or not isinstance(digest, str):
+                raise ValueError("pending metadata evidence is invalid")
+            target = path / name
+            if target.is_symlink() or not target.is_file():
+                raise ValueError("pending metadata was changed")
+            if hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+                raise ValueError("pending metadata was changed")
+        status = subprocess.run(
+            [
+                "git",
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--untracked-files=all",
+                "--ignored=matching",
+            ],
+            cwd=path,
+            check=True,
+            capture_output=True,
+        )
+        for entry in status.stdout.split(b"\0"):
+            if not entry:
+                continue
+            state, name = entry[:2], os.fsdecode(entry[3:])
+            if state not in (b"??", b"!!"):
+                raise ValueError("pending worktree contains unproven changes")
+            if managed_venv and name.startswith(".venv/") and venv.is_dir():
+                # uv owns this generated directory. It is moved intact into
+                # quarantine and never traversed or deleted during recovery.
+                continue
+            if name in expected:
+                continue
+            if not name.endswith("/") or not any(key.startswith(name) for key in expected):
+                raise ValueError("pending worktree contains unproven changes")
+            directory = path / name
+            if directory.is_symlink() or not directory.is_dir():
+                raise ValueError("pending worktree contains an unproven directory")
+            directories = [directory]
+            while directories:
+                for target in directories.pop().iterdir():
+                    relative = target.relative_to(path).as_posix()
+                    if target.is_symlink():
+                        raise ValueError("pending worktree contains an unproven symlink")
+                    if target.is_dir():
+                        if not any(key.startswith(relative + "/") for key in expected):
+                            raise ValueError("pending worktree contains unproven changes")
+                        directories.append(target)
+                    elif relative not in expected:
+                        raise ValueError("pending worktree contains unproven changes")
+
+    def complete_creation(self, run_id: str, worktree_path: Path) -> None:
+        """Forget a pending marker only after the caller durably committed readiness."""
+        with _worktree_process_lock(self._coordination_path("run", run_id)):
+            try:
+                pending = self._pending_data(run_id)
+                if pending is None:
+                    return
+                marker, proof, data = pending
+                if data.get("path") != str(worktree_path.resolve()) or data.get("branch") != (
+                    f"orchestrator/run-{run_id}"
+                ):
+                    raise ValueError("pending worktree does not match committed checkout")
+                self._unlink_pending_record(marker)
+                self._unlink_pending_record(proof)
+            except (OSError, ValueError, TypeError) as exc:
+                raise WorktreeError(
+                    f"Cannot finalize pending worktree for run {run_id}: {exc}"
+                ) from exc
+
+    def _recover_incomplete_creation(self, run_id: str) -> None:
+        """Preserve and detach a proven, unfinished checkout before retrying.
+
+        A quarantined checkout is never deleted, including if a nonparticipating
+        writer changes it between inspection and recovery. Unknown origins or
+        changes are refused with the checkout preserved.
+        """
+        try:
+            pending = self._pending_data(run_id)
+            if pending is None:
+                return
+            marker, proof, data = pending
+            raw_path = data["path"]
+            if not isinstance(raw_path, str):
+                raise ValueError("invalid pending worktree path")
+            path = Path(raw_path)
+            branch = f"orchestrator/run-{run_id}"
+            if (
+                not path.is_absolute()
+                or path.parent != self._worktree_dir.resolve()
+                or not self._COUNTER_RE.fullmatch(path.name)
+                or data["branch"] != branch
+            ):
+                raise ValueError("invalid pending worktree identity")
+            with _worktree_process_lock(self._coordination_path("repository")):
+                raw_quarantine = data.get("quarantine")
+                registered = next((wt for wt in self.list() if wt.path.resolve() == path), None)
+                if raw_quarantine is None and registered is None:
+                    if path.exists():
+                        # An unregistered reservation must still be empty.
+                        path.rmdir()
+                    subprocess.run(
+                        ["git", "worktree", "prune"],
+                        cwd=self._repo,
+                        check=True,
+                        capture_output=True,
+                    )
+                else:
+                    base = data.get("base_commit")
+                    if not isinstance(base, str) or not base:
+                        raise ValueError("pending worktree has no proven base commit")
+                    quarantine_root = ensure_coordination_directory(
+                        self._worktree_dir, ".orchestrator-quarantine"
+                    )
+                    if raw_quarantine is None:
+                        if (
+                            registered is None
+                            or registered.branch != branch
+                            or registered.commit != base
+                        ):
+                            raise ValueError("pending worktree has unproven branch or commits")
+                        self._check_pending_checkout_clean(path, data)
+                        quarantine = quarantine_root / f"{secrets.token_hex(16)}"
+                        self._update_pending(run_id, quarantine=str(quarantine))
+                    else:
+                        if not isinstance(raw_quarantine, str):
+                            raise ValueError("invalid quarantine identity")
+                        quarantine = Path(raw_quarantine)
+                        if quarantine.parent != quarantine_root or not re.fullmatch(
+                            r"[0-9a-f]{32}", quarantine.name
+                        ):
+                            raise ValueError("invalid quarantine identity")
+                    if path.exists():
+                        if quarantine.exists() or registered is None or registered.branch != branch:
+                            raise ValueError("pending checkout cannot be safely moved")
+                        self._check_pending_checkout_clean(path, data)
+                        subprocess.run(
+                            ["git", "worktree", "move", str(path), str(quarantine)],
+                            cwd=self._repo,
+                            check=True,
+                            capture_output=True,
+                            text=True,
+                        )
+                    if quarantine.is_symlink() or not quarantine.is_dir():
+                        raise ValueError("pending checkout quarantine is missing or unsafe")
+                    git_paths = get_worktree_git_write_paths(quarantine)
+                    if not git_paths or git_paths[-1] != self._repository_identity():
+                        raise ValueError("quarantined checkout belongs to another repository")
+                    head = subprocess.run(
+                        ["git", "rev-parse", "HEAD"],
+                        cwd=quarantine,
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                    ).stdout.strip()
+                    if head != base:
+                        raise ValueError(f"quarantined checkout has unproven commits: {quarantine}")
+                    self._check_pending_checkout_clean(quarantine, data)
+                    current = subprocess.run(
+                        ["git", "symbolic-ref", "--quiet", "--short", "HEAD"],
+                        cwd=quarantine,
+                        capture_output=True,
+                        text=True,
+                    )
+                    if current.returncode == 0:
+                        if current.stdout.strip() != branch:
+                            raise ValueError("quarantined checkout belongs to another branch")
+                        subprocess.run(
+                            ["git", "switch", "--quiet", "--detach"],
+                            cwd=quarantine,
+                            check=True,
+                            capture_output=True,
+                            text=True,
+                        )
+                    elif current.returncode != 1:
+                        raise ValueError("cannot determine quarantined checkout branch")
+                    branch_head = subprocess.run(
+                        ["git", "rev-parse", "--verify", branch],
+                        cwd=self._repo,
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                    ).stdout.strip()
+                    if branch_head != base:
+                        raise ValueError(f"pending branch changed; preserved at {quarantine}")
+            latest = self._pending_data(run_id)
+            if latest is None:
+                raise ValueError("pending marker disappeared during recovery")
+            marker, proof, _ = latest
+            self._unlink_pending_record(marker)
+            self._unlink_pending_record(proof)
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            subprocess.CalledProcessError,
+            GitCommandError,
+        ) as exc:
+            raise WorktreeError(
+                f"Cannot recover incomplete worktree creation for run {run_id}: {exc}"
+            ) from exc
+
+    @contextmanager
+    def _creating_worktree(
+        self, run_id: str, path: Path, branch: str, *, defer_completion: bool = False
+    ) -> Iterator[None]:
+        """Record allocation until setup completes, cleaning failed attempts."""
+        token = secrets.token_hex(16)
+        marker, proof = self._pending_paths(run_id, token)
+        try:
+            data = json.dumps(
+                {
+                    "path": str(path.resolve()),
+                    "branch": branch,
+                    "base_commit": None,
+                    "metadata": {},
+                    "proof_token": token,
+                },
+                sort_keys=True,
+            )
+            self._write_pending_record(proof, data, exclusive=True)
+            try:
+                self._write_pending_record(marker, data, exclusive=True)
+            except OSError:
+                self._unlink_pending_record(proof)
+                raise
+        except OSError:
+            self._discard_empty_reservation(path)
+            raise
+        try:
+            yield
+        except BaseException:
+            try:
+                self._recover_incomplete_creation(run_id)
+            except WorktreeError:
+                logger.exception("Could not clean incomplete worktree for run %s", run_id)
+            raise
+        else:
+            if not defer_completion:
+                latest = self._pending_data(run_id)
+                if latest is None:
+                    raise WorktreeError("pending marker disappeared during creation")
+                marker, proof, _ = latest
+                self._unlink_pending_record(marker)
+                self._unlink_pending_record(proof)
+
+    def _finish_new_worktree(self, path: Path, run_id: str, branch: str) -> WorktreeInfo:
+        # A worktree needs its own venv: a symlink can redirect the main
+        # server's editable install into the worktree during uv sync.
+        if not (path / ".venv").exists():
+            self._update_pending(run_id, venv_setup_started=True)
+            self._create_worktree_venv(path)
+        self._write_manifest(path, run_id, branch, self._worktree_number_from_path(path))
+        self._record_pending_metadata(run_id, path, WORKTREE_METADATA_PATHS[:1])
+        self._write_sandbox_settings(path)
+        self._record_pending_metadata(run_id, path, WORKTREE_METADATA_PATHS)
+        self._run_worktree_setup(path)
+        cmd = ["git", "rev-parse", "HEAD"]
+        try:
+            result = subprocess.run(cmd, cwd=path, capture_output=True, text=True, check=True)
+        except subprocess.CalledProcessError as exc:
+            raise GitCommandError(" ".join(cmd), exc.returncode, exc.stderr) from exc
+        return WorktreeInfo(
+            path=path.resolve(), branch=branch, commit=result.stdout.strip(), created=True
+        )
 
     def _write_manifest(
         self,
@@ -158,8 +609,8 @@ class WorktreeManager:
         # untracked file (which would block non-force worktree deletion).
         # Worktrees share the main repo's .git/info/exclude, not their own.
         _entry = ".worktree-manifest.json"
-        exclude_file = self._repo / ".git" / "info" / "exclude"
         try:
+            exclude_file = self._repository_identity() / "info" / "exclude"
             exclude_file.parent.mkdir(parents=True, exist_ok=True)
             existing = exclude_file.read_text() if exclude_file.exists() else ""
             if _entry not in existing:
@@ -251,8 +702,8 @@ class WorktreeManager:
 
         # Git-ignore settings.local.json so it doesn't pollute the worktree
         _entry = ".claude/settings.local.json"
-        exclude_file = self._repo / ".git" / "info" / "exclude"
         try:
+            exclude_file = self._repository_identity() / "info" / "exclude"
             existing = exclude_file.read_text() if exclude_file.exists() else ""
             if _entry not in existing:
                 with exclude_file.open("a") as f:
@@ -353,18 +804,21 @@ class WorktreeManager:
             WorktreeExistsError: If worktree already exists
             GitCommandError: If git command fails
         """
+        with _worktree_process_lock(self._coordination_path("run", run_id)):
+            return self._create_owned(run_id, base_branch)
+
+    def _create_owned(self, run_id: str, base_branch: str) -> WorktreeInfo:
         branch_name = f"orchestrator/run-{run_id}"
+        self._recover_incomplete_creation(run_id)
 
         # Check if a worktree for this run already exists (by branch)
         for wt in self.list():
             if wt.branch == branch_name:
                 raise WorktreeExistsError(run_id, str(wt.path))
 
-        # Ensure worktree directory exists
-        self._worktree_dir.mkdir(parents=True, exist_ok=True)
-
-        # Use short counter-based directory name
-        worktree_path = self._worktree_dir / f"r{self._next_counter()}"
+        # Reserve the short name before Git starts, including across repos
+        # sharing the same centralized worktree directory.
+        worktree_path = self._reserve_short_path()
 
         # Create worktree with new branch
         cmd = [
@@ -376,53 +830,15 @@ class WorktreeManager:
             str(worktree_path),
             base_branch,
         ]
-        try:
-            subprocess.run(
-                cmd,
-                cwd=self._repo,
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-        except subprocess.CalledProcessError as e:
-            raise GitCommandError(" ".join(cmd), e.returncode, e.stderr) from e
-
-        # Create an independent venv for the worktree.  A symlink to the main
-        # venv is NOT safe: `uv run` detects the project-root mismatch and
-        # re-syncs, overwriting the editable-install .pth to point at the
-        # worktree's src/.  That redirects the main server's imports into the
-        # worktree — breaking isolation completely.
-        self._create_worktree_venv(worktree_path)
-
-        # Write manifest before setup script so it can read it
-        wt_number = self._worktree_number_from_path(worktree_path)
-        self._write_manifest(worktree_path, run_id, branch_name, wt_number)
-
-        # Write sandbox settings with absolute paths so agents cannot escape
-        # the worktree (the project-level ./ path resolves ambiguously in
-        # worktrees due to git topology).
-        self._write_sandbox_settings(worktree_path)
-
-        self._run_worktree_setup(worktree_path)
-
-        # Get commit SHA
-        cmd = ["git", "rev-parse", "HEAD"]
-        try:
-            result = subprocess.run(
-                cmd,
-                cwd=worktree_path,
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-        except subprocess.CalledProcessError as e:
-            raise GitCommandError(" ".join(cmd), e.returncode, e.stderr) from e
-
-        return WorktreeInfo(
-            path=worktree_path.resolve(),
-            branch=branch_name,
-            commit=result.stdout.strip(),
-        )
+        with self._creating_worktree(run_id, worktree_path, branch_name):
+            try:
+                with _worktree_process_lock(self._coordination_path("repository")):
+                    self._record_pending_base(run_id, base_branch)
+                    subprocess.run(cmd, cwd=self._repo, check=True, capture_output=True, text=True)
+            except subprocess.CalledProcessError as e:
+                raise GitCommandError(" ".join(cmd), e.returncode, e.stderr) from e
+            info = self._finish_new_worktree(worktree_path, run_id, branch_name)
+            return info
 
     def checkout(self, run_id: str, commit: str, worktree_path: str | Path) -> None:
         """Checkout a commit in a worktree, keeping HEAD on the run's branch.
@@ -496,6 +912,8 @@ class WorktreeManager:
         run_id: str,
         base_branch: str = "main",
         worktree_path: str | None = None,
+        *,
+        defer_completion: bool = False,
     ) -> WorktreeInfo:
         """Ensure a worktree exists for a run, recreating it if the directory is missing.
 
@@ -524,7 +942,14 @@ class WorktreeManager:
         Raises:
             GitCommandError: If git command fails
         """
+        with _worktree_process_lock(self._coordination_path("run", run_id)):
+            return self._ensure_exists_owned(run_id, base_branch, worktree_path, defer_completion)
+
+    def _ensure_exists_owned(
+        self, run_id: str, base_branch: str, worktree_path: str | None, defer_completion: bool
+    ) -> WorktreeInfo:
         branch_name = f"orchestrator/run-{run_id}"
+        self._recover_incomplete_creation(run_id)
 
         # Try the provided path first
         if worktree_path:
@@ -581,61 +1006,43 @@ class WorktreeManager:
                 except subprocess.CalledProcessError:
                     pass
 
-        # Prune stale worktree entries so git doesn't block re-adding
-        subprocess.run(
-            ["git", "worktree", "prune"],
-            cwd=self._repo,
-            capture_output=True,
-        )
-
-        self._worktree_dir.mkdir(parents=True, exist_ok=True)
-
-        # Allocate a new short path
-        new_path = self._worktree_dir / f"r{self._next_counter()}"
-
-        # Check if the branch already exists
-        branch_exists = (
-            subprocess.run(
-                ["git", "rev-parse", "--verify", branch_name],
-                cwd=self._repo,
-                capture_output=True,
-            ).returncode
-            == 0
-        )
-
-        if branch_exists:
-            cmd = ["git", "worktree", "add", str(new_path), branch_name]
-        else:
-            cmd = ["git", "worktree", "add", "-b", branch_name, str(new_path), base_branch]
-
-        try:
-            subprocess.run(cmd, cwd=self._repo, check=True, capture_output=True, text=True)
-        except subprocess.CalledProcessError as e:
-            raise GitCommandError(" ".join(cmd), e.returncode, e.stderr) from e
-
-        # Create an independent venv (see create() for rationale)
-        if not (new_path / ".venv").exists():
-            self._create_worktree_venv(new_path)
-
-        # Write manifest before setup script so it can read it
-        wt_number = self._worktree_number_from_path(new_path)
-        self._write_manifest(new_path, run_id, branch_name, wt_number)
-        self._write_sandbox_settings(new_path)
-
-        self._run_worktree_setup(new_path)
-
-        result = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            cwd=new_path,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return WorktreeInfo(
-            path=new_path.resolve(),
-            branch=branch_name,
-            commit=result.stdout.strip(),
-        )
+        new_path = self._reserve_short_path()
+        with self._creating_worktree(
+            run_id, new_path, branch_name, defer_completion=defer_completion
+        ):
+            cmd = ["git", "worktree", "add"]
+            try:
+                # Do not hold the repo lock across environment setup.
+                with _worktree_process_lock(self._coordination_path("repository")):
+                    subprocess.run(
+                        ["git", "worktree", "prune"], cwd=self._repo, capture_output=True
+                    )
+                    branch_exists = (
+                        subprocess.run(
+                            ["git", "rev-parse", "--verify", branch_name],
+                            cwd=self._repo,
+                            capture_output=True,
+                        ).returncode
+                        == 0
+                    )
+                    if branch_exists:
+                        cmd = ["git", "worktree", "add", str(new_path), branch_name]
+                    else:
+                        cmd = [
+                            "git",
+                            "worktree",
+                            "add",
+                            "-b",
+                            branch_name,
+                            str(new_path),
+                            base_branch,
+                        ]
+                    self._record_pending_base(run_id, branch_name if branch_exists else base_branch)
+                    subprocess.run(cmd, cwd=self._repo, check=True, capture_output=True, text=True)
+            except subprocess.CalledProcessError as e:
+                raise GitCommandError(" ".join(cmd), e.returncode, e.stderr) from e
+            info = self._finish_new_worktree(new_path, run_id, branch_name)
+            return info
 
     def delete_path(self, worktree_path: str | Path, force: bool = False) -> None:
         """Remove a worktree by its filesystem path.

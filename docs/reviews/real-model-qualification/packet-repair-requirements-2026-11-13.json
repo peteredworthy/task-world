@@ -1,0 +1,216 @@
+{
+  "at": "2026-11-13T16:46:55.515746+00:00",
+  "previous_failure": "Dependent verifier lacked prior check/verifier facts; ensuing correction packet overflow before transport left baseline attempt unfinalized; strict positive-settlement gate prevented durable missing-evidence stop.",
+  "evidence_root": "/Users/peter/code/task-world/.orchestrator/evaluations/packet-repair-20261113T164654Z",
+  "failed_batch": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T163002Z",
+  "rows": [
+    {
+      "id": "P1",
+      "requirement": "Offer exact prior accepted check and verifier evidence required by current dependent-batch obligations through the native contextual alias menu.",
+      "acceptance": "Reproduce sealed407 deprivation; actual native verifier packet includes exact canonical base check228 and report249/PASS250 lineage and chronology before dependent baseline355, with no foreign evidence borrowing.",
+      "status": "validated_independent_product_proof_and_full_gate",
+      "implementation": null,
+      "product_proof": null,
+      "regression_evidence": null,
+      "remaining_gap": "Reproduce sealed407 deprivation; actual native verifier packet includes exact canonical base check228 and report249/PASS250 lineage and chronology before dependent baseline355, with no foreign evidence borrowing."
+    },
+    {
+      "id": "P2",
+      "requirement": "Fit required correction contracts within the existing36000 character packet bound without dropping normative facts, authority, allowed evidence or canonical answer validation.",
+      "acceptance": "Exact failed prefix required38430 reproduces before; full correction native packet fits after with unchanged DecisionPlan1 and protected bytes.",
+      "status": "validated_independent_product_proof_and_full_gate",
+      "implementation": null,
+      "product_proof": null,
+      "regression_evidence": null,
+      "remaining_gap": "Exact failed prefix required38430 reproduces before; full correction native packet fits after with unchanged DecisionPlan1 and protected bytes."
+    },
+    {
+      "id": "P3",
+      "requirement": "Reject deterministic pre-transport contract failures before model-start admission and finalize any already-owned baseline on a legitimate later failure.",
+      "acceptance": "Real controller/dispatcher error path: zero native calls and zero model-start charge before transport; no leaked baseline/lease or missing terminal receipt; ordinary budget behavior preserved.",
+      "status": "validated_independent_product_proof_and_full_gate",
+      "implementation": null,
+      "product_proof": null,
+      "regression_evidence": null,
+      "remaining_gap": "Real controller/dispatcher error path: zero native calls and zero model-start charge before transport; no leaked baseline/lease or missing terminal receipt; ordinary budget behavior preserved."
+    },
+    {
+      "id": "P4",
+      "requirement": "Durably stop evaluation on missing ownership evidence while preserving unknown quiescence and refusing positive qualification.",
+      "acceptance": "Real POST records only failed missing-evidence verdict and closes single-use batch; pass remains gated by complete physical ownership evidence. Frozen GET/oracle/authority bytes unchanged.",
+      "status": "validated_independent_product_proof_and_full_gate",
+      "implementation": null,
+      "product_proof": null,
+      "regression_evidence": null,
+      "remaining_gap": "Real POST records only failed missing-evidence verdict and closes single-use batch; pass remains gated by complete physical ownership evidence. Frozen GET/oracle/authority bytes unchanged.",
+      "acceptance_clarification": "The original root ledger assumed HTTP409 for a stopped authority. Existing evaluation admission uses422 for EvaluationAdmissionError. The tested stop behavior and positive-quiescence requirement are unchanged; exact observed detail is evaluation batch stopped."
+    },
+    {
+      "id": "P5",
+      "requirement": "Validate corrected source through full gates, independent native/API/Git/metadata and post-checkout-deletion receipt replay.",
+      "acceptance": "All required static/full tests pass on held source, five API frozen fixtures exact,5receipts x4seeds exact after disposable checkouts removed.",
+      "status": "validated_independent_product_proof_and_full_gate",
+      "implementation": null,
+      "product_proof": null,
+      "regression_evidence": null,
+      "remaining_gap": "All required static/full tests pass on held source, five API frozen fixtures exact,5receipts x4seeds exact after disposable checkouts removed."
+    },
+    {
+      "id": "P6",
+      "requirement": "Run one new five-case frozen real-model batch on verified corrected source with identical budgets and stop rules.",
+      "acceptance": "Original whole live card equal; fresh authority, first-failure stop,no automatic retries; report actual five-case denominator, usage and ownership evidence.",
+      "status": "executed_stopped_unqualified",
+      "implementation": null,
+      "product_proof": "real-model-results-2026-11-13-packet-repair.json",
+      "regression_evidence": null,
+      "remaining_gap": "Final-audit packet38275 exceeded36000 before another start; F1-F4 final-audit-repair ledger owns remaining closure."
+    },
+    {
+      "id": "P7",
+      "requirement": "Deliver verified HTML explaining failure causes, fixes, routine/model/orchestrator/harness ownership and actual results.",
+      "acceptance": "Self-contained HTML desktop/mobile/print/navigation/evidence/data assertions pass; historical failed batches remain visible and unchanged.",
+      "status": "diagnosing",
+      "implementation": null,
+      "product_proof": null,
+      "regression_evidence": null,
+      "remaining_gap": "Self-contained HTML desktop/mobile/print/navigation/evidence/data assertions pass; historical failed batches remain visible and unchanged."
+    }
+  ],
+  "full_gate": {
+    "status": "passed",
+    "at": "2026-11-13T17:44:00.565840+00:00",
+    "summary": "6,803 default Python tests, 458 graph qualification tests, and 516 UI tests passed; lint, type checks, and permanent architecture boundaries passed.",
+    "default_python": {
+      "passed": 6803,
+      "seconds": 116.22,
+      "skipped": 4
+    },
+    "serial_projection_timing": {
+      "passed": 8,
+      "seconds": 7.51
+    },
+    "parallel_graph_qualification": {
+      "passed": 450,
+      "seconds": 574.29
+    },
+    "ui": {
+      "passed": 516,
+      "files": 69,
+      "lint": "passed",
+      "typecheck": "passed"
+    },
+    "static_gates": {
+      "ruff": {
+        "exit_code": 0,
+        "output": "All checks passed!\n",
+        "checked_python_files": null
+      },
+      "format": {
+        "exit_code": 0,
+        "output": "839 files already formatted\n",
+        "checked_python_files": null
+      },
+      "pyright": {
+        "exit_code": 0,
+        "output": "0 errors, 0 warnings, 0 informations\n",
+        "checked_python_files": null
+      },
+      "projection": {
+        "exit_code": 0,
+        "output": "",
+        "checked_python_files": null
+      },
+      "lifecycle": {
+        "exit_code": 0,
+        "output": "",
+        "checked_python_files": null
+      },
+      "transition": {
+        "exit_code": 0,
+        "output": "transition ownership boundary: passed\n",
+        "checked_python_files": null
+      },
+      "module_imports": {
+        "exit_code": 0,
+        "output": "",
+        "checked_python_files": 904
+      },
+      "signal_routing": {
+        "exit_code": 0,
+        "output": "",
+        "checked_python_files": 904
+      },
+      "enum_drift": {
+        "exit_code": 0,
+        "output": "OK: /Users/peter/code/task-world/worktrees/graph-only-cutover/ui/src/types/generated-enums.ts is up to date.\n",
+        "checked_python_files": null
+      },
+      "whitespace": {
+        "exit_code": 0,
+        "output": "",
+        "checked_python_files": null
+      },
+      "staged_whitespace": {
+        "exit_code": 0,
+        "output": "",
+        "checked_python_files": null
+      }
+    },
+    "full_gate": {
+      "command": "make test",
+      "started_at": "2026-11-13T17:27:32.801631+00:00",
+      "finished_at": "2026-11-13T17:39:49.253748+00:00",
+      "seconds": 736.4,
+      "exit_code": 0,
+      "log": "/Users/peter/code/task-world/.orchestrator/evaluations/packet-repair-20261113T164654Z/make-test-final.log",
+      "scope": "Full default suite, deterministic graph qualification and UI gates; real local sockets and process inspection enabled.",
+      "functional_manifest_sha256": "145b65ab27655314f00960abaac90bca1dfc9554e15dc47396a094a2f70c16a7",
+      "source_changed_during_gate": []
+    },
+    "source_identity": {
+      "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+      "status_sha256": "sha256:fd1194108cc66eb47767d7e563ef3c82b5e68b0a8d384d8b0248988d0fd821d3",
+      "tracked_diff_sha256": "sha256:6eb67d8ae38f0caa7b1188daef440dcd36a801cb8b3e842ef8afdcd49fff69ca",
+      "untracked_content_sha256": "sha256:8b2b89dfae0f69341789ce0d68da51cb772538a8e39a80aa145126657f423701",
+      "complete": true
+    },
+    "functional_files": 168,
+    "functional_manifest_sha256": "145b65ab27655314f00960abaac90bca1dfc9554e15dc47396a094a2f70c16a7",
+    "historical_failed_attempts": [
+      {
+        "command": "make test",
+        "started_at": "2026-11-13T17:22:13.000761+00:00",
+        "finished_at": "2026-11-13T17:24:18.960917+00:00",
+        "seconds": 125.96,
+        "exit_code": 2,
+        "log": "/Users/peter/code/task-world/.orchestrator/evaluations/packet-repair-20261113T164654Z/make-test-final.log",
+        "scope": "Full default suite, deterministic graph qualification and UI gates; real local sockets and process inspection enabled.",
+        "functional_manifest_sha256": "7748d4ec967ad62069db2147167b7176212ab8a06522e0b48a67043120e089f1",
+        "source_changed_during_gate": []
+      }
+    ],
+    "unchanged_model_budgets_and_stop_rules": true,
+    "paid_model_calls": 0,
+    "power_control": {
+      "scoped_keep_awake": true,
+      "record": "/Users/peter/code/task-world/.orchestrator/evaluations/packet-repair-20261113T164654Z/awake-gate-20261113T172732Z.json",
+      "persistent_settings_changed": false,
+      "assertion_released": true,
+      "cpu_frequency_measured": false
+    }
+  },
+  "current_source_manifest": {
+    "files": 168,
+    "sha256": "145b65ab27655314f00960abaac90bca1dfc9554e15dc47396a094a2f70c16a7",
+    "source_diff_sha256": "sha256:6eb67d8ae38f0caa7b1188daef440dcd36a801cb8b3e842ef8afdcd49fff69ca"
+  },
+  "latest_real_model_result": {
+    "passed": 1,
+    "failed": 1,
+    "not_started": 3,
+    "qualified": false,
+    "all16_native_usage_and_resources_complete": true,
+    "automatic_retries": 0,
+    "successor_ledger": "final-audit-repair-requirements-2026-11-13.json"
+  }
+}

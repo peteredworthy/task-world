@@ -11,6 +11,7 @@ from orchestrator.graph.models import (
     GapClassificationRecord,
     RequirementRecord,
     SemanticArtifactRecord,
+    SemanticSchemaDeclarationRecord,
     VerificationReportRecord,
     record_selector_matches,
 )
@@ -19,8 +20,10 @@ from orchestrator.graph.projection_queries import (
     edges_view,
     failed_verification_results_by_record_id_view,
     input_bindings_view,
+    input_bindings_for_node_view,
     leases_view,
     node_payload_view,
+    output_record_payloads_by_type_view,
     output_record_payloads_view,
     semantic_schema_declarations_view,
     task_candidates_view,
@@ -30,9 +33,13 @@ from orchestrator.graph.projections import GraphProjection
 from orchestrator.graph.semantic_artifacts import (
     accepted_semantic_declaration,
     declared_plan_batch_ids,
-    validate_semantic_artifact_content,
+    validate_content_against_checked_declaration,
 )
 from orchestrator.graph.decision_contracts import DECISION_PLAN_SCHEMA_ID
+from orchestrator.graph.decision_support import (
+    verification_report_directly_binds_candidate,
+    verified_amendment_rework_failure,
+)
 
 
 WriteWorkerSemanticApplicability = Literal[
@@ -159,27 +166,31 @@ def _resolve_implementation_plan_authority(
     An existing binding always wins, and decision-v1 never uses that fallback.
     Multiple selected plan lineages are retained; no record-order winner is inferred.
     """
-    records = output_record_payloads_view(projection)
+    records = output_record_payloads_by_type_view(
+        projection, (SemanticArtifactRecord, VerificationReportRecord)
+    )
     declarations = semantic_schema_declarations_view(projection)
     bindings = input_bindings_view(projection)
     edges = edges_view(projection)
     eligible: dict[str, SemanticArtifactRecord] = {}
+    accepted_declarations: dict[tuple[str, int], SemanticSchemaDeclarationRecord | None] = {}
+    eligible_declarations: dict[str, SemanticSchemaDeclarationRecord] = {}
     for record_id, record in records.items():
         if not isinstance(record, SemanticArtifactRecord):
             continue
         if (
             record.value.authority_status != "accepted"
             or record.value.semantic_role != "implementation_plan"
-            or (
-                declaration := accepted_semantic_declaration(
-                    declarations, record.value.schema_id, record.value.schema_version
-                )
-            )
-            is None
-            or declaration.value.semantic_role != "implementation_plan"
         ):
             continue
+        identity = (record.value.schema_id, record.value.schema_version)
+        if identity not in accepted_declarations:
+            accepted_declarations[identity] = accepted_semantic_declaration(declarations, *identity)
+        declaration = accepted_declarations[identity]
+        if declaration is None or declaration.value.semantic_role != "implementation_plan":
+            continue
         eligible[record_id] = record
+        eligible_declarations[record_id] = declaration
 
     selected: dict[str, SemanticArtifactRecord] = {}
     for verifier_id, ports in bindings.items():
@@ -230,7 +241,9 @@ def _resolve_implementation_plan_authority(
     valid: dict[str, SemanticArtifactRecord] = {}
     errors: dict[str, str] = {}
     for record_id, record in selected.items():
-        error = validate_semantic_artifact_content(record, declarations)
+        error = validate_content_against_checked_declaration(
+            record, eligible_declarations[record_id]
+        )
         if error is None and not _plan_lineage_is_declared(record, eligible):
             error = "selected plan has invalid exact source-plan lineage"
         if error is None:
@@ -287,9 +300,36 @@ def _plan_lineage_is_declared(
 
 
 def accepted_declared_batch_ids(projection: GraphProjection) -> set[str]:
-    """Return the run contract from explicitly selected implementation plans."""
+    """Return effective declared batches while retaining independently verified authority."""
+    plans = accepted_implementation_plan_records(projection)
+    verified_plan_ids = {
+        report.candidate_id
+        for report in output_record_payloads_by_type_view(
+            projection, (VerificationReportRecord,)
+        ).values()
+        if isinstance(report, VerificationReportRecord)
+        and report.outcome == "passed"
+        and report.candidate_id in plans
+        and verification_report_directly_binds_candidate(projection, report, report.candidate_id)
+        and _plan_verifier_selects_schema(
+            report.producer_node_id,
+            node_payload_view(projection, report.producer_node_id) or {},
+            plans[report.candidate_id],
+        )
+    }
+    superseded_proposal_ids = {
+        prior_id
+        for record in plans.values()
+        if record.value.schema_id == DECISION_PLAN_SCHEMA_ID
+        and (prior_id := record.value.supersedes_record_id) is not None
+        and prior_id in plans
+        and prior_id in record.value.source_record_ids
+        and prior_id not in verified_plan_ids
+    }
     batch_ids: set[str] = set()
-    for record in accepted_implementation_plan_records(projection).values():
+    for record_id, record in plans.items():
+        if record_id in superseded_proposal_ids:
+            continue
         try:
             batch_ids.update(declared_plan_batch_ids(record))
         except ValueError:
@@ -394,7 +434,11 @@ def _is_exact_declared_batch_correction(
     expected_report_outcome = (
         "passed" if correction_trigger == "failed_final_acceptance" else "failed"
     )
-    expected_check_status = "passed" if correction_trigger == "failed_final_audit" else "failed"
+    expected_check_status = (
+        "passed"
+        if correction_trigger in {"failed_final_audit", "failed_semantic_verification"}
+        else "failed"
+    )
     report_id = _exact_selected_record_id(
         report_edges[0],
         record_type="verification_report",
@@ -422,9 +466,23 @@ def _is_exact_declared_batch_correction(
     if (
         node.get("failed_verification_record_id") != report_id
         or node.get("classified_gap_record_id") != gap_id
-        or not isinstance(node.get("failed_check_record_ids"), list)
-        or set(cast(list[Any], node["failed_check_record_ids"])) != set(typed_check_ids)
-        or len(cast(list[Any], node["failed_check_record_ids"])) != len(typed_check_ids)
+        or not isinstance(
+            node.get("evidence_check_record_ids", node.get("failed_check_record_ids")), list
+        )
+        or set(
+            cast(
+                list[Any],
+                node.get("evidence_check_record_ids", node.get("failed_check_record_ids")),
+            )
+        )
+        != set(typed_check_ids)
+        or len(
+            cast(
+                list[Any],
+                node.get("evidence_check_record_ids", node.get("failed_check_record_ids")),
+            )
+        )
+        != len(typed_check_ids)
     ):
         return False
 
@@ -441,6 +499,36 @@ def _is_exact_declared_batch_correction(
     ):
         return False
     candidate_id = report.candidate_id
+    if "evidence_check_record_ids" in node:
+        failed_check_ids = node.get("failed_check_record_ids")
+        actual_failed_ids = {
+            cast(CheckResultRecord, check).record_id
+            for check in checks
+            if cast(CheckResultRecord, check).value.status == "failed"
+        }
+        if (
+            not isinstance(failed_check_ids, list)
+            or len(cast(list[Any], failed_check_ids)) != len(actual_failed_ids)
+            or set(cast(list[Any], failed_check_ids)) != actual_failed_ids
+        ):
+            return False
+    if correction_trigger == "failed_semantic_verification" and (
+        not set(typed_check_ids).issubset(report.evaluated_record_ids)
+        or (_node(nodes, projection, report.producer_node_id)).get("semantic_stage")
+        not in {"effectful_batch", "corrective_work"}
+        or any(
+            (
+                producer := _node(
+                    nodes, projection, cast(CheckResultRecord, check).producer_node_id
+                )
+            ).get("declared_batch_id")
+            != node.get("declared_batch_id")
+            or producer.get("task_region_id")
+            != _node(nodes, projection, report.producer_node_id).get("task_region_id")
+            for check in checks
+        )
+    ):
+        return False
     if (
         any(cast(CheckResultRecord, check).candidate_id != candidate_id for check in checks)
         or node.get("failed_candidate_id") != candidate_id
@@ -527,7 +615,10 @@ def _is_active_exact_gap_promise(
     if not isinstance(source_node_id, str):
         return False
     source = node_payload_view(projection, source_node_id) or {}
-    if source.get("kind") != "planner" or source.get("role") != "gap_planner":
+    if source.get("kind") != "planner" or (
+        source.get("role") != "gap_planner"
+        and verified_amendment_rework_failure(projection, source_node_id) is None
+    ):
         return False
     promised = any(
         lease.node_id == source_node_id
@@ -539,7 +630,7 @@ def _is_active_exact_gap_promise(
         return False
     bound_ids = {
         bound_id
-        for binding in input_bindings_view(projection).get(source_node_id, {}).values()
+        for binding in input_bindings_for_node_view(projection, source_node_id).values()
         for bound_id in binding.record_ids
     }
     records = output_record_payloads_view(projection)

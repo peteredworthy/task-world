@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from orchestrator.api.routers.graph import RecordGraphDecisionRequest
+from orchestrator.api import RecordGraphDecisionRequest
 
 
 _VALID = {

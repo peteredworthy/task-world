@@ -79,6 +79,9 @@ def extract_metrics_and_usage(
     """
     metrics = result.metrics
     usage_by_model: list[ModelTokenUsage] = []
+    reported = getattr(result, "usage_reported", None)
+    if reported is False:
+        return metrics, usage_by_model
 
     reasoning_output_tokens = getattr(result, "gen_ai_usage_reasoning_output_tokens", 0)
     finish_reasons = getattr(result, "gen_ai_response_finish_reasons", [])
@@ -89,7 +92,7 @@ def extract_metrics_and_usage(
         computed_cache_read = al.gen_ai_usage_cache_read_input_tokens
         computed_cache_creation = al.gen_ai_usage_cache_creation_input_tokens
 
-        if not computed_input and not computed_output:
+        if reported is not True and not computed_input and not computed_output:
             # Aggregate wasn't populated (e.g. result event reported zero);
             # recover from per-entry turn metrics instead.
             for entry in al.entries:
@@ -101,7 +104,13 @@ def extract_metrics_and_usage(
                         entry.metrics.gen_ai_usage_cache_creation_input_tokens
                     )
 
-        if computed_input or computed_output or computed_cache_read or computed_cache_creation:
+        if (
+            reported is True
+            or computed_input
+            or computed_output
+            or computed_cache_read
+            or computed_cache_creation
+        ):
             usage_by_model.append(
                 _usage_fact(
                     model=al.agent_model or "unknown",
@@ -155,7 +164,8 @@ def extract_metrics_and_usage(
             )
 
     elif (
-        metrics.gen_ai_usage_input_tokens
+        reported is True
+        or metrics.gen_ai_usage_input_tokens
         or metrics.gen_ai_usage_output_tokens
         or metrics.gen_ai_usage_cache_read_input_tokens
         or reasoning_output_tokens

@@ -44,6 +44,8 @@ def _correction_projection(
     failed: bool = True,
     check_count: int = 1,
     misbound_plan_verifier: bool = False,
+    scope_items: tuple[str, ...] | None = None,
+    required_batch_commands: dict[str, str] | None = None,
 ):
     events = decision_successor_events()
     planner = next(
@@ -372,6 +374,23 @@ def _correction_projection(
                     }
                 }
             )
+    if scope_items is not None:
+        for index, item in enumerate(events):
+            if (
+                item.event_type != "output_record_accepted"
+                or item.payload.get("record_id") != "accepted-decision-plan"
+            ):
+                continue
+            payload = deepcopy(item.payload)
+            payload["value"]["content"]["batches"][0]["scope"] = list(scope_items)
+            events[index] = item.model_copy(update={"payload": payload})
+    if required_batch_commands is not None:
+        for index, item in enumerate(events):
+            if item.payload.get("record_id") != "routine-snapshot-record":
+                continue
+            payload = deepcopy(item.payload)
+            payload["value"]["dynamic_feature"]["required_batch_commands"] = required_batch_commands
+            events[index] = item.model_copy(update={"payload": payload})
     return build_projection(events)
 
 
@@ -389,7 +408,7 @@ def test_correction_answer_schema_accepts_all_dispositions() -> None:
                 "disposition": "corrective_work",
                 "diagnosis": "The batch failed.",
                 "remedy": "Repair the bounded batch.",
-                "focus": ["src/core.py"],
+                "scope_items_to_repair": ["s1"],
                 "evidence": ["e1"],
             }
         ).disposition
@@ -460,7 +479,7 @@ def test_correction_rejects_baseline_report_with_only_transitive_plan_evidence()
                 "disposition": "corrective_work",
                 "diagnosis": "Failure.",
                 "remedy": "Repair.",
-                "focus": ["src/core.py"],
+                "scope_items_to_repair": ["s1"],
                 "evidence": ["e1"],
             },
             "corrective_work",
@@ -571,7 +590,7 @@ def test_unknown_evidence_and_stale_baseline_are_rejected() -> None:
                 "disposition": "corrective_work",
                 "diagnosis": "Failure.",
                 "remedy": "Repair.",
-                "focus": ["src/core.py"],
+                "scope_items_to_repair": ["s1"],
                 "evidence": ["e1"],
             },
         )
@@ -631,7 +650,7 @@ def test_correction_compiles_all_checks_from_one_failure_report() -> None:
             "disposition": "corrective_work",
             "diagnosis": "The batch fails three checks.",
             "remedy": "Repair the bounded implementation.",
-            "focus": ["src/core.py"],
+            "scope_items_to_repair": ["s1"],
             "evidence": ["e1", "e2", "e3", "e4"],
         },
     )
@@ -679,7 +698,7 @@ def test_correction_read_set_tracks_logical_requirements_and_authority_producers
             "disposition": "corrective_work",
             "diagnosis": "Failure.",
             "remedy": "Repair.",
-            "focus": ["src/core.py"],
+            "scope_items_to_repair": ["s1"],
             "evidence": ["e1"],
         },
     )
@@ -729,7 +748,7 @@ def test_corrective_patch_uses_execution_promised_gap_identity() -> None:
             "disposition": "corrective_work",
             "diagnosis": "Failure.",
             "remedy": "Repair.",
-            "focus": ["src/core.py"],
+            "scope_items_to_repair": ["s1"],
             "evidence": ["e1"],
         },
     )

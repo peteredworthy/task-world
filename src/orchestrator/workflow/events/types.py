@@ -5,7 +5,15 @@ import math
 import re
 from typing import Any, Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    StrictFloat,
+    StrictStr,
+    model_validator,
+)
 
 from orchestrator.config import FailureDiagnostic
 from orchestrator.config.enums import AgentRunnerType, RunStatus
@@ -51,6 +59,42 @@ class GraphRunnerCloseDeliveryObserved(WorkflowEvent):
     reason: str | None = Field(default=None, max_length=1_000)
 
 
+class GraphRunnerSettledProcess(BaseModel):
+    """Reusable-PID-safe identity included in a final resource receipt."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    pid: StrictInt = Field(gt=0)
+    process_create_time: StrictFloat = Field(gt=0, allow_inf_nan=False)
+    command_sha256: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class GraphRunnerResourceSettlement(BaseModel):
+    """Trusted post-cleanup fact; old liveness observations are insufficient."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    version: StrictInt = Field(default=1, ge=1, le=1)
+    mode: Literal["reported_roots", "non_process_owning"]
+    reported_roots: tuple[GraphRunnerSettledProcess, ...] = Field(default=(), max_length=32)
+    non_process_owning_reason: StrictStr | None = Field(default=None, min_length=1, max_length=1000)
+
+    @model_validator(mode="after")
+    def _complete_supported_ownership(self) -> "GraphRunnerResourceSettlement":
+        if self.mode == "reported_roots":
+            if not self.reported_roots or self.non_process_owning_reason is not None:
+                raise ValueError(
+                    "reported-root settlement requires exact roots and no non-process claim"
+                )
+            keys = {
+                (root.pid, root.process_create_time, root.command_sha256)
+                for root in self.reported_roots
+            }
+            if len(keys) != len(self.reported_roots):
+                raise ValueError("settlement process identities must be unique")
+        elif self.reported_roots or not self.non_process_owning_reason:
+            raise ValueError("non-process settlement requires an explicit supported declaration")
+        return self
+
+
 class GraphRunnerRuntimeObserved(WorkflowEvent):
     """Canonical bounded liveness fact for one dispatched runner process."""
 
@@ -82,6 +126,7 @@ class GraphRunnerRuntimeObserved(WorkflowEvent):
         max_length=1_000,
     )
     root_error: str | None = Field(default=None, max_length=1_000)
+    resource_settlement: GraphRunnerResourceSettlement | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -165,6 +210,20 @@ class GraphRunnerRuntimeObserved(WorkflowEvent):
             raise ValueError(f"{self.state} requires a bounded root_error")
         if self.state not in error_states and self.root_error is not None:
             raise ValueError(f"{self.state} cannot carry root_error")
+        if self.resource_settlement is not None:
+            settlement = self.resource_settlement
+            if settlement.mode == "non_process_owning":
+                if self.state != "non_process_exited":
+                    raise ValueError("non-process settlement requires non_process_exited state")
+            else:
+                if self.state != "exited" or not any(
+                    (root.pid, root.process_create_time, root.command_sha256)
+                    == (self.pid, self.process_create_time, self.command_sha256)
+                    for root in settlement.reported_roots
+                ):
+                    raise ValueError(
+                        "reported-root settlement must bind its exited process identity"
+                    )
         return self
 
 

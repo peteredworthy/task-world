@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from cProfile import Profile
 from pathlib import Path
 from typing import Any
 
@@ -816,6 +817,109 @@ def test_semantic_artifact_content_requires_exact_accepted_declaration() -> None
         validate_semantic_artifact_content(invalid, {("ordered-batch-plan", 1): declaration})
     )
     assert "undeclared schema" in str(validate_semantic_artifact_content(artifact, {}))
+
+
+def test_semantic_artifact_validation_checks_current_schema_once_per_operation() -> None:
+    declaration = _declaration()
+    artifact = _artifact(batches=[{"batch_id": "batch-1"}])
+    declarations = {("ordered-batch-plan", 1): declaration}
+
+    profiler = Profile()
+    profiler.enable()
+    assert validate_semantic_artifact_content(artifact, declarations) is None
+    profiler.disable()
+    schema_checks = sum(
+        entry.callcount
+        for entry in profiler.getstats()
+        if getattr(entry.code, "co_name", None) == "check_schema"
+        and "jsonschema" in getattr(entry.code, "co_filename", "")
+    )
+    assert schema_checks == 1
+
+    # The optimization must not retain validation across operations: callers
+    # can supply mutable declarations, including a later malformed schema.
+    declaration.value.json_schema["required"] = "not-an-array"
+    assert "schema declaration ordered-batch-plan@1 is invalid" in str(
+        validate_semantic_artifact_content(artifact, declarations)
+    )
+    declaration.value.json_schema["required"] = ["batches"]
+    assert validate_semantic_artifact_content(artifact, declarations) is None
+
+
+def test_later_invalid_declaration_blocks_selected_artifact() -> None:
+    selected = _declaration()
+    malformed_later = selected.model_copy(
+        update={
+            "record_id": "schema-plan-v2",
+            "schema_version": 2,
+            "value": selected.value.model_copy(
+                update={
+                    "version": 2,
+                    "authority": "planner_amendment",
+                    "supersedes_declaration_record_id": selected.record_id,
+                    "json_schema": {"type": "object", "required": "not-an-array"},
+                }
+            ),
+        }
+    )
+    declarations = {
+        ("ordered-batch-plan", 1): selected,
+        ("ordered-batch-plan", 2): malformed_later,
+    }
+    artifact = _artifact(batches=[{"batch_id": "batch-1"}])
+
+    # A later malformed declaration invalidates the authority chain even when
+    # the artifact's selected declaration is itself valid.
+    assert validate_semantic_artifact_content(artifact, declarations) == (
+        "semantic artifact references undeclared schema ordered-batch-plan@1"
+    )
+
+    # If the selected declaration is malformed too, its direct diagnostic
+    # takes precedence over the later authority-chain failure.
+    selected.value.json_schema["required"] = "also-not-an-array"
+    error = validate_semantic_artifact_content(artifact, declarations)
+    assert error is not None
+    assert error.startswith("semantic artifact schema declaration ordered-batch-plan@1 is invalid")
+
+
+def test_multiple_artifacts_recheck_mutated_schema_and_preserve_error_precedence() -> None:
+    selected = _declaration()
+    malformed_later = selected.model_copy(
+        update={
+            "record_id": "schema-plan-v2",
+            "schema_version": 2,
+            "value": selected.value.model_copy(
+                update={
+                    "version": 2,
+                    "authority": "planner_amendment",
+                    "supersedes_declaration_record_id": selected.record_id,
+                    "json_schema": {"type": "object", "required": "not-an-array"},
+                }
+            ),
+        }
+    )
+    declarations = {
+        ("ordered-batch-plan", 1): selected,
+        ("ordered-batch-plan", 2): malformed_later,
+    }
+    candidates = (_artifact(batches=[{"batch_id": "batch-1"}]), _artifact(batches=[{}]))
+
+    for candidate in candidates:
+        assert validate_semantic_artifact_content(candidate, declarations) == (
+            "semantic artifact references undeclared schema ordered-batch-plan@1"
+        )
+    selected.value.json_schema["required"] = "also-not-an-array"
+    for candidate in candidates:
+        error = validate_semantic_artifact_content(candidate, declarations)
+        assert error is not None
+        assert error.startswith(
+            "semantic artifact schema declaration ordered-batch-plan@1 is invalid"
+        )
+    selected.value.json_schema["required"] = ["batches"]
+    del declarations[("ordered-batch-plan", 2)]
+    assert validate_semantic_artifact_content(candidates[0], declarations) is None
+    error = validate_semantic_artifact_content(candidates[1], declarations)
+    assert error is not None and "'batch_id' is a required property" in error
 
 
 def test_semantic_artifact_content_honors_string_array_composition_and_conditionals() -> None:

@@ -45,10 +45,25 @@ def test_every_canonical_event_type_has_a_payload_model() -> None:
     assert CANONICAL_EVENT_TYPES == EVENT_PAYLOAD_MODELS.keys()
 
 
-def test_outbox_requeue_audit_event_is_canonical_and_projection_neutral() -> None:
+def test_outbox_requeue_is_canonical_typed_intervention_with_projection_effect() -> None:
     assert "outbox_requeued" in CANONICAL_EVENT_TYPES
     assert "outbox_requeued" in EVENT_PAYLOAD_MODELS
-    assert "outbox_requeued" in PROJECTION_NEUTRAL_EVENT_TYPES
+    assert "outbox_requeued" in EXTERNAL_EVENT_TYPES
+    assert "outbox_requeued" not in PROJECTION_NEUTRAL_EVENT_TYPES
+    payload = EVENT_PAYLOAD_MODELS["outbox_requeued"].model_validate(
+        {
+            "run_id": "run-1",
+            "outbox_id": 7,
+            "event_id": "outbox-event-1",
+            "kind": "agent_dispatch",
+            "previous_status": "failed",
+            "previous_attempts": 3,
+            "previous_last_error": "agent dispatch failed",
+            "operator": "human-operator",
+            "graph_position": 8,
+        }
+    )
+    assert payload.model_dump()["operator"] == "human-operator"
 
 
 def test_replay_only_event_types_are_not_canonical() -> None:

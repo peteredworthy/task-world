@@ -1,0 +1,95 @@
+{
+  "request": "Close the remaining final-audit/check-declaration/corrective-scope failures, retain complete bounded rejection evidence, validate against the unchanged frozen evaluation, then create a standalone HTML presentation explaining failures, causes, fixes and routine versus orchestrator ownership.",
+  "prior_stopped_run": "2f128f26-ca29-46ec-9533-c17cfb5285f9",
+  "prior_evidence": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T051459Z",
+  "rows": [
+    {
+      "id": "A1",
+      "requirement": "Corrective repair selects exact offered logical scope entries through a clear bounded alias contract.",
+      "owner": "orchestrator graph correction contract/compiler",
+      "builder": "plan_contract_builder",
+      "status": "passed",
+      "acceptance": "scope_items_to_repair accepts offeredaliases only; schema/context/compiler/receiptidentity agree; preserves semanticconstraints and acceptedplan/check authority; unknownalias or prose rejects without effects; historical focus readback remains unchanged.",
+      "evidence": [
+        "audit-repair-independent-2026-11-13.json",
+        "/Users/peter/code/task-world/.orchestrator/evaluations/audit-repair-20261113T054025Z/validation-results.json"
+      ]
+    },
+    {
+      "id": "A2",
+      "requirement": "Verifiers receive bounded same-candidate canonical evidence and truthful baseline boundary facts.",
+      "owner": "orchestrator graph evidence resolution/prompt serialization",
+      "builder": "recovery_metadata_builder",
+      "status": "passed",
+      "acceptance": "Finalaudit can cite relevant candidate/file_state/check bodies from existing provenance closure and exact producer baseline; stale/foreign/wrongcandidate data excluded; missing evidence stays explicitlymissing and gradeF remains enforced.",
+      "evidence": [
+        "audit-repair-independent-2026-11-13.json",
+        "/Users/peter/code/task-world/.orchestrator/evaluations/audit-repair-20261113T054025Z/validation-results.json"
+      ]
+    },
+    {
+      "id": "A3",
+      "requirement": "Preserve sealed run command authority through compilation and expose/enforce executable checks on actual worker routes.",
+      "owner": "orchestrator config/compiler/model-facing plan and verification contracts",
+      "builder": "recovery_metadata_builder",
+      "status": "passed",
+      "acceptance": "Offered binding names expose exact resolved invocation and source; plannerpolicy requires commands in checks rather than acceptanceprose; verifierpolicy permits claims only supported by the exact predicate/invocation; no eval-specific parsing, fabricated receipts or weakened grading.",
+      "evidence": [
+        "audit-repair-independent-2026-11-13.json",
+        "/Users/peter/code/task-world/.orchestrator/evaluations/audit-repair-20261113T054025Z/validation-results.json"
+      ]
+    },
+    {
+      "id": "A4",
+      "requirement": "Normal late-run rejected answers retain a complete replayable prefix within finite evidence bounds.",
+      "owner": "orchestrator protected decision-receipt capture/replay",
+      "builder": "root",
+      "status": "passed",
+      "acceptance": "Real late-prefix counterexample red beforefix; bounded compressedinline encoding preserves512KiB artifact ceiling, event-count/expanded-byte guards, integrity/sourceidentity and fresh isolated-store exact replay; legacy inline receipts remainvalid; corrupt/oversize data failsclosed.",
+      "evidence": [
+        "audit-repair-independent-2026-11-13.json",
+        "/Users/peter/code/task-world/.orchestrator/evaluations/audit-repair-20261113T054025Z/validation-results.json"
+      ]
+    },
+    {
+      "id": "A5",
+      "requirement": "Independent cross-boundary proof and required gates pass after the complete correction.",
+      "owner": "root and independent validator",
+      "status": "passed",
+      "acceptance": "Fresh generatedpacket/native-submission/realSQLiteGit/API proof, same fivefrozen deterministiccases and all adversarial controls; make test/staticgates pass; protected8/DecisionPlan1/fulloriginalcard unchanged.",
+      "evidence": [
+        "audit-repair-independent-2026-11-13.json",
+        "/Users/peter/code/task-world/.orchestrator/evaluations/audit-repair-20261113T054025Z/validation-results.json"
+      ]
+    },
+    {
+      "id": "A6",
+      "requirement": "Complete real-model qualification under the original frozen card and stoprules.",
+      "owner": "root",
+      "status": "failed_real_model_batch_stopped",
+      "acceptance": "Stopped batch remains closed; any fresh evaluation uses new single-use authority for correctedsource and exactoriginalcard; same modelarm/budgets/stops, no automaticmodelretry; reportalloutcomes, missingdata and physicalsettlement honestly.",
+      "evidence": [
+        "real-model-results-2026-11-13-audit-repair.json"
+      ],
+      "observed": "Single-batch paused after8modelstarts/1rejection: exactbatchcommand passed; semanticverification failed for missingdirectinspection; verifiedamendmentsuccessor thenrefused inconsistenthorizon before modelstart. Remainingfournotstarted."
+    },
+    {
+      "id": "A7",
+      "requirement": "Create a standalone HTML presentation guiding through failures, causes, fixes and ownership.",
+      "owner": "root",
+      "status": "built_awaiting_new_correction_and_final_qualification",
+      "acceptance": "Evidence-backed narrative distinguishes routine definition, LLM-authored plan, orchestrator and testharness; actualrun timeline/qualificationresult; navigable responsive keyboardaccessible self-containedHTML; visuallyinspecteachslide; no unsupportedclaim ofqualification.",
+      "evidence": [
+        "qualification-walkthrough.html",
+        "/Users/peter/code/task-world/.orchestrator/evaluations/audit-repair-20261113T054025Z/html-walkthrough-qa/editorial-cleanup/editorial-review.json"
+      ]
+    }
+  ],
+  "source_snapshot": "/private/tmp/audit-repair-source-before-20261113T054025Z",
+  "preserved_source_identity": "b5effc02f22522dc91a5dda75c845251a624e0ddcd4bed1f4315730c21d95e46",
+  "protected_files": "exact original8 hashes",
+  "frozen_card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+  "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+  "paid_execution_this_revision": 8,
+  "followup_ledger": "amendment-repair-requirements-2026-11-13.json"
+}

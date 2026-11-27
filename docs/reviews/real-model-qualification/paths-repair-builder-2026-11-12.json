@@ -1,0 +1,176 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-12",
+  "role": "final builder completion for R1-R4",
+  "status": "stable_ready_for_root_full_gate",
+  "requirements_ledger": "docs/reviews/real-model-qualification/paths-repair-requirements-2026-11-12.json",
+  "scope": {
+    "paid_calls": 0,
+    "live_database_access": false,
+    "commits": 0,
+    "unrelated_staged_changes_preserved": true,
+    "protected_fixture_oracle_authority_budget_model_arm_changes": false,
+    "corrective_work_focus_field_preserved": true,
+    "legacy_recovery_eligibility_preserved": true,
+    "another_execution_authorized": false
+  },
+  "requirements": {
+    "R1": {
+      "implementation": "DiscoveryBrief schema v2 uses paths_to_inspect, forbids obsolete focus, and explains omission/empty selection. Production packets, typed answers, receipts, scripted qualification collaborators and the documented deterministic lifecycle command agree.",
+      "builder_evidence": [
+        "Initial-planning schema/model tests",
+        "Production native discovery dispatch tests",
+        "Documented deterministic lifecycle smoke passed"
+      ],
+      "status": "builder_verified"
+    },
+    "R2": {
+      "implementation": "Node-bound schema enumerates exact supplied paths, or maxItems=0 for an embedded-only specification. Compiler independently rejects prose/outside paths. The same bound schema identity is used by prompts, dispatch, stage/finalization admission, decision receipts and rejection capture/replay.",
+      "builder_evidence": [
+        "Schema and compiler independently reject prose and ../outside.md",
+        "Accepted decision record hash equals emitted bound schema hash",
+        "Embedded omitted/empty selection cases pass"
+      ],
+      "status": "builder_verified"
+    },
+    "R3": {
+      "implementation": "Decision submission instructions explicitly permit repair in the same execution after rejection and finish only on acceptance or enforced stop. Codex rejection feedback repeats the bounded repair instruction; a rejected-only completed turn is unsuccessful. Nonretryable valid decision-v1 submission-format recovery preserves the original rejection cause and truthfully refuses another execution.",
+      "builder_evidence": [
+        "Native adapter/compiler rejection then correction uses one turn, one execution and one transport session",
+        "Production dispatch accepts the corrected answer and publishes one decision",
+        "Rejected-only production dispatch recovers to failed, retains cause and schedules no runtime retry",
+        "Existing rejection exhaustion and candidate-recovery checks stay green"
+      ],
+      "status": "builder_verified"
+    },
+    "R4": {
+      "implementation": "New deterministic acceptance cases are in graph_qualification. Final builder suite and runtime product paths pass. Root owns final independent sign-off and required complete gate.",
+      "builder_evidence": [
+        "207 passed, 1 deselected in 9.21s after final cleanup",
+        "35 passed in 486.90s with --run-slow for complete relevant runtime/sequential/repair files",
+        "Ruff and formatting checks passed; git diff --check passed"
+      ],
+      "independent_evidence_reported_by_root": "Five frozen public API cases passed exact oracle outcomes with zero owners; five actual native receipt replays passed; captured 76 source file hashes stayed unchanged during the independent proof. Final subsequent edits were qualification markers, one obsolete test assertion, and matching the defensive TypeError catch to the existing guard.",
+      "status": "builder_verified_root_full_gate_pending"
+    },
+    "R5": {
+      "status": "root_owned_not_executed_by_builder"
+    }
+  },
+  "counterexamples": [
+    {
+      "provenance": "Prior builder observation relayed by root after interruption; exact original command/log was lost and is not reconstructed here.",
+      "tests": [
+        "test_initial_discovery_schema_and_receipt_bind_only_supplied_paths",
+        "test_initial_discovery_rejects_obsolete_focus_instead_of_silently_defaulting",
+        "test_decision_prompt_explicitly_repairs_rejected_submissions_in_same_execution",
+        "test_rejected_decision_then_turn_completion_returns_failure_without_another_start"
+      ],
+      "observed_red": "All four failed before implementation: old focus advertised/accepted; submit-once prompt; rejected-then-completed adapter success=True.",
+      "retained_baseline": "/Users/peter/code/task-world/.orchestrator/evaluations/20261112T194641Z/diagnosis/causal-probes.json",
+      "original_run_id": "f60f2a2c-f6d7-4fc7-b2b0-a156229f61c2"
+    },
+    {
+      "provenance": "Observed in this final builder turn before changing the recovery diagnostic.",
+      "command": "uv run --no-sync pytest -n 0 tests/integration/test_discovery_path_submission_repair.py -q",
+      "observed_red": "1 failed, 2 passed in 3.73s",
+      "failing_test": "test_native_discovery_rejection_recovery_preserves_cause_and_never_redispatches",
+      "actual_terminal_reason": "semantic correction has no applicable decision contract",
+      "required_behavior": "State that another execution is not authorized and include the original submission-format rejection cause.",
+      "green": "Covered by the final 207-pass focused run and the 35-pass broader runtime run."
+    },
+    {
+      "provenance": "Root full default gate exposed one obsolete field assertion; fixed as part of this completion.",
+      "observed_red": "1 failed, 6538 passed, 4 skipped in 100.34s",
+      "failing_test": "tests/unit/test_graph_decisions.py::test_strict_decision_models_accept_contract_shapes_and_reject_internal_fields",
+      "correction": "Default-list assertion now reads DiscoveryBrief.paths_to_inspect. Nearby model validation accesses were inspected.",
+      "green": "Included in final 207-pass focused run."
+    }
+  ],
+  "regression_runs": [
+    {
+      "command": "uv run --no-sync pytest -n 0 tests/unit/test_initial_planning_decision.py tests/unit/test_decision_contract_identity.py tests/unit/test_codex_server_transport.py tests/integration/test_discovery_path_submission_repair.py tests/integration/test_graph_decision_runtime.py::test_decision_v1_recovery_does_not_redispatch_after_candidate_rejection -q",
+      "result": "82 passed, 1 deselected in 7.53s"
+    },
+    {
+      "command": "uv run --no-sync pytest --run-slow -n 0 tests/integration/test_graph_decision_runtime.py tests/integration/test_graph_sequential_product_path.py tests/integration/test_discovery_path_submission_repair.py -q",
+      "result": "35 passed in 486.90s"
+    },
+    {
+      "command": "uv run --no-sync pytest -n 0 tests/unit/test_graph_decisions.py tests/unit/test_initial_planning_decision.py tests/unit/test_decision_contract_identity.py tests/unit/test_codex_server_transport.py tests/integration/test_discovery_path_submission_repair.py -q",
+      "result": "207 passed, 1 deselected in 9.21s",
+      "deselected": "Existing opt-in slow oversized-stdio framing probe, outside the changed submission behavior."
+    },
+    {
+      "command": "uv run --no-sync ruff check on all correction Python files, then final changed-file Ruff/format and git diff --check",
+      "result": "passed"
+    }
+  ],
+  "execution_environment": "PATH=/private/tmp/task-world-qualification-venv/bin:$PATH UV_CACHE_DIR=/private/tmp/task-world-uv-cache; uv run --no-sync; tests needing local process/Git/loopback access ran with approved escalation.",
+  "deterministic_product_probe": {
+    "command": "uv run --no-sync python examples/recovery/deterministic_lifecycle.py --workspace /private/tmp/paths-repair-deterministic-builder-20261112",
+    "artifact": "/private/tmp/paths-repair-deterministic-builder-20261112.json",
+    "artifact_sha256": "b13b63c20cc3dc803f4ce2da3b7e3b506e71ff17a506eb42447bc53d281171fe",
+    "status": "passed",
+    "run_id": "stage3-deterministic-bfc55c8219cd",
+    "scripted_phases_finalized": 7,
+    "public_readback": {
+      "accepted": true,
+      "graph_state": "completed",
+      "workflow_status": "completed",
+      "candidate_paths": [
+        "stage3-smoke.txt"
+      ],
+      "candidate_bytes_sha256": "19210b70650403d5487a613aaca448d753f02de87fd7812cd294d50ad637465f",
+      "candidate_mode": "100644",
+      "clean_checkout": true,
+      "exact_candidate": true,
+      "check_statuses": {
+        "check-final-acceptance-decision-cf5d7bd36444e73-770fd7224c614957": "passed",
+        "check-decision-cf5d7bd36444e73-770fd7224c614957-1": "passed"
+      },
+      "completion_status": "passed",
+      "finalized_execution_count": 7,
+      "active_lease_count": 0,
+      "suspended_lease_count": 0,
+      "owned_process_count": 0,
+      "pending_outbox_count": 0,
+      "intentionally_unexecuted_node_ids": [],
+      "unfinished_node_ids": [],
+      "explanation": "Accepted result: graph=completed, status=completed, candidate_paths=['stage3-smoke.txt'], candidate_mode=100644, oracle=passed, checks={'check-decision-cf5d7bd36444e73-770fd7224c614957-1': 'passed', 'check-final-acceptance-decision-cf5d7bd36444e73-770fd7224c614957': 'passed'}, finalized_executions=7, active_leases=0, suspended_leases=0, owned_processes=0, pending_outbox=0."
+    },
+    "uses_a_model": false
+  },
+  "correction_files": [
+    "docs/intent/31-decision-runtime/contracts.md",
+    "docs/reviews/real-model-qualification/paths-repair-builder-2026-11-12.json",
+    "examples/recovery/deterministic_lifecycle.py",
+    "src/orchestrator/graph/__init__.py",
+    "src/orchestrator/graph/commands/boundary.py",
+    "src/orchestrator/graph/decision_contracts.py",
+    "src/orchestrator/graph/decisions.py",
+    "src/orchestrator/graph/discovery_brief.py",
+    "src/orchestrator/graph_runtime/decision_submission.py",
+    "src/orchestrator/graph_runtime/dispatch.py",
+    "src/orchestrator/graph_runtime/joined_reliable_plan_driver.py",
+    "src/orchestrator/graph_runtime/prompts.py",
+    "src/orchestrator/graph_runtime/rejection_evidence.py",
+    "src/orchestrator/graph_runtime/reliable_plan_qualification_fixtures.py",
+    "src/orchestrator/runners/agents/claude_cli/agent.py",
+    "src/orchestrator/runners/agents/codex/agent.py",
+    "src/orchestrator/runners/agents/codex/common.py",
+    "src/orchestrator/runners/submission.py",
+    "tests/integration/test_discovery_path_submission_repair.py",
+    "tests/integration/test_graph_decision_runtime.py",
+    "tests/integration/test_graph_sequential_product_path.py",
+    "tests/unit/test_codex_server_transport.py",
+    "tests/unit/test_decision_contract_identity.py",
+    "tests/unit/test_graph_decisions.py",
+    "tests/unit/test_initial_planning_decision.py"
+  ],
+  "remaining_root_work": [
+    "Complete required make test rerun and independent acceptance record",
+    "Guarded main delivery/restart",
+    "New five-case paid batch under unchanged original frozen card, budgets and stop rules"
+  ]
+}

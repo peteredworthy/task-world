@@ -24,6 +24,7 @@ import posixpath
 import re
 from typing import Any, cast
 
+from orchestrator.config import RequiredBatchCommandPolicy
 from orchestrator.config.models import (
     resolve_agent_id,
     AutoVerifyItemConfig,
@@ -1371,6 +1372,15 @@ def _dynamic_feature_inputs(
         return None
 
     selected: dict[str, Any] = {}
+    batch_commands = RequiredBatchCommandPolicy.model_validate(
+        {
+            key: run_config[key]
+            for key in RequiredBatchCommandPolicy.model_fields
+            if key in run_config
+        }
+    )
+    if batch_commands.has_declared_commands:
+        selected["required_batch_commands"] = batch_commands.normalized_commands
     for key in (
         "feature_spec_path",
         "feature_spec_content",

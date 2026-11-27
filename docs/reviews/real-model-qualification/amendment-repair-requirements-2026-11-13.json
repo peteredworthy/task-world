@@ -1,0 +1,212 @@
+{
+  "request": "Continue fixing the newly exposed semantic-verification/correction/amendment-dispatch boundaries, qualify all frozen cases, then complete the requested HTML presentation.",
+  "previous_run": "d19bb908-fca2-45cb-912d-d49dd01ff5d4",
+  "previous_evidence": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T073133Z",
+  "source_snapshot": "/private/tmp/amendment-source-before-20261113T074046Z",
+  "rows": [
+    {
+      "id": "B1",
+      "requirement": "Preserve exact failed-batch horizon and remaining amendment authority across every generated recovery route.",
+      "owner": "graph producer/stamping",
+      "status": "validated_independent_product_proof_and_full_gate",
+      "acceptance": "Captured failed-batch refinement reproduces beforefix. Same-horizon amended successor resolves with exact prospectiveplan authority afterindependentverification; do notrelaxhorizon/scope guards.",
+      "evidence": [
+        "amendment-dispatch-builder-2026-11-13.json"
+      ]
+    },
+    {
+      "id": "B2",
+      "requirement": "Permit evidence-bound semantic correction when exact mechanical check receipts passed.",
+      "owner": "graph correction construction and causality",
+      "status": "validated_independent_product_proof_and_full_gate",
+      "acceptance": "Failedsemanticverification boundtoexactcandidate andpassedcheck supportsboundedcorrectivework; preservehonestfailed_check_ids andcausalprovenance; foreign/stale/unsupported evidence refuses.",
+      "evidence": [
+        "amendment-dispatch-builder-2026-11-13.json"
+      ]
+    },
+    {
+      "id": "B3",
+      "requirement": "Supply canonical immutable candidate inspection, required sealed task grounding, observed protocol history, and usable worker/planner access contracts.",
+      "owner": "verifier contract/evidence/runtime",
+      "status": "validated_independent_product_proof_and_full_gate",
+      "acceptance": "Actual native consumed routes expose direct immutable file facts and sealed normative task text; freshSQL/receipt replay retain facts; protocol absence backed by complete canonical history, oldmissinghistory unknown; read-onlyplanning/worker effects explicitly supported; strictnegativeJSON diagnostic verified without scriptedfixture overwrite.",
+      "evidence": [
+        "candidate-inspection-builder-2026-11-13.json",
+        "lifecycle-history-builder-2026-11-13.json"
+      ],
+      "observed_root": "Stage-time FileState inspection was absent from durable envelope; finalization reminted minimal records. README/general and scripted producer grading missed actual typed work_result. Current staged-scope inspection also needed unchanged prior outputs while phase delta stays narrow."
+    },
+    {
+      "id": "B4",
+      "requirement": "Expose deterministic no-start decision contract refusal rather than invent runtime death.",
+      "owner": "runtime dispatch",
+      "status": "validated_independent_product_proof_and_full_gate",
+      "acceptance": "Actual invalidhorizon context producesonecanonicalcausaldispatchfailure, zeroactualstarts andnoorphanretries; ordinarytransientDBfailures stillretry.",
+      "evidence": [
+        "dispatch-no-start-builder-2026-11-13.json"
+      ]
+    },
+    {
+      "id": "B5",
+      "requirement": "Independent production-route proof, protected invariants and required full gates.",
+      "owner": "independent validator/root",
+      "status": "validated_independent_product_proof_and_full_gate",
+      "acceptance": "Allnewredcounterexamples+nativeactualprompt+fivefrozenAPIcases+negativecontrols pass, fullmake/staticgate green, sourceheld/cardexact/protected8unchanged.",
+      "harness_evidence": [
+        "test-logging-isolation-builder-2026-11-13.json",
+        "test-outbox-delivery-builder-2026-11-13.json"
+      ]
+    },
+    {
+      "id": "B6",
+      "requirement": "Run five frozen real-model cases with original budgets and stop rules.",
+      "owner": "root",
+      "status": "stopped_unqualified_one_pass_one_fail_three_not_started",
+      "acceptance": "Oldstoppedauthorityremainsclosed, correctedsource onlynew singleuseauthority; noautomaticretry orbudgetchange; allfiveexpected outcomes, exactcausal/productproof andphysicalsettlement.",
+      "evidence_root": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T105139Z",
+      "batch_reference": "rpe_batch_l0VvME3QJO1qTDuQtcv0uUw3uE5OTjPW7SpjWfU6CQc",
+      "result": "real-model-results-2026-11-13-amendment-repair.json"
+    },
+    {
+      "id": "B7",
+      "requirement": "Complete the HTML walkthrough with all historical failures and actual final qualification result.",
+      "owner": "root/docs builder",
+      "status": "complete_diagnosis_slides_rendered_final_qualification_data_pending",
+      "acceptance": "Addd19bb908observedfailure/cause/fix andclearownership. Finalstatusesareobservedactualbatch; standalone16slideHTML rendereddesktop/mobile/print, accessible andnooverflow."
+    }
+  ],
+  "paid_calls_this_revision": 9,
+  "protected_source_files": 8,
+  "card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+  "automatic_model_retries": 0,
+  "root_history_counterexample": {
+    "before": "Returned active state lost accepted operatorpause/resume history; newpuretest failed in0.34s.",
+    "fix": "Optional typed immutable lifecycle history, knownfreshcounts initialized onlyby initial_projection; legacyunknownNone neverbecomeszero; manualoutboxintervention retained; pause_kind survivesSQLretention.",
+    "focused": "Pure/SQL history and projection functional cases pass; unchanged strict timing suite passed 8/8 in 7.55s alone. Full gate running.",
+    "source_owner": "root",
+    "query": "lifecycle_intervention_history_view",
+    "governance_query": "governance_history_view"
+  },
+  "current_source_manifest": {
+    "files": 143,
+    "sha256": "9aa06cf84e096eeffd22ac362a9557e86e79f8b63e672b69b22e1340bcae5652",
+    "source_diff_sha256": "sha256:d7d9520175cecb475c3e8b433aaffdbbb99e69ca26f7b56aadcae078eb110a8e"
+  },
+  "frozen_oracle_guard": {
+    "actual_hash_bound_sources": 6,
+    "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+    "GET": "byte-exact base frozen evaluator",
+    "POST_record": "strict current-protocol conjunction before durable verdict/stop",
+    "independent_observer": "separate fully paginated public event/activity audit beforeclientrecord;18controls"
+  },
+  "full_gate": {
+    "status": "passed",
+    "at": "2026-11-13T10:50:14.208111+00:00",
+    "summary": "6,740 default Python tests, 405 graph qualification tests, and 516 UI tests passed; lint, type checks, and permanent architecture boundaries passed.",
+    "default_python": {
+      "passed": 6740,
+      "seconds": 169.37,
+      "skipped": 4
+    },
+    "serial_projection_timing": {
+      "passed": 8,
+      "seconds": 7.37
+    },
+    "parallel_graph_qualification": {
+      "passed": 397,
+      "seconds": 588.71
+    },
+    "ui": {
+      "passed": 516,
+      "files": 69,
+      "lint": "passed",
+      "typecheck": "passed"
+    },
+    "static_gates": {
+      "ruff": {
+        "exit_code": 0,
+        "output": "All checks passed!\n",
+        "checked_python_files": null
+      },
+      "format": {
+        "exit_code": 0,
+        "output": "828 files already formatted\n",
+        "checked_python_files": null
+      },
+      "pyright": {
+        "exit_code": 0,
+        "output": "0 errors, 0 warnings, 0 informations\n",
+        "checked_python_files": null
+      },
+      "projection": {
+        "exit_code": 0,
+        "output": "",
+        "checked_python_files": null
+      },
+      "lifecycle": {
+        "exit_code": 0,
+        "output": "",
+        "checked_python_files": null
+      },
+      "transition": {
+        "exit_code": 0,
+        "output": "transition ownership boundary: passed\n",
+        "checked_python_files": null
+      },
+      "module_imports": {
+        "exit_code": 0,
+        "output": "",
+        "checked_python_files": 893
+      },
+      "signal_routing": {
+        "exit_code": 0,
+        "output": "",
+        "checked_python_files": 893
+      },
+      "enum_drift": {
+        "exit_code": 0,
+        "output": "OK: /Users/peter/code/task-world/worktrees/graph-only-cutover/ui/src/types/generated-enums.ts is up to date.\n",
+        "checked_python_files": null
+      },
+      "whitespace": {
+        "exit_code": 0,
+        "output": "",
+        "checked_python_files": null
+      },
+      "staged_whitespace": {
+        "exit_code": 0,
+        "output": "",
+        "checked_python_files": null
+      }
+    },
+    "full_gate": {
+      "command": "make test",
+      "started_at": "2026-11-13T10:36:41.097570+00:00",
+      "finished_at": "2026-11-13T10:50:06.285047+00:00",
+      "seconds": 805.18,
+      "exit_code": 0,
+      "log": "/Users/peter/code/task-world/.orchestrator/evaluations/amendment-dispatch-20261113T074046Z/make-test-final.log",
+      "scope": "Full default suite, deterministic graph qualification and UI gates; real local sockets and process inspection enabled.",
+      "functional_manifest_sha256": "9aa06cf84e096eeffd22ac362a9557e86e79f8b63e672b69b22e1340bcae5652",
+      "source_changed_during_gate": []
+    },
+    "source_identity": {
+      "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+      "status_sha256": "sha256:ca083cd3e9167d79b7ca79c69b53a60767c065f5765dc61402f68e086cba8027",
+      "tracked_diff_sha256": "sha256:d7d9520175cecb475c3e8b433aaffdbbb99e69ca26f7b56aadcae078eb110a8e",
+      "untracked_content_sha256": "sha256:7558d0a0ff39968d40a0e6363e8f3cde25e062add45754c698ed2ecbb06dfb7f",
+      "complete": true
+    },
+    "functional_files": 143,
+    "functional_manifest_sha256": "9aa06cf84e096eeffd22ac362a9557e86e79f8b63e672b69b22e1340bcae5652",
+    "historical_failed_attempts": [
+      "make-test.log",
+      "make-test-parallel-timeout.log",
+      "projection-before-public-test-query.log"
+    ],
+    "unchanged_model_budgets_and_stop_rules": true,
+    "paid_model_calls": 0
+  },
+  "real_model_evidence_root": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T105139Z",
+  "next_cycle": "alias-repair-requirements-2026-11-13.json"
+}

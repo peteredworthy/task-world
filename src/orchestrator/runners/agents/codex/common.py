@@ -517,193 +517,87 @@ def extract_turn_finish_reasons(notification: dict[str, Any]) -> list[str]:
     return [finish_reason] if finish_reason is not None else []
 
 
+def _normalize_token_usage(usage: object) -> dict[str, int]:
+    """Normalize reported counters without synthesizing absent measurements.
+
+    Native ``outputTokens`` includes reasoning output: reasoning is a subset,
+    not another billable output quantity. Cache counters are input subsets too.
+    """
+    if not isinstance(usage, dict):
+        return {}
+    counters = cast(dict[str, Any], usage)
+    aliases = {
+        "gen_ai_usage_input_tokens": ("inputTokens", "input_tokens", "prompt_tokens"),
+        "gen_ai_usage_output_tokens": ("outputTokens", "output_tokens", "completion_tokens"),
+        "gen_ai_usage_cache_read_input_tokens": (
+            "cachedInputTokens",
+            "cached_input_tokens",
+            "cacheReadTokens",
+            "cache_read_tokens",
+            "cached_tokens",
+            "cache_read_input_tokens",
+        ),
+        "gen_ai_usage_cache_creation_input_tokens": (
+            "cacheWriteInputTokens",
+            "cache_write_input_tokens",
+            "cache_creation_input_tokens",
+        ),
+        "gen_ai_usage_reasoning_output_tokens": (
+            "reasoningOutputTokens",
+            "reasoning_output_tokens",
+        ),
+    }
+    result: dict[str, int] = {}
+    for normalized, names in aliases.items():
+        for name in names:
+            value = counters.get(name)
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                result[normalized] = value
+                break
+    return result
+
+
 def extract_token_usage_update(notification: dict[str, Any]) -> dict[str, int] | None:
-    """Extract token usage from a ``thread/tokenUsage/updated`` notification.
+    """Read the cumulative counters of one newly created Codex thread.
 
-    The codex app-server (v0.139.0+) delivers incremental token usage via
-    ``thread/tokenUsage/updated`` notifications with a cumulative/per-turn split.
-    This function tolerantly locates the usage object regardless of params nesting
-    and maps camelCase/snake_case field names to the orchestrator's normalized keys.
-
-    Field mapping (reasoning is folded into write; the billed-output convention):
-      - ``inputTokens|input_tokens`` → ``tokens_read``
-      - ``cachedInputTokens|cached_input_tokens|cache_read_input_tokens`` → ``tokens_cache``
-      - ``outputTokens|output_tokens`` + ``reasoningOutputTokens|reasoning_output_tokens``
-        → ``tokens_write`` (reasoning folded into write)
-      - ``reasoningOutputTokens|reasoning_output_tokens`` →
-        ``gen_ai_usage_reasoning_output_tokens``
-        (also surfaced separately for observability)
-
-    Args:
-        notification: A parsed JSON-RPC notification dict.
-
-    Returns:
-        Dict with keys ``tokens_read``, ``tokens_write``, ``tokens_cache``,
-        ``gen_ai_usage_reasoning_output_tokens`` when the notification is
-        ``thread/tokenUsage/updated``,
-        otherwise ``None``.
+    Codex 0.156.1 emits ``params.tokenUsage.{total,last}``. ``last`` describes
+    only the latest upstream response, so JSON member order must never choose
+    it over ``total``. Older explicit cumulative wrappers remain supported.
+    An empty mapping means no counters were reported; reported zero is retained.
     """
     if notification.get("method") != "thread/tokenUsage/updated":
         return None
-
     params = notification.get("params", {})
-
-    # Locate the usage object tolerantly: prefer cumulative total_token_usage,
-    # else last_token_usage, else recursively find the first dict with inputTokens|input_tokens.
-    usage: dict[str, Any] | None = None
-    for wrapper_key in ("total_token_usage", "totalTokenUsage"):
-        wrapper = params.get(wrapper_key)
-        if isinstance(wrapper, dict):
-            usage = cast(dict[str, Any], wrapper)
-            break
-
-    if usage is None:
-        for wrapper_key in ("last_token_usage", "lastTokenUsage"):
-            wrapper = params.get(wrapper_key)
-            if isinstance(wrapper, dict):
-                usage = cast(dict[str, Any], wrapper)
-                break
-
-    if usage is None:
-        # Recursive search for the first dict with inputTokens|input_tokens.
-        def _find_usage(obj: object) -> dict[str, Any] | None:
-            if isinstance(obj, dict):
-                obj_dict = cast(dict[str, Any], obj)
-                if "inputTokens" in obj_dict or "input_tokens" in obj_dict:
-                    return obj_dict
-                for value in obj_dict.values():
-                    found = _find_usage(value)
-                    if found is not None:
-                        return found
-            return None
-
-        usage = _find_usage(params)
-
-    if usage is None:
+    if not isinstance(params, dict):
         return None
-
-    result: dict[str, int] = {
-        "gen_ai_usage_input_tokens": 0,
-        "gen_ai_usage_output_tokens": 0,
-        "gen_ai_usage_cache_read_input_tokens": 0,
-        "gen_ai_usage_reasoning_output_tokens": 0,
-    }
-
-    # Input tokens
-    for key in ("inputTokens", "input_tokens"):
-        val = usage.get(key)
-        if val is not None:
-            result["gen_ai_usage_input_tokens"] = int(val)
-            break
-
-    # Cache tokens
-    for key in ("cachedInputTokens", "cached_input_tokens", "cache_read_input_tokens"):
-        val = usage.get(key)
-        if val is not None:
-            result["gen_ai_usage_cache_read_input_tokens"] = int(val)
-            break
-
-    # Output tokens (base)
-    gen_ai_usage_output_tokens = 0
-    for key in ("outputTokens", "output_tokens"):
-        val = usage.get(key)
-        if val is not None:
-            gen_ai_usage_output_tokens = int(val)
-            break
-
-    # Reasoning output tokens (folded into write for billing, but also surfaced separately)
-    gen_ai_usage_reasoning_output_tokens = 0
-    for key in ("reasoningOutputTokens", "reasoning_output_tokens"):
-        val = usage.get(key)
-        if val is not None:
-            gen_ai_usage_reasoning_output_tokens = int(val)
-            break
-
-    result["gen_ai_usage_reasoning_output_tokens"] = gen_ai_usage_reasoning_output_tokens
-    result["gen_ai_usage_output_tokens"] = (
-        gen_ai_usage_output_tokens + gen_ai_usage_reasoning_output_tokens
-    )
-
-    return result
+    containers: list[dict[str, Any]] = [cast(dict[str, Any], params)]
+    for name in ("tokenUsage", "token_usage", "info"):
+        value = cast(dict[str, Any], params).get(name)
+        if isinstance(value, dict):
+            containers.append(cast(dict[str, Any], value))
+    for container in containers:
+        for name in ("total", "total_token_usage", "totalTokenUsage"):
+            result = _normalize_token_usage(container.get(name))
+            if result:
+                return result
+    for container in containers:
+        result = _normalize_token_usage(container)
+        if result:
+            return result
+    return None
 
 
 def extract_turn_usage(notification: dict[str, Any]) -> dict[str, int]:
-    """Extract token usage from a ``turn/completed`` notification.
+    """Read a legacy terminal usage payload, preserving absence as absence.
 
-    Looks for ``params.turn.usage`` and tries multiple field name patterns
-    to handle different server versions:
-
-    - ``input_tokens`` / ``prompt_tokens`` → ``tokens_read``
-    - ``output_tokens`` / ``completion_tokens`` → ``tokens_write``
-    - ``cache_read_tokens`` / ``cached_tokens`` / ``cache_read_input_tokens`` → ``tokens_cache``
-    - ``reasoning_output_tokens`` → folded into ``tokens_write``
-
-    Args:
-        notification: A parsed JSON-RPC notification dict.
-
-    Returns:
-        Dict with keys ``tokens_read``, ``tokens_write``, ``tokens_cache``,
-        ``gen_ai_usage_reasoning_output_tokens``. All values default to 0 when usage data is absent.
+    Current native ``Turn`` has no usage field. Its completion notification
+    must not erase the separate cumulative token-usage notifications.
     """
-    result = {
-        "gen_ai_usage_input_tokens": 0,
-        "gen_ai_usage_output_tokens": 0,
-        "gen_ai_usage_cache_read_input_tokens": 0,
-        "gen_ai_usage_reasoning_output_tokens": 0,
-    }
-
     if notification.get("method") != "turn/completed":
-        return result
-
+        return {}
     params = notification.get("params", {})
-    turn: dict[str, Any] = params.get("turn", {})
-
-    logger.debug("extract_turn_usage: turn payload keys=%s", list(turn.keys()))
-
-    # Protocol sends camelCase "tokenUsage"; fall back to snake_case "usage" for
-    # older/alternative server versions.
-    usage: dict[str, Any] = turn.get("tokenUsage") or turn.get("usage") or {}
-    if not usage:
-        return result
-
-    logger.debug("extract_turn_usage: usage=%s", usage)
-
-    # Input/prompt tokens — camelCase (protocol) then snake_case (fallback)
-    for key in ("inputTokens", "input_tokens", "prompt_tokens"):
-        val = usage.get(key)
-        if val is not None:
-            result["gen_ai_usage_input_tokens"] = int(val)
-            break
-
-    # Output/completion tokens — camelCase (protocol) then snake_case (fallback)
-    gen_ai_usage_output_tokens = 0
-    for key in ("outputTokens", "output_tokens", "completion_tokens"):
-        val = usage.get(key)
-        if val is not None:
-            gen_ai_usage_output_tokens = int(val)
-            break
-
-    # Reasoning output tokens (folded into write for billing, but also surfaced separately)
-    gen_ai_usage_reasoning_output_tokens = 0
-    for key in ("reasoningOutputTokens", "reasoning_output_tokens"):
-        val = usage.get(key)
-        if val is not None:
-            gen_ai_usage_reasoning_output_tokens = int(val)
-            break
-
-    result["gen_ai_usage_reasoning_output_tokens"] = gen_ai_usage_reasoning_output_tokens
-    result["gen_ai_usage_output_tokens"] = (
-        gen_ai_usage_output_tokens + gen_ai_usage_reasoning_output_tokens
-    )
-
-    # Cache tokens — camelCase (protocol) then snake_case (fallback)
-    for key in ("cacheReadTokens", "cache_read_tokens", "cached_tokens", "cache_read_input_tokens"):
-        val = usage.get(key)
-        if val is not None:
-            result["gen_ai_usage_cache_read_input_tokens"] = int(val)
-            break
-
-    return result
+    turn = params.get("turn", {})
+    return _normalize_token_usage(turn.get("tokenUsage") or turn.get("usage"))
 
 
 # ---------------------------------------------------------------------------
@@ -816,6 +710,44 @@ def build_codex_server_prompt(
             f"{submit_instruction}\n"
             "  No checklist, recovery, grading, or graph-mutation call is required.\n"
         )
+    elif decision_submission and context.node_kind == "worker":
+        tool_section = (
+            "## Orchestrator Integration (Worker Result)\n"
+            "Perform the declared work in the repository within the work_contract's "
+            "access mode, scope, and prohibited actions. Read-only work may inspect "
+            "the bound files without modifying them; effectful work may change only "
+            "authorized paths. The typed answer reports the result of that work. "
+            "The runtime owns graph construction, declared checks, candidate and "
+            "file-state capture, and finalization.\n\n"
+            "### Required Workflow\n"
+            "1. Read the work_contract and authoritative task evidence.\n"
+            "2. Perform its permitted repository inspection or implementation.\n"
+            "3. Call **submit** with the result matching the generated schema.\n"
+            "4. If rejected, repair the answer in this same bounded execution.\n\n"
+            "### Available Callback Tools\n"
+            f"{submit_instruction}\n"
+            "Do not invent graph identities or claim checks that have no receipt. "
+            "No separate completion call is required.\n"
+        )
+    elif decision_submission and context.node_kind == "planner":
+        tool_section = (
+            "## Orchestrator Integration (Planning Decision)\n"
+            "Assess the question and canonical bounded evidence. You may perform "
+            "read-only repository inspection in the supplied working directory, "
+            "within the task scope, to understand committed protocol or source inputs "
+            "before selecting a supplied disposition. Do not modify files, run mutating "
+            "commands, execute implementation work, or broaden the task.\n\n"
+            "Repository observations inform your reasoning; graph identities, decision "
+            "dispositions, and citations remain limited to supplied choices and aliases. "
+            "The runtime owns graph construction, checks, and finalization.\n\n"
+            "### Required Workflow\n"
+            "1. Assess the supplied question and permitted read-only inputs.\n"
+            "2. Call **submit** with the answer matching the generated schema.\n"
+            "3. If rejected, repair the answer within this same bounded execution.\n\n"
+            "### Available Callback Tools\n"
+            f"{submit_instruction}\n"
+            "No separate completion call is required.\n"
+        )
     elif decision_submission:
         tool_section = (
             "## Orchestrator Integration (Decision Answer)\n"
@@ -824,7 +756,8 @@ def build_codex_server_prompt(
             "and completion bookkeeping.\n\n"
             "### Required Workflow\n"
             "1. Assess the supplied question and bounded evidence.\n"
-            "2. Call **submit** once with the answer matching the generated schema.\n\n"
+            "2. Call **submit** with the answer matching the generated schema.\n"
+            "3. If rejected, repair the answer in this same execution as instructed below.\n\n"
             "### Available Callback Tools\n"
             f"{submit_instruction}\n"
             "  Return the answer to the stated question. No separate completion call is required.\n\n"

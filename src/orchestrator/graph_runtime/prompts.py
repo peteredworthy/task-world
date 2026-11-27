@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import TYPE_CHECKING, Any, cast
 
+from pydantic import BaseModel, ConfigDict
+
 from orchestrator.artifacts import ArtifactStore, StoredArtifactRef
 from orchestrator.graph import (
+    edge_by_id,
     accepted_declared_batch_ids,
-    decision_answer_schema,
+    decision_answer_schema_for_node,
+    decision_submission_schema_for_node,
+    decision_plan_requirement_catalogue_for_node,
     planner_generation_budget,
     planner_generations_view,
     edges_view,
@@ -17,6 +23,7 @@ from orchestrator.graph import (
     execution_attempts_view,
     file_state_records_view,
     input_bindings_view,
+    input_bindings_for_node_view,
     last_deferred_reasons_view,
     node_kinds_view,
     node_states_view,
@@ -36,8 +43,10 @@ from orchestrator.graph import (
     GraphProjection,
     resolve_decision_context,
     resolve_decision_applicability,
+    required_batch_commands_view,
+    frozen_feature_specification,
 )
-from orchestrator.graph import resolve_check_command_definition
+from orchestrator.graph import check_command_invocation, resolve_check_command_definition
 from orchestrator.graph import (
     FileStateRecord,
     GapClassificationRecord,
@@ -54,6 +63,168 @@ if TYPE_CHECKING:
 MAX_GRAPH_PROMPT_CHARS = 60_000
 MAX_GRAPH_JSON_SECTION_CHARS = 36_000
 MAX_GRAPH_PROMPT_FIELD_CHARS = 8_000
+
+RECORD_DISPLAY_RULE = (
+    "display_mirrors restores named fields from SOURCE into OWNER for OWNER_from_SOURCE; "
+    "restore record_from_value first. Correction: flatten identity/value/envelope first."
+)
+FACT_REFERENCE_RULE = (
+    "fact_ref is eN canonical value or oN obligation text, then JSON pointer. "
+    "literal_json preserves a literal object without interpreting its contents."
+)
+
+
+def _same_json(left: Any, right: Any) -> bool:
+    """JSON identity distinguishes bool, int and float, including nested values."""
+    return json.dumps(left, sort_keys=True, separators=(",", ":")) == json.dumps(
+        right, sort_keys=True, separators=(",", ":")
+    )
+
+
+def _canonical_record_display(raw: dict[str, Any]) -> dict[str, Any]:
+    """Keep each canonical value and every unique envelope fact verbatim.
+
+    Explicit field inheritance makes the original JSON reconstructible. Only
+    identical mirrors are removed; hashes, policies and output are not proxies
+    for their original facts. The caller's canonical record is never modified.
+    """
+    result = dict(raw)
+    value = raw.get("value")
+    typed_value = cast(dict[str, Any], value) if isinstance(value, dict) else {}
+    mirrors: dict[str, list[str]] = {}
+    for key, item in raw.items():
+        if (
+            isinstance(item, (dict, list))
+            and key in typed_value
+            and _same_json(item, typed_value[key])
+        ):
+            result.pop(key)
+            mirrors.setdefault("record_from_value", []).append(key)
+    prior_owners: list[str] = []
+    for owner in ("payload", "provenance", "evidence"):
+        nested = result.get(owner)
+        if not isinstance(nested, dict):
+            continue
+        unique = dict(cast(dict[str, Any], nested))
+        for key, item in cast(dict[str, Any], nested).items():
+            source = (
+                "record"
+                if key in result and _same_json(item, result[key])
+                else "value"
+                if key in typed_value and _same_json(item, typed_value[key])
+                else None
+            )
+            if source is None:
+                source = next(
+                    (
+                        prior
+                        for prior in prior_owners
+                        if key in result[prior] and _same_json(item, result[prior][key])
+                    ),
+                    None,
+                )
+            if source is not None:
+                unique.pop(key)
+                mirrors.setdefault(f"{owner}_from_{source}", []).append(key)
+        result[owner] = unique
+        prior_owners.append(owner)
+    if mirrors:
+        result["display_mirrors"] = mirrors
+    return result
+
+
+def _verification_fact_display(evidence: dict[str, Any]) -> dict[str, Any]:
+    """Reference repeated facts while leaving canonical values and duties literal.
+
+    Existing evidence and obligation aliases locate the full facts. Canonical
+    JSON keys preserve types and array ordering. References cannot introduce
+    evidence or change the compiler's sealed aliases, records or read set.
+    """
+    facts: dict[str, str] = {}
+
+    def encoded(value: Any) -> str:
+        return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+    def collect(value: Any, pointer: str) -> None:
+        if isinstance(value, (str, list, dict)) and len(encoded(value)) > 40:
+            facts.setdefault(encoded(value), pointer)
+        if isinstance(value, dict):
+            typed_value = cast(dict[str, Any], value)
+            for key in sorted(typed_value):
+                item = typed_value[key]
+                token = key.replace("~", "~0").replace("/", "~1")
+                collect(item, f"{pointer}/{token}")
+        elif isinstance(value, list):
+            for index, item in enumerate(cast(list[Any], value)):
+                collect(item, f"{pointer}/{index}")
+
+    aliases = {
+        evidence["evidence_aliases"][alias]: alias
+        for alias in sorted(evidence["evidence_aliases"], key=lambda key: int(key[1:]))
+    }
+    for record in sorted(
+        evidence["canonical_evidence"], key=lambda item: int(aliases[item["record_id"]][1:])
+    ):
+        value = record["record_payload"].get("value")
+        if value is not None:
+            collect(value, aliases[record["record_id"]])
+    for obligation in sorted(evidence["obligations"], key=lambda item: int(item["alias"][1:])):
+        collect(obligation["text"], obligation["alias"])
+
+    def reference(value: Any) -> Any:
+        pointer = facts.get(encoded(value))
+        replacement = {"fact_ref": pointer}
+        if pointer is not None and len(encoded(replacement)) < len(encoded(value)):
+            return replacement
+        if isinstance(value, dict):
+            typed_value = cast(dict[str, Any], value)
+            if set(typed_value) in ({"fact_ref"}, {"literal_json"}):
+                return {"literal_json": typed_value}
+            return {key: reference(item) for key, item in typed_value.items()}
+        if isinstance(value, list):
+            return [reference(item) for item in cast(list[Any], value)]
+        return value
+
+    return {
+        key: value
+        if key in {"canonical_evidence", "obligations", "evidence_aliases"}
+        else reference(value)
+        for key, value in evidence.items()
+    }
+
+
+class FailedEvidenceDisplay(BaseModel):
+    """Lossless canonical values with one copy of each accepted record envelope."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    record_id: str
+    producer_node_id: str
+    graph_position: int | None
+    record_sha256: str
+    value: dict[str, Any]
+    envelope: dict[str, Any]
+
+
+def _failed_evidence_display(raw: dict[str, Any]) -> dict[str, Any]:
+    """Keep substantive values verbatim; normalize only identical envelope mirrors."""
+    envelope = _canonical_record_display(raw)
+    value = envelope.pop("value")
+    identity = {
+        key: envelope.pop(key)
+        for key in ("record_id", "producer_node_id", "graph_position")
+        if key in envelope
+    }
+    position = identity.pop("graph_position", None)
+    return FailedEvidenceDisplay(
+        **identity,
+        graph_position=position,
+        record_sha256="sha256:"
+        + hashlib.sha256(
+            json.dumps(raw, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest(),
+        value=value,
+        envelope=envelope,
+    ).model_dump(mode="json")
 
 
 async def hydrate_artifact_excerpt(
@@ -83,15 +254,19 @@ def _bounded_json(value: object, *, max_chars: int = MAX_GRAPH_JSON_SECTION_CHAR
     encoded = json.dumps(value, sort_keys=True)
     if len(encoded) <= max_chars:
         return encoded
-    preview_chars = max(0, max_chars - 160)
-    return json.dumps(
-        {
-            "truncated": True,
-            "original_chars": len(encoded),
-            "preview": encoded[:preview_chars],
-        },
-        sort_keys=True,
-    )
+    preview: dict[str, Any] = {"truncated": True, "original_chars": len(encoded), "preview": ""}
+    if len(json.dumps(preview, sort_keys=True)) > max_chars:
+        raise InvalidExecutionContractError("JSON section limit cannot report its omitted evidence")
+    low, high = 0, len(encoded)
+    while low < high:
+        count = (low + high + 1) // 2
+        preview["preview"] = encoded[:count]
+        if len(json.dumps(preview, sort_keys=True)) <= max_chars:
+            low = count
+        else:
+            high = count - 1
+    preview["preview"] = encoded[:low]
+    return json.dumps(preview, sort_keys=True)
 
 
 def _required_json_section(value: object, *, label: str) -> str:
@@ -115,10 +290,30 @@ def _is_decision_packet(value: object) -> bool:
 
 
 _DECISION_REQUIRED_EVIDENCE_FIELDS: dict[str, tuple[str, ...]] = {
-    "discovery_brief": ("requirements", "check_policy"),
-    "implementation_plan": ("requirements", "plan_contract", "check_policy"),
+    "discovery_brief": ("requirements", "check_policy", "planning_stage_policy"),
+    "implementation_plan": (
+        "requirements",
+        "plan_contract",
+        "requirement_selection_policy",
+        "check_policy",
+        "feature_specification",
+        "discovery_objective",
+        "discovery_obligations",
+        "planning_stage_policy",
+    ),
     "correction_decision": (
+        "canonical_record_display_rule",
+        "feature_specification",
+        "correction_phase",
+        "requirement_selection_policy",
+        "plan",
+        "revision_policy",
+        "failure_evidence",
+        "selected_discovery_obligations",
+        "requirements",
         "scope",
+        "scope_item_choices",
+        "scope_selection_policy",
         "selected_batch",
         "accepted_baseline",
         "requirement_aliases",
@@ -127,13 +322,33 @@ _DECISION_REQUIRED_EVIDENCE_FIELDS: dict[str, tuple[str, ...]] = {
         "check_policy",
     ),
     "verification_decision": (
+        "canonical_record_display_rule",
         "semantic_stage",
+        "judgment_policy",
+        "batch_assessment",
         "candidate_record_ids",
         "obligations",
         "mandatory_check_receipts",
+        "predecessor_batches",
         "evidence_aliases",
+        "canonical_evidence",
+        "execution_boundaries",
+        "unavailable_evidence",
+        "check_policy",
+        "candidate_inspections",
+        "protocol_history",
+        "feature_specification",
     ),
-    "batch_decision": ("selected_batch", "requirements", "check_policy", "planning_policy"),
+    "batch_decision": (
+        "requirement_selection_policy",
+        "selected_batch",
+        "plan",
+        "revision_policy",
+        "requirements",
+        "check_policy",
+        "feature_specification",
+        "planning_policy",
+    ),
     "work_result": ("evidence_aliases", "semantic_stage", "task_region_id"),
 }
 
@@ -181,15 +396,28 @@ def _bounded_decision_json(
         for key in sorted(bound_evidence)
         if key not in core_evidence and key not in optional_keys
     )
+    optional_omissions: list[dict[str, int | str]] = [
+        {
+            "section": f"bound_evidence.{key}",
+            "original_chars": len(json.dumps(bound_evidence[key], sort_keys=True)),
+            "omitted_chars": len(json.dumps(bound_evidence[key], sort_keys=True)),
+        }
+        for key in optional_keys
+    ]
     omissions: list[dict[str, int | str]] = []
     result = core
-    for key in optional_keys:
+    for index, key in enumerate(optional_keys):
+        # Earlier previews must leave room to disclose every later omission.
+        # Otherwise a large first preview consumes the reporting budget and
+        # makes a later, safely omittable section abort the complete packet.
+        remaining_omissions = optional_omissions[index + 1 :]
         value = bound_evidence[key]
         evidence_copy = cast(dict[str, Any], result["bound_evidence"])
         evidence_copy[key] = value
         candidate = dict(result)
-        if omissions:
-            candidate["omitted_optional_sections"] = omissions
+        candidate.pop("omitted_optional_sections", None)
+        if omissions or remaining_omissions:
+            candidate["omitted_optional_sections"] = [*omissions, *remaining_omissions]
         candidate_json = json.dumps(candidate, sort_keys=True)
         if len(candidate_json) <= max_chars:
             result = candidate
@@ -213,7 +441,7 @@ def _bounded_decision_json(
         }
         omissions.append(omission)
         candidate = dict(result)
-        candidate["omitted_optional_sections"] = omissions
+        candidate["omitted_optional_sections"] = [*omissions, *remaining_omissions]
         if len(json.dumps(candidate, sort_keys=True)) > max_chars:
             evidence_copy.pop(key)
             if len(json.dumps(candidate, sort_keys=True)) > max_chars:
@@ -395,6 +623,160 @@ def _summarizer_packet(context: GraphDispatchContext) -> dict[str, Any]:
     }
 
 
+def _decision_check_policy(context: GraphDispatchContext, policy: dict[str, Any]) -> dict[str, Any]:
+    """Describe offered executable bindings without implying they have run."""
+    result = dict(policy)
+    offered = policy.get("available_bindings")
+    bindings = (
+        _string_list(cast(list[Any], offered))
+        if isinstance(offered, list)
+        else ["dynamic_feature_hidden_oracle"]
+    )
+    invocations: dict[str, dict[str, Any]] = {}
+    for binding in bindings:
+        definition = resolve_check_command_definition(
+            {"node_id": "offered-check-binding", "command_binding": binding},
+            [],
+            projection=context.graph_projection,
+        )
+        invocation = check_command_invocation(definition) if definition is not None else None
+        if invocation is None:
+            if isinstance(offered, list):
+                raise InvalidExecutionContractError(
+                    f"offered check binding {binding!r} has no executable invocation"
+                )
+            continue
+        command, command_text, shell = invocation
+        invocations[binding] = {
+            "command_text": command_text,
+            "invocation": command,
+            "shell": shell,
+            "source": definition.get("source") if definition is not None else None,
+            "execution_evidence": False,
+        }
+    result["available_bindings"] = list(invocations)
+    result["binding_invocations"] = invocations
+    result["required_batch_commands"] = dict(
+        required_batch_commands_view(context.graph_projection).object_items()
+    )
+    result["execution_declaration_rule"] = (
+        "Declare every task-required executable command in the batch checks using its "
+        "exact command_definition and arguments, or an offered binding resolving to that "
+        "exact invocation. A prose mention in acceptance, objective, review points, summary "
+        "or implementation notes does not schedule a command. A different argument variant "
+        "or broader oracle is not an execution receipt for the required command."
+    )
+    result["final_dynamic_acceptance_is_runtime_owned"] = True
+    result["execution_protocol"] = _execution_protocol()
+    return result
+
+
+def _execution_protocol() -> dict[str, Any]:
+    return {
+        "ordered_stages": [
+            "The worker produces an immutable candidate and file-state snapshot; runtime reads bounded eligible classified source Git facts from the staged manifest before publication, including prior outputs still present in that exact candidate. File-state paths separately describe this execution's delta; no full clean-repository inventory is implied.",
+            "The runtime executes the declared checks against the accepted candidate snapshot.",
+            "A fresh independent verifier inspects the canonical candidate facts and exact check receipts, then authors findings.",
+        ],
+        "feasibility_rule": "Do not promise independent LLM judgment before the declared checks. Explicit task ordering that conflicts with this protocol is a feasibility blocker; never waive or silently reorder a requirement.",
+        "inspection_scope": "Runtime Git observations are direct read-only facts, not an earlier independent LLM judgment or proof of arbitrary properties.",
+        "check_workspace": "Declared checks execute in an isolated clean Git checkout of the accepted candidate snapshot. Previously untracked candidate artifacts are tracked in that snapshot; a check must not assume the worker's earlier dirty or untracked Git status persists there.",
+    }
+
+
+def _canonical_verifier_evidence(
+    projection: GraphProjection, record_ids: list[str]
+) -> list[dict[str, Any]]:
+    """Hydrate required evidence bodies with explicit, local display bounds."""
+    records = _hydrated_cited_records(projection, record_ids)
+    for record in records:
+        payload = record.get("record_payload")
+        if not isinstance(payload, dict):
+            continue
+        typed_payload = cast(dict[str, Any], payload)
+        value = typed_payload.get("value")
+        if typed_payload.get("record_type") == "candidate" and isinstance(value, dict):
+            typed_payload["value"] = {
+                key: item
+                for key, item in cast(dict[str, Any], value).items()
+                if key in {"file_state_record_id", "file_state_record_ids"}
+            }
+        elif typed_payload.get("record_type") == "check_result" and isinstance(value, dict):
+            typed_value = cast(dict[str, Any], value)
+            for stream in ("stdout", "stderr"):
+                tail = typed_value.get(f"{stream}_tail")
+                if isinstance(tail, str) and len(tail) > 512:
+                    typed_value[f"{stream}_tail"] = tail[-512:]
+                    typed_value[f"{stream}_tail_omitted_chars"] = len(tail) - 512
+                    typed_value[f"{stream}_truncated"] = True
+        record["record_payload"] = _canonical_record_display(typed_payload)
+    return records
+
+
+def _plan_requirement_selection_policy() -> dict[str, Any]:
+    return {
+        "selection_field": "batches[].requirements (including replacement plans and additional batches)",
+        "selection_rule": "Use only aliases in the supplied requirements catalogue. Requirement text and internal logical IDs are not selectors. Do not invent aliases or split one requirement into new aliases.",
+        "coverage_rule": "The complete plan must cover every supplied alias at least once. Multiple batches may cover the same alias; all checks and acceptance constraints still apply.",
+    }
+
+
+def _verifier_evidence_display(
+    context: GraphDispatchContext, protected: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Hydrate current evidence once and reference exact typed predecessor facts.
+
+    The full canonical records remain sealed in the decision read set. Prior
+    source bytes are already inspected in the current candidate; duplicating
+    their old candidate and file inventories adds no predecessor judgment.
+    """
+    predecessors = cast(list[dict[str, Any]], protected["predecessor_batches"])
+    prior_ids = {
+        identity
+        for item in predecessors
+        for identity in (
+            item["report_record_id"],
+            *(receipt["record_id"] for receipt in item["mandatory_check_receipts"]),
+        )
+    }
+    aliases = cast(dict[str, str], protected["evidence_aliases"])
+    ids = [
+        aliases[alias]
+        for alias in sorted(aliases, key=lambda alias: int(alias[1:]))
+        if aliases[alias] not in prior_ids
+    ]
+    records = _canonical_verifier_evidence(context.graph_projection, ids)
+    for index, predecessor in enumerate(predecessors):
+        records.append(
+            {
+                "record_id": predecessor["report_record_id"],
+                "record_payload": {
+                    "record_id": predecessor["report_record_id"],
+                    "graph_position": predecessor["report_position"],
+                    "candidate_id": predecessor["candidate_record_id"],
+                    "outcome": predecessor["report_outcome"],
+                },
+                "predecessor_batch_reference": f"bound_evidence.predecessor_batches[{index}]",
+            }
+        )
+        for receipt_index, receipt in enumerate(predecessor["mandatory_check_receipts"]):
+            records.append(
+                {
+                    "record_id": receipt["record_id"],
+                    "record_payload": {
+                        "record_id": receipt["record_id"],
+                        "candidate_id": receipt["candidate_record_id"],
+                        "value": {
+                            "command_text": receipt["command_text"],
+                            "status": receipt["status"],
+                        },
+                    },
+                    "mandatory_check_receipt_reference": f"bound_evidence.predecessor_batches[{index}].mandatory_check_receipts[{receipt_index}]",
+                }
+            )
+    return records
+
+
 def _decision_packet(context: GraphDispatchContext) -> dict[str, Any]:
     """Render only model-facing judgment inputs for an activated decision."""
     applicability = resolve_decision_applicability(context.graph_projection, context.node_id)
@@ -402,13 +784,16 @@ def _decision_packet(context: GraphDispatchContext) -> dict[str, Any]:
         raise InvalidExecutionContractError("decision packet requires decision-v1 authority")
     resolved = resolve_decision_context(context.graph_projection, context.node_id)
     protected = resolved.protected_question_context()
-    _schema_id, _schema_version, _schema_sha256, schema = decision_answer_schema(
-        cast(Any, applicability.family)
+    _schema_id, _schema_version, _schema_sha256, schema = decision_answer_schema_for_node(
+        context.graph_projection, context.node_id
     )
+    schema = decision_submission_schema_for_node(context.graph_projection, context.node_id)
     if applicability.family == "discovery_brief":
+        evidence = dict(protected["bound_evidence"])
+        evidence["check_policy"] = _decision_check_policy(context, evidence["check_policy"])
         return {
             "question": protected["question"],
-            "bound_evidence": protected["bound_evidence"],
+            "bound_evidence": evidence,
             "available_choices": protected["scope_choices"],
             "answer_schema": schema,
         }
@@ -417,19 +802,55 @@ def _decision_packet(context: GraphDispatchContext) -> dict[str, Any]:
             "question": protected["question"],
             "bound_evidence": {
                 "requirements": protected["requirements"],
+                "requirement_selection_policy": _plan_requirement_selection_policy(),
                 "plan_contract": protected["plan_contract"],
-                "check_policy": protected["check_policy"],
+                "check_policy": _decision_check_policy(context, protected["check_policy"]),
+                "feature_specification": frozen_feature_specification(
+                    context.graph_projection, resolved.routine_snapshot_record_id
+                ),
                 "source_references": protected["source_references"],
+                "discovery_objective": protected["discovery_objective"],
+                "discovery_obligations": protected["discovery_obligations"],
+                "planning_stage_policy": protected["planning_stage_policy"],
             },
             "available_choices": protected["check_policy"]["available_bindings"],
             "answer_schema": schema,
         }
     if applicability.family == "correction_decision":
+        selected_batch = protected["selected_batch"]
+        if selected_batch is not None:
+            selected_batch = {
+                "plan_record_id": getattr(resolved, "plan_record_id"),
+                "key": selected_batch["key"],
+                "index": next(
+                    index
+                    for index, batch in enumerate(protected["plan"]["batches"])
+                    if batch == selected_batch
+                ),
+                "reference": "bound_evidence.plan.batches[index]",
+            }
+        failure_evidence = {
+            key: _failed_evidence_display(value) if value is not None else None
+            for key, value in protected["failure_evidence"].items()
+        }
         return {
             "question": protected["question"],
             "bound_evidence": {
+                "feature_specification": protected["feature_specification"],
+                "correction_phase": protected["correction_phase"],
+                "canonical_record_display_rule": RECORD_DISPLAY_RULE,
+                "plan": protected["plan"],
+                "revision_policy": protected["revision_policy"],
+                "failure_evidence": failure_evidence,
+                "selected_discovery_obligations": protected["selected_discovery_obligations"],
+                "requirements": decision_plan_requirement_catalogue_for_node(
+                    context.graph_projection, context.node_id
+                ),
+                "requirement_selection_policy": _plan_requirement_selection_policy(),
                 "scope": protected["scope"],
-                "selected_batch": protected["selected_batch"],
+                "scope_item_choices": protected["scope_item_choices"],
+                "scope_selection_policy": protected["scope_selection_policy"],
+                "selected_batch": selected_batch,
                 "accepted_baseline": protected["accepted_baseline"],
                 "requirement_aliases": protected["requirement_aliases"],
                 "evidence_aliases": protected["evidence_aliases"],
@@ -437,40 +858,69 @@ def _decision_packet(context: GraphDispatchContext) -> dict[str, Any]:
                     "planning_horizon": protected["planning_horizon"],
                     "remaining_horizons": protected["remaining_horizons"],
                 },
-                "check_policy": protected["check_policy"],
+                "check_policy": _decision_check_policy(context, protected["check_policy"]),
             },
             "available_choices": protected["available_dispositions"],
             "answer_schema": schema,
         }
     if applicability.family == "verification_decision":
+        predecessors = [dict(item) for item in protected["predecessor_batches"]]
+        for item in predecessors:
+            baseline = next(
+                (
+                    event
+                    for event in context.graph_events
+                    if event.event_type == "runner_baseline_recorded"
+                    and event.payload.get("execution_id") == item["current_execution_id"]
+                ),
+                None,
+            )
+            item["current_baseline_position"] = baseline.position if baseline is not None else None
+            item["chronology_scope"] = (
+                "Exact causal predecessor check and verifier records precede the current worker's lease grant and baseline; these receipts concern only the predecessor candidate."
+            )
         return {
             "question": protected["question"],
-            "bound_evidence": {
-                "semantic_stage": protected["semantic_stage"],
-                "candidate_record_ids": protected["candidate_record_ids"],
-                "obligations": protected["obligations"],
-                "mandatory_check_receipts": protected["mandatory_check_receipts"],
-                "evidence_aliases": protected["evidence_aliases"],
-                "bound_records": _planner_evidence(context, context.graph_projection)[
-                    "bound_records"
-                ],
-                "source_references": protected["source_references"],
-            },
+            "bound_evidence": _verification_fact_display(
+                {
+                    "semantic_stage": protected["semantic_stage"],
+                    "canonical_record_display_rule": f"{RECORD_DISPLAY_RULE} {FACT_REFERENCE_RULE}",
+                    "judgment_policy": protected["judgment_policy"],
+                    "batch_assessment": protected["batch_assessment"],
+                    "candidate_record_ids": protected["candidate_record_ids"],
+                    "candidate_inspections": protected["candidate_inspections"],
+                    "protocol_history": protected["protocol_history"],
+                    "feature_specification": protected["feature_specification"],
+                    "obligations": protected["obligations"],
+                    "mandatory_check_receipts": protected["mandatory_check_receipts"],
+                    "predecessor_batches": predecessors,
+                    "evidence_aliases": protected["evidence_aliases"],
+                    "canonical_evidence": _verifier_evidence_display(context, protected),
+                    "execution_boundaries": protected["execution_boundaries"],
+                    "unavailable_evidence": protected["unavailable_evidence"],
+                    "check_policy": _decision_check_policy(context, {}),
+                    "bound_records": _planner_evidence(context, context.graph_projection)[
+                        "bound_records"
+                    ],
+                    "source_references": protected["source_references"],
+                }
+            ),
             "available_choices": ["A", "B", "C", "D", "F"],
             "answer_schema": schema,
         }
-    aliases = list(cast(dict[str, str], protected["requirement_aliases"]))
-    requirements = [
-        {"alias": alias, "text": _bounded_text(context.requirements[index])}
-        for index, alias in enumerate(aliases)
-        if index < len(context.requirements)
-    ]
+    requirements = decision_plan_requirement_catalogue_for_node(
+        context.graph_projection, context.node_id
+    )
     return {
         "question": protected["question"],
         "bound_evidence": {
             "selected_batch": protected["selected_batch"],
+            "feature_specification": protected["feature_specification"],
+            "plan": protected["plan"],
+            "revision_policy": protected["revision_policy"],
             "requirements": requirements,
-            "check_policy": protected["check_policy"],
+            "requirement_selection_policy": _plan_requirement_selection_policy(),
+            "check_policy": _decision_check_policy(context, protected["check_policy"]),
             "planning_policy": {
                 "planning_horizon": protected["planning_horizon"],
                 "remaining_horizons": protected["remaining_horizons"],
@@ -912,7 +1362,21 @@ def _worker_like_prompt(context: GraphDispatchContext) -> str:
     if isinstance(task_context, str) and task_context:
         optional_lines.insert(0, _bounded_text(task_context))
 
-    return _bounded_prompt("\n".join([required_prompt, *optional_lines]).strip())
+    prompt = required_prompt
+    for optional_line in optional_lines:
+        remaining = MAX_GRAPH_PROMPT_CHARS - len(prompt) - 1
+        if remaining < 160:
+            break
+        prefix = "bound_evidence: "
+        if optional_line.startswith(prefix):
+            optional_line = prefix + _bounded_json(
+                json.loads(optional_line[len(prefix) :]),
+                max_chars=remaining - len(prefix),
+            )
+        else:
+            optional_line = _bounded_text(optional_line, max_chars=remaining)
+        prompt += "\n" + optional_line
+    return prompt
 
 
 def _worker_contract_packet(context: GraphDispatchContext) -> dict[str, Any]:
@@ -937,6 +1401,28 @@ def _worker_contract_packet(context: GraphDispatchContext) -> dict[str, Any]:
             else None
         ),
     }
+    applicability = resolve_decision_applicability(context.graph_projection, context.node_id)
+    if applicability is not None:
+        packet["execution_protocol"] = _execution_protocol()
+        resolved_work = resolve_decision_context(context.graph_projection, context.node_id)
+        packet["feature_specification"] = frozen_feature_specification(
+            context.graph_projection, resolved_work.routine_snapshot_record_id
+        )
+    if applicability is not None and applicability.family == "implementation_plan":
+        resolved = resolve_decision_context(context.graph_projection, context.node_id)
+        protected = resolved.protected_question_context()
+        for key in (
+            "discovery_objective",
+            "discovery_obligations",
+            "planning_stage_policy",
+            "requirements",
+            "plan_contract",
+        ):
+            packet[key] = protected[key]
+        packet["check_policy"] = _decision_check_policy(context, protected["check_policy"])
+        packet["feature_specification"] = frozen_feature_specification(
+            context.graph_projection, resolved.routine_snapshot_record_id
+        )
     scope = node.get("scope")
     if isinstance(scope, str) and scope.strip():
         packet["scope"] = _bounded_text(scope)
@@ -970,7 +1456,16 @@ def _worker_contract_packet(context: GraphDispatchContext) -> dict[str, Any]:
         )
         if declaration is not None:
             packet["semantic_role"] = declaration.value.semantic_role
-            packet["content_json_schema"] = thaw_json(declaration.value.json_schema)
+            packet["content_json_schema"] = (
+                decision_submission_schema_for_node(context.graph_projection, context.node_id)
+                if applicability is not None and applicability.family == "implementation_plan"
+                else thaw_json(declaration.value.json_schema)
+            )
+    if applicability is not None and applicability.family == "implementation_plan":
+        packet["requirements"] = decision_plan_requirement_catalogue_for_node(
+            context.graph_projection, context.node_id
+        )
+        packet["requirement_selection_policy"] = _plan_requirement_selection_policy()
     prior_failure = _latest_same_node_failure(context)
     if prior_failure is not None:
         packet["prior_attempt_failure"] = prior_failure
@@ -1406,7 +1901,7 @@ def _gap_analysis_obligations(
         to_port = edge.to_port
         if node_states_view(projection).get(to_node_id) in terminal_states:
             continue
-        if to_port in input_bindings_view(projection).get(to_node_id, {}):
+        if to_port in input_bindings_for_node_view(projection, to_node_id):
             continue
         obligations.append(
             {
@@ -1449,7 +1944,7 @@ def _planner_evidence(
     projection: GraphProjection,
     _events: list[EventEnvelope] | None = None,
 ) -> dict[str, Any]:
-    bindings = input_bindings_view(projection).get(context.node_id, {})
+    bindings = input_bindings_for_node_view(projection, context.node_id)
     output_records = record_payloads_view(projection)
 
     bound_records: dict[str, list[dict[str, Any]]] = {}
@@ -1543,7 +2038,7 @@ def _hydration_policy_for_binding(
     edge_id = binding.edge_id
     if not isinstance(edge_id, str):
         return "structured_json"
-    edge = edges_view(projection).get(edge_id)
+    edge = edge_by_id(projection, edge_id)
     if edge is None:
         return "structured_json"
     policy = edge.prompt_hydration_policy
@@ -1648,6 +2143,9 @@ def _compact_file_state_record(record: dict[str, Any] | FileStateRecord) -> dict
     )
 
     compact: dict[str, Any] = {
+        "record_id": record_payload.get("record_id"),
+        "position": record_payload.get("position"),
+        "graph_position": record_payload.get("graph_position"),
         "snapshot_id": record_payload.get("snapshot_id"),
         "base_snapshot_id": record_payload.get("base_snapshot_id"),
         "producer_node_id": record_payload.get("producer_node_id"),
@@ -1662,6 +2160,9 @@ def _compact_file_state_record(record: dict[str, Any] | FileStateRecord) -> dict
         },
         "tracked_paths": _compact_path_entries(tracked),
         "untracked_paths": _compact_path_entries(untracked),
+        "tracked_paths_omitted": max(0, len(tracked) - 10),
+        "untracked_paths_omitted": max(0, len(untracked) - 10),
+        "path_inventory_scope": "accepted non-cache file-state delta, with explicit display omissions",
     }
     if isinstance(rejected_paths, list) and rejected_paths:
         compact["rejected_paths"] = [str(path) for path in cast(list[object], rejected_paths)[:10]]
@@ -1671,8 +2172,17 @@ def _compact_file_state_record(record: dict[str, Any] | FileStateRecord) -> dict
         compact["git"] = {
             "commit_sha": git_data.get("commit_sha"),
             "tree_sha": git_data.get("tree_sha"),
+            "ref": git_data.get("ref"),
             "no_commit_reason": git_data.get("no_commit_reason"),
         }
+        summary = git_data.get("diff_summary")
+        if isinstance(summary, dict):
+            typed_summary = cast(dict[str, Any], summary)
+            if "candidate_inspection" in typed_summary:
+                compact["inspection_evidence"] = {
+                    "source": "required candidate_inspections",
+                    "sha256": typed_summary.get("candidate_inspection_sha256"),
+                }
     return compact
 
 

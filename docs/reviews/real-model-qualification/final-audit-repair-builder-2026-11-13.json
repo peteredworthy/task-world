@@ -1,0 +1,101 @@
+{
+  "format": "final-audit-repair-builder-v1",
+  "status": "implemented-awaiting-independent-validation",
+  "requirements": [
+    "F1",
+    "F2"
+  ],
+  "five_whys": [
+    {
+      "why": 1,
+      "finding": "Actual dependent-batches final-audit preflight required38275 characters, exceeding unchanged36000 cap; no model start or baseline was created."
+    },
+    {
+      "why": 2,
+      "finding": "Final audit consumes the final acceptance receipt, both batch reports and current check evidence; their canonical envelopes repeated citation/provenance facts. Unlike dependent batch verification, it has no predecessor_batches, so the earlier predecessor-specific compacting branch returned unchanged records."
+    },
+    {
+      "why": 3,
+      "finding": "Earlier compaction had separate correction-only envelope handling and a predecessor-only allowlist that removed unique check source/environment fields. It handled the observed stage rather than establishing one lossless canonical display invariant."
+    },
+    {
+      "why": 4,
+      "finding": "Canonical storage contains compatibility, provenance and evidence mirrors for durable accepted relationships. Model-facing assembly reused this storage shape without a general exact-value normalization contract, despite already presenting the same facts as typed receipts, obligations and batch assessments."
+    },
+    {
+      "why": 5,
+      "finding": "Prior acceptance proof covered scripted native phases and the then-known407/437 failures, but did not include every later real-model receipt variant. Real model report lengths and the final closure exposed the remaining stage-dependent duplication. The repair adds shared reconstructible display normalization, literal semantic anchors, exact-type JSON identity and all43scripted+17actualD8 receipt variants with ordinary17phase guards."
+    }
+  ],
+  "implementation": {
+    "production_files": [
+      "src/orchestrator/graph_runtime/prompts.py"
+    ],
+    "shared_record_display": "Canonical record.value remains literal; exact JSON duplicate fields inherit explicitly through display_mirrors, including siblings when the full source field remains literal. Unique compatibility payload/provenance/evidence facts remain. Bool/int/float distinctions and array order preserved.",
+    "verification_fact_display": "Canonical eN values and normative oN text remain literal; exact copies elsewhere use explicit fact_ref plus JSON-pointer suffix. Marker-shaped original objects are escaped with literal_json. Anchor choice uses numeric alias order then sorted JSON keys.",
+    "correction": "Same shared record normalizer under the original identity/value/envelope wrapper and exact original record_sha256. Existing selected-batch reference remains.",
+    "required_rule": "Interpretation rules included in required decision core; correction carries only relevant mirror rule.",
+    "unchanged": [
+      "36000packet limit",
+      "60000prompt limit",
+      "canonicalstoredrecords",
+      "protectedquestioncontext",
+      "readsets",
+      "compiler/aliases authority",
+      "decision schemas and DecisionPlan1 hash",
+      "protected oracle/fixture/card/budgets/stops",
+      "database/dependencies"
+    ]
+  },
+  "regressions": {
+    "focused": "85passed; packet failures, decisions, canonical verifier evidence, native consumer and callback suites",
+    "static": "Ruffformat/check, targetedPyright and six permanent graph/import/signal/enum checks passed; root owns full gate",
+    "new_tests": [
+      "tests/unit/test_packet_repair_native.py",
+      "tests/integration/test_verification_packet_native_admission.py"
+    ],
+    "captured_fixture": "tests/fixtures/packet_repair/prefix-458.json.gz",
+    "fixture_sha256": "c8376365442548eb395b476323f5958e135c9a6bd96506d56a2c7cfbab3f2bd5",
+    "red": "New exact458unit failed before production edits with required38275>36000; pinned oldsource diagnosis independently retained under failed D8 terminal audit."
+  },
+  "product_proof": {
+    "native_corpus": "/Users/peter/code/task-world/.orchestrator/evaluations/final-audit-repair-20261113T175748Z/builder-native-corpus.json",
+    "corpus_script": "/private/tmp/final-audit-builder-corpus.py",
+    "counts": {
+      "scripted_five_cases": 43,
+      "ordinary": 12,
+      "ordinary_all_phase_render": 17,
+      "actual_d8": 17,
+      "captured_failures": 3
+    },
+    "fresh_native_callbacks": "/Users/peter/code/task-world/.orchestrator/evaluations/final-audit-repair-20261113T175748Z/builder-native-callbacks.json",
+    "callback_script": "/private/tmp/final-audit-builder-callbacks.py",
+    "all_three_exact_prefix_callbacks": "407/437/458 actual fresh CodexServerAgent thread/start+turn/start+submit then GraphController callback_accepted; newly captured DecisionSubmissionRequest/protected context/source-bound receipt exact; original receipts never reminted.",
+    "required_cores": {
+      "407": 35434,
+      "437": 35742,
+      "458": 34613
+    },
+    "max_required_core": 35742,
+    "models_invoked": 0,
+    "live_mutations": 0
+  },
+  "limitations": [
+    "Independent validation and full gate are root-owned and pending at builder handoff.",
+    "Native transport is injected scripted JSON-RPC using real CodexServerAgent; this proves the production consumer and callback contract, not model reliability.",
+    "Required substantive evidence can still exceed the fixed cap and then fails closed; no truncation or hidden evidence fallback added."
+  ],
+  "root_required_gate_test_alignment": {
+    "at": "2026-11-13T18:38:50.349652+00:00",
+    "production_unchanged": true,
+    "file": "tests/integration/test_batch_verifier_assessment_scope.py",
+    "sha256": "e78a59649e815baf5d91d9895de5c9dd4b039801823ad11e53bc3a0f4e2471d6",
+    "cause": "The native-view assertion expected repeated facts inline after the new display protocol introduced explicit exact references.",
+    "fix": "Reconstruct using only delivered native eN/oN anchors and mirror/fact rules, then retain exact full assessment, feature, obligation, current/future scope, submission and compiler/readset assertions.",
+    "builder_focused_passed": 17,
+    "independent_targeted_passed": 1,
+    "original_required_gate_receipt": "/Users/peter/code/task-world/.orchestrator/evaluations/final-audit-repair-20261113T175748Z/make-test-final-exit-native-fact-reference-test.json",
+    "assertions_and_watchdogs_preserved": true,
+    "original_builder_report": "/Users/peter/code/task-world/.orchestrator/evaluations/final-audit-repair-20261113T175748Z/builder-report-before-native-fact-reference-test.json"
+  }
+}

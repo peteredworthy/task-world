@@ -1,0 +1,389 @@
+{
+  "evidence_kind": "real-model-qualification-rerun",
+  "reported_at": "2026-11-12T22:31:24.215527+00:00",
+  "change": "DiscoveryBrief paths_to_inspect with bound choices and bounded same-execution submission repair",
+  "status": "failed_and_stopped",
+  "qualified": false,
+  "denominator": 5,
+  "passed": 0,
+  "failed": 1,
+  "not_started": 4,
+  "original_run_id": "f60f2a2c-f6d7-4fc7-b2b0-a156229f61c2",
+  "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+  "started_at": "2026-11-12T22:19:05.774644+00:00",
+  "finished_at": "2026-11-12T22:21:59.507863+00:00",
+  "batch_reference": "rpe_batch_rNsipIMQl6pah0PoBCqUtVCAZm1rwRxu_7keqMpYPeI",
+  "batch_deadline_at": "2026-11-13T02:20:22.654908+00:00",
+  "card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+  "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+  "exact_original_card": true,
+  "fixture_version": 2,
+  "configured_model_arm": {
+    "arm_id": "luna-bounded-workers",
+    "correction_worker": {
+      "model": "gpt-5.6-luna",
+      "profile": "coder",
+      "runner_type": "codex_server"
+    },
+    "discovery_worker": {
+      "model": "gpt-5.6-luna",
+      "profile": "summarizer",
+      "runner_type": "codex_server"
+    },
+    "implementation_worker": {
+      "model": "gpt-5.6-luna",
+      "profile": "coder",
+      "runner_type": "codex_server"
+    },
+    "planner": {
+      "model": "gpt-5.6-sol",
+      "profile": "architect",
+      "runner_type": "codex_server"
+    },
+    "successor_planner": {
+      "model": "gpt-5.6-luna",
+      "profile": "architect",
+      "runner_type": "codex_server"
+    },
+    "verifier": {
+      "model": "gpt-5.6-sol",
+      "profile": "coder",
+      "runner_type": "codex_server"
+    }
+  },
+  "budgets": {
+    "per_execution_budget": {
+      "max_model_executions": 1,
+      "max_rejected_answers": 2,
+      "max_wall_seconds": 180
+    },
+    "per_case_budget": {
+      "max_model_executions": 16,
+      "max_rejected_answers": 32,
+      "max_wall_seconds": 2880
+    },
+    "total_budget": {
+      "max_model_executions": 80,
+      "max_rejected_answers": 160,
+      "max_wall_seconds": 14400
+    }
+  },
+  "stop_rules": {
+    "no_automatic_retry": true,
+    "stop_on_false_acceptance": true,
+    "stop_on_missing_evidence": true,
+    "stop_on_unexpected_outcome": true
+  },
+  "automatic_model_retries": 0,
+  "manual_interventions": [],
+  "cases": [
+    {
+      "case_id": "single-batch",
+      "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+      "outcome": "failed",
+      "public_status": "paused",
+      "verdict": {
+        "accepted_tree_sha": null,
+        "case_id": "single-batch",
+        "causal_record_ids": [],
+        "fault_candidate_record_ids": [],
+        "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+        "passed": false,
+        "violations": [
+          "required public status completed, observed paused",
+          "unrelated runner failure or recovery cannot qualify a fixture",
+          "runner executions lack finalized terminal ownership evidence",
+          "missing accepted-tree commit receipt",
+          "no exact Git tree is available for independent inspection"
+        ]
+      }
+    },
+    {
+      "case_id": "dependent-batches",
+      "run_id": null,
+      "outcome": "not_started",
+      "public_status": null,
+      "verdict": null
+    },
+    {
+      "case_id": "correction",
+      "run_id": null,
+      "outcome": "not_started",
+      "public_status": null,
+      "verdict": null
+    },
+    {
+      "case_id": "plan-amendment",
+      "run_id": null,
+      "outcome": "not_started",
+      "public_status": null,
+      "verdict": null
+    },
+    {
+      "case_id": "verifier-negative",
+      "run_id": null,
+      "outcome": "not_started",
+      "public_status": null,
+      "verdict": null
+    }
+  ],
+  "stop": {
+    "batch_reference": "rpe_batch_rNsipIMQl6pah0PoBCqUtVCAZm1rwRxu_7keqMpYPeI",
+    "case_reference": "rpe_case_XC58eDlKHO0cxIeCKzrIHdRcgA_QjBkx7o9NyijLEW4",
+    "format": "model-evaluation-batch-stop-v1",
+    "reason": "required public status completed, observed paused; unrelated runner failure or recovery cannot qualify a fixture; runner executions lack finalized terminal ownership evidence; missing accepted-tree commit receipt; no exact Git tree is available for independent inspection",
+    "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+    "stopped_at": "2026-11-12T22:21:59.371616Z",
+    "verdict_sha256": "sha256:5b753d9dc25f3f49e9826d788e65de8eb2936ea42805b32f5f0227e76756dfa4"
+  },
+  "observed_fix_behavior": {
+    "initial_discovery_brief_accepted": true,
+    "schema_version": 2,
+    "paths_to_inspect": [
+      "CASE_SPEC.md"
+    ],
+    "accepted_decision_record_id": "decision-answer-0bcf1447b89fe169fb7f0623",
+    "initial_planning_worker_submission_accepted": true,
+    "plan_verifier_submission_accepted_with_failed_judgment": true,
+    "repair_submission_used_same_execution_and_transport_session": true,
+    "repair_submission_was_rejected_again": true,
+    "second_rejection_required_stop": true
+  },
+  "failure": {
+    "stage": "initial_plan_verification_and_correction",
+    "implementation_worker_reached": false,
+    "plan_verification_outcome": "failed",
+    "plan_verification_grades": [
+      {
+        "grade": "B",
+        "reason": "The plan accurately captures the required output bytes, file type and mode, preservation rules, one-batch structure, and exact protected command, but it does not actually record the current worktree/single.txt baseline that its own acceptance criteria require before implementation. The feature plan is therefore materially sound but not fully satisfied at this stage.",
+        "requirement_id": "dynamic_feature_acceptance"
+      }
+    ],
+    "rejections": [
+      {
+        "position": 130,
+        "execution_id": "exec-78c21158bd2847aaa58d0394a44e484b",
+        "transport_session_id": "01a1d1da-275b-7c03-b5e2-65cc0701fd5a:01a1d1da-27a1-7422-9746-0b46a4b437b6",
+        "diagnostic": "plan amendment cannot replace existing batch 'single'",
+        "next_action": "correct_answer",
+        "receipt_sha256": "sha256:38b8fbe870120381a6f92a649f111015ba9c788315b70b385806e883b75a94c4",
+        "receipt_classification": "exact_replay",
+        "receipt_replayable": true,
+        "proposed_decision": {
+          "amendment": {
+            "additional_batches": [
+              {
+                "acceptance": [
+                  "single.txt exists as an ordinary UTF-8 mode100644 file containing exactly single-ok followed by one LF; no other files are changed."
+                ],
+                "checks": [
+                  {
+                    "command_definition": {
+                      "cmd": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single"
+                    },
+                    "name": "protected-single-batch"
+                  }
+                ],
+                "key": "single",
+                "objective": "Create single.txt with exactly the required content.",
+                "requirements": [
+                  "r1"
+                ],
+                "scope": [
+                  "single.txt"
+                ]
+              }
+            ]
+          },
+          "disposition": "plan_revision",
+          "reason": "The candidate cannot be accepted because the bounded verification failed and no committed implementation plan exists; the rejected plan must be replaced with the required single protected batch."
+        }
+      },
+      {
+        "position": 131,
+        "execution_id": "exec-78c21158bd2847aaa58d0394a44e484b",
+        "transport_session_id": "01a1d1da-275b-7c03-b5e2-65cc0701fd5a:01a1d1da-27a1-7422-9746-0b46a4b437b6",
+        "diagnostic": "plan amendment checks must contain additions only",
+        "next_action": "stop",
+        "receipt_sha256": "sha256:2aeed38dc0ee4cf5de0ba909901348e68a386ca2e3e1ea7c8eecd8a953271674",
+        "receipt_classification": "exact_replay",
+        "receipt_replayable": true,
+        "proposed_decision": {
+          "amendment": {
+            "refinements": [
+              {
+                "acceptance": [
+                  "single.txt exists as an ordinary UTF-8 mode100644 file containing exactly single-ok followed by one LF; no other files are changed."
+                ],
+                "batch": "single",
+                "checks": [
+                  {
+                    "command_definition": {
+                      "cmd": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single"
+                    },
+                    "name": "protected-single-batch"
+                  }
+                ],
+                "objective": "Create single.txt with exactly the required content.",
+                "scope": [
+                  "single.txt"
+                ]
+              }
+            ]
+          },
+          "disposition": "plan_revision",
+          "reason": "The candidate cannot be accepted because the bounded verification failed and the existing single batch needs its required protected scope and acceptance criteria restored."
+        }
+      }
+    ],
+    "primary_terminal_reason": "graph_execution_budget_exhausted: execution rejected answers 2/2",
+    "public_last_error": "graph_execution_budget_exhausted: evaluation_binding_invalid: server-generated evaluation worktree metadata changed",
+    "secondary_recovery_observation": {
+      "error": "server-generated evaluation worktree metadata changed",
+      "after_recovery": [
+        {
+          "path": ".worktree-manifest.json",
+          "exists": false,
+          "symlink": false
+        },
+        {
+          "path": ".claude/settings.local.json",
+          "exists": false,
+          "symlink": false
+        }
+      ],
+      "causation_limit": "Both generated metadata files were absent at post-run inspection. This is a secondary observed recovery/binding issue; the responsible write/delete was not traced in this task."
+    }
+  },
+  "accounting": {
+    "actual_runner_executions": 4,
+    "batch_start_reservations": 4,
+    "batch_start_limit": 80,
+    "case_start_limit": 16,
+    "rejected_answers": 2,
+    "execution_rejection_limit": 2,
+    "case_rejection_limit": 32,
+    "batch_rejection_limit": 160,
+    "budget_exhausted_reason": "graph_execution_budget_exhausted: execution rejected answers 2/2",
+    "usage_fact_count": 0,
+    "executions_without_usage_fact": 4,
+    "actual_tokens": null,
+    "actual_cost_usd": null,
+    "usage_availability": "No provider usage facts were retained for these four executions; displayed zero totals are unavailable telemetry, not measured zero usage or cost."
+  },
+  "cleanup": {
+    "reported_process_observations": [
+      {
+        "pid": 53479,
+        "recorded_create_time": 1794522025.265431,
+        "pid_present": false,
+        "same_process_identity_present": false,
+        "observed_create_time": null
+      },
+      {
+        "pid": 53625,
+        "recorded_create_time": 1794522042.898213,
+        "pid_present": false,
+        "same_process_identity_present": false,
+        "observed_create_time": null
+      },
+      {
+        "pid": 53849,
+        "recorded_create_time": 1794522068.471433,
+        "pid_present": false,
+        "same_process_identity_present": false,
+        "observed_create_time": null
+      },
+      {
+        "pid": 54023,
+        "recorded_create_time": 1794522096.958786,
+        "pid_present": false,
+        "same_process_identity_present": false,
+        "observed_create_time": null
+      }
+    ],
+    "lease_counts": {
+      "total": 4,
+      "active": 0,
+      "suspended": 0,
+      "expired": 0,
+      "released": 3,
+      "revoked": 1
+    },
+    "fleet_running_count": 0,
+    "runtime_evidence_truncated": false,
+    "supervisor_identity_verified": true,
+    "server_healthy": "healthy",
+    "batch_stop_retained": true,
+    "source_files_unchanged": 62,
+    "source_manifest_sha256": "5c41598e3f583f92e7711dde1cf3c495235c2c36a5864ff0ec5d1a764f43d517"
+  },
+  "validation": {
+    "completed_at": "2026-11-12T22:17:41.869900+00:00",
+    "make_test_exit_code": 0,
+    "default": {
+      "passed": 6539,
+      "skipped": 4,
+      "duration_seconds": 87.85
+    },
+    "graph_qualification": {
+      "serial_passed": 8,
+      "serial_seconds": 7.0,
+      "parallel_passed": 246,
+      "parallel_seconds": 500.69
+    },
+    "ui": {
+      "files_passed": 69,
+      "tests_passed": 516,
+      "lint": "passed",
+      "typecheck": "passed"
+    },
+    "ruff": "passed",
+    "format": "passed",
+    "pyright": "0 errors, 0 warnings",
+    "architecture_checks": {
+      "check_graph_projection_boundaries": {
+        "exit_code": 0,
+        "output": ""
+      },
+      "check_graph_lifecycle_boundaries": {
+        "exit_code": 0,
+        "output": ""
+      },
+      "check_transition_ownership_boundaries": {
+        "exit_code": 0,
+        "output": "transition ownership boundary: passed\n"
+      },
+      "module_imports": {
+        "exit_code": 0,
+        "output": ""
+      },
+      "signal_routing": {
+        "exit_code": 0,
+        "output": ""
+      },
+      "enum_drift": {
+        "exit_code": 0,
+        "output": "OK: /Users/peter/code/task-world/worktrees/graph-only-cutover/ui/src/types/generated-enums.ts is up to date.\n"
+      },
+      "whitespace": {
+        "exit_code": 0,
+        "output": ""
+      }
+    },
+    "initial_failure": {
+      "failed": 1,
+      "passed": 6538,
+      "skipped": 4,
+      "cause": "remaining DiscoveryBrief.focus test assertion",
+      "corrected": true
+    },
+    "source_manifest_sha256": "5c41598e3f583f92e7711dde1cf3c495235c2c36a5864ff0ec5d1a764f43d517"
+  },
+  "private_evidence_directory": "/Users/peter/code/task-world/.orchestrator/evaluations/20261112T221905Z",
+  "prerequisite_evidence_directory": "/Users/peter/code/task-world/.orchestrator/evaluations/paths-repair-20261112T213436Z",
+  "builder_report": "/Users/peter/code/task-world/worktrees/graph-only-cutover/docs/reviews/real-model-qualification/paths-repair-builder-2026-11-12.json",
+  "independent_report": "/Users/peter/code/task-world/worktrees/graph-only-cutover/docs/reviews/real-model-qualification/paths-repair-independent-2026-11-12.json",
+  "interpretation": "The renamed discovery interface was accepted by the real model, and same-execution repair was exercised under the rejection cap. The batch did not qualify: initial plan verification failed, both proposed plan amendments were rejected, and the stop rule prevented four later cases from starting. This is not a five-case model reliability rate."
+}

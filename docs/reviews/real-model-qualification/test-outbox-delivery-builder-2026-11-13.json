@@ -1,0 +1,169 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-13",
+  "owner": "plan_contract_builder",
+  "scope": "TEST harness only; production source d7 and frozen model authority unchanged.",
+  "status": "final_test_harness_held_mixed_and_broader_parallel_green_global_gate_owned_by_root",
+  "five_whys": [
+    {
+      "why": 1,
+      "basis": "observed_mandatory_gate",
+      "finding": "Two complete deterministic workflow tests exceeded their newly chosen120s guards under the full parallel graph gate, despite standalone passes."
+    },
+    {
+      "why": 2,
+      "basis": "observed_capture_and_disposable_databases",
+      "finding": "Full collection enabled tens of thousands of SQL INFO log records and the composed fixture accumulated unacknowledged outbox effects until its final phase."
+    },
+    {
+      "why": 3,
+      "basis": "observed_helper_and_red",
+      "finding": "One-phase helpers called executor.dispatch directly. The runner finalized, but its durable dispatch/close/publish/cleanup rows were never claimed or acknowledged by OutboxDispatcher."
+    },
+    {
+      "why": 4,
+      "basis": "observed_composition",
+      "finding": "The full17phase scenario composed those isolated helpers, then delivered a historical backlog at completion, amplifying checkpoint and SQLite work at the largest graph size. Optional SDK import separately changed configured host logger levels; metadata builder owns that bootstrap fix."
+    },
+    {
+      "why": 5,
+      "basis": "coverage_inference",
+      "finding": "Earlier focused runs did not combine whole-suite SDK collection and prescribed parallel load, and the composed fixture lacked per-phase durable delivery/quiescence assertions. No model reliability or production budget failure is inferred."
+    }
+  ],
+  "red": {
+    "test": "test_ordinary_task_verified_amendment_rework_completes_checks_audit_and_commit",
+    "failed": 1,
+    "seconds": 2.85,
+    "boundary": "After the first finalized phase, assert no undelivered effects.",
+    "retained_rows": [
+      {
+        "kind": "agent_dispatch",
+        "status": "pending",
+        "rows": 1
+      },
+      {
+        "kind": "runner_close",
+        "status": "pending",
+        "rows": 1
+      },
+      {
+        "kind": "snapshot_cleanup",
+        "status": "pending",
+        "rows": 3
+      },
+      {
+        "kind": "snapshot_publish",
+        "status": "pending",
+        "rows": 2
+      }
+    ],
+    "log": "/Users/peter/code/task-world/.orchestrator/evaluations/amendment-dispatch-20261113T074046Z/outbox-owned-phase-red.log"
+  },
+  "observed_full_gate_backlog": {
+    "ordinary_failed_case": "11pendingdispatch,10pendingclose,26pendingcleanup,19pendingpublish at canonical423 after timeout recovery.",
+    "native_failed_case": "Final drain delivered11dispatch,10close,27cleanup,20publish but still had unfinished effects at561.",
+    "full_gate_log": "/Users/peter/code/task-world/.orchestrator/evaluations/amendment-dispatch-20261113T074046Z/make-test-parallel-timeout.log"
+  },
+  "fix": "Ordinary fresh-scenario phases schedule their exact target, use the real OutboxDispatcher to claim and complete that event, await the same executor/registry and strict finalized+completed outcome, and drain all generated effects before advancing. Checks/finalgate remain actual runtime execution. Assert exact first delivery and zero noncompleted rows each phase. No SQL terminal edits, effect skipping, mocks, serialization, or timeout increases.",
+  "preserved": [
+    "Both full-workflow120s guards unchanged.",
+    "Model execution180s, case2880s, batch14400s and frozen starts/rejection budgets untouched.",
+    "Actual native work_result and corrective-verifier transport, raw canonical FileState inspection, exact checks, independent plan pass, same-candidate lineage, audit, real commit, complete, zero leases, deleted-repository replay and original source identity checks remain.",
+    "Captured-prefix/no-start/direct single-phase helper consumers unchanged."
+  ],
+  "mixed_parallel": {
+    "passed": 4,
+    "seconds": 69.94,
+    "workers": 8,
+    "distribution": "loadgroup",
+    "collection": "Both full workflow tests plus graph_process_ownership (loads optional OpenHands SDK).",
+    "markers": "graph_qualification; original120s guards override existing180s global graph guard.",
+    "log": "/Users/peter/code/task-world/.orchestrator/evaluations/amendment-dispatch-20261113T074046Z/outbox-owned-phase-mixed-green.log",
+    "progress": [
+      {
+        "path": "/private/tmp/amendment-owned-delivery-mixed-fixed/popen-gw1/test_native_txt_work_result_ke0/owned-phase-delivery.jsonl",
+        "phases": 17,
+        "seconds": 57.87,
+        "unfinished_each_phase": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "delivered_by_kind": {
+          "agent_dispatch": 17,
+          "runner_close": 12,
+          "snapshot_publish": 24,
+          "snapshot_cleanup": 34
+        },
+        "all_delivered_once": true
+      },
+      {
+        "path": "/private/tmp/amendment-owned-delivery-mixed-fixed/popen-gw0/test_ordinary_task_verified_am0/owned-phase-delivery.jsonl",
+        "phases": 17,
+        "seconds": 57.89,
+        "unfinished_each_phase": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "delivered_by_kind": {
+          "agent_dispatch": 17,
+          "runner_close": 12,
+          "snapshot_publish": 24,
+          "snapshot_cleanup": 34
+        },
+        "all_delivered_once": true
+      }
+    ]
+  },
+  "logging_bootstrap": "Separately owned tests/conftest.py supported LOG_AUTO_CONFIG=false before optional SDK collection. No local SQL capture suppression; configured levels and warning/error delivery preserved by real subprocess regression.",
+  "broader_affected_parallel": {
+    "passed": 7,
+    "seconds": 65.14,
+    "workers": 8,
+    "distribution": "loadgroup",
+    "files": [
+      "tests/integration/test_amendment_dispatch_authority.py",
+      "tests/integration/test_native_work_result_inspection.py",
+      "tests/integration/test_test_bootstrap_logging.py"
+    ],
+    "log": "/Users/peter/code/task-world/.orchestrator/evaluations/amendment-dispatch-20261113T074046Z/outbox-owned-phase-broader-green.log"
+  },
+  "independent_review": "plan_recovery_validator read-only approval: exact event claim/ack, same owner+registry, all effects drained, unchanged assertions and other consumers.",
+  "changed_file": "tests/integration/test_amendment_dispatch_authority.py",
+  "sha256": "7fdf5509b0d82c7450b87d189ba6ab8aaf2b5603809e4e68ccf1aa39a18f3899",
+  "static": "Ruff/Pyright/diffcheck pass.",
+  "diagnostic_only": "Initial mixed attempt had a test-only wrong public import and failed collection. Preserved separately; it is not acceptance evidence. Corrected mixed-fixed run is the accepted proof.",
+  "production_edits": false,
+  "model_calls": 0,
+  "held": true
+}

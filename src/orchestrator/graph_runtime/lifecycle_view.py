@@ -338,6 +338,13 @@ async def read_graph_lifecycle_view(session: AsyncSession, run_id: str) -> Graph
         and status in {"active", "stopping", "blocked"}
         and visible_error is None
     ):
+        effort = await store.run_effort_accounting(run_id)
+        visible_error = effort.budget_exhausted_reason
+    if (
+        health.summaries_complete
+        and status in {"active", "stopping", "blocked"}
+        and visible_error is None
+    ):
         try:
             snapshot = await store.read_current_projection_snapshot(run_id)
         except GraphReadModelUnavailable:

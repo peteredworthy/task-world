@@ -20,16 +20,20 @@ from orchestrator.git import (
     snapshot,
 )
 from orchestrator.graph import (
+    INSPECTION_KEY,
+    candidate_inspection_digest,
     FileStateRecord,
     FileStateClassification,
     FileStatePath,
     FileStatePathKind,
     FileStatePolicy,
     WorktreeStatus,
+    RunnerBoundaryEntry,
     classify_file_state,
     default_file_state_policy,
     secret_name_matches,
 )
+from orchestrator.graph_runtime.candidate_inspection import capture_candidate_inspection
 
 
 @dataclass(frozen=True)
@@ -39,6 +43,7 @@ class FileStateBoundaryResult:
     rejection_record: dict[str, object] | None
     snapshot_result: SnapshotResult | None
     force_include_paths: tuple[str, ...] = ()
+    inspection_classification: FileStateClassification | None = None
 
 
 @dataclass(frozen=True)
@@ -128,6 +133,7 @@ def capture_file_state_boundary(
     """
     active_policy = policy or default_file_state_policy()
     status = collect_worktree_status(worktree_path, active_policy)
+    inspection_classification = classify_file_state(status, active_policy)
     if baseline is not None:
         status = _status_since_baseline(worktree_path, status, baseline)
     classification = classify_file_state(status, active_policy)
@@ -169,6 +175,7 @@ def capture_file_state_boundary(
         rejection_record=None,
         snapshot_result=None,
         force_include_paths=tuple(force_include_paths),
+        inspection_classification=inspection_classification,
     )
 
 
@@ -179,17 +186,44 @@ def file_state_output_record(
     node_id: str,
     execution_id: str,
     base_snapshot_id: str,
+    worktree_path: str | Path | None = None,
+    inspection_boundary_entries: list[dict[str, str]] | None = None,
 ) -> dict[str, object]:
     """Bind an accepted classification to its already-prepared managed tree."""
     if boundary.classification.verdict == "rejected":
         raise WorktreeError("rejected file-state boundary cannot own a snapshot")
-    return _file_state_output_record(
+    record = _file_state_output_record(
         classification=boundary.classification,
         snapshot_result=SnapshotResult(**snapshot.__dict__),
         node_id=node_id,
         execution_id=execution_id,
         base_snapshot_id=base_snapshot_id,
     )
+    if worktree_path is not None:
+        inspection = capture_candidate_inspection(
+            worktree_path,
+            snapshot,
+            (
+                boundary.inspection_classification or boundary.classification
+                if inspection_boundary_entries is not None
+                else boundary.classification
+            ),
+            file_state_record_id=f"file-state-{execution_id}",
+            boundary_entries=(
+                tuple(
+                    RunnerBoundaryEntry.model_validate(entry)
+                    for entry in inspection_boundary_entries
+                )
+                if inspection_boundary_entries is not None
+                else None
+            ),
+        ).model_dump(mode="json")
+        git = cast(dict[str, object], record["git"])
+        git["diff_summary"] = {
+            INSPECTION_KEY: inspection,
+            INSPECTION_KEY + "_sha256": candidate_inspection_digest(inspection),
+        }
+    return record
 
 
 def capture_worktree_file_state_baseline(
@@ -263,6 +297,7 @@ def _file_state_output_record(
     return {
         "record_id": f"file-state-{execution_id}",
         "record_kind": "file_state",
+        "record_type": "file_state",
         "producer_node_id": node_id,
         "port": "file_state",
         "schema": "FileStateRecord",

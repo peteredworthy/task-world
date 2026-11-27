@@ -1,19 +1,29 @@
 """Public query-boundary behavior."""
 
+from cProfile import Profile
 from datetime import UTC, datetime
 from copy import deepcopy
 import pytest
 from pydantic import ValidationError
 
+from orchestrator import graph as graph_api
 from orchestrator.graph import (
     Actor,
+    AuthorityRequestRecord,
+    GraphProjection,
+    OutputRecord,
+    output_record_payload_view,
+    output_record_payloads_view,
     ActorKind,
     EventEnvelope,
     accepted_output_records_by_node_port_view,
     build_projection,
     completion_decision_passed,
     initial_projection,
+    input_bindings_view,
+    edges_view,
     projection_to_checkpoint,
+    reduce_event,
     output_records_by_node_port_view,
     run_state,
     task_region_snapshot_authority_view,
@@ -406,3 +416,239 @@ def test_verification_authority_uses_current_candidate_and_exposes_ambiguity(
     )
     assert authority.node_id == ("current" if resolved else None)
     assert task_verification_authority_view(projection)["S/T"] == authority
+
+
+def _record_lookup_projection(record_count: int) -> GraphProjection:
+    events = []
+    for index in range(record_count):
+        events.append(
+            _query_event(
+                len(events) + 1,
+                "output_record_accepted",
+                {
+                    "record_id": f"lookup-{index}",
+                    "record_kind": "output",
+                    "record_type": "fan_out_inputs",
+                    "producer_node_id": "lookup-producer",
+                    "port": "fan_out_inputs",
+                    "schema": "FanOutInputs",
+                    "value": {"nested": {"items": ["original"]}},
+                },
+            )
+        )
+    events.append(
+        _query_event(
+            len(events) + 1,
+            "file_state_accepted",
+            {
+                "record_id": "lookup-file-state",
+                "record_kind": "file_state",
+                "record_type": "file_state",
+                "producer_node_id": "lookup-producer",
+                "snapshot_id": "lookup-snapshot",
+                "base_snapshot_id": "lookup-base",
+                "git": {"commit_sha": "lookup-commit", "tree_sha": "lookup-tree"},
+            },
+        )
+    )
+    return build_projection(events)
+
+
+def test_single_output_record_lookup_preserves_payload_and_independent_mutability() -> None:
+    projection = _record_lookup_projection(3)
+    checkpoint = projection_to_checkpoint(projection)
+    expected = output_record_payloads_view(projection)["lookup-0"]
+    record = output_record_payload_view(projection, "lookup-0")
+    assert isinstance(record, OutputRecord)
+    assert record.model_dump(mode="json", by_alias=True) == expected.model_dump(
+        mode="json", by_alias=True
+    )
+    assert record == expected
+    record.value["nested"]["items"].append("changed")
+    fresh = output_record_payload_view(projection, "lookup-0")
+    assert fresh == expected
+    assert projection_to_checkpoint(projection) == checkpoint
+    assert output_record_payload_view(projection, "missing") is None
+    assert output_record_payload_view(projection, "lookup-file-state") is None
+
+
+def test_single_output_record_lookup_work_does_not_grow_with_unrelated_records() -> None:
+    small = _record_lookup_projection(1)
+    large = _record_lookup_projection(100)
+    call_counts = []
+    for projection in (small, large):
+        profiler = Profile()
+        profiler.enable()
+        record = output_record_payload_view(projection, "lookup-0")
+        profiler.disable()
+        assert record is not None
+        call_counts.append(sum(entry.callcount for entry in profiler.getstats()))
+    assert call_counts[1] <= call_counts[0] * 1.1
+
+
+def test_single_output_record_lookup_preserves_typed_nested_mutability() -> None:
+    projection = build_projection(
+        (
+            _query_event(
+                1,
+                "output_record_accepted",
+                {
+                    "record_id": "None",
+                    "record_kind": "graph_record",
+                    "record_type": "authority_request_record",
+                    "producer_node_id": "lookup-gate",
+                    "port": "authority_request_record",
+                    "schema": "AuthorityRequest",
+                    "value": {
+                        "requested_authority": ["graph_write"],
+                        "target_node_id": "lookup-gate",
+                        "reason": "approve write",
+                    },
+                },
+            ),
+        )
+    )
+    checkpoint = projection_to_checkpoint(projection)
+    expected = output_record_payloads_view(projection)["None"]
+    record = output_record_payload_view(projection, "None")
+    assert isinstance(record, AuthorityRequestRecord)
+    assert isinstance(record.value.requested_authority, list)
+    assert record == expected
+    record.value.requested_authority.append("admin")
+    record.value.reason = "changed"
+    assert output_record_payload_view(projection, "None") == expected
+    assert projection_to_checkpoint(projection) == checkpoint
+
+
+def _mixed_record_projection(unrelated_count: int) -> GraphProjection:
+    projection = _record_lookup_projection(unrelated_count)
+    return reduce_event(
+        projection,
+        _query_event(
+            unrelated_count + 10,
+            "output_record_accepted",
+            {
+                "record_id": "selected-authority",
+                "record_kind": "graph_record",
+                "record_type": "authority_request_record",
+                "producer_node_id": "lookup-gate",
+                "port": "authority_request_record",
+                "schema": "AuthorityRequest",
+                "value": {
+                    "requested_authority": ["graph_write"],
+                    "target_node_id": "lookup-gate",
+                    "reason": "approve write",
+                },
+            },
+        ),
+    )
+
+
+def test_filtered_output_records_preserve_order_and_independent_mutability() -> None:
+    query = getattr(graph_api, "output_record_payloads_by_type_view", None)
+    assert callable(query)
+    projection = _mixed_record_projection(3)
+    checkpoint = projection_to_checkpoint(projection)
+    all_records = output_record_payloads_view(projection)
+    selected = query(projection, (AuthorityRequestRecord, OutputRecord))
+    expected = {
+        key: record
+        for key, record in all_records.items()
+        if isinstance(record, (AuthorityRequestRecord, OutputRecord))
+    }
+    assert list(selected) == list(expected)
+    assert selected == expected
+    selected["selected-authority"].value.requested_authority.append("admin")
+    assert query(projection, (AuthorityRequestRecord,)) == {
+        "selected-authority": expected["selected-authority"]
+    }
+    assert query(projection, ()) == {}
+    assert projection_to_checkpoint(projection) == checkpoint
+
+
+def test_filtered_output_records_do_not_thaw_unrelated_types() -> None:
+    query = getattr(graph_api, "output_record_payloads_by_type_view", None)
+    assert callable(query)
+    thaw_counts = []
+    for projection in (_mixed_record_projection(1), _mixed_record_projection(100)):
+        profiler = Profile()
+        profiler.enable()
+        result = query(projection, (AuthorityRequestRecord,))
+        profiler.disable()
+        assert list(result) == ["selected-authority"]
+        thaw_counts.append(
+            sum(
+                entry.callcount
+                for entry in profiler.getstats()
+                if getattr(entry.code, "co_name", None) == "_thaw_canonical_model"
+            )
+        )
+    assert thaw_counts[0] > 0
+    assert thaw_counts[1] == thaw_counts[0]
+
+
+def _binding_and_edge_projection(unrelated_count: int) -> GraphProjection:
+    events = []
+    for index in range(unrelated_count + 1):
+        node_id = f"target-{index}"
+        edge_id = f"edge-{index}"
+        events.append(
+            _query_event(
+                len(events) + 1,
+                "edge_created",
+                {
+                    "edge_id": edge_id,
+                    "from_node_id": "source",
+                    "from_port": "candidate",
+                    "to_node_id": node_id,
+                    "to_port": "candidate",
+                    "metadata": {"tags": ["original"]},
+                },
+            )
+        )
+        events.append(
+            _query_event(
+                len(events) + 1,
+                "input_bound",
+                {
+                    "edge_id": edge_id,
+                    "to_node_id": node_id,
+                    "to_port": "candidate",
+                    "record_ids": [f"record-{index}"],
+                    "bound_at_position": len(events) + 1,
+                },
+            )
+        )
+    return build_projection(events)
+
+
+def test_single_node_binding_and_edge_queries_are_detached_and_bounded() -> None:
+    binding_query = getattr(graph_api, "input_bindings_for_node_view", None)
+    edge_query = getattr(graph_api, "edge_by_id", None)
+    assert callable(binding_query) and callable(edge_query)
+    small = _binding_and_edge_projection(0)
+    large = _binding_and_edge_projection(100)
+    checkpoint = projection_to_checkpoint(large)
+    expected_binding = input_bindings_view(large)["target-0"]
+    expected_edge = edges_view(large)["edge-0"]
+    binding = binding_query(large, "target-0")
+    edge = edge_query(large, "edge-0")
+    assert binding == expected_binding
+    assert edge == expected_edge
+    assert binding_query(large, "missing") == {}
+    assert edge_query(large, "missing") is None
+    binding["candidate"].record_ids.append("changed")
+    edge.metadata["tags"].append("changed")
+    assert binding_query(large, "target-0") == expected_binding
+    assert edge_query(large, "edge-0") == expected_edge
+    assert projection_to_checkpoint(large) == checkpoint
+
+    for query, key in ((binding_query, "target-0"), (edge_query, "edge-0")):
+        call_counts = []
+        for projection in (small, large):
+            profiler = Profile()
+            profiler.enable()
+            assert query(projection, key) is not None
+            profiler.disable()
+            call_counts.append(sum(entry.callcount for entry in profiler.getstats()))
+        assert call_counts[1] <= call_counts[0] * 1.1

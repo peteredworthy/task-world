@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import subprocess
+import sys
+import hashlib
+import psutil
 import json
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
@@ -9,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text as sql_text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from orchestrator.graph import task_region_id
@@ -23,6 +26,9 @@ from orchestrator.db import (
     create_engine,
     create_session_factory,
     init_db,
+    UnsupportedPersistenceFormatError,
+    create_wired_event_store_v2,
+    commit_with_event_outbox,
 )
 from orchestrator.graph import (
     Actor,
@@ -32,6 +38,7 @@ from orchestrator.graph import (
     cache_authority_hash,
     canonicalize_cache_authority,
     leases_view,
+    execution_attempts_view,
     project_graph_projection_snapshot,
     project_run_state,
     project_task_states,
@@ -43,6 +50,12 @@ from orchestrator.graph_runtime import (
     GraphRunLifecycleService,
     MANAGED_LEASE_TTL_SECONDS,
     read_graph_lifecycle_view,
+    RunnerOwnedProcessRegistry,
+    read_execution_budget_state,
+    StaleProjectionError,
+    CrashBarrierPoint,
+    inspect_execution_resource_settlement,
+    inspect_execution_settlement_limits,
     seed_run,
 )
 from orchestrator.graph_runtime.outbox import OutboxDispatcher
@@ -65,6 +78,11 @@ from orchestrator.runners.types import (
 )
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.workflow import SignalConsumer, WorkflowService
+from orchestrator.workflow import (
+    GraphRunnerRuntimeObserved,
+    GraphRunnerResourceSettlement,
+    GraphRunnerSettledProcess,
+)
 from orchestrator.workflow.graph_driver import (
     GraphRunDriver,
     _renew_running_leases_near_expiry,
@@ -1937,6 +1955,7 @@ def _shared_driver(
     dispatch_order: list[str],
     clock: FixedClock,
     ids: SequentialIds,
+    process_registry: RunnerOwnedProcessRegistry | None = None,
 ) -> GraphRunDriver:
     """Like ``_driver`` but reuses an existing clock/id generator.
 
@@ -1966,6 +1985,7 @@ def _shared_driver(
             AgentFactory(agents, dispatch_order),
             worktree_path=repo,
             artifact_store=artifact_store,
+            process_registry=process_registry,
         )
         return controller, executor
 
@@ -2143,7 +2163,9 @@ async def test_historical_reopen_marker_does_not_authorize_failed_graph(
     async with session_factory() as session:
         historical_view = await read_graph_lifecycle_view(session, run_id)
     assert historical_view.status == "failed"
-    assert "Historical reopen marker was not accepted" in (historical_view.last_error or "")
+    # Canonical graph failure remains the diagnostic owner. An obsolete row
+    # marker neither grants resume authority nor replaces that failure reason.
+    assert historical_view.last_error == "forced_for_test"
 
     order: list[str] = []
     driver = _shared_driver(
@@ -2477,7 +2499,7 @@ async def test_configured_runner_start_budget_blocks_seventeenth_start(
 
 
 @pytest.mark.asyncio
-async def test_invalid_stored_graph_budget_pauses_active_run(
+async def test_invalid_graph_budget_is_refused_before_any_run_or_event_is_stored(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
 ) -> None:
@@ -2485,21 +2507,724 @@ async def test_invalid_stored_graph_budget_pauses_active_run(
     repo = tmp_path / "repo-invalid-graph-budget"
     _init_repo(repo)
     run_id = "invalid-graph-budget"
+    with pytest.raises(UnsupportedPersistenceFormatError, match="max_runner_starts"):
+        await _create_graph_run(
+            session_factory,
+            _routine(),
+            run_id=run_id,
+            repo=repo,
+            config={"graph_execution_budget": {"max_runner_starts": 0}},
+        )
+    async with session_factory() as session:
+        assert await session.get(RunModel, run_id) is None
+        assert (
+            await session.scalar(select(EventV2Model).where(EventV2Model.aggregate_id == run_id))
+            is None
+        )
+
+
+async def _assert_evaluation_whole_turn_expiry(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+    expire_after_submit: bool,
+) -> None:
+    """A timely submit cannot purchase unlimited time for terminal adapter work."""
+    _, sessions = file_db
+    repo = tmp_path / "evaluation-deadline"
+    _init_repo(repo)
+    clock = FixedClock()
+
+    class ExpiringAgent(SubmitAgent):
+        async def _submit_and_result(self, on_submit: SubmitCallback) -> ExecutionResult:
+            if not expire_after_submit:
+                clock.advance(181)
+            result = await super()._submit_and_result(on_submit)
+            if expire_after_submit:
+                clock.advance(181)
+            return result
+
+    run_id = f"whole-turn-expiry-{expire_after_submit}"
     await _create_graph_run(
-        session_factory,
+        sessions,
         _routine(),
         run_id=run_id,
         repo=repo,
-        config={"graph_execution_budget": {"max_runner_starts": 0}},
+        config={
+            "graph_execution_budget": {
+                "max_runner_starts": 16,
+                "max_rejected_answers": 32,
+                "max_execution_rejected_answers": 2,
+                "max_execution_wall_seconds": 180,
+                "max_run_wall_seconds": 2880,
+                "max_executions_per_node": 1,
+            }
+        },
     )
-    outcome = await _driver(session_factory, repo=repo, agents={}, dispatch_order=[]).run(run_id)
+    dispatched: list[str] = []
+    outcome = await _shared_driver(
+        sessions,
+        repo=repo,
+        agents={"worker": ExpiringAgent(), "verifier": GradingAgent("pass")},
+        dispatch_order=dispatched,
+        clock=clock,
+        ids=SequentialIds(),
+    ).run(run_id)
+    events = await _events(sessions, run_id)
+    assert not outcome.completed
+    assert not any(event.event_type == "runner_execution_finalized" for event in events)
+    assert dispatched == ["worker"]
+    assert "graph_execution_budget_exhausted" in (outcome.blocked_reason or "")
 
-    assert outcome.completed is False
-    assert "invalid graph_execution_budget" in (outcome.blocked_reason or "")
-    async with session_factory() as session:
-        run_row = await RunRepository(session).get(run_id)
-    assert run_row.status == RunStatus.DRAFT
-    assert await _graph_status(session_factory, run_id) == "draft"
+
+@pytest.mark.graph_qualification
+async def test_evaluation_expired_turn_cannot_submit(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    await _assert_evaluation_whole_turn_expiry(file_db, tmp_path, False)
+
+
+@pytest.mark.graph_qualification
+async def test_evaluation_timely_submit_cannot_finalize_after_turn_expiry(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    await _assert_evaluation_whole_turn_expiry(file_db, tmp_path, True)
+
+
+@pytest.mark.graph_qualification
+async def test_evaluation_deadline_keeps_stubborn_child_owned_until_cancel_finishes(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, sessions = file_db
+    repo = tmp_path / "deadline-process"
+    _init_repo(repo)
+    clock = FixedClock()
+    child_started = asyncio.Event()
+    cancel_started = asyncio.Event()
+    finish_cancel = asyncio.Event()
+    registry = RunnerOwnedProcessRegistry()
+
+    class StubbornChild(SubmitAgent):
+        process: asyncio.subprocess.Process | None = None
+
+        async def execute(
+            self,
+            context: ExecutionContext,
+            on_checklist_update: ChecklistUpdateCallback,
+            on_submit: SubmitCallback,
+            on_output: LogLineCallback | None = None,
+            on_grade: GradeCallback | None = None,
+            on_agent_metadata: AgentMetadataCallback | None = None,
+            on_escalation: EscalationCallback | None = None,
+        ) -> ExecutionResult:
+            self.process = await asyncio.create_subprocess_exec(
+                sys.executable,
+                "-c",
+                "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)",
+            )
+            assert on_agent_metadata is not None
+            await on_agent_metadata({"pid": self.process.pid})
+            child_started.set()
+            await asyncio.shield(self.process.wait())
+            return ExecutionResult(success=True)
+
+        async def cancel(self) -> None:
+            cancel_started.set()
+            await finish_cancel.wait()
+            assert self.process is not None
+            if self.process.returncode is None:
+                self.process.kill()
+            await self.process.wait()
+
+    agent = StubbornChild()
+    run_id = "deadline-stubborn-child"
+    await _create_graph_run(
+        sessions,
+        _routine(),
+        run_id=run_id,
+        repo=repo,
+        config={
+            "graph_execution_budget": {
+                "max_runner_starts": 16,
+                # Expire explicitly after the child is observed, rather than
+                # spending the test budget on setup under parallel load.
+                "max_execution_wall_seconds": 180,
+                "max_executions_per_node": 1,
+            }
+        },
+    )
+    dispatched: list[str] = []
+    driver = _shared_driver(
+        sessions,
+        repo=repo,
+        agents={"worker": agent},
+        dispatch_order=dispatched,
+        clock=clock,
+        ids=SequentialIds(),
+        process_registry=registry,
+    )
+    task = asyncio.create_task(driver.run(run_id))
+    writer = sessions()
+    try:
+        await asyncio.wait_for(child_started.wait(), 10)
+        # A telemetry write must never delay the physical deadline stop.
+        await writer.execute(sql_text("BEGIN IMMEDIATE"))
+        clock.advance(181)
+        await asyncio.wait_for(cancel_started.wait(), 3)
+        assert registry.has_run_owners(run_id)
+        assert not task.done()
+        assert agent.process is not None
+        # Exact reported resources stop even while the transport cancel hook
+        # and the SQLite writer are blocked. Ownership still remains fenced.
+        await asyncio.wait_for(agent.process.wait(), 3)
+        assert registry.has_run_owners(run_id)
+        assert not task.done()
+        finish_cancel.set()
+        await writer.rollback()
+        await writer.close()
+        outcome = await asyncio.wait_for(task, 15)
+        assert not outcome.completed
+        assert "graph_execution_budget_exhausted" in (outcome.blocked_reason or "")
+        assert not registry.has_run_owners(run_id)
+        assert agent.process.returncode is not None
+        assert dispatched == ["worker"]
+        events = await _events(sessions, run_id)
+        assert not any(event.event_type == "runner_execution_finalized" for event in events)
+        assert project_graph_projection_snapshot(events).active_leases == {}
+        # A failed case can be physically settled without an accepted output;
+        # its separate protected product oracle must still report failure.
+        stopped_projection = await GraphController(
+            sessions, clock, SequentialIds(), auto_dispatch=False
+        ).read_projection(run_id)
+        async with sessions() as fresh_session:
+            assert (
+                await inspect_execution_resource_settlement(
+                    fresh_session,
+                    run_id=run_id,
+                    projection=stopped_projection,
+                )
+                == ()
+            )
+    finally:
+        finish_cancel.set()
+        await writer.rollback()
+        await writer.close()
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        if agent.process is not None and agent.process.returncode is None:
+            agent.process.kill()
+            await agent.process.wait()
+
+
+@pytest.mark.graph_qualification
+async def test_evaluation_last_allowed_runner_can_finish_mechanical_finalization(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, sessions = file_db
+    repo = tmp_path / "exact-runner-cap"
+    _init_repo(repo)
+    run_id = "last-allowed-model-turn"
+    await _create_graph_run(
+        sessions,
+        _routine(),
+        run_id=run_id,
+        repo=repo,
+        config={
+            "graph_execution_budget": {"max_runner_starts": 2, "max_execution_wall_seconds": 180}
+        },
+    )
+    dispatched: list[str] = []
+    outcome = await _shared_driver(
+        sessions,
+        repo=repo,
+        agents={"worker": SubmitAgent(), "verifier": GradingAgent("pass")},
+        dispatch_order=dispatched,
+        clock=FixedClock(),
+        ids=SequentialIds(),
+    ).run(run_id)
+    assert outcome.completed
+    assert dispatched == ["worker", "verifier"]
+    assert (
+        sum(
+            event.event_type == "runner_baseline_recorded"
+            for event in await _events(sessions, run_id)
+        )
+        == 2
+    )
+
+
+@pytest.mark.graph_qualification
+async def test_external_driver_cancel_records_joined_resource_settlement(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, sessions = file_db
+    repo = tmp_path / "cancel-resource-receipt"
+    _init_repo(repo)
+    run_id = "externally-cancelled-owned-turn"
+    clock, ids = FixedClock(), SequentialIds()
+    registry = RunnerOwnedProcessRegistry()
+    agent = HoldingSubmitAgent()
+    await _create_graph_run(
+        sessions,
+        _routine(),
+        run_id=run_id,
+        repo=repo,
+        config={
+            "graph_execution_budget": {
+                "max_runner_starts": 16,
+                "max_execution_wall_seconds": 180,
+                "max_run_wall_seconds": 2880,
+                "max_executions_per_node": 1,
+            }
+        },
+    )
+    driver = _shared_driver(
+        sessions,
+        repo=repo,
+        agents={"worker": agent},
+        dispatch_order=[],
+        clock=clock,
+        ids=ids,
+        process_registry=registry,
+    )
+    task = asyncio.create_task(driver.run(run_id))
+    try:
+        await asyncio.wait_for(agent.started.wait(), 10)
+        # Exercise the actual signal-consumer ordering around the real driver:
+        # fence, cancel/join driver, then join its separately owned execution.
+        registry.prepare_run_quiescence(run_id, False, False)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await registry.quiesce_run(run_id, runner_loss=False, retry_after_recovery=False)
+        assert not registry.has_run_owners(run_id)
+        await driver.quiesce_run(run_id, reason="cancelled", retry_after_recovery=False)
+        projection = await GraphController(
+            sessions, clock, ids, auto_dispatch=False
+        ).read_projection(run_id)
+        assert not any(
+            attempt.state == "finalized" for attempt in execution_attempts_view(projection).values()
+        )
+        async with sessions() as fresh_session:
+            assert (
+                await inspect_execution_resource_settlement(
+                    fresh_session,
+                    run_id=run_id,
+                    projection=projection,
+                )
+                == ()
+            )
+    finally:
+        agent.release.set()
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.graph_qualification
+async def test_fresh_settlement_reader_rejects_a_surviving_exact_reported_root(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, sessions = file_db
+    repo = tmp_path / "durable-resource-settlement"
+    _init_repo(repo)
+    run_id = "settlement-surviving-root"
+    await _create_graph_run(
+        sessions,
+        _routine(),
+        run_id=run_id,
+        repo=repo,
+        config={
+            "graph_execution_budget": {
+                "max_runner_starts": 2,
+                "max_execution_wall_seconds": 180,
+                "max_run_wall_seconds": 2880,
+            }
+        },
+    )
+    clock, ids = FixedClock(), SequentialIds()
+    outcome = await _shared_driver(
+        sessions,
+        repo=repo,
+        agents={"worker": SubmitAgent(), "verifier": GradingAgent("pass")},
+        dispatch_order=[],
+        clock=clock,
+        ids=ids,
+    ).run(run_id)
+    assert outcome.completed
+    controller = GraphController(sessions, clock, ids, auto_dispatch=False)
+    projection = await controller.read_projection(run_id)
+    assert RunnerOwnedProcessRegistry().run_owner_count(run_id) == 0
+    async with sessions() as fresh_session:
+        assert (
+            await inspect_execution_resource_settlement(
+                fresh_session,
+                run_id=run_id,
+                projection=projection,
+            )
+            == ()
+        )
+        canonical_rows = list(
+            (
+                await fresh_session.scalars(
+                    select(EventV2Model)
+                    .where(
+                        EventV2Model.aggregate_id.in_((run_id, f"graph:{run_id}")),
+                    )
+                    .order_by(EventV2Model.position)
+                )
+            ).all()
+        )
+    # Reproduce a validly typed but prematurely emitted receipt in a separate
+    # fresh event store. Graph event order is unchanged; only this ownership
+    # fact moves before its exact finalization. No original history is changed.
+    early_receipt = next(
+        row
+        for row in canonical_rows
+        if row.event_type == "graph_runner_runtime_observed"
+        and json.loads(row.payload).get("resource_settlement") is not None
+    )
+    early_execution = json.loads(early_receipt.payload)["execution_id"]
+    before_finalization = next(
+        row
+        for row in canonical_rows
+        if row.event_type == "runner_execution_finalized"
+        and json.loads(row.payload)["payload"]["execution_id"] == early_execution
+    )
+    reordered = [row for row in canonical_rows if row.position != early_receipt.position]
+    reordered.insert(reordered.index(before_finalization), early_receipt)
+    early_engine = create_engine(tmp_path / "early-resource-receipt.db")
+    try:
+        await init_db(early_engine)
+        early_sessions = create_session_factory(early_engine)
+        async with early_sessions() as early_session:
+            versions: dict[str, int] = {}
+            for row in reordered:
+                versions[row.aggregate_id] = versions.get(row.aggregate_id, 0) + 1
+                early_session.add(
+                    EventV2Model(
+                        aggregate_id=row.aggregate_id,
+                        event_type=row.event_type,
+                        payload=row.payload,
+                        timestamp=row.timestamp,
+                        version=versions[row.aggregate_id],
+                    )
+                )
+            await early_session.commit()
+        async with early_sessions() as early_session:
+            issues = await inspect_execution_resource_settlement(
+                early_session,
+                run_id=run_id,
+                projection=projection,
+            )
+        assert any("settlement precedes finalized execution" in issue for issue in issues)
+    finally:
+        await early_engine.dispose()
+    attempt = next(iter(execution_attempts_view(projection).values()))
+    child = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", "import time; time.sleep(30)"
+    )
+    try:
+        process = psutil.Process(child.pid)
+        identity = GraphRunnerSettledProcess(
+            pid=child.pid,
+            process_create_time=process.create_time(),
+            command_sha256=hashlib.sha256("\0".join(process.cmdline()).encode()).hexdigest(),
+        )
+        common = {
+            "timestamp": clock.now(),
+            "run_id": run_id,
+            "node_id": attempt.node_id,
+            "execution_id": attempt.execution_id,
+            "lease_id": attempt.lease_id,
+            "lease_generation": attempt.lease_generation,
+            "runner_type": "cli_subprocess",
+            **identity.model_dump(),
+            "reason": "Counterexample: exact root survived a claimed release.",
+        }
+        async with sessions() as event_session:
+            await create_wired_event_store_v2(event_session).append(
+                [
+                    GraphRunnerRuntimeObserved(**common, state="exact_identity_available"),
+                    GraphRunnerRuntimeObserved(
+                        **common,
+                        state="exited",
+                        resource_settlement=GraphRunnerResourceSettlement(
+                            mode="reported_roots",
+                            reported_roots=(identity,),
+                        ),
+                    ),
+                ]
+            )
+            await commit_with_event_outbox(event_session)
+        assert RunnerOwnedProcessRegistry().run_owner_count(run_id) == 0
+        async with sessions() as restarted_session:
+            issues = await inspect_execution_resource_settlement(
+                restarted_session,
+                run_id=run_id,
+                projection=projection,
+            )
+        assert any("reported root is alive" in issue for issue in issues)
+        child.kill()
+        await child.wait()
+        async with sessions() as restarted_session:
+            assert (
+                await inspect_execution_resource_settlement(
+                    restarted_session,
+                    run_id=run_id,
+                    projection=projection,
+                )
+                == ()
+            )
+        # A safe late shutdown must be recordable as failed, while its model
+        # case cannot qualify under the frozen execution deadline.
+        late = GraphRunnerRuntimeObserved(
+            **{**common, "timestamp": clock.now() + timedelta(seconds=181)},
+            state="exited",
+            resource_settlement=GraphRunnerResourceSettlement(
+                mode="reported_roots",
+                reported_roots=(identity,),
+            ),
+        )
+        async with sessions() as event_session:
+            await create_wired_event_store_v2(event_session).append(late)
+            await commit_with_event_outbox(event_session)
+        async with sessions() as fresh_session:
+            assert (
+                await inspect_execution_resource_settlement(
+                    fresh_session,
+                    run_id=run_id,
+                    projection=projection,
+                )
+                == ()
+            )
+            limits = await inspect_execution_settlement_limits(
+                fresh_session,
+                run_id=run_id,
+                projection=projection,
+                batch_deadline_at=clock.now() + timedelta(seconds=14400),
+            )
+        assert any("cleanup exceeded its deadline" in issue for issue in limits)
+    finally:
+        if child.returncode is None:
+            child.kill()
+            await child.wait()
+
+
+@pytest.mark.graph_qualification
+async def test_evaluation_rejected_redelivery_is_free_but_valid_third_answer_is_refused(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, sessions = file_db
+    repo = tmp_path / "rejection-budget"
+    _init_repo(repo)
+    clock = FixedClock()
+    ids = SequentialIds()
+    agent = HoldingSubmitAgent()
+    run_id = "rejected-answers-spent"
+    await _create_graph_run(
+        sessions,
+        _routine(),
+        run_id=run_id,
+        repo=repo,
+        config={
+            "graph_execution_budget": {
+                "max_runner_starts": 16,
+                "max_rejected_answers": 2,
+                "max_execution_rejected_answers": 2,
+                "max_execution_wall_seconds": 180,
+                "max_run_wall_seconds": 2880,
+                "max_executions_per_node": 1,
+            }
+        },
+    )
+    dispatched: list[str] = []
+    driver = _shared_driver(
+        sessions,
+        repo=repo,
+        agents={"worker": agent},
+        dispatch_order=dispatched,
+        clock=clock,
+        ids=ids,
+    )
+    task = asyncio.create_task(driver.run(run_id))
+    controller = GraphController(sessions, clock, ids, auto_dispatch=False)
+
+    async def issue(payload: dict[str, object]):
+        for _ in range(5):
+            try:
+                return await controller.handle_command(
+                    run_id,
+                    await controller.current_position(run_id),
+                    "record_decision_answer_rejection",
+                    payload,
+                )
+            except StaleProjectionError:
+                continue
+        raise AssertionError("rejection command did not acquire the current head")
+
+    try:
+        await asyncio.wait_for(agent.started.wait(), 10)
+        projection = await controller.read_projection(run_id)
+        attempt = next(iter(execution_attempts_view(projection).values()))
+
+        def rejection(index: int) -> dict[str, object]:
+            return {
+                "execution_id": attempt.execution_id,
+                "node_id": attempt.node_id,
+                "lease_id": attempt.lease_id,
+                "lease_generation": attempt.lease_generation,
+                "answer_attempt_id": f"answer-{index}",
+                "delivery_id": hashlib.sha256(f"delivery-{index}".encode()).hexdigest(),
+                "transport_channel": "integration-ingress",
+                "transport_session_id": "one-session",
+                "transport_request_id": f"request-{index}",
+                "answer_sha256": hashlib.sha256(f"answer-{index}".encode()).hexdigest(),
+                "failure_diagnostic": {
+                    "schema_version": 1,
+                    "category": "answer_validation",
+                    "code": "answer.invalid",
+                    "message": "Received answer does not match the contract.",
+                    "next_action": "correct_answer",
+                    "correction_allowed": True,
+                    "protected_evidence_refs": [],
+                },
+            }
+
+        first = rejection(1)
+        assert [event.event_type for event in (await issue(first)).events] == [
+            "decision_answer_rejected"
+        ]
+        assert [event.event_type for event in (await issue(rejection(2))).events] == [
+            "decision_answer_rejected"
+        ]
+        assert (await issue(first)).events == []
+        agent.release.set()
+        outcome = await asyncio.wait_for(task, 15)
+        assert not outcome.completed
+        assert "rejected answers 2/2" in (outcome.blocked_reason or "")
+        events = await _events(sessions, run_id)
+        assert sum(event.event_type == "decision_answer_rejected" for event in events) == 2
+        assert not any(event.event_type == "runner_submission_staged" for event in events)
+        assert dispatched == ["worker"]
+        # A replacement reader uses the durable counters and stop evidence.
+        async with sessions() as fresh_session:
+            budget = await read_execution_budget_state(
+                fresh_session,
+                run_id,
+                execution_id=attempt.execution_id,
+                node_id=attempt.node_id,
+                now=clock.now(),
+            )
+        assert budget is not None and budget.rejected_answers == 2
+        assert budget.block_reason(now=clock.now()) is not None
+    finally:
+        agent.release.set()
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.graph_qualification
+async def test_evaluation_restart_cannot_replay_one_execution_as_another_model_start(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, sessions = file_db
+    repo = tmp_path / "physical-start-redelivery"
+    _init_repo(repo)
+    clock = FixedClock()
+    ids = SequentialIds()
+    run_id = "one-physical-start-reservation"
+    policy = {
+        "graph_execution_budget": {
+            "max_runner_starts": 16,
+            "max_executions_per_node": 1,
+            "max_execution_wall_seconds": 180,
+        }
+    }
+    await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo, config=policy)
+    await seed_run(sessions, _routine(), run_id=run_id, clock=clock, id_gen=ids, run_config=policy)
+    controller = GraphController(sessions, clock, ids, auto_dispatch=False)
+    accepted = await controller.handle_command(
+        run_id, await controller.current_position(run_id), "accept_run"
+    )
+    started = await controller.handle_command(run_id, accepted.projection_position, "start")
+    scheduled = await controller.handle_command(
+        run_id, started.projection_position, "schedule_tick", {"max_grants": 1}
+    )
+    item = next(row for row in scheduled.outbox_items if row.kind == "agent_dispatch")
+    artifacts = FilesystemArtifactStore(tmp_path / "redelivery-artifacts")
+
+    class CrashBeforeExecute:
+        async def wait_if_armed(
+            self,
+            *,
+            run_id: str,
+            execution_id: str,
+            point: CrashBarrierPoint,
+            observation: Any = None,
+        ) -> None:
+            if point == "pre_stage":
+                raise ProcessLookupError("disposable server stopped after baseline commit")
+
+        def read_status(self) -> None:
+            return None
+
+    dispatched: list[str] = []
+    first = GraphDispatchExecutor(
+        sessions,
+        controller,
+        AgentFactory({"worker": SubmitAgent()}, dispatched),
+        worktree_path=repo,
+        artifact_store=artifacts,
+        crash_barrier=CrashBeforeExecute(),
+    )
+    await first.dispatch(item)
+    await first.wait_for_all(timeout_seconds=10)
+    before = await controller.read_projection(run_id)
+    original = next(iter(execution_attempts_view(before).values()))
+    assert original.state == "baseline_captured"
+    assert dispatched == ["worker"]
+    recorded = next(
+        event
+        for event in await _events(sessions, run_id)
+        if event.event_type == "runner_baseline_recorded"
+    )
+    retry_payload = {
+        key: value
+        for key, value in recorded.payload.items()
+        if key != "execution_budget_seconds" and value is not None
+    }
+    retry = await first._handle_command_retry_stale(
+        run_id,
+        await controller.current_position(run_id),
+        "record_runner_baseline",
+        retry_payload,
+    )
+    assert retry.events == []
+
+    restarted = GraphDispatchExecutor(
+        sessions,
+        controller,
+        AgentFactory({"worker": SubmitAgent()}, dispatched),
+        worktree_path=repo,
+        artifact_store=artifacts,
+    )
+    await restarted.dispatch(item)
+    await restarted.wait_for_all(timeout_seconds=10)
+    assert dispatched == ["worker"]  # No second runner construction or execute call.
+    events = await _events(sessions, run_id)
+    assert sum(event.event_type == "runner_baseline_recorded" for event in events) == 1
+    after = execution_attempts_view(await controller.read_projection(run_id))[original.execution_id]
+    assert after.state == "recovery_requested"
+    assert after.retry_after_recovery is False
 
 
 @pytest.mark.asyncio

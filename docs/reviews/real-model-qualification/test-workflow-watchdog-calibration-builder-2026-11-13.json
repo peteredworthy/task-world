@@ -1,0 +1,107 @@
+{
+  "status": "Decorator-only calibration implemented and held. Final actual eight-worker full gate remains required.",
+  "scope": "Only the two new ordinary/native full-workflow consumer test decorators changed; production source, bodies, assertions, builders and model budgets unchanged.",
+  "five_whys": [
+    "The new 120-second whole-fixture test watchdog expired during real parallel qualification.",
+    "The actual complete 17-phase workflow and post-deletion/replay proof exceeded 120 s while progressing with first-attempt outbox delivery and no backlog.",
+    "The initial watchdog had not been calibrated against healthy completion under the real parallel graph workload.",
+    "The expensive consumers lacked slow classification, so default loadfile execution duplicated the full proof before mandatory grouped graph qualification ran it again.",
+    "The harness metadata did not distinguish this expensive whole-workflow proof from ordinary fast tests or individual frozen model-phase/case ceilings."
+  ],
+  "measured_basis": {
+    "diagnostic_report": "/Users/peter/code/task-world/worktrees/graph-only-cutover/docs/reviews/real-model-qualification/test-parallel-workflow-watchdog-diagnostic-2026-11-13.json",
+    "classification": "controlled diagnostic; NONACCEPTANCE; no full-suite acceptance credit",
+    "source_module_hashes_before_calibration": {
+      "/Users/peter/code/task-world/worktrees/graph-only-cutover/tests/integration/test_native_work_result_inspection.py": "7bbf374a0cc1804db918960b034a3e6ab6a69811b39178cdc808de14c73cc058",
+      "/Users/peter/code/task-world/worktrees/graph-only-cutover/tests/integration/test_amendment_dispatch_authority.py": "a1b9eb1ebb477ee11e9fde5da713148f1cd507fa4e8d987db14742e2930c4abd",
+      "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph_runtime/__init__.py": "52f95494d6a30621a4e996a1e654c4980abda6657b6bbfa14c91127a32399ca6"
+    },
+    "proof_wall_seconds": 220.65240783290938,
+    "diagnostic_pytest_result": "1 passed in 221.41s",
+    "proof_sha256": "5ebda0b6a01c4ff143633d821a54c945ccdf18934d4aa576fc1d01404e20913c",
+    "evidence": "Actual builder, both untouched consumer functions, 17 phases, exact commit and output bytes, no outbox retry/backlog, deleted checkout and two accepted replays all passed under eight real concurrent test runners.",
+    "limit": "Diagnostic is nonacceptance evidence. It supports a harness watchdog choice, not final full-suite acceptance or a CPU-versus-I/O attribution."
+  },
+  "calibration": {
+    "whole_fixture_watchdog_before_seconds": 120,
+    "whole_fixture_watchdog_after_seconds": 300,
+    "measured_headroom_seconds": 79.34759216709062,
+    "measured_headroom_percent": 35.960446997332184,
+    "classification": "Add slow only to these two expensive consumers; retain module graph_qualification and exact same xdist_group.",
+    "required_execution": "Make test still runs make test-graph-qualification with --run-slow; both consumers remain mandatory and share one complete proof under loadgroup.",
+    "protected_limits": "Frozen model 180-second phase and 2880-second case budgets unchanged; production admission/settlement unchanged."
+  },
+  "code_receipts": {
+    "tests/integration/test_amendment_dispatch_authority.py": {
+      "test": "test_ordinary_task_verified_amendment_rework_completes_checks_audit_and_commit",
+      "before_sha256": "a1b9eb1ebb477ee11e9fde5da713148f1cd507fa4e8d987db14742e2930c4abd",
+      "after_sha256": "b350f9aa23ff28f1b7474aa18f0e30fca79118a41fd1d9247ae068c21df79d73",
+      "body_AST_unchanged": true,
+      "assert_count": 8,
+      "before_decorators": [
+        "pytest.mark.xdist_group('ordinary_native_amendment_proof')",
+        "pytest.mark.timeout(120)"
+      ],
+      "after_decorators": [
+        "pytest.mark.slow",
+        "pytest.mark.xdist_group('ordinary_native_amendment_proof')",
+        "pytest.mark.timeout(300)"
+      ]
+    },
+    "tests/integration/test_native_work_result_inspection.py": {
+      "test": "test_native_txt_work_result_keeps_inspection_through_finalization",
+      "before_sha256": "7bbf374a0cc1804db918960b034a3e6ab6a69811b39178cdc808de14c73cc058",
+      "after_sha256": "cad15cf9b7bcb563281c2eaf0789000cdf6dc2f3c1cae7b6755e08909cd7a1ab",
+      "body_AST_unchanged": true,
+      "assert_count": 5,
+      "before_decorators": [
+        "pytest.mark.xdist_group('ordinary_native_amendment_proof')",
+        "pytest.mark.timeout(120)"
+      ],
+      "after_decorators": [
+        "pytest.mark.slow",
+        "pytest.mark.xdist_group('ordinary_native_amendment_proof')",
+        "pytest.mark.timeout(300)"
+      ]
+    }
+  },
+  "required_collection_audit": {
+    "result": "419/7296 tests collected; 6877 deselected; graph qualification audit passed.",
+    "retained_nodes": [
+      {
+        "nodeid": "tests/integration/test_amendment_dispatch_authority.py::test_ordinary_task_verified_amendment_rework_completes_checks_audit_and_commit",
+        "timeout": 300,
+        "slow": true,
+        "graph_qualification": true,
+        "xdist_group": "ordinary_native_amendment_proof",
+        "skip": false
+      },
+      {
+        "nodeid": "tests/integration/test_native_work_result_inspection.py::test_native_txt_work_result_keeps_inspection_through_finalization",
+        "timeout": 300,
+        "slow": true,
+        "graph_qualification": true,
+        "xdist_group": "ordinary_native_amendment_proof",
+        "skip": false
+      }
+    ],
+    "log": "/private/tmp/test-workflow-watchdog-collection-proof.log",
+    "proof": "/private/tmp/test-workflow-watchdog-collection-proof.json"
+  },
+  "validation": {
+    "body_ASTs_unchanged": true,
+    "original_consumer_assertions_unchanged": 13,
+    "other_function_bodies_unchanged": "Edits only insert slow decorator and replace target timeout value.",
+    "ruff": "check passed; format check: 2 files already formatted",
+    "no_redundant_isolated_rerun": "Per root efficiency correction, the unchanged builder/consumer bodies were not run again in isolation; actual controlled parallel proof already passed.",
+    "production_and_protected_files_unchanged": true,
+    "only_changed_functional_files": [
+      "tests/integration/test_amendment_dispatch_authority.py",
+      "tests/integration/test_native_work_result_inspection.py"
+    ]
+  },
+  "remaining": [
+    "Root independent decorator/manifest review",
+    "Actual unchanged eight-worker make test gate including the calibrated 300 s mandatory proof and strict serial projection performance checks"
+  ]
+}

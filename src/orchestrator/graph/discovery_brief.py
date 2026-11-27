@@ -90,6 +90,25 @@ class ResolvedDiscoveryBriefContext(_DecisionModel):
                 "hidden_oracle_available": self.hidden_oracle_available,
                 "final_dynamic_acceptance_is_runtime_owned": True,
             },
+            "planning_stage_policy": {
+                "selected_questions_become_plan_acceptance_obligations": True,
+                "question_selection_rule": (
+                    "Select only unanswered facts needed to decide a complete, safe and "
+                    "feasible implementation plan. Use questions=[] with an explanatory "
+                    "rationale when the supplied specification and facts suffice."
+                ),
+                "implementation_precondition_rule": (
+                    "Future baseline capture, output inspection and downstream checks "
+                    "belong in ordered implementation steps unless their current facts "
+                    "are necessary to decide the plan. Do not manufacture discovery "
+                    "questions solely to restate known requirements or future work."
+                ),
+                "selected_fact_rule": (
+                    "An explicitly selected question about current facts must be answered "
+                    "during read-only discovery and recorded in the plan summary; a "
+                    "promise to inspect later does not answer it."
+                ),
+            },
         }
         if self.feature_spec_path is not None:
             evidence["feature_spec_path"] = self.feature_spec_path
@@ -163,7 +182,7 @@ def resolve_discovery_brief_context(
         raise DecisionContractResolutionError(
             "initial decision requires a supplied feature specification"
         )
-    scope_choices = (path or "embedded feature specification",)
+    scope_choices = (path,) if path is not None else ()
     bound_inputs = [
         bound_input(
             projection,
@@ -202,11 +221,11 @@ def compile_discovery_brief(
     """Purely derive the initial discovery and plan-verification topology."""
     resolved = resolve_discovery_brief_context(projection, node_id)
     parsed = DiscoveryBrief.model_validate(dict(answer))
-    unknown_focus = sorted(set(parsed.focus) - set(resolved.scope_choices))
-    if unknown_focus:
+    unknown_paths = sorted(set(parsed.paths_to_inspect) - set(resolved.scope_choices))
+    if unknown_paths:
         raise ValueError(
-            "discovery brief focus contains choices outside supplied scope: "
-            + ", ".join(unknown_focus)
+            "discovery brief paths_to_inspect contains paths outside supplied paths: "
+            + ", ".join(unknown_paths)
         )
     canonical_answer = parsed.model_dump(mode="json")
     answer_hash = canonical_decision_answer_hash(canonical_answer)
@@ -217,14 +236,18 @@ def compile_discovery_brief(
     operation_key = f"decision-{digest[:24]}"
     aliases = cast(dict[str, str], dict(resolved.requirement_aliases.object_items()))
     requirement_ids = [aliases[alias] for alias in resolved.requirement_alias_order]
-    focus = list(parsed.focus) or list(resolved.scope_choices)
+    paths_to_inspect = list(parsed.paths_to_inspect) or list(resolved.scope_choices)
     objective = (
         "Produce the implementation plan after resolving the accepted discovery brief "
-        f"for {', '.join(focus)}. Rationale: {parsed.rationale}"
+        f"for {', '.join(paths_to_inspect) or 'the embedded feature specification'}. "
+        f"Rationale: {parsed.rationale}"
     )
     acceptance = [
         f"The implementation plan resolves discovery question: {question}"
         for question in parsed.questions
+    ] or [
+        "The implementation plan covers every frozen requirement with complete, safe and "
+        "feasible implementation steps and substantive validation."
     ]
     rubric = [
         "The plan is grounded in every exact bound requirement and supplied scope.",
@@ -235,7 +258,7 @@ def compile_discovery_brief(
     ops = compile_reliable_plan_region_ops(
         {
             "operation_key": operation_key,
-            "scope": resolved.scope_choices[0],
+            "scope": resolved.feature_spec_path or "embedded feature specification",
             "objective": objective,
             "requirement_ids": requirement_ids,
             "dependencies": [],
@@ -264,7 +287,7 @@ def compile_discovery_brief(
             decision_request_id=decision_request_id,
             answer_schema_id=DISCOVERY_BRIEF_SCHEMA_ID,
             answer_schema_version=DISCOVERY_BRIEF_SCHEMA_VERSION,
-            answer_schema_sha256=discovery_brief_schema_sha256(),
+            answer_schema_sha256=discovery_brief_schema_sha256(resolved.scope_choices),
             compiler_contract_version=DECISION_COMPILER_CONTRACT_VERSION,
             answer_sha256=answer_hash,
             answer=canonical_answer,

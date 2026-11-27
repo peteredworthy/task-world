@@ -1328,7 +1328,6 @@ def test_extract_turn_usage_with_input_output_tokens() -> None:
         "gen_ai_usage_input_tokens": 1500,
         "gen_ai_usage_output_tokens": 300,
         "gen_ai_usage_cache_read_input_tokens": 50,
-        "gen_ai_usage_reasoning_output_tokens": 0,
     }
 
 
@@ -1352,53 +1351,37 @@ def test_extract_turn_usage_with_prompt_completion_tokens() -> None:
         "gen_ai_usage_input_tokens": 2000,
         "gen_ai_usage_output_tokens": 400,
         "gen_ai_usage_cache_read_input_tokens": 100,
-        "gen_ai_usage_reasoning_output_tokens": 0,
     }
 
 
 def test_extract_turn_usage_without_usage_field() -> None:
-    """extract_turn_usage returns zeros when no usage field is present."""
+    """extract_turn_usage preserves absence when no usage field is present."""
     msg = {
         "method": "turn/completed",
         "params": {"turn": {"status": "completed"}},
     }
     result = extract_turn_usage(msg)
-    assert result == {
-        "gen_ai_usage_input_tokens": 0,
-        "gen_ai_usage_output_tokens": 0,
-        "gen_ai_usage_cache_read_input_tokens": 0,
-        "gen_ai_usage_reasoning_output_tokens": 0,
-    }
+    assert result == {}
 
 
 def test_extract_turn_usage_non_terminal_notification() -> None:
-    """extract_turn_usage returns zeros for non-turn/completed notifications."""
+    """extract_turn_usage returns no usage for non-turn/completed notifications."""
     msg = {
         "method": "item/agentMessage/delta",
         "params": {"delta": "hello"},
     }
     result = extract_turn_usage(msg)
-    assert result == {
-        "gen_ai_usage_input_tokens": 0,
-        "gen_ai_usage_output_tokens": 0,
-        "gen_ai_usage_cache_read_input_tokens": 0,
-        "gen_ai_usage_reasoning_output_tokens": 0,
-    }
+    assert result == {}
 
 
 def test_extract_turn_usage_empty_usage_dict() -> None:
-    """extract_turn_usage returns zeros when usage is an empty dict."""
+    """extract_turn_usage returns no usage when the usage object is empty."""
     msg = {
         "method": "turn/completed",
         "params": {"turn": {"status": "completed", "usage": {}}},
     }
     result = extract_turn_usage(msg)
-    assert result == {
-        "gen_ai_usage_input_tokens": 0,
-        "gen_ai_usage_output_tokens": 0,
-        "gen_ai_usage_cache_read_input_tokens": 0,
-        "gen_ai_usage_reasoning_output_tokens": 0,
-    }
+    assert result == {}
 
 
 def test_extract_turn_usage_cache_read_input_tokens() -> None:
@@ -1590,8 +1573,8 @@ def test_extract_token_usage_update_total_cumulative() -> None:
     # outputTokens=450, reasoningOutputTokens=120
     assert result["gen_ai_usage_input_tokens"] == 2500
     assert result["gen_ai_usage_cache_read_input_tokens"] == 1200
-    # Reasoning folded into write: 450 + 120 = 570
-    assert result["gen_ai_usage_output_tokens"] == 570
+    # Reasoning is already included in outputTokens.
+    assert result["gen_ai_usage_output_tokens"] == 450
     assert result["gen_ai_usage_reasoning_output_tokens"] == 120
 
 
@@ -1613,7 +1596,7 @@ def test_extract_token_usage_update_camel_and_snake() -> None:
     assert result is not None
     assert result["gen_ai_usage_input_tokens"] == 1000
     assert result["gen_ai_usage_cache_read_input_tokens"] == 200
-    assert result["gen_ai_usage_output_tokens"] == 200  # 150 + 50
+    assert result["gen_ai_usage_output_tokens"] == 150  # Includes 50 reasoning tokens
     assert result["gen_ai_usage_reasoning_output_tokens"] == 50
 
     # Test snake_case
@@ -1632,7 +1615,7 @@ def test_extract_token_usage_update_camel_and_snake() -> None:
     assert result is not None
     assert result["gen_ai_usage_input_tokens"] == 800
     assert result["gen_ai_usage_cache_read_input_tokens"] == 100
-    assert result["gen_ai_usage_output_tokens"] == 150  # 120 + 30
+    assert result["gen_ai_usage_output_tokens"] == 120  # Includes 30 reasoning tokens
     assert result["gen_ai_usage_reasoning_output_tokens"] == 30
 
 
@@ -1651,8 +1634,8 @@ def test_extract_token_usage_update_non_usage_returns_none() -> None:
     assert extract_token_usage_update(msg2) is None
 
 
-def test_extract_turn_usage_reasoning_folded() -> None:
-    """extract_turn_usage also folds reasoning into write for parity."""
+def test_extract_turn_usage_reasoning_is_an_output_subset() -> None:
+    """Reasoning tokens remain separate metadata without inflating output."""
     msg = {
         "method": "turn/completed",
         "params": {
@@ -1668,8 +1651,8 @@ def test_extract_turn_usage_reasoning_folded() -> None:
         },
     }
     result = extract_turn_usage(msg)
-    # Reasoning folded into write: 100 + 25 = 125
+    # The 25 reasoning tokens are part of the 100 output tokens.
     assert result["gen_ai_usage_input_tokens"] == 500
-    assert result["gen_ai_usage_output_tokens"] == 125
+    assert result["gen_ai_usage_output_tokens"] == 100
     assert result["gen_ai_usage_reasoning_output_tokens"] == 25
     assert result["gen_ai_usage_cache_read_input_tokens"] == 50

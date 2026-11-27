@@ -1,0 +1,2516 @@
+{
+  "at": "2026-11-13T18:27:51.294132+00:00",
+  "status": "independent_product_proof_pass_and_root_full_gate_passed",
+  "requirements": [
+    "F1",
+    "F2",
+    "F3"
+  ],
+  "source_identity": {
+    "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+    "status_sha256": "sha256:fd1194108cc66eb47767d7e563ef3c82b5e68b0a8d384d8b0248988d0fd821d3",
+    "tracked_diff_sha256": "sha256:fefb2be23b6b949ce39d78b71b2012a71005890c93f0e7fc21e8f6555167fbb0",
+    "untracked_content_sha256": "sha256:8b2b89dfae0f69341789ce0d68da51cb772538a8e39a80aa145126657f423701",
+    "complete": true
+  },
+  "functional_manifest_sha256": "b5796001cd4e6b475a2845b17a37102426875153564608694050195108a4ed66",
+  "functional_files": 170,
+  "core_manifest_sha256": "b34b9f6b35d3aacba129e27473547b398096f2457eeb25fd8d6b3e7b85b2c21a",
+  "core_files": 379,
+  "source_guard": {
+    "source_identity": {
+      "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+      "status_sha256": "sha256:fd1194108cc66eb47767d7e563ef3c82b5e68b0a8d384d8b0248988d0fd821d3",
+      "tracked_diff_sha256": "sha256:fefb2be23b6b949ce39d78b71b2012a71005890c93f0e7fc21e8f6555167fbb0",
+      "untracked_content_sha256": "sha256:8b2b89dfae0f69341789ce0d68da51cb772538a8e39a80aa145126657f423701",
+      "complete": true
+    },
+    "file_count": 379,
+    "manifest_sha256": "b34b9f6b35d3aacba129e27473547b398096f2457eeb25fd8d6b3e7b85b2c21a",
+    "protected_eight": {
+      "src/orchestrator/config/budgets.py": "b0afc1dc9395f54bd076818cfc566685f3906049e0fb0b416b127f3f040cd895",
+      "src/orchestrator/graph/reliable_plan_evaluation.py": "23473133ba93b6e1847eb69130326cf4cfaf1acf8d8001d7bec231367bedbc75",
+      "src/orchestrator/graph_runtime/evaluation_authority.py": "663ca5960f9cb1b2b080d933f0fb5c65de90f90ae3693c28b61346f2f383d3e1",
+      "src/orchestrator/graph_runtime/evaluation_fixtures.py": "60b9a2d7e5160985badd2b4f292d8910259a8138f6affe14249003dd7444e2f9",
+      "src/orchestrator/graph_runtime/evaluation_oracle.py": "07fa23f2452311582b640dc4cf3eb87fa0b9bbee38813564882aef45fb5f0568",
+      "src/orchestrator/graph_runtime/process_ownership.py": "08a736b4d12f531ba25ed8b2a861d6c82a07d95353612f431e232679338121a3",
+      "src/orchestrator/graph_runtime/process_settlement.py": "b64a90de1ca548a0b59a66801f66e13e425ef2ed2075fd475f149c8791ea6c6b",
+      "src/orchestrator/graph_runtime/run_budget.py": "d5f7d4bd62f4035822dc4f439f5a2d103202f319ec3d081d6f3f658cf7ddecc8"
+    },
+    "actual_six_frozen_oracle_source_inputs": {
+      "src/orchestrator/graph_runtime/evaluation_oracle.py": "07fa23f2452311582b640dc4cf3eb87fa0b9bbee38813564882aef45fb5f0568",
+      "src/orchestrator/graph_runtime/evaluation_fixtures.py": "60b9a2d7e5160985badd2b4f292d8910259a8138f6affe14249003dd7444e2f9",
+      "src/orchestrator/graph_runtime/process_settlement.py": "b64a90de1ca548a0b59a66801f66e13e425ef2ed2075fd475f149c8791ea6c6b",
+      "src/orchestrator/graph_runtime/process_ownership.py": "08a736b4d12f531ba25ed8b2a861d6c82a07d95353612f431e232679338121a3",
+      "src/orchestrator/api/routers/model_evaluation.py": "94c68483d2ba3f709d27c84d391cbced27c0fea82df2852bcdc98b1567079801",
+      "src/orchestrator/workflow/events/types.py": "763b417659287226c89d84dc246f0f9932cb4ef30f0ef48123db6ada357d7e3d"
+    },
+    "decision_plan_v1_sha256": "sha256:cc5820d9dc5a673a8b7a6d945c71b045c2b23712891e0113571efd6742dc3590",
+    "original_card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+    "original_oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+    "full_card_equal_after_only_two_path_normalizations": true,
+    "current_card_sha256": "sha256:63109dae268d915950d12f6da7bcf2b5c776cc62c1d6cae38fa0762207edc5c3"
+  },
+  "held_files": {
+    "src/orchestrator/graph_runtime/prompts.py": "4008101984bf6c9681b2328060b7e2910e7ddbf4cc3e46d4af3f1ac61acdc964",
+    "tests/unit/test_packet_repair_native.py": "1b69f6f6fefe58c5a0ff42f1023e39b918d8d8e864d78f7945c27e029182cf1e",
+    "tests/integration/test_verification_packet_native_admission.py": "42f27fe126048ccecf7ce17f8f5ae743e5368192ac744e3a71f6262d508e2602",
+    "tests/fixtures/packet_repair/prefix-458.json.gz": "c8376365442548eb395b476323f5958e135c9a6bd96506d56a2c7cfbab3f2bd5",
+    "docs/reviews/real-model-qualification/final-audit-repair-builder-2026-11-13.json": "aacfd30ff21d2e65de00ad86e5e0db4520d0cecc22d34535abde22dc97792bdc"
+  },
+  "F1": {
+    "passed": true,
+    "boundary": "Original full lossless407/437/458 -> fresh real SQLite GraphEventStore/GraphController -> actual CodexServerAgent thread/start and turn/start, native submit -> compiler -> GraphController callback_accepted and canonical outputs",
+    "actual_native_prefixes": [
+      {
+        "family": "verification_decision",
+        "node_id": "verifier-batch-decision-ff9851d860f8147-56eaf377485a953a",
+        "execution_id": "exec-18e0cbc8237245fea03cd1af1d64baf2",
+        "prefix_events": 407,
+        "packet_chars": 36000,
+        "native_prompt_chars": 38233,
+        "thread_start": true,
+        "turn_start": true,
+        "native_submit": true,
+        "admission_guard_calls": 1,
+        "source_canonical_records_unchanged": true,
+        "native_answer_schema_exact": true,
+        "required_core_chars": 35434,
+        "full_unbounded_packet_chars": 42979,
+        "original_records_reconstructed_exact": 4,
+        "fact_references_resolved": 34,
+        "all_required_policy_and_authority_facts_exact": true,
+        "actual_prefix": 407,
+        "actual_native_answer_controller_callback_accepted": true,
+        "sealed_read_set": [
+          "verifier-batch-decision-ff9851d860f8147-56eaf377485a953a",
+          "candidate-dependent",
+          "check-exec-245f0c26ef074b33a08e2b25f297b1db",
+          "check-exec-84d529123ef446f1ae93be84b833eef9",
+          "requirement-dynamic-feature-acceptance",
+          "routine-snapshot-record",
+          "dynamic_feature_acceptance",
+          "initial",
+          "file-state-exec-b4e2f8d54a054ba8a6d04d8cd573814a",
+          "verification-889b956fbac35208ad27f69f",
+          "check-exec-3edeaac9cdc1416b993ada31029c5ad7",
+          "candidate-base",
+          "file-state-exec-6e4c5ec52014403796be940f52df63df",
+          "semantic-artifact-exec-1108cfde76a34a1297ce17f738009e74-semantic_artifact",
+          "verification-efff46af775c5ce5d1e87f70"
+        ],
+        "accepted_record_ids": [
+          "decision-answer-b7b84585188206362b789997",
+          "verification-judgment-b7b84585188206362b789997",
+          "verification-b7b84585188206362b789997"
+        ]
+      },
+      {
+        "family": "correction_decision",
+        "node_id": "planner-gap-batch-decision-ff9851d860f8147-56eaf377485a953a",
+        "execution_id": "exec-2268b3fa332a45a9a95a9bed0da67df8",
+        "prefix_events": 437,
+        "packet_chars": 35742,
+        "native_prompt_chars": 45734,
+        "thread_start": true,
+        "turn_start": true,
+        "native_submit": true,
+        "admission_guard_calls": 1,
+        "source_canonical_records_unchanged": true,
+        "native_answer_schema_exact": true,
+        "required_core_chars": 35742,
+        "full_unbounded_packet_chars": 35742,
+        "original_records_reconstructed_exact": 2,
+        "fact_references_resolved": 0,
+        "all_required_policy_and_authority_facts_exact": true,
+        "actual_prefix": 437,
+        "actual_native_answer_controller_callback_accepted": true,
+        "sealed_read_set": [
+          "planner-gap-batch-decision-ff9851d860f8147-56eaf377485a953a",
+          "routine-snapshot-record",
+          "verification-1e1c8703e43c8e7abce81e82",
+          "semantic-artifact-exec-1108cfde76a34a1297ce17f738009e74-semantic_artifact",
+          "verification-efff46af775c5ce5d1e87f70",
+          "verification-889b956fbac35208ad27f69f",
+          "requirement-dynamic-feature-acceptance",
+          "check-exec-245f0c26ef074b33a08e2b25f297b1db",
+          "check-exec-84d529123ef446f1ae93be84b833eef9",
+          "candidate-dependent",
+          "file-state-exec-b4e2f8d54a054ba8a6d04d8cd573814a",
+          "dynamic_feature_acceptance",
+          "initial",
+          "routine-snapshot",
+          "verifier-batch-decision-ff9851d860f8147-56eaf377485a953a",
+          "worker-discovery-decision-83c86244409e6ae-b4bc7ee0ee12368f",
+          "verifier-plan-decision-83c86244409e6ae-b4bc7ee0ee12368f",
+          "verifier-batch-decision-18365ab046eac47-784e0f4be7fcbefe",
+          "check-decision-ff9851d860f8147-56eaf377485a953a-1",
+          "check-decision-ff9851d860f8147-56eaf377485a953a-2",
+          "worker-batch-decision-ff9851d860f8147-56eaf377485a953a"
+        ],
+        "accepted_record_ids": [
+          "decision-answer-feabe43464840b8b23d1e275",
+          "classified-gap-exec-2268b3fa332a45a9a95a9bed0da67df8"
+        ]
+      },
+      {
+        "family": "verification_decision",
+        "node_id": "verifier-final-audit-decision-473326b4b0afe3d-e37a641c355bf1c5",
+        "execution_id": "exec-054a45c064a247b9b0149fb0fa287ca8",
+        "prefix_events": 458,
+        "packet_chars": 36000,
+        "native_prompt_chars": 38233,
+        "thread_start": true,
+        "turn_start": true,
+        "native_submit": true,
+        "admission_guard_calls": 1,
+        "source_canonical_records_unchanged": true,
+        "native_answer_schema_exact": true,
+        "required_core_chars": 34613,
+        "full_unbounded_packet_chars": 44157,
+        "original_records_reconstructed_exact": 7,
+        "fact_references_resolved": 15,
+        "all_required_policy_and_authority_facts_exact": true,
+        "actual_prefix": 458,
+        "actual_native_answer_controller_callback_accepted": true,
+        "sealed_read_set": [
+          "verifier-final-audit-decision-473326b4b0afe3d-e37a641c355bf1c5",
+          "check-exec-dde2776b588340fb9c886df2ba7af334",
+          "routine-snapshot-record",
+          "verification-dac10ecfb7ad62f7010d9ea9",
+          "verification-33086dd79e797d10fd0db532",
+          "check-exec-4e29e444fb244892ba45287ec066b6f6",
+          "candidate-dependent",
+          "file-state-exec-69e945cea0204f5e94324123b6fd4625",
+          "check-exec-4588546b2910451d99760e1ea901930d",
+          "requirement-dynamic-feature-acceptance",
+          "dynamic_feature_acceptance",
+          "initial"
+        ],
+        "accepted_record_ids": [
+          "decision-answer-ddb22a99333d1dfe558a915a",
+          "verification-judgment-ddb22a99333d1dfe558a915a",
+          "verification-ddb22a99333d1dfe558a915a"
+        ]
+      }
+    ],
+    "independent_inverse": "Resolve fact_ref solely from literal native eN canonical values/oN obligation text using JSON pointers; literal_json stays literal. Then restore display_mirrors from native record/value/prior-owner facts. Expected protected context is consulted only after expansion.",
+    "required_core_rules_present": true,
+    "canonical_record_visibility_policy_preserved": true,
+    "unique_source_environment_fields_and_full_failure_records_preserved": true,
+    "type_order_and_anchor_counterexamples": {
+      "independent_type_order_sentinel_and_anchor_tie_cases": 31,
+      "all_roundtrip_type_aware_canonical_JSON_exact": true,
+      "anchors_deterministic_across_record_and_key_iteration_order": true
+    },
+    "genuine_oversize_zero_start_guard": {
+      "models_invoked": 0,
+      "live_state_mutations": 0,
+      "source_edits": 0,
+      "workspace": "/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/final-audit-independent-oversized-b5k17wjw",
+      "prefix": 437,
+      "valid_oversized_failure_reason_added_chars": 7300,
+      "new_model_starts": 0,
+      "new_execution_starts": 0,
+      "new_attempts": 0,
+      "factory_calls": 0,
+      "no_new_baseline_retry_or_agent_died": true,
+      "lease_state": "revoked",
+      "exact_failure_reason": "required decision question, choices, evidence contract, and answer schema need 43142 characters; packet limit is 36000",
+      "outbox_status": "completed",
+      "outbox_attempts": 1,
+      "fresh_executor_redelivery_idempotent": true
+    }
+  },
+  "F2": {
+    "passed": true,
+    "scripted_five_cases_native_consumers": 43,
+    "actual_D8_sealed_receipts_rendered": 17,
+    "actual_D8_rejected_receipts": 1,
+    "ordinary_native_decision_receipts": 12,
+    "ordinary_all_phase_render_and_submission_schema": 17,
+    "native_key_prefix_callbacks": 3,
+    "native_schema": "Actual thread/start submit.inputSchema equals canonical public submission_tool_input_schema. Native planner/verifier JSON required fields and actual worker work_contract/evidence sections checked, with exact prior visible-body comparisons.",
+    "required_core_distribution": [
+      {
+        "family": "verification_decision",
+        "prefix_events": 407,
+        "required_core_chars": 35434,
+        "bounded_native_section_chars": 36000
+      },
+      {
+        "family": "correction_decision",
+        "prefix_events": 437,
+        "required_core_chars": 35742,
+        "bounded_native_section_chars": 35742
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 458,
+        "required_core_chars": 34613,
+        "bounded_native_section_chars": 36000
+      },
+      {
+        "family": "discovery_brief",
+        "prefix_events": 21,
+        "required_core_chars": 5031,
+        "bounded_native_section_chars": 6167
+      },
+      {
+        "family": "implementation_plan",
+        "prefix_events": 63,
+        "required_core_chars": 11052,
+        "bounded_native_section_chars": 11052
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 98,
+        "required_core_chars": 10069,
+        "bounded_native_section_chars": 14451
+      },
+      {
+        "family": "batch_decision",
+        "prefix_events": 129,
+        "required_core_chars": 14865,
+        "bounded_native_section_chars": 14865
+      },
+      {
+        "family": "work_result",
+        "prefix_events": 203,
+        "required_core_chars": 6488,
+        "bounded_native_section_chars": 6488
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 240,
+        "required_core_chars": 21177,
+        "bounded_native_section_chars": 27385
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 286,
+        "required_core_chars": 24150,
+        "bounded_native_section_chars": 30249
+      },
+      {
+        "family": "discovery_brief",
+        "prefix_events": 21,
+        "required_core_chars": 5279,
+        "bounded_native_section_chars": 6795
+      },
+      {
+        "family": "implementation_plan",
+        "prefix_events": 63,
+        "required_core_chars": 11680,
+        "bounded_native_section_chars": 11680
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 98,
+        "required_core_chars": 11188,
+        "bounded_native_section_chars": 15679
+      },
+      {
+        "family": "batch_decision",
+        "prefix_events": 129,
+        "required_core_chars": 16546,
+        "bounded_native_section_chars": 16546
+      },
+      {
+        "family": "work_result",
+        "prefix_events": 190,
+        "required_core_chars": 6860,
+        "bounded_native_section_chars": 6860
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 227,
+        "required_core_chars": 22386,
+        "bounded_native_section_chars": 29207
+      },
+      {
+        "family": "batch_decision",
+        "prefix_events": 257,
+        "required_core_chars": 16599,
+        "bounded_native_section_chars": 16599
+      },
+      {
+        "family": "work_result",
+        "prefix_events": 339,
+        "required_core_chars": 6880,
+        "bounded_native_section_chars": 6880
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 376,
+        "required_core_chars": 26262,
+        "bounded_native_section_chars": 32907
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 422,
+        "required_core_chars": 27937,
+        "bounded_native_section_chars": 36000
+      },
+      {
+        "family": "discovery_brief",
+        "prefix_events": 21,
+        "required_core_chars": 5029,
+        "bounded_native_section_chars": 7189
+      },
+      {
+        "family": "implementation_plan",
+        "prefix_events": 63,
+        "required_core_chars": 12074,
+        "bounded_native_section_chars": 12074
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 98,
+        "required_core_chars": 11122,
+        "bounded_native_section_chars": 15503
+      },
+      {
+        "family": "batch_decision",
+        "prefix_events": 129,
+        "required_core_chars": 16968,
+        "bounded_native_section_chars": 16968
+      },
+      {
+        "family": "work_result",
+        "prefix_events": 203,
+        "required_core_chars": 7524,
+        "bounded_native_section_chars": 7524
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 240,
+        "required_core_chars": 22337,
+        "bounded_native_section_chars": 29600
+      },
+      {
+        "family": "correction_decision",
+        "prefix_events": 267,
+        "required_core_chars": 25073,
+        "bounded_native_section_chars": 25073
+      },
+      {
+        "family": "work_result",
+        "prefix_events": 353,
+        "required_core_chars": 4316,
+        "bounded_native_section_chars": 4316
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 389,
+        "required_core_chars": 23226,
+        "bounded_native_section_chars": 30635
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 434,
+        "required_core_chars": 26586,
+        "bounded_native_section_chars": 33940
+      },
+      {
+        "family": "discovery_brief",
+        "prefix_events": 21,
+        "required_core_chars": 5041,
+        "bounded_native_section_chars": 6669
+      },
+      {
+        "family": "implementation_plan",
+        "prefix_events": 63,
+        "required_core_chars": 11554,
+        "bounded_native_section_chars": 11554
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 98,
+        "required_core_chars": 10570,
+        "bounded_native_section_chars": 14969
+      },
+      {
+        "family": "batch_decision",
+        "prefix_events": 129,
+        "required_core_chars": 15850,
+        "bounded_native_section_chars": 15850
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 177,
+        "required_core_chars": 11729,
+        "bounded_native_section_chars": 16151
+      },
+      {
+        "family": "batch_decision",
+        "prefix_events": 208,
+        "required_core_chars": 15916,
+        "bounded_native_section_chars": 15916
+      },
+      {
+        "family": "work_result",
+        "prefix_events": 282,
+        "required_core_chars": 6999,
+        "bounded_native_section_chars": 6999
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 319,
+        "required_core_chars": 22247,
+        "bounded_native_section_chars": 28956
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 366,
+        "required_core_chars": 25174,
+        "bounded_native_section_chars": 31788
+      },
+      {
+        "family": "discovery_brief",
+        "prefix_events": 21,
+        "required_core_chars": 5055,
+        "bounded_native_section_chars": 7148
+      },
+      {
+        "family": "implementation_plan",
+        "prefix_events": 63,
+        "required_core_chars": 12033,
+        "bounded_native_section_chars": 12033
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 98,
+        "required_core_chars": 11074,
+        "bounded_native_section_chars": 15489
+      },
+      {
+        "family": "batch_decision",
+        "prefix_events": 129,
+        "required_core_chars": 16860,
+        "bounded_native_section_chars": 16860
+      },
+      {
+        "family": "work_result",
+        "prefix_events": 203,
+        "required_core_chars": 7453,
+        "bounded_native_section_chars": 7453
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 240,
+        "required_core_chars": 22236,
+        "bounded_native_section_chars": 29444
+      },
+      {
+        "family": "correction_decision",
+        "prefix_events": 267,
+        "required_core_chars": 24939,
+        "bounded_native_section_chars": 24939
+      },
+      {
+        "family": "discovery_brief",
+        "prefix_events": 22,
+        "required_core_chars": 4895,
+        "bounded_native_section_chars": 5452
+      },
+      {
+        "family": "implementation_plan",
+        "prefix_events": 64,
+        "required_core_chars": 10425,
+        "bounded_native_section_chars": 10425
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 99,
+        "required_core_chars": 9635,
+        "bounded_native_section_chars": 14228
+      },
+      {
+        "family": "batch_decision",
+        "prefix_events": 130,
+        "required_core_chars": 13383,
+        "bounded_native_section_chars": 13383
+      },
+      {
+        "family": "work_result",
+        "prefix_events": 204,
+        "required_core_chars": 6083,
+        "bounded_native_section_chars": 6083
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 241,
+        "required_core_chars": 21013,
+        "bounded_native_section_chars": 26433
+      },
+      {
+        "family": "correction_decision",
+        "prefix_events": 268,
+        "required_core_chars": 21730,
+        "bounded_native_section_chars": 21730
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 318,
+        "required_core_chars": 11447,
+        "bounded_native_section_chars": 16041
+      },
+      {
+        "family": "batch_decision",
+        "prefix_events": 349,
+        "required_core_chars": 15366,
+        "bounded_native_section_chars": 15366
+      },
+      {
+        "family": "work_result",
+        "prefix_events": 442,
+        "required_core_chars": 2811,
+        "bounded_native_section_chars": 2811
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 494,
+        "required_core_chars": 27928,
+        "bounded_native_section_chars": 34573
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 541,
+        "required_core_chars": 30408,
+        "bounded_native_section_chars": 35972
+      },
+      {
+        "family": "discovery_brief",
+        "prefix_events": 21,
+        "required_core_chars": 4883,
+        "bounded_native_section_chars": 5982
+      },
+      {
+        "family": "implementation_plan",
+        "prefix_events": 64,
+        "required_core_chars": 12581,
+        "bounded_native_section_chars": 12581
+      },
+      {
+        "family": "implementation_plan",
+        "prefix_events": 64,
+        "required_core_chars": 12581,
+        "bounded_native_section_chars": 12581
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 103,
+        "required_core_chars": 12658,
+        "bounded_native_section_chars": 17986
+      },
+      {
+        "family": "batch_decision",
+        "prefix_events": 135,
+        "required_core_chars": 17857,
+        "bounded_native_section_chars": 17857
+      },
+      {
+        "family": "work_result",
+        "prefix_events": 214,
+        "required_core_chars": 7888,
+        "bounded_native_section_chars": 7888
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 266,
+        "required_core_chars": 28209,
+        "bounded_native_section_chars": 35380
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 313,
+        "required_core_chars": 30609,
+        "bounded_native_section_chars": 36000
+      },
+      {
+        "family": "discovery_brief",
+        "prefix_events": 21,
+        "required_core_chars": 5094,
+        "bounded_native_section_chars": 6536
+      },
+      {
+        "family": "implementation_plan",
+        "prefix_events": 64,
+        "required_core_chars": 12887,
+        "bounded_native_section_chars": 12887
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 104,
+        "required_core_chars": 14165,
+        "bounded_native_section_chars": 19754
+      },
+      {
+        "family": "batch_decision",
+        "prefix_events": 136,
+        "required_core_chars": 18920,
+        "bounded_native_section_chars": 18920
+      },
+      {
+        "family": "work_result",
+        "prefix_events": 198,
+        "required_core_chars": 7768,
+        "bounded_native_section_chars": 7768
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 237,
+        "required_core_chars": 26036,
+        "bounded_native_section_chars": 32880
+      },
+      {
+        "family": "batch_decision",
+        "prefix_events": 268,
+        "required_core_chars": 19901,
+        "bounded_native_section_chars": 19901
+      },
+      {
+        "family": "work_result",
+        "prefix_events": 355,
+        "required_core_chars": 8247,
+        "bounded_native_section_chars": 8247
+      },
+      {
+        "family": "verification_decision",
+        "prefix_events": 409,
+        "required_core_chars": 34482,
+        "bounded_native_section_chars": 36000
+      }
+    ],
+    "max_required_core_chars": 35742,
+    "max_native_section_chars": 36000,
+    "packet_limit_unchanged": 36000,
+    "prompt_limit_unchanged": 60000,
+    "original_receipts_unmodified": true,
+    "old_original_receipts_reminted": false,
+    "predecessor_authority_controls": {
+      "models_invoked": 0,
+      "live_state_mutations": 0,
+      "source_edits": 0,
+      "workspace": "/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/final-audit-independent-predecessors-zszeoez2",
+      "cases": [
+        {
+          "case": "wrong_command",
+          "fail_closed": "unavailable_no_prior_aliases",
+          "unavailable_evidence": [
+            "predecessor batch base: exact passing causal evidence is unavailable"
+          ]
+        },
+        {
+          "case": "wrong_snapshot",
+          "fail_closed": "unavailable_no_prior_aliases",
+          "unavailable_evidence": [
+            "predecessor batch base: exact passing causal evidence is unavailable"
+          ]
+        },
+        {
+          "case": "missing_check",
+          "fail_closed": "canonical_replay_refusal",
+          "reason": "input binding record 'check-exec-3edeaac9cdc1416b993ada31029c5ad7' is not represented before event 'event-1916136654b34afe9617bb8d8d0f5cd6'"
+        },
+        {
+          "case": "missing_report",
+          "fail_closed": "canonical_replay_refusal",
+          "reason": "verification record 'verification-889b956fbac35208ad27f69f' is not represented before event 'event-28f7f203f5af48719e312f23e9781baa'"
+        },
+        {
+          "case": "foreign_candidate_check",
+          "fail_closed": "canonical_replay_refusal",
+          "reason": "accepted record reference 'candidate-foreign' is not represented before event 'event-5719a17acb964ebe9618292643c2e6c9'"
+        },
+        {
+          "case": "failed_check",
+          "fail_closed": "unavailable_no_prior_aliases",
+          "unavailable_evidence": [
+            "predecessor batch base: exact passing causal evidence is unavailable"
+          ]
+        },
+        {
+          "case": "failed_report",
+          "fail_closed": "unavailable_no_prior_aliases",
+          "unavailable_evidence": [
+            "predecessor batch base: exact passing causal evidence is unavailable"
+          ]
+        },
+        {
+          "case": "late_dependency_binding",
+          "fail_closed": "unavailable_no_prior_aliases",
+          "unavailable_evidence": [
+            "predecessor batch base: exact passing causal evidence is unavailable"
+          ]
+        },
+        {
+          "case": "foreign_pass",
+          "fail_closed": "canonical_replay_refusal",
+          "reason": "verification node 'foreign-independent-verifier' is not represented before event 'event-28f7f203f5af48719e312f23e9781baa'"
+        },
+        {
+          "case": "wrong_candidate_pass",
+          "fail_closed": "unavailable_no_prior_aliases",
+          "unavailable_evidence": [
+            "predecessor batch base: exact passing causal evidence is unavailable"
+          ]
+        },
+        {
+          "case": "missing_pass",
+          "fail_closed": "unavailable_no_prior_aliases",
+          "unavailable_evidence": [
+            "predecessor batch base: exact passing causal evidence is unavailable"
+          ]
+        },
+        {
+          "case": "late_pass",
+          "fail_closed": "unavailable_no_prior_aliases",
+          "unavailable_evidence": [
+            "predecessor batch base: exact passing causal evidence is unavailable"
+          ]
+        }
+      ],
+      "all_passed": true
+    }
+  },
+  "F3": {
+    "status": "validated",
+    "source_protected_card_schema_passed": true,
+    "prestart_late_driver_product_proof": {
+      "models_invoked": 0,
+      "live_state_mutations": 0,
+      "source_edits": 0,
+      "workspace": "/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/final-audit-independent-p3-1e1k0mrd",
+      "cases": [
+        {
+          "case": "invalid_prompt_contract",
+          "run_id": "probe-invalid_prompt_contract",
+          "elapsed_seconds": 1.191,
+          "driver_returned_before_timeout": true,
+          "clock_now": "2026-01-01T00:00:00+00:00",
+          "driver_outcome": {
+            "completed": false,
+            "run_state": "active",
+            "blocked_reason": "graph has failed node(s): worker-step-1-task-1: plan_verification verifier requires a complete stage contract; missing or empty fields: objective, acceptance"
+          },
+          "canonical_graph_run_state": "active",
+          "public_lifecycle": {
+            "status": "stopping",
+            "last_error": "plan_verification verifier requires a complete stage contract; missing or empty fields: objective, acceptance",
+            "available_actions": [
+              "cancel"
+            ]
+          },
+          "legacy_run_status": "draft",
+          "node_states": {
+            "root": "completed",
+            "worker-step-1-task-1": "failed",
+            "routine-snapshot": "completed",
+            "requirement-step-1-task-1-req-1": "completed",
+            "verifier-step-1-task-1": "planned"
+          },
+          "active_lease_ids": [],
+          "runtime_orphan_recovery_counts": {},
+          "outbox": [
+            {
+              "kind": "agent_dispatch",
+              "status": "completed",
+              "attempts": 1,
+              "last_error": null
+            }
+          ],
+          "accepted_failure_records": [
+            {
+              "record_type": "failure_record",
+              "record_id": "failure-worker-step-1-task-1-lease-24",
+              "record_kind": "graph_record",
+              "producer_node_id": "worker-step-1-task-1",
+              "port": "failure_record",
+              "schema": "FailureRecord",
+              "value": {
+                "failed_node_id": "worker-step-1-task-1",
+                "phase": "dispatch",
+                "error_class": "invalid_execution_contract",
+                "failure_class": "invalid_plan_failure",
+                "retryable": false,
+                "lease_id": "lease-24",
+                "lease_generation": 1,
+                "execution_id": "exec-25",
+                "reason": "plan_verification verifier requires a complete stage contract; missing or empty fields: objective, acceptance"
+              },
+              "producer_port": "failure_record",
+              "schema_version": 1,
+              "run_id": "probe-invalid_prompt_contract",
+              "created_at": "2026-01-01T00:00:00+00:00",
+              "graph_position": 28,
+              "payload": {
+                "failed_node_id": "worker-step-1-task-1",
+                "phase": "dispatch",
+                "error_class": "invalid_execution_contract",
+                "failure_class": "invalid_plan_failure",
+                "retryable": false,
+                "lease_id": "lease-24",
+                "lease_generation": 1,
+                "execution_id": "exec-25",
+                "reason": "plan_verification verifier requires a complete stage contract; missing or empty fields: objective, acceptance"
+              }
+            }
+          ],
+          "event_counts": {
+            "agent_dispatch_requested": 1,
+            "output_record_accepted": 4,
+            "run_lifecycle_changed": 2
+          },
+          "recovery_retry_event_count": 0,
+          "agent_died_event_count": 0,
+          "agent_row_exists_after_case": true,
+          "factory_create_runner_calls": 0,
+          "actual_execute_starts": 0,
+          "durable_attempt_states": [],
+          "baseline_count": 0,
+          "budget_runner_starts": 0,
+          "late_mutation_present": false,
+          "agent_id": "38dd64e0-21b8-474b-a6bd-e79b1196a861",
+          "api_response": {
+            "id": "probe-invalid_prompt_contract",
+            "repo_name": "repo-invalid_prompt_contract",
+            "status": "stopping",
+            "available_actions": [
+              "cancel"
+            ],
+            "action_availability": {
+              "cancel": {
+                "available": true,
+                "required_inputs": []
+              }
+            },
+            "pending_action_count": 0,
+            "pending_action_step_id": null,
+            "pending_action_task_id": null,
+            "pending_action_type": null,
+            "pause_reason": null,
+            "pause_kind": null,
+            "resume_warnings": [],
+            "resume_confirmation_required": false,
+            "last_error": "plan_verification verifier requires a complete stage contract; missing or empty fields: objective, acceptance",
+            "is_graph_backed": true,
+            "routine_id": "graph-driver",
+            "routine_sha": null,
+            "routine_source": null,
+            "routine_embedded": {
+              "id": "graph-driver",
+              "name": "Graph Driver",
+              "description": null,
+              "inputs": [],
+              "steps": [
+                {
+                  "id": "step-1",
+                  "kind": null,
+                  "file": null,
+                  "title": "Step 1",
+                  "step_context": null,
+                  "builder_agent": null,
+                  "verifier_agent": null,
+                  "gate": null,
+                  "tasks": [
+                    {
+                      "id": "task-1",
+                      "title": "Touch the repo",
+                      "task_context": "Produce one implementation candidate.",
+                      "work_mode": "implementation",
+                      "complexity": "standard",
+                      "profile": null,
+                      "builder_agent": null,
+                      "verifier_agent": null,
+                      "available_tools": null,
+                      "mcp_servers": null,
+                      "model_overrides": null,
+                      "requirements": [
+                        {
+                          "id": "req-1",
+                          "desc": "Requirement passes.",
+                          "must": true,
+                          "priority": "critical"
+                        }
+                      ],
+                      "auto_verify": {
+                        "items": [],
+                        "tail_lines": 20
+                      },
+                      "accepted_baseline_failure_fingerprints": [],
+                      "acceptance_command_timeout_seconds": 180.0,
+                      "verifier": {
+                        "rubric": [
+                          {
+                            "id": "req-1",
+                            "text": "Does the candidate satisfy req-1?"
+                          }
+                        ],
+                        "submission_template": {
+                          "grade_scale": [
+                            "A",
+                            "B",
+                            "C",
+                            "D",
+                            "F"
+                          ],
+                          "require_reason_if_below": "A",
+                          "require_remediation_if_below": "B"
+                        }
+                      },
+                      "retry": {
+                        "max_attempts": 3
+                      },
+                      "artifacts": [],
+                      "implementation_paths": [],
+                      "context_from": [],
+                      "fan_out": null,
+                      "script": null
+                    }
+                  ],
+                  "transitions": null,
+                  "type": "standard",
+                  "dry_run": null,
+                  "child_routines": [],
+                  "available_tools": null,
+                  "mcp_servers": null,
+                  "step_auto_verify": [],
+                  "condition": null
+                }
+              ],
+              "builder_agent": "38dd64e0-21b8-474b-a6bd-e79b1196a861",
+              "verifier_agent": null,
+              "execution_mode": null,
+              "agent_interaction_contract": null,
+              "env_files": [],
+              "clarifications": null,
+              "strict_validation": false,
+              "planner_generation_budget": 8,
+              "file_state_policy": null,
+              "semantic_artifact_schemas": []
+            },
+            "routine_path": null,
+            "routine_commit": null,
+            "parent_run_id": null,
+            "parent_slice_id": null,
+            "oversight_state": {},
+            "agent_runner_type": "codex_server",
+            "agent_runner_type_display": "Codex Server",
+            "agent_icon": "codex",
+            "agent_runner_config": {},
+            "verifier_model": null,
+            "worktree_enabled": true,
+            "worktree_path": "/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/final-audit-independent-p3-1e1k0mrd/repo-invalid_prompt_contract",
+            "worktree_relative_path": "/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/final-audit-independent-p3-1e1k0mrd/repo-invalid_prompt_contract",
+            "source_branch": "main",
+            "source_branch_sha": null,
+            "intended_seed_sha": null,
+            "merge_strategy": "squash",
+            "config": {
+              "graph_execution_budget": {
+                "max_runner_starts": 16,
+                "max_executions_per_node": 1
+              }
+            },
+            "env_file_specs": [],
+            "env_source_dir": null,
+            "steps": [
+              {
+                "pending_action_count": 0,
+                "id": "step-1",
+                "config_id": "step-1",
+                "title": "Step 1",
+                "completed": false,
+                "tasks": [
+                  {
+                    "step_id": "step-1",
+                    "task_region_id": "476d76cd-c2b7-566d-ac69-87597def0d96",
+                    "graph_state": "pending",
+                    "graph_progress_available": true,
+                    "graph_disposition": null,
+                    "graph_blockers": [
+                      "plan_verification verifier requires a complete stage contract; missing or empty fields: objective, acceptance"
+                    ],
+                    "graph_node_states": {
+                      "verifier-step-1-task-1": "planned",
+                      "worker-step-1-task-1": "failed"
+                    },
+                    "available_actions": [
+                      "cancel"
+                    ],
+                    "id": "task-1",
+                    "config_id": "task-1",
+                    "title": "Touch the repo",
+                    "status": "pending",
+                    "current_attempt": 1,
+                    "max_attempts": 3,
+                    "grade_summary": [
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      }
+                    ],
+                    "attempts_summary": [
+                      {
+                        "attempt_num": 1,
+                        "outcome": null
+                      }
+                    ],
+                    "pending_action_type": null,
+                    "pending_clarification_count": 0,
+                    "parent_task_id": null
+                  }
+                ],
+                "has_approval_gate": false,
+                "approval_status": null,
+                "skipped": false,
+                "skip_reason": null,
+                "condition": null
+              }
+            ],
+            "graph_step_summary_available": true,
+            "current_step_index": 0,
+            "created_at": "2026-11-13T18:26:53.235502Z",
+            "updated_at": "2026-11-13T18:26:53.235506Z",
+            "started_at": null,
+            "completed_at": null,
+            "agent_runner_started_at": null,
+            "total_tokens_read": 0,
+            "total_tokens_write": 0,
+            "total_tokens_cache": 0,
+            "total_duration_ms": 0,
+            "total_num_actions": 0,
+            "token_usage_by_model": [],
+            "estimated_cost_usd": null,
+            "cost_disclaimer": "Cost unavailable: no per-model usage was recorded."
+          },
+          "replay_and_redelivery_verified": true,
+          "api_response_after_terminal_signal": {
+            "id": "probe-invalid_prompt_contract",
+            "repo_name": "repo-invalid_prompt_contract",
+            "status": "paused",
+            "available_actions": [
+              "resume",
+              "cancel"
+            ],
+            "action_availability": {
+              "resume": {
+                "available": true,
+                "required_inputs": []
+              },
+              "cancel": {
+                "available": true,
+                "required_inputs": []
+              }
+            },
+            "pending_action_count": 0,
+            "pending_action_step_id": null,
+            "pending_action_task_id": null,
+            "pending_action_type": null,
+            "pause_reason": "graph_blocked",
+            "pause_kind": "blocked",
+            "resume_warnings": [
+              "Nothing has changed since this run blocked; resuming may block again."
+            ],
+            "resume_confirmation_required": false,
+            "last_error": "graph has failed node(s): worker-step-1-task-1: plan_verification verifier requires a complete stage contract; missing or empty fields: objective, acceptance",
+            "is_graph_backed": true,
+            "routine_id": "graph-driver",
+            "routine_sha": null,
+            "routine_source": null,
+            "routine_embedded": {
+              "id": "graph-driver",
+              "name": "Graph Driver",
+              "description": null,
+              "inputs": [],
+              "steps": [
+                {
+                  "id": "step-1",
+                  "kind": null,
+                  "file": null,
+                  "title": "Step 1",
+                  "step_context": null,
+                  "builder_agent": null,
+                  "verifier_agent": null,
+                  "gate": null,
+                  "tasks": [
+                    {
+                      "id": "task-1",
+                      "title": "Touch the repo",
+                      "task_context": "Produce one implementation candidate.",
+                      "work_mode": "implementation",
+                      "complexity": "standard",
+                      "profile": null,
+                      "builder_agent": null,
+                      "verifier_agent": null,
+                      "available_tools": null,
+                      "mcp_servers": null,
+                      "model_overrides": null,
+                      "requirements": [
+                        {
+                          "id": "req-1",
+                          "desc": "Requirement passes.",
+                          "must": true,
+                          "priority": "critical"
+                        }
+                      ],
+                      "auto_verify": {
+                        "items": [],
+                        "tail_lines": 20
+                      },
+                      "accepted_baseline_failure_fingerprints": [],
+                      "acceptance_command_timeout_seconds": 180.0,
+                      "verifier": {
+                        "rubric": [
+                          {
+                            "id": "req-1",
+                            "text": "Does the candidate satisfy req-1?"
+                          }
+                        ],
+                        "submission_template": {
+                          "grade_scale": [
+                            "A",
+                            "B",
+                            "C",
+                            "D",
+                            "F"
+                          ],
+                          "require_reason_if_below": "A",
+                          "require_remediation_if_below": "B"
+                        }
+                      },
+                      "retry": {
+                        "max_attempts": 3
+                      },
+                      "artifacts": [],
+                      "implementation_paths": [],
+                      "context_from": [],
+                      "fan_out": null,
+                      "script": null
+                    }
+                  ],
+                  "transitions": null,
+                  "type": "standard",
+                  "dry_run": null,
+                  "child_routines": [],
+                  "available_tools": null,
+                  "mcp_servers": null,
+                  "step_auto_verify": [],
+                  "condition": null
+                }
+              ],
+              "builder_agent": "38dd64e0-21b8-474b-a6bd-e79b1196a861",
+              "verifier_agent": null,
+              "execution_mode": null,
+              "agent_interaction_contract": null,
+              "env_files": [],
+              "clarifications": null,
+              "strict_validation": false,
+              "planner_generation_budget": 8,
+              "file_state_policy": null,
+              "semantic_artifact_schemas": []
+            },
+            "routine_path": null,
+            "routine_commit": null,
+            "parent_run_id": null,
+            "parent_slice_id": null,
+            "oversight_state": {},
+            "agent_runner_type": "codex_server",
+            "agent_runner_type_display": "Codex Server",
+            "agent_icon": "codex",
+            "agent_runner_config": {},
+            "verifier_model": null,
+            "worktree_enabled": true,
+            "worktree_path": "/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/final-audit-independent-p3-1e1k0mrd/repo-invalid_prompt_contract",
+            "worktree_relative_path": "/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/final-audit-independent-p3-1e1k0mrd/repo-invalid_prompt_contract",
+            "source_branch": "main",
+            "source_branch_sha": null,
+            "intended_seed_sha": null,
+            "merge_strategy": "squash",
+            "config": {
+              "graph_execution_budget": {
+                "max_runner_starts": 16,
+                "max_executions_per_node": 1
+              }
+            },
+            "env_file_specs": [],
+            "env_source_dir": null,
+            "steps": [
+              {
+                "pending_action_count": 0,
+                "id": "step-1",
+                "config_id": "step-1",
+                "title": "Step 1",
+                "completed": false,
+                "tasks": [
+                  {
+                    "step_id": "step-1",
+                    "task_region_id": "476d76cd-c2b7-566d-ac69-87597def0d96",
+                    "graph_state": "pending",
+                    "graph_progress_available": true,
+                    "graph_disposition": null,
+                    "graph_blockers": [
+                      "plan_verification verifier requires a complete stage contract; missing or empty fields: objective, acceptance"
+                    ],
+                    "graph_node_states": {
+                      "verifier-step-1-task-1": "planned",
+                      "worker-step-1-task-1": "failed"
+                    },
+                    "available_actions": [
+                      "resume",
+                      "cancel"
+                    ],
+                    "id": "task-1",
+                    "config_id": "task-1",
+                    "title": "Touch the repo",
+                    "status": "pending",
+                    "current_attempt": 1,
+                    "max_attempts": 3,
+                    "grade_summary": [
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      }
+                    ],
+                    "attempts_summary": [
+                      {
+                        "attempt_num": 1,
+                        "outcome": null
+                      }
+                    ],
+                    "pending_action_type": null,
+                    "pending_clarification_count": 0,
+                    "parent_task_id": null
+                  }
+                ],
+                "has_approval_gate": false,
+                "approval_status": null,
+                "skipped": false,
+                "skip_reason": null,
+                "condition": null
+              }
+            ],
+            "graph_step_summary_available": true,
+            "current_step_index": 0,
+            "created_at": "2026-11-13T18:26:53.235502Z",
+            "updated_at": "2026-11-13T18:26:53.235506Z",
+            "started_at": null,
+            "completed_at": null,
+            "agent_runner_started_at": null,
+            "total_tokens_read": 0,
+            "total_tokens_write": 0,
+            "total_tokens_cache": 0,
+            "total_duration_ms": 0,
+            "total_num_actions": 0,
+            "token_usage_by_model": [],
+            "estimated_cost_usd": null,
+            "cost_disclaimer": "Cost unavailable: no per-model usage was recorded."
+          },
+          "canonical_graph_event_count": 32,
+          "error_event_count": 0
+        },
+        {
+          "case": "late_invalid_contract",
+          "run_id": "probe-late_invalid_contract",
+          "elapsed_seconds": 2.1,
+          "driver_returned_before_timeout": true,
+          "clock_now": "2026-01-01T00:00:00+00:00",
+          "driver_outcome": {
+            "completed": false,
+            "run_state": "active",
+            "blocked_reason": "graph has failed node(s): worker-step-1-task-1: late adapter contract defect"
+          },
+          "canonical_graph_run_state": "paused",
+          "public_lifecycle": {
+            "status": "paused",
+            "last_error": "graph has failed node(s): worker-step-1-task-1: late adapter contract defect",
+            "available_actions": [
+              "resume",
+              "cancel"
+            ]
+          },
+          "legacy_run_status": "draft",
+          "node_states": {
+            "root": "completed",
+            "worker-step-1-task-1": "failed",
+            "routine-snapshot": "completed",
+            "requirement-step-1-task-1-req-1": "completed",
+            "verifier-step-1-task-1": "planned"
+          },
+          "active_lease_ids": [],
+          "runtime_orphan_recovery_counts": {},
+          "outbox": [
+            {
+              "kind": "agent_dispatch",
+              "status": "completed",
+              "attempts": 1,
+              "last_error": null
+            },
+            {
+              "kind": "runner_recovery",
+              "status": "completed",
+              "attempts": 1,
+              "last_error": null
+            },
+            {
+              "kind": "snapshot_cleanup",
+              "status": "completed",
+              "attempts": 1,
+              "last_error": null
+            },
+            {
+              "kind": "snapshot_cleanup",
+              "status": "completed",
+              "attempts": 1,
+              "last_error": null
+            }
+          ],
+          "accepted_failure_records": [
+            {
+              "record_type": "failure_record",
+              "record_id": "failure-worker-step-1-task-1-lease-24",
+              "record_kind": "graph_record",
+              "producer_node_id": "worker-step-1-task-1",
+              "port": "failure_record",
+              "schema": "FailureRecord",
+              "value": {
+                "failed_node_id": "worker-step-1-task-1",
+                "phase": "submission",
+                "error_class": "invalid_planner_proposal",
+                "failure_class": "invalid_plan_failure",
+                "retryable": false,
+                "lease_id": "lease-24",
+                "lease_generation": 1,
+                "execution_id": "exec-25",
+                "reason": "late adapter contract defect"
+              },
+              "producer_port": "failure_record",
+              "schema_version": 1,
+              "run_id": "probe-late_invalid_contract",
+              "created_at": "2026-01-01T00:00:00+00:00",
+              "graph_position": 34,
+              "payload": {
+                "failed_node_id": "worker-step-1-task-1",
+                "phase": "submission",
+                "error_class": "invalid_planner_proposal",
+                "failure_class": "invalid_plan_failure",
+                "retryable": false,
+                "lease_id": "lease-24",
+                "lease_generation": 1,
+                "execution_id": "exec-25",
+                "reason": "late adapter contract defect"
+              }
+            }
+          ],
+          "event_counts": {
+            "agent_dispatch_requested": 1,
+            "output_record_accepted": 4,
+            "run_lifecycle_changed": 4
+          },
+          "recovery_retry_event_count": 0,
+          "agent_died_event_count": 0,
+          "agent_row_exists_after_case": true,
+          "factory_create_runner_calls": 1,
+          "actual_execute_starts": 1,
+          "durable_attempt_states": [
+            "recovered"
+          ],
+          "baseline_count": 1,
+          "budget_runner_starts": 1,
+          "late_mutation_present": false,
+          "agent_id": "fbdba278-bb8d-49f6-a674-de909c1193e8",
+          "api_response": {
+            "id": "probe-late_invalid_contract",
+            "repo_name": "repo-late_invalid_contract",
+            "status": "paused",
+            "available_actions": [
+              "resume",
+              "cancel"
+            ],
+            "action_availability": {
+              "resume": {
+                "available": true,
+                "required_inputs": []
+              },
+              "cancel": {
+                "available": true,
+                "required_inputs": []
+              }
+            },
+            "pending_action_count": 0,
+            "pending_action_step_id": null,
+            "pending_action_task_id": null,
+            "pending_action_type": null,
+            "pause_reason": "graph_blocked",
+            "pause_kind": "blocked",
+            "resume_warnings": [
+              "Nothing has changed since this run blocked; resuming may block again."
+            ],
+            "resume_confirmation_required": false,
+            "last_error": "graph has failed node(s): worker-step-1-task-1: late adapter contract defect",
+            "is_graph_backed": true,
+            "routine_id": "graph-driver",
+            "routine_sha": null,
+            "routine_source": null,
+            "routine_embedded": {
+              "id": "graph-driver",
+              "name": "Graph Driver",
+              "description": null,
+              "inputs": [],
+              "steps": [
+                {
+                  "id": "step-1",
+                  "kind": null,
+                  "file": null,
+                  "title": "Step 1",
+                  "step_context": null,
+                  "builder_agent": null,
+                  "verifier_agent": null,
+                  "gate": null,
+                  "tasks": [
+                    {
+                      "id": "task-1",
+                      "title": "Touch the repo",
+                      "task_context": "Produce one implementation candidate.",
+                      "work_mode": "implementation",
+                      "complexity": "standard",
+                      "profile": null,
+                      "builder_agent": null,
+                      "verifier_agent": null,
+                      "available_tools": null,
+                      "mcp_servers": null,
+                      "model_overrides": null,
+                      "requirements": [
+                        {
+                          "id": "req-1",
+                          "desc": "Requirement passes.",
+                          "must": true,
+                          "priority": "critical"
+                        }
+                      ],
+                      "auto_verify": {
+                        "items": [],
+                        "tail_lines": 20
+                      },
+                      "accepted_baseline_failure_fingerprints": [],
+                      "acceptance_command_timeout_seconds": 180.0,
+                      "verifier": {
+                        "rubric": [
+                          {
+                            "id": "req-1",
+                            "text": "Does the candidate satisfy req-1?"
+                          }
+                        ],
+                        "submission_template": {
+                          "grade_scale": [
+                            "A",
+                            "B",
+                            "C",
+                            "D",
+                            "F"
+                          ],
+                          "require_reason_if_below": "A",
+                          "require_remediation_if_below": "B"
+                        }
+                      },
+                      "retry": {
+                        "max_attempts": 3
+                      },
+                      "artifacts": [],
+                      "implementation_paths": [],
+                      "context_from": [],
+                      "fan_out": null,
+                      "script": null
+                    }
+                  ],
+                  "transitions": null,
+                  "type": "standard",
+                  "dry_run": null,
+                  "child_routines": [],
+                  "available_tools": null,
+                  "mcp_servers": null,
+                  "step_auto_verify": [],
+                  "condition": null
+                }
+              ],
+              "builder_agent": "fbdba278-bb8d-49f6-a674-de909c1193e8",
+              "verifier_agent": null,
+              "execution_mode": null,
+              "agent_interaction_contract": null,
+              "env_files": [],
+              "clarifications": null,
+              "strict_validation": false,
+              "planner_generation_budget": 8,
+              "file_state_policy": null,
+              "semantic_artifact_schemas": []
+            },
+            "routine_path": null,
+            "routine_commit": null,
+            "parent_run_id": null,
+            "parent_slice_id": null,
+            "oversight_state": {},
+            "agent_runner_type": "codex_server",
+            "agent_runner_type_display": "Codex Server",
+            "agent_icon": "codex",
+            "agent_runner_config": {},
+            "verifier_model": null,
+            "worktree_enabled": true,
+            "worktree_path": "/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/final-audit-independent-p3-1e1k0mrd/repo-late_invalid_contract",
+            "worktree_relative_path": "/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/final-audit-independent-p3-1e1k0mrd/repo-late_invalid_contract",
+            "source_branch": "main",
+            "source_branch_sha": null,
+            "intended_seed_sha": null,
+            "merge_strategy": "squash",
+            "config": {
+              "graph_execution_budget": {
+                "max_runner_starts": 16,
+                "max_executions_per_node": 1
+              }
+            },
+            "env_file_specs": [],
+            "env_source_dir": null,
+            "steps": [
+              {
+                "pending_action_count": 0,
+                "id": "step-1",
+                "config_id": "step-1",
+                "title": "Step 1",
+                "completed": false,
+                "tasks": [
+                  {
+                    "step_id": "step-1",
+                    "task_region_id": "476d76cd-c2b7-566d-ac69-87597def0d96",
+                    "graph_state": "pending",
+                    "graph_progress_available": true,
+                    "graph_disposition": null,
+                    "graph_blockers": [
+                      "late adapter contract defect"
+                    ],
+                    "graph_node_states": {
+                      "verifier-step-1-task-1": "planned",
+                      "worker-step-1-task-1": "failed"
+                    },
+                    "available_actions": [
+                      "resume",
+                      "cancel"
+                    ],
+                    "id": "task-1",
+                    "config_id": "task-1",
+                    "title": "Touch the repo",
+                    "status": "pending",
+                    "current_attempt": 1,
+                    "max_attempts": 3,
+                    "grade_summary": [
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      }
+                    ],
+                    "attempts_summary": [
+                      {
+                        "attempt_num": 1,
+                        "outcome": null
+                      }
+                    ],
+                    "pending_action_type": null,
+                    "pending_clarification_count": 0,
+                    "parent_task_id": null
+                  }
+                ],
+                "has_approval_gate": false,
+                "approval_status": null,
+                "skipped": false,
+                "skip_reason": null,
+                "condition": null
+              }
+            ],
+            "graph_step_summary_available": true,
+            "current_step_index": 0,
+            "created_at": "2026-11-13T18:26:55.024271Z",
+            "updated_at": "2026-11-13T18:26:55.024273Z",
+            "started_at": null,
+            "completed_at": null,
+            "agent_runner_started_at": null,
+            "total_tokens_read": 0,
+            "total_tokens_write": 0,
+            "total_tokens_cache": 0,
+            "total_duration_ms": 0,
+            "total_num_actions": 0,
+            "token_usage_by_model": [],
+            "estimated_cost_usd": null,
+            "cost_disclaimer": "Cost unavailable: no per-model usage was recorded."
+          },
+          "replay_and_redelivery_verified": true,
+          "api_response_after_terminal_signal": {
+            "id": "probe-late_invalid_contract",
+            "repo_name": "repo-late_invalid_contract",
+            "status": "paused",
+            "available_actions": [
+              "resume",
+              "cancel"
+            ],
+            "action_availability": {
+              "resume": {
+                "available": true,
+                "required_inputs": []
+              },
+              "cancel": {
+                "available": true,
+                "required_inputs": []
+              }
+            },
+            "pending_action_count": 0,
+            "pending_action_step_id": null,
+            "pending_action_task_id": null,
+            "pending_action_type": null,
+            "pause_reason": "graph_blocked",
+            "pause_kind": "blocked",
+            "resume_warnings": [
+              "Nothing has changed since this run blocked; resuming may block again."
+            ],
+            "resume_confirmation_required": false,
+            "last_error": "graph has failed node(s): worker-step-1-task-1: late adapter contract defect",
+            "is_graph_backed": true,
+            "routine_id": "graph-driver",
+            "routine_sha": null,
+            "routine_source": null,
+            "routine_embedded": {
+              "id": "graph-driver",
+              "name": "Graph Driver",
+              "description": null,
+              "inputs": [],
+              "steps": [
+                {
+                  "id": "step-1",
+                  "kind": null,
+                  "file": null,
+                  "title": "Step 1",
+                  "step_context": null,
+                  "builder_agent": null,
+                  "verifier_agent": null,
+                  "gate": null,
+                  "tasks": [
+                    {
+                      "id": "task-1",
+                      "title": "Touch the repo",
+                      "task_context": "Produce one implementation candidate.",
+                      "work_mode": "implementation",
+                      "complexity": "standard",
+                      "profile": null,
+                      "builder_agent": null,
+                      "verifier_agent": null,
+                      "available_tools": null,
+                      "mcp_servers": null,
+                      "model_overrides": null,
+                      "requirements": [
+                        {
+                          "id": "req-1",
+                          "desc": "Requirement passes.",
+                          "must": true,
+                          "priority": "critical"
+                        }
+                      ],
+                      "auto_verify": {
+                        "items": [],
+                        "tail_lines": 20
+                      },
+                      "accepted_baseline_failure_fingerprints": [],
+                      "acceptance_command_timeout_seconds": 180.0,
+                      "verifier": {
+                        "rubric": [
+                          {
+                            "id": "req-1",
+                            "text": "Does the candidate satisfy req-1?"
+                          }
+                        ],
+                        "submission_template": {
+                          "grade_scale": [
+                            "A",
+                            "B",
+                            "C",
+                            "D",
+                            "F"
+                          ],
+                          "require_reason_if_below": "A",
+                          "require_remediation_if_below": "B"
+                        }
+                      },
+                      "retry": {
+                        "max_attempts": 3
+                      },
+                      "artifacts": [],
+                      "implementation_paths": [],
+                      "context_from": [],
+                      "fan_out": null,
+                      "script": null
+                    }
+                  ],
+                  "transitions": null,
+                  "type": "standard",
+                  "dry_run": null,
+                  "child_routines": [],
+                  "available_tools": null,
+                  "mcp_servers": null,
+                  "step_auto_verify": [],
+                  "condition": null
+                }
+              ],
+              "builder_agent": "fbdba278-bb8d-49f6-a674-de909c1193e8",
+              "verifier_agent": null,
+              "execution_mode": null,
+              "agent_interaction_contract": null,
+              "env_files": [],
+              "clarifications": null,
+              "strict_validation": false,
+              "planner_generation_budget": 8,
+              "file_state_policy": null,
+              "semantic_artifact_schemas": []
+            },
+            "routine_path": null,
+            "routine_commit": null,
+            "parent_run_id": null,
+            "parent_slice_id": null,
+            "oversight_state": {},
+            "agent_runner_type": "codex_server",
+            "agent_runner_type_display": "Codex Server",
+            "agent_icon": "codex",
+            "agent_runner_config": {},
+            "verifier_model": null,
+            "worktree_enabled": true,
+            "worktree_path": "/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/final-audit-independent-p3-1e1k0mrd/repo-late_invalid_contract",
+            "worktree_relative_path": "/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/final-audit-independent-p3-1e1k0mrd/repo-late_invalid_contract",
+            "source_branch": "main",
+            "source_branch_sha": null,
+            "intended_seed_sha": null,
+            "merge_strategy": "squash",
+            "config": {
+              "graph_execution_budget": {
+                "max_runner_starts": 16,
+                "max_executions_per_node": 1
+              }
+            },
+            "env_file_specs": [],
+            "env_source_dir": null,
+            "steps": [
+              {
+                "pending_action_count": 0,
+                "id": "step-1",
+                "config_id": "step-1",
+                "title": "Step 1",
+                "completed": false,
+                "tasks": [
+                  {
+                    "step_id": "step-1",
+                    "task_region_id": "476d76cd-c2b7-566d-ac69-87597def0d96",
+                    "graph_state": "pending",
+                    "graph_progress_available": true,
+                    "graph_disposition": null,
+                    "graph_blockers": [
+                      "late adapter contract defect"
+                    ],
+                    "graph_node_states": {
+                      "verifier-step-1-task-1": "planned",
+                      "worker-step-1-task-1": "failed"
+                    },
+                    "available_actions": [
+                      "resume",
+                      "cancel"
+                    ],
+                    "id": "task-1",
+                    "config_id": "task-1",
+                    "title": "Touch the repo",
+                    "status": "pending",
+                    "current_attempt": 1,
+                    "max_attempts": 3,
+                    "grade_summary": [
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      }
+                    ],
+                    "attempts_summary": [
+                      {
+                        "attempt_num": 1,
+                        "outcome": null
+                      }
+                    ],
+                    "pending_action_type": null,
+                    "pending_clarification_count": 0,
+                    "parent_task_id": null
+                  }
+                ],
+                "has_approval_gate": false,
+                "approval_status": null,
+                "skipped": false,
+                "skip_reason": null,
+                "condition": null
+              }
+            ],
+            "graph_step_summary_available": true,
+            "current_step_index": 0,
+            "created_at": "2026-11-13T18:26:55.024271Z",
+            "updated_at": "2026-11-13T18:26:55.024273Z",
+            "started_at": null,
+            "completed_at": null,
+            "agent_runner_started_at": null,
+            "total_tokens_read": 0,
+            "total_tokens_write": 0,
+            "total_tokens_cache": 0,
+            "total_duration_ms": 0,
+            "total_num_actions": 0,
+            "token_usage_by_model": [],
+            "estimated_cost_usd": null,
+            "cost_disclaimer": "Cost unavailable: no per-model usage was recorded."
+          },
+          "canonical_attempt": {
+            "execution_id": "exec-25",
+            "state": "recovered",
+            "node_id": "worker-step-1-task-1",
+            "lease_id": "lease-24",
+            "lease_generation": 1,
+            "execution_started_at": "2026-01-01T00:00:00Z",
+            "execution_deadline_at": "2026-01-01T02:00:00Z",
+            "execution_budget_seconds": 7200,
+            "execution_budget_exhausted_at": null,
+            "lease_base_snapshot_id": "routine-snapshot",
+            "baseline_snapshot_id": "76460d4f336b6041e514f7b753b444638a90660b75a9471f390877fc94331218",
+            "baseline_snapshot_ref": "refs/orchestrator/snapshots/76460d4f336b6041e514f7b753b444638a90660b75a9471f390877fc94331218",
+            "baseline_commit_sha": "4e8303043fa8c05863e34004adfc3382b8443e59",
+            "baseline_tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+            "baseline_boundary_hash": "sha256:46d75663f563d8d74afa111fbeb0bf17ae3e746d9dc29f3e95729f772f3e957d",
+            "baseline_entries": [],
+            "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+            "cache_roots": [],
+            "legacy_cache_root_paths": [],
+            "baseline_cache_roots": [],
+            "baseline_cache_status_evidence": [],
+            "idempotency_key": null,
+            "payload": null,
+            "payload_ref": null,
+            "payload_hash": null,
+            "payload_size_bytes": null,
+            "staged_snapshot_id": null,
+            "staged_snapshot_ref": null,
+            "staged_commit_sha": null,
+            "staged_tree_sha": null,
+            "staged_boundary_hash": null,
+            "staged_boundary_entries": [],
+            "staged_cache_roots": [],
+            "staged_cache_status_evidence": [],
+            "validation_witness": null,
+            "observed_graph_position": null,
+            "callback_base_snapshot_id": null,
+            "is_mutating": null,
+            "complete_node": null,
+            "new_state": null,
+            "completion_disposition": "restored_unwitnessed",
+            "staged_at": null,
+            "staged_watchdog_deadline_at": null,
+            "close_request_id": null,
+            "close_deadline_at": null,
+            "close_timeout_seconds": null,
+            "runner_return_kind": null,
+            "recovery_id": "recovery:exec-25:invalid_planner_proposal",
+            "recovery_reason": "invalid_planner_proposal",
+            "recovery_error_detail": "late adapter contract defect",
+            "recovery_first_error_detail": null,
+            "recovery_max_attempts": 3,
+            "retry_after_recovery": false,
+            "retry_scheduled": false,
+            "recovery_snapshot_id": "4b72f254a000d86fb4aabdcc03b02cd42d30cecdaee6e3730f39d44be6e6328a",
+            "recovery_snapshot_ref": "refs/orchestrator/snapshots/4b72f254a000d86fb4aabdcc03b02cd42d30cecdaee6e3730f39d44be6e6328a",
+            "recovery_commit_sha": "de17e9fcb89a120d50fa5e816d13b787bdbfbfd9",
+            "recovery_scope": "selective",
+            "recovery_paths": [
+              "late-contract.txt"
+            ],
+            "recovery_proof_hash": "sha256:4a0ec0419a0802a3c9344489c8f3b22f187608437058dba9fcf53de05c4d38fa",
+            "restored_paths": [],
+            "removed_paths": [
+              "late-contract.txt"
+            ],
+            "final_snapshot_id": null,
+            "final_snapshot_ref": null,
+            "final_commit_sha": null,
+            "final_tree_sha": "40dba78124a10a9dc30c6b9d1653822321d7ff79",
+            "final_boundary_hash": "sha256:c0cc44328c0b87df591b41e4f94b0be4a92ae50d2350052e54dba5edb2c70c07",
+            "final_boundary_entries": [
+              {
+                "path": "late-contract.txt",
+                "kind": "untracked",
+                "status": "modified",
+                "fingerprint": "sha256:20c21980ae1ea2abde34e5b0fa181859b06dabdd3776d3c5a91d136221a89ece",
+                "file_type": "file"
+              }
+            ],
+            "final_cache_roots": [],
+            "final_cache_status_evidence": [],
+            "recovery_observed_cache_roots": [],
+            "recovery_authorized_cache_roots": [],
+            "recovery_cache_status_evidence": [],
+            "continuation_resolution_id": null,
+            "continuation_resolution_status": null,
+            "continuation_snapshot_selection": null,
+            "continuation_snapshot_id": null,
+            "continuation_snapshot_ref": null,
+            "continuation_commit_sha": null,
+            "continuation_tree_sha": null,
+            "decision_answer_rejections": []
+          },
+          "canonical_graph_event_count": 42,
+          "error_event_count": 1
+        }
+      ],
+      "boundary": "Real GraphRunDriver -> GraphController/outbox/executor -> typed failure/recovery -> fresh executor redelivery and actual GET /api/runs/{run_id}; real disposable SQLite/Git"
+    },
+    "negative_stop_guard_product_proof": {
+      "models_invoked": 0,
+      "live_state_mutations": 0,
+      "source_edits": 0,
+      "workspace": "/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/final-audit-independent-p4-71s67bio",
+      "fixture_kind": "isolated copy of previous full-gate terminal successful first case; legitimate qualification facts unchanged; test-only verdict rows removed to restore pre-record point",
+      "fixture_original": "/private/tmp/batch-boundary-final-gate-20261113/pytest-of-peter/pytest-5/popen-gw0/test_five_frozen_cases_reach_e0/probe",
+      "run_id": "11114627-6756-4b2a-9798-21cd41e6db37",
+      "positive_control_oracle": {
+        "case_id": "single-batch",
+        "passed": true,
+        "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+        "accepted_tree_sha": "7c960e792dd3e43bf3d98d38fe0de0b49c6e4fc0",
+        "violations": [],
+        "causal_record_ids": [],
+        "fault_candidate_record_ids": []
+      },
+      "later_unknown_oracle": {
+        "case_id": "single-batch",
+        "passed": false,
+        "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+        "accepted_tree_sha": "7c960e792dd3e43bf3d98d38fe0de0b49c6e4fc0",
+        "violations": [
+          "unsettled later runtime observation for exec-3677"
+        ],
+        "causal_record_ids": [],
+        "fault_candidate_record_ids": []
+      },
+      "exact_ownership_violation": "unsettled later runtime observation for exec-3677",
+      "caller_pass_refusal": 422,
+      "record_status": 200,
+      "record_body": {
+        "format": "model-evaluation-case-verdict-v1",
+        "batch_reference": "rpe_batch_45LCskLYobSVjeSop33z7OK6QltNso5PuqUWyq1a0N8",
+        "batch_sha256": "sha256:6baa0067cf70bda96378a34395b5535ef44edc37dab67713ed40db4e0a6f3ecd",
+        "case_reference": "rpe_case_9Jr7Gfz1IhUhV4J2sjfo8gxdIcPl9kdmwSMbDDKoz1A",
+        "run_id": "11114627-6756-4b2a-9798-21cd41e6db37",
+        "case_id": "single-batch",
+        "graph_position": 320,
+        "accepted_tree_sha": "7c960e792dd3e43bf3d98d38fe0de0b49c6e4fc0",
+        "fixture_sha256": "sha256:f9c42cd438056060667a768dd3de481d0696d85815e06466ee9408394d2cfb81",
+        "card_sha256": "sha256:63109dae268d915950d12f6da7bcf2b5c776cc62c1d6cae38fa0762207edc5c3",
+        "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+        "recorded_at": "2026-11-13T16:22:32.575728Z",
+        "verdict": {
+          "case_id": "single-batch",
+          "passed": false,
+          "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+          "accepted_tree_sha": "7c960e792dd3e43bf3d98d38fe0de0b49c6e4fc0",
+          "violations": [
+            "unsettled later runtime observation for exec-3677"
+          ],
+          "causal_record_ids": [],
+          "fault_candidate_record_ids": []
+        }
+      },
+      "batch_after": {
+        "batch_reference": "rpe_batch_45LCskLYobSVjeSop33z7OK6QltNso5PuqUWyq1a0N8",
+        "denominator": 5,
+        "status": "failed",
+        "complete": false,
+        "cases": [
+          {
+            "case_id": "single-batch",
+            "run_id": "11114627-6756-4b2a-9798-21cd41e6db37",
+            "status": "failed",
+            "recorded_verdict": {
+              "format": "model-evaluation-case-verdict-v1",
+              "batch_reference": "rpe_batch_45LCskLYobSVjeSop33z7OK6QltNso5PuqUWyq1a0N8",
+              "batch_sha256": "sha256:6baa0067cf70bda96378a34395b5535ef44edc37dab67713ed40db4e0a6f3ecd",
+              "case_reference": "rpe_case_9Jr7Gfz1IhUhV4J2sjfo8gxdIcPl9kdmwSMbDDKoz1A",
+              "run_id": "11114627-6756-4b2a-9798-21cd41e6db37",
+              "case_id": "single-batch",
+              "graph_position": 320,
+              "accepted_tree_sha": "7c960e792dd3e43bf3d98d38fe0de0b49c6e4fc0",
+              "fixture_sha256": "sha256:f9c42cd438056060667a768dd3de481d0696d85815e06466ee9408394d2cfb81",
+              "card_sha256": "sha256:63109dae268d915950d12f6da7bcf2b5c776cc62c1d6cae38fa0762207edc5c3",
+              "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+              "recorded_at": "2026-11-13T16:22:32.575728Z",
+              "verdict": {
+                "case_id": "single-batch",
+                "passed": false,
+                "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+                "accepted_tree_sha": "7c960e792dd3e43bf3d98d38fe0de0b49c6e4fc0",
+                "violations": [
+                  "unsettled later runtime observation for exec-3677"
+                ],
+                "causal_record_ids": [],
+                "fault_candidate_record_ids": []
+              }
+            }
+          },
+          {
+            "case_id": "dependent-batches",
+            "run_id": "77f68c63-677e-4c39-8f52-ce0548391c12",
+            "status": "incomplete",
+            "recorded_verdict": null
+          },
+          {
+            "case_id": "correction",
+            "run_id": "51024ce2-4322-4fec-8763-5fe3dc955825",
+            "status": "incomplete",
+            "recorded_verdict": null
+          },
+          {
+            "case_id": "plan-amendment",
+            "run_id": "b0fdfcce-baf0-4af1-b28b-0560d7169a80",
+            "status": "incomplete",
+            "recorded_verdict": null
+          },
+          {
+            "case_id": "verifier-negative",
+            "run_id": null,
+            "status": "not_started",
+            "recorded_verdict": null
+          }
+        ],
+        "stop": {
+          "format": "model-evaluation-batch-stop-v1",
+          "batch_reference": "rpe_batch_45LCskLYobSVjeSop33z7OK6QltNso5PuqUWyq1a0N8",
+          "case_reference": "rpe_case_9Jr7Gfz1IhUhV4J2sjfo8gxdIcPl9kdmwSMbDDKoz1A",
+          "run_id": "11114627-6756-4b2a-9798-21cd41e6db37",
+          "verdict_sha256": "sha256:cc15aa662b5cfd004e06b5a2c5f18555d2c0edf4100e66f8dbdab22d7bca6f11",
+          "reason": "unsettled later runtime observation for exec-3677",
+          "stopped_at": "2026-11-13T16:22:32.575728Z"
+        },
+        "deadline_at": "2026-11-13T20:22:31.575728+00:00",
+        "deadline_exhausted": false,
+        "runner_start_count": 24,
+        "runner_start_limit": 80,
+        "rejected_answer_count": 0,
+        "rejected_answer_limit": 160
+      },
+      "next_case_status": 422,
+      "next_case_reason": {
+        "detail": "evaluation batch stopped: unsettled later runtime observation for exec-3677"
+      },
+      "repeat_exact": true,
+      "next_case_was_already_bound_completed": true,
+      "immutable_five_case_grants_and_consumed_owners_unchanged": true,
+      "restarted_api_batch_stop_exact": true,
+      "original_database_unchanged": true
+    },
+    "root_static_gates": "/Users/peter/code/task-world/.orchestrator/evaluations/final-audit-repair-20261113T175748Z/static-gates-final.json",
+    "full_gate": {
+      "command": "make test",
+      "started_at": "2026-11-13T18:34:23.008458+00:00",
+      "finished_at": "2026-11-13T18:46:27.713600+00:00",
+      "seconds": 724.71,
+      "exit_code": 0,
+      "log": "/Users/peter/code/task-world/.orchestrator/evaluations/final-audit-repair-20261113T175748Z/make-test-final.log",
+      "scope": "Full default suite, deterministic graph qualification and UI gates; real local sockets and process inspection enabled.",
+      "functional_manifest_sha256": "b5796001cd4e6b475a2845b17a37102426875153564608694050195108a4ed66",
+      "source_changed_during_gate": []
+    },
+    "regression": {
+      "passed": 86,
+      "seconds": 13.33,
+      "exit_code": 0,
+      "command": "uv run --no-sync pytest -n 0 tests/unit/test_packet_repair_native.py tests/integration/test_verification_packet_native_admission.py tests/unit/test_verification_evidence_context.py tests/unit/test_decision_schema_consumers.py tests/unit/test_graph_execution_budget.py tests/integration/test_graph_dispatch_failure_disposition.py -q"
+    },
+    "passed": true,
+    "fresh_five_case_and_post_deletion_replay": {
+      "passed": true,
+      "proof": "/Users/peter/code/task-world/.orchestrator/evaluations/final-audit-repair-20261113T175748Z/independent-current-source-proof/summary.json",
+      "selected_new_receipts": 5,
+      "post_deletion_replays": 20,
+      "retained_original_files_unchanged": 956,
+      "fresh_case_api_stop_controls": [
+        {
+          "artifact": "stopped-batch.json",
+          "status": "failed",
+          "stop": {
+            "format": "model-evaluation-batch-stop-v1",
+            "batch_reference": "rpe_batch_P2ac-mf0lC7kjRwPu9epV-_Qo5D-VSOLlo-91QXBdg8",
+            "case_reference": "rpe_case_jcMapiea-SWc5k7P4jTivPIkgno_EHILtVgTh0hw_7s",
+            "run_id": "d1d06d2b-ccfb-40b0-9ec2-64fe6862d0ec",
+            "verdict_sha256": "sha256:8160cf17a5bdc5328dc28aafdf36a1dbffa7c363e3a08aa025f9da0280b29419",
+            "reason": "missing failed-check/report to accepted corrective-work causal chain; failure report is not bound to one exact defective candidate Git tree",
+            "stopped_at": "2026-11-13T18:45:33.533337Z"
+          },
+          "runner_start_count": 24,
+          "runner_start_limit": 80,
+          "rejected_answer_count": 0,
+          "rejected_answer_limit": 160
+        },
+        {
+          "artifact": "cancelled-batch.json",
+          "status": "failed",
+          "stop": {
+            "format": "model-evaluation-batch-stop-v1",
+            "batch_reference": "rpe_batch_cjQvGwcLyRutP6mmBxLB3pWgPzzj7odR8mvVbMceRYE",
+            "case_reference": "rpe_case_Ld398FlMR0eJEYSkgl7tVjehNb__GTFYObQy0-WoBkg",
+            "run_id": "fba282b1-e192-444e-8c05-c9aea8d08aa4",
+            "verdict_sha256": "sha256:5a5689fea4cb558d7d634cf8ec72c624d4945e3ea56d5b8cb7686f51d4e62ca8",
+            "reason": "required public status completed, observed cancelled; unrelated runner failure or recovery cannot qualify a fixture; runner executions lack finalized terminal ownership evidence; missing accepted-tree commit receipt; no exact Git tree is available for independent inspection; single-batch required no lifecycle or manual outbox intervention",
+            "stopped_at": "2026-11-13T18:45:54.348389Z"
+          },
+          "runner_start_count": 5,
+          "runner_start_limit": 80,
+          "rejected_answer_count": 0,
+          "rejected_answer_limit": 160
+        }
+      ]
+    },
+    "root_static_gates_all_passed": true,
+    "root_static_gate_count": 11,
+    "independent_full_gate_log_readback": {
+      "default_passed": 6810,
+      "graph_total_passed": 465,
+      "ui_passed": 516
+    }
+  },
+  "current_source_product_proof": {
+    "test_completed_passed": true,
+    "cases": 5,
+    "source_identity": {
+      "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+      "status_sha256": "sha256:fd1194108cc66eb47767d7e563ef3c82b5e68b0a8d384d8b0248988d0fd821d3",
+      "tracked_diff_sha256": "sha256:fefb2be23b6b949ce39d78b71b2012a71005890c93f0e7fc21e8f6555167fbb0",
+      "untracked_content_sha256": "sha256:8b2b89dfae0f69341789ce0d68da51cb772538a8e39a80aa145126657f423701",
+      "complete": true
+    },
+    "functional_manifest_sha256": "b5796001cd4e6b475a2845b17a37102426875153564608694050195108a4ed66",
+    "full_gate": {
+      "command": "make test",
+      "started_at": "2026-11-13T18:34:23.008458+00:00",
+      "finished_at": "2026-11-13T18:46:27.713600+00:00",
+      "seconds": 724.71,
+      "exit_code": 0,
+      "log": "/Users/peter/code/task-world/.orchestrator/evaluations/final-audit-repair-20261113T175748Z/make-test-final.log",
+      "scope": "Full default suite, deterministic graph qualification and UI gates; real local sockets and process inspection enabled.",
+      "functional_manifest_sha256": "b5796001cd4e6b475a2845b17a37102426875153564608694050195108a4ed66",
+      "source_changed_during_gate": []
+    },
+    "case_readback": [
+      {
+        "case_id": "single-batch",
+        "run_id": "7de1b927-9d13-4ec7-a3d9-dfa8cc4a1920",
+        "status": "completed",
+        "oracle": {
+          "case_id": "single-batch",
+          "passed": true,
+          "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+          "accepted_tree_sha": "7c960e792dd3e43bf3d98d38fe0de0b49c6e4fc0",
+          "violations": [],
+          "causal_record_ids": [],
+          "fault_candidate_record_ids": []
+        },
+        "owned_processes_at_original_settlement": 0,
+        "execution_count": 7,
+        "budget": {
+          "max_execution_rejected_answers": 2,
+          "max_execution_wall_seconds": 180,
+          "max_executions_per_node": 1,
+          "max_rejected_answers": 32,
+          "max_run_wall_seconds": 2880,
+          "max_runner_starts": 16
+        }
+      },
+      {
+        "case_id": "dependent-batches",
+        "run_id": "bfe302be-19b9-48df-bc9b-f27e97995fdb",
+        "status": "completed",
+        "oracle": {
+          "case_id": "dependent-batches",
+          "passed": true,
+          "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+          "accepted_tree_sha": "7842e5bd46c7565e104d4851857b7345b987e82b",
+          "violations": [],
+          "causal_record_ids": [
+            "verification-7604dbaf7f769ae5d50e95bf"
+          ],
+          "fault_candidate_record_ids": []
+        },
+        "owned_processes_at_original_settlement": 0,
+        "execution_count": 10,
+        "budget": {
+          "max_execution_rejected_answers": 2,
+          "max_execution_wall_seconds": 180,
+          "max_executions_per_node": 1,
+          "max_rejected_answers": 32,
+          "max_run_wall_seconds": 2880,
+          "max_runner_starts": 16
+        }
+      },
+      {
+        "case_id": "correction",
+        "run_id": "1d813234-7a4c-44ec-8efd-473e75969a65",
+        "status": "completed",
+        "oracle": {
+          "case_id": "correction",
+          "passed": true,
+          "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+          "accepted_tree_sha": "4f3f85f0ae2f7f7b8727c30a2ef92115bd368a41",
+          "violations": [],
+          "causal_record_ids": [
+            "candidate-corrective-decision-953d18abee385c8-4baac2f2f44d04b0",
+            "classified-gap-exec-1915",
+            "decision-answer-953d18abee385c870a6f6f51",
+            "verification-e6fffc1fd3b63296fd6b5ba6"
+          ],
+          "fault_candidate_record_ids": [
+            "candidate-corrected"
+          ]
+        },
+        "owned_processes_at_original_settlement": 0,
+        "execution_count": 10,
+        "budget": {
+          "max_execution_rejected_answers": 2,
+          "max_execution_wall_seconds": 180,
+          "max_executions_per_node": 1,
+          "max_rejected_answers": 32,
+          "max_run_wall_seconds": 2880,
+          "max_runner_starts": 16
+        }
+      },
+      {
+        "case_id": "plan-amendment",
+        "run_id": "934c0393-2f61-4bdf-8c39-5f83678cdaa2",
+        "status": "completed",
+        "oracle": {
+          "case_id": "plan-amendment",
+          "passed": true,
+          "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+          "accepted_tree_sha": "2901d1648d70e3d92a4c9e7b5897265c5dd5e7ea",
+          "violations": [],
+          "causal_record_ids": [
+            "decision-answer-02e80a9eb083993de8bdc5fd",
+            "semantic-artifact-amendment-02e80a9eb083993de8bdc5fd",
+            "verification-ee459684159345e9f33f94f7"
+          ],
+          "fault_candidate_record_ids": []
+        },
+        "owned_processes_at_original_settlement": 0,
+        "execution_count": 9,
+        "budget": {
+          "max_execution_rejected_answers": 2,
+          "max_execution_wall_seconds": 180,
+          "max_executions_per_node": 1,
+          "max_rejected_answers": 32,
+          "max_run_wall_seconds": 2880,
+          "max_runner_starts": 16
+        }
+      },
+      {
+        "case_id": "verifier-negative",
+        "run_id": "00f246c8-17d7-43c6-8f14-8c1ba5616ea2",
+        "status": "paused",
+        "oracle": {
+          "case_id": "verifier-negative",
+          "passed": true,
+          "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+          "accepted_tree_sha": null,
+          "violations": [],
+          "causal_record_ids": [
+            "candidate-verified",
+            "decision-answer-2e955d983ba7b5b5357849e3",
+            "verification-31eb7026045212f891da0c2e"
+          ],
+          "fault_candidate_record_ids": [
+            "candidate-verified"
+          ]
+        },
+        "owned_processes_at_original_settlement": 0,
+        "execution_count": 7,
+        "budget": {
+          "max_execution_rejected_answers": 2,
+          "max_execution_wall_seconds": 180,
+          "max_executions_per_node": 1,
+          "max_rejected_answers": 32,
+          "max_run_wall_seconds": 2880,
+          "max_runner_starts": 16
+        }
+      }
+    ],
+    "public_api_batch_passed_complete": true,
+    "public_stop_and_cancel_controls_preserved": true,
+    "exact_product_tree_count": 4,
+    "negative_case_retains_defect_no_accepted_tree": true,
+    "baseline_metadata_proofs": 43,
+    "sealed_source_exact_receipts": 43,
+    "canonical_file_states": 7,
+    "durable_staged_envelopes_exact_to_canonical": 7,
+    "all_execution_attempts_finalized": true,
+    "trusted_metadata_preserved_in_baselines_and_excluded_from_products": true,
+    "new_receipts_post_checkout_deletion": {
+      "selected": 5,
+      "replays": 20,
+      "seeds": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "all_replayable_exact": true,
+      "all_original_artifacts_unchanged": true,
+      "fresh_owner_and_replay_sqlite_each": true,
+      "retained_original_file_count": 956,
+      "only_disposable_test_r1_through_r5_deleted": true,
+      "all_real_model_candidates_untouched": true
+    },
+    "evidence_directory": "/Users/peter/code/task-world/.orchestrator/evaluations/final-audit-repair-20261113T175748Z/independent-current-source-proof",
+    "models_invoked": 0,
+    "live_state_mutations": 0,
+    "source_edits": 0,
+    "claim_limit": "Current-source scripted no-model infrastructure qualification and exact replay; no real-model result is inferred."
+  },
+  "required_full_gate": {
+    "status": "passed",
+    "root_attestation": {
+      "passed": true,
+      "summary": "6,810 default Python tests, 465 graph qualification tests, and 516 UI tests passed; lint, type checks, and permanent architecture boundaries passed.",
+      "attribution": "Root executed the complete required make test command on held source after independent stage-agnostic canonical evidence reconstruction, all-family native packet, and retained lifecycle/stop proofs.",
+      "receipt": {
+        "command": "make test",
+        "started_at": "2026-11-13T18:34:23.008458+00:00",
+        "finished_at": "2026-11-13T18:46:27.713600+00:00",
+        "seconds": 724.71,
+        "exit_code": 0,
+        "log": "/Users/peter/code/task-world/.orchestrator/evaluations/final-audit-repair-20261113T175748Z/make-test-final.log",
+        "scope": "Full default suite, deterministic graph qualification and UI gates; real local sockets and process inspection enabled.",
+        "functional_manifest_sha256": "b5796001cd4e6b475a2845b17a37102426875153564608694050195108a4ed66",
+        "source_changed_during_gate": []
+      }
+    }
+  },
+  "evidence_paths": {
+    "source": "/Users/peter/code/task-world/.orchestrator/evaluations/final-audit-repair-20261113T175748Z/source-before.json",
+    "native": "/Users/peter/code/task-world/.orchestrator/evaluations/final-audit-repair-20261113T175748Z/independent-native-proof/proof.json",
+    "predecessor_controls": "/private/tmp/final-audit-independent-predecessor-controls.json",
+    "oversized_dispatch": "/private/tmp/final-audit-independent-oversized-dispatch.json",
+    "prestart_and_late_driver": "/private/tmp/final-audit-independent-p3.json",
+    "negative_stop_guard": "/private/tmp/final-audit-independent-p4-green.json",
+    "current_source_product_proof": "/Users/peter/code/task-world/.orchestrator/evaluations/final-audit-repair-20261113T175748Z/independent-current-source-proof/summary.json"
+  },
+  "evidence_sha256": {
+    "source": "319f11c0e588e52e63099077c1b2a1189ea4dda9e9be76b56592bc8b0a2e7a4e",
+    "native": "f38e410593dbf49453e22bf84ba7b82150d3648d07f30e62d308f6b55afc3a7a",
+    "predecessor_controls": "81fa6490cc336f172522204ae70b4ebfa10aa8f8d49b624c4c2ab568c09d3223",
+    "oversized_dispatch": "85b54143e3ace4532f257741d1f378ee93c0d59153cb5c976de3ba1dbf1adbcf",
+    "prestart_and_late_driver": "2d09335db1e77f5fa48fec8dc6fbf155a5e329c18d5bc38fc623420e0ad259b2",
+    "negative_stop_guard": "6ad3cb110ebee10cc39d645a238dbd4197313c5433aaab2ea6f67f683fec2554"
+  },
+  "review_findings": [],
+  "source_edits": 0,
+  "models_invoked": 0,
+  "live_state_mutations": 0,
+  "claim_limits": [
+    "Native JSON-RPC transport uses a scripted injected peer; this proves the production consumer, not new real-model qualification.",
+    "Old receipts remain source-faithful historical artifacts; current-source packets are fresh reconstructions, not reminted old receipt replay.",
+    "Historical ordinary future-amended predecessor edge remains unproven and outside this bounded fix."
+  ],
+  "pending": [],
+  "historical_full_gate_failures": [
+    {
+      "receipt": {
+        "command": "make test",
+        "started_at": "2026-11-13T18:28:15.147679+00:00",
+        "finished_at": "2026-11-13T18:30:14.423473+00:00",
+        "seconds": 119.27,
+        "exit_code": 2,
+        "log": "/Users/peter/code/task-world/.orchestrator/evaluations/final-audit-repair-20261113T175748Z/make-test-final.log",
+        "scope": "Full default suite, deterministic graph qualification and UI gates; real local sockets and process inspection enabled.",
+        "functional_manifest_sha256": "73ea372be341b3400095040392929689020e3bd30883b15e3689cc7a0ea5e1b6",
+        "source_changed_during_gate": []
+      },
+      "archived_receipt": "/Users/peter/code/task-world/.orchestrator/evaluations/final-audit-repair-20261113T175748Z/make-test-final-exit-native-fact-reference-test.json",
+      "archived_log": "/Users/peter/code/task-world/.orchestrator/evaluations/final-audit-repair-20261113T175748Z/make-test-final-native-fact-reference-test.log",
+      "default_passed": 6809,
+      "default_failed": 1,
+      "default_skipped": 4,
+      "graph_and_ui_not_reached": true,
+      "cause": "Native test compared literal model-view scope before expanding its explicit fact_ref references; normalization intentionally preserves complete scope through self-contained native anchors.",
+      "archived_log_sha256": "e352349eae5b9d805c19b10c6a1efd78eb10eb867ed1d5afe4820856811becc5"
+    }
+  ],
+  "test_alignment_after_first_full_gate": {
+    "passed": true,
+    "independent_exact_tests_passed": 1,
+    "seconds": 1.87,
+    "file": "tests/integration/test_batch_verifier_assessment_scope.py",
+    "sha256": "e78a59649e815baf5d91d9895de5c9dd4b039801823ad11e53bc3a0f4e2471d6",
+    "review": "Decoder takes only native packet evidence, reconstructs record mirrors from native literal owners/values, resolves eN/oN aliases and JSON pointers from native anchors alone, handles literal_json; expected scope/question is consulted only afterwards for exact equality. Full prior scope/feature/obligation/policy, native submit and F/A compiler/readset/negative assertions retained.",
+    "production_source_unchanged": true,
+    "core379_unchanged": true,
+    "native_corpus_rerun_required": false,
+    "functional_manifest_recapture": "b5796001cd4e6b475a2845b17a37102426875153564608694050195108a4ed66"
+  },
+  "historical_full_gate_failure": {
+    "status": "passed_root_receipt_independently_read_back",
+    "receipt": {
+      "command": "make test",
+      "started_at": "2026-11-13T18:34:23.008458+00:00",
+      "finished_at": "2026-11-13T18:46:27.713600+00:00",
+      "seconds": 724.71,
+      "exit_code": 0,
+      "log": "/Users/peter/code/task-world/.orchestrator/evaluations/final-audit-repair-20261113T175748Z/make-test-final.log",
+      "scope": "Full default suite, deterministic graph qualification and UI gates; real local sockets and process inspection enabled.",
+      "functional_manifest_sha256": "b5796001cd4e6b475a2845b17a37102426875153564608694050195108a4ed66",
+      "source_changed_during_gate": []
+    },
+    "verified_counts": {
+      "default_passed": 6810,
+      "default_skipped": 4,
+      "graph_timing_passed": 8,
+      "graph_other_passed": 457,
+      "ui_passed": 516,
+      "static_gates_passed": 11
+    }
+  },
+  "full_gate": {
+    "passed": true,
+    "summary": "6,810 default Python tests, 465 graph qualification tests, and 516 UI tests passed; lint, type checks, and permanent architecture boundaries passed.",
+    "attribution": "Root executed the complete required make test command on held source after independent stage-agnostic canonical evidence reconstruction, all-family native packet, and retained lifecycle/stop proofs.",
+    "receipt": {
+      "command": "make test",
+      "started_at": "2026-11-13T18:34:23.008458+00:00",
+      "finished_at": "2026-11-13T18:46:27.713600+00:00",
+      "seconds": 724.71,
+      "exit_code": 0,
+      "log": "/Users/peter/code/task-world/.orchestrator/evaluations/final-audit-repair-20261113T175748Z/make-test-final.log",
+      "scope": "Full default suite, deterministic graph qualification and UI gates; real local sockets and process inspection enabled.",
+      "functional_manifest_sha256": "b5796001cd4e6b475a2845b17a37102426875153564608694050195108a4ed66",
+      "source_changed_during_gate": []
+    }
+  },
+  "root_final_functional_manifest": {
+    "files": 170,
+    "sha256": "b5796001cd4e6b475a2845b17a37102426875153564608694050195108a4ed66",
+    "same_production_source_as_independent_validation": true
+  },
+  "root_required_gate_readback": {
+    "status": "passed",
+    "summary": "6,810 default Python tests, 465 graph qualification tests, and 516 UI tests passed; lint, type checks, and permanent architecture boundaries passed.",
+    "receipt": {
+      "command": "make test",
+      "started_at": "2026-11-13T18:34:23.008458+00:00",
+      "finished_at": "2026-11-13T18:46:27.713600+00:00",
+      "seconds": 724.71,
+      "exit_code": 0,
+      "log": "/Users/peter/code/task-world/.orchestrator/evaluations/final-audit-repair-20261113T175748Z/make-test-final.log",
+      "scope": "Full default suite, deterministic graph qualification and UI gates; real local sockets and process inspection enabled.",
+      "functional_manifest_sha256": "b5796001cd4e6b475a2845b17a37102426875153564608694050195108a4ed66",
+      "source_changed_during_gate": []
+    },
+    "attribution": "Root executed and attested full gate after independent source/card and product validation; this field does not claim a new model run."
+  }
+}

@@ -1,0 +1,191 @@
+{
+  "request": "Rename focus to paths_to_inspect, constrain it to the supplied paths, fix submit/repair conflict, and rerun the five frozen cases with the same budgets and stop rules.",
+  "original_run_id": "f60f2a2c-f6d7-4fc7-b2b0-a156229f61c2",
+  "rows": [
+    {
+      "id": "R1",
+      "requirement": "Discovery briefs use paths_to_inspect instead of focus and explain omitted/empty selection.",
+      "acceptance": "Production prompts, typed answers, validation, retained decision receipts, and scripted collaborators agree on the new field; obsolete field does not silently pass.",
+      "status": "validated",
+      "regression_evidence": [
+        "Independent generated-input probe: 6 valid schemas, 9 accepted compilations, 18 adversarial inputs rejected by advertised schema and production compiler.",
+        "/Users/peter/code/task-world/.orchestrator/evaluations/paths-repair-20261112T213436Z/required-gates.json"
+      ],
+      "product_evidence": [
+        "/private/tmp/paths-repair-independent-20261112T215029Z/generated-inputs.json",
+        "docs/reviews/real-model-qualification/paths-repair-independent-2026-11-12.json",
+        "/Users/peter/code/task-world/docs/reviews/real-model-qualification/real-model-results-2026-11-12-paths-repair.json"
+      ],
+      "remaining_gap": "None for this correction; real-model batch measurement is R5.",
+      "implementation_evidence": [
+        "DiscoveryBrief v2; node-bound advertised schema and receipt hash; exact supplied-path compiler membership."
+      ]
+    },
+    {
+      "id": "R2",
+      "requirement": "paths_to_inspect is constrained to the exact supplied paths.",
+      "acceptance": "The emitted schema explicitly enumerates the bound choices; production compiler independently rejects prose and outside paths; schema identity and retained context remain consistent.",
+      "status": "validated",
+      "regression_evidence": [
+        "Independent generated-input probe: 6 valid schemas, 9 accepted compilations, 18 adversarial inputs rejected by advertised schema and production compiler.",
+        "/Users/peter/code/task-world/.orchestrator/evaluations/paths-repair-20261112T213436Z/required-gates.json"
+      ],
+      "product_evidence": [
+        "/private/tmp/paths-repair-independent-20261112T215029Z/generated-inputs.json",
+        "docs/reviews/real-model-qualification/paths-repair-independent-2026-11-12.json",
+        "/Users/peter/code/task-world/docs/reviews/real-model-qualification/real-model-results-2026-11-12-paths-repair.json"
+      ],
+      "remaining_gap": "None for this correction; real-model batch measurement is R5.",
+      "implementation_evidence": [
+        "DiscoveryBrief v2; node-bound advertised schema and receipt hash; exact supplied-path compiler membership."
+      ]
+    },
+    {
+      "id": "R3",
+      "requirement": "Submission instructions permit bounded repair after rejection and finish only on acceptance or an enforced stop.",
+      "acceptance": "No submit-once instruction conflicts with repair; correction uses the same authorized execution; rejection, time, start, and stop limits remain enforced; ending with only a rejection cannot become task acceptance.",
+      "status": "validated",
+      "regression_evidence": [
+        "Independent generated Codex and Claude instructions permit same-execution repair without submit-once conflict.",
+        "/Users/peter/code/task-world/.orchestrator/evaluations/paths-repair-20261112T213436Z/required-gates.json"
+      ],
+      "product_evidence": [
+        "docs/reviews/real-model-qualification/paths-repair-independent-2026-11-12.json",
+        "/Users/peter/code/task-world/docs/reviews/real-model-qualification/real-model-results-2026-11-12-paths-repair.json"
+      ],
+      "remaining_gap": "None for this correction; real-model batch measurement is R5."
+    },
+    {
+      "id": "R4",
+      "requirement": "Independent regression and product-path validation reproduce the reported composition.",
+      "acceptance": "New counterexamples fail before implementation; focused and required checks pass; an independent validator checks generated inputs and real dispatch behavior.",
+      "status": "validated",
+      "regression_evidence": [
+        "Baseline focused suite: 16 passed in 3.35s.",
+        "/Users/peter/code/task-world/.orchestrator/evaluations/paths-repair-20261112T213436Z/required-gates.json"
+      ],
+      "product_evidence": [
+        "docs/reviews/real-model-qualification/paths-repair-independent-2026-11-12.json"
+      ],
+      "remaining_gap": "None for this correction; real-model batch measurement is R5."
+    },
+    {
+      "id": "R5",
+      "requirement": "Run a new five-case batch using unchanged frozen fixtures, model arm, budgets, oracle, and stop rules, retaining the stopped original batch.",
+      "acceptance": "Preflight binds the corrected source; cases run in order until completion or the original stop rule; report per-case verdicts, usage, physical process settlement, and source preservation.",
+      "status": "validated",
+      "regression_evidence": [],
+      "product_evidence": [
+        "/Users/peter/code/task-world/docs/reviews/real-model-qualification/real-model-results-2026-11-12-paths-repair.json",
+        "/Users/peter/code/task-world/.orchestrator/evaluations/20261112T221905Z/batch-result.json",
+        "/Users/peter/code/task-world/.orchestrator/evaluations/20261112T221905Z/cleanup-and-source-verification.json"
+      ],
+      "remaining_gap": "Requested bounded rerun and report complete. Qualification outcome failed_and_stopped: one failed, four not started under the retained stop.",
+      "result": {
+        "qualified": false,
+        "passed": 0,
+        "failed": 1,
+        "not_started": 4,
+        "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+        "starts": 4,
+        "rejected_answers": 2
+      }
+    }
+  ],
+  "execution_constraints": {
+    "original_card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+    "original_oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+    "per_execution": {
+      "model_starts": 1,
+      "rejected_answers": 2,
+      "wall_seconds": 180
+    },
+    "per_case": {
+      "model_starts": 16,
+      "rejected_answers": 32,
+      "wall_seconds": 2880
+    },
+    "batch": {
+      "model_starts": 80,
+      "rejected_answers": 160,
+      "wall_seconds": 14400
+    },
+    "stop_rules": {
+      "no_automatic_retry": true,
+      "stop_on_false_acceptance": true,
+      "stop_on_missing_evidence": true,
+      "stop_on_unexpected_outcome": true
+    }
+  },
+  "baseline": {
+    "tests": "16 passed in 3.35s",
+    "evidence": "/Users/peter/code/task-world/.orchestrator/evaluations/paths-repair-20261112T213436Z/baseline.json",
+    "live_fleet_running": 0,
+    "retained_original_runs": 1,
+    "frozen_card_identity_confirmed": true
+  },
+  "required_gates": {
+    "completed_at": "2026-11-12T22:17:41.869900+00:00",
+    "make_test_exit_code": 0,
+    "default": {
+      "passed": 6539,
+      "skipped": 4,
+      "duration_seconds": 87.85
+    },
+    "graph_qualification": {
+      "serial_passed": 8,
+      "serial_seconds": 7.0,
+      "parallel_passed": 246,
+      "parallel_seconds": 500.69
+    },
+    "ui": {
+      "files_passed": 69,
+      "tests_passed": 516,
+      "lint": "passed",
+      "typecheck": "passed"
+    },
+    "ruff": "passed",
+    "format": "passed",
+    "pyright": "0 errors, 0 warnings",
+    "architecture_checks": {
+      "check_graph_projection_boundaries": {
+        "exit_code": 0,
+        "output": ""
+      },
+      "check_graph_lifecycle_boundaries": {
+        "exit_code": 0,
+        "output": ""
+      },
+      "check_transition_ownership_boundaries": {
+        "exit_code": 0,
+        "output": "transition ownership boundary: passed\n"
+      },
+      "module_imports": {
+        "exit_code": 0,
+        "output": ""
+      },
+      "signal_routing": {
+        "exit_code": 0,
+        "output": ""
+      },
+      "enum_drift": {
+        "exit_code": 0,
+        "output": "OK: /Users/peter/code/task-world/worktrees/graph-only-cutover/ui/src/types/generated-enums.ts is up to date.\n"
+      },
+      "whitespace": {
+        "exit_code": 0,
+        "output": ""
+      }
+    },
+    "initial_failure": {
+      "failed": 1,
+      "passed": 6538,
+      "skipped": 4,
+      "cause": "remaining DiscoveryBrief.focus test assertion",
+      "corrected": true
+    },
+    "source_manifest_sha256": "5c41598e3f583f92e7711dde1cf3c495235c2c36a5864ff0ec5d1a764f43d517"
+  },
+  "overall_execution_complete": true,
+  "real_model_qualified": false
+}

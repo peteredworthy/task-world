@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, cast
 
-from jsonschema import SchemaError, ValidationError, validators
+from jsonschema import ValidationError, validators
 
 from orchestrator.config import json_schema_declaration_error
 from orchestrator.graph.models import (
@@ -42,14 +42,25 @@ def validate_semantic_artifact_content(
                 f"{artifact.value.schema_id}@{artifact.value.schema_version} is invalid: "
                 f"{declaration_error}"
             )
-    declaration = accepted_semantic_declaration(
-        declarations, artifact.value.schema_id, artifact.value.schema_version
+    declaration = _accepted_semantic_declaration(
+        declarations,
+        artifact.value.schema_id,
+        artifact.value.schema_version,
+        checked_declaration=declared,
     )
     if declaration is None:
         return (
             "semantic artifact references undeclared schema "
             f"{artifact.value.schema_id}@{artifact.value.schema_version}"
         )
+    return validate_content_against_checked_declaration(artifact, declaration)
+
+
+def validate_content_against_checked_declaration(
+    artifact: SemanticArtifactRecord,
+    declaration: SemanticSchemaDeclarationRecord,
+) -> str | None:
+    """Validate content against a declaration whose full authority was checked by the caller."""
     if artifact.value.semantic_role != declaration.value.semantic_role:
         return "semantic artifact role does not match its accepted schema declaration"
     content = artifact.value.content
@@ -99,8 +110,19 @@ def semantic_declaration_conflict(
     accepted: dict[tuple[str, int], SemanticSchemaDeclarationRecord],
 ) -> str | None:
     """Reject silent weakening or replacement of an accepted schema identity."""
+    return _semantic_declaration_conflict(declaration, accepted, schema_checked=False)
+
+
+def _semantic_declaration_conflict(
+    declaration: SemanticSchemaDeclarationRecord,
+    accepted: dict[tuple[str, int], SemanticSchemaDeclarationRecord],
+    *,
+    schema_checked: bool,
+) -> str | None:
     identity = (declaration.value.schema_id, declaration.value.version)
-    declaration_error = json_schema_declaration_error(declaration.value.json_schema)
+    declaration_error = (
+        None if schema_checked else json_schema_declaration_error(declaration.value.json_schema)
+    )
     if declaration_error is not None:
         return (
             f"semantic schema declaration {identity[0]}@{identity[1]} is invalid: "
@@ -151,6 +173,16 @@ def accepted_semantic_declaration(
     schema_version: int,
 ) -> SemanticSchemaDeclarationRecord | None:
     """Resolve an exact declaration only when its authority chain is valid."""
+    return _accepted_semantic_declaration(declarations, schema_id, schema_version)
+
+
+def _accepted_semantic_declaration(
+    declarations: dict[tuple[str, int], SemanticSchemaDeclarationRecord],
+    schema_id: str,
+    schema_version: int,
+    *,
+    checked_declaration: SemanticSchemaDeclarationRecord | None = None,
+) -> SemanticSchemaDeclarationRecord | None:
     declaration = declarations.get((schema_id, schema_version))
     if declaration is None:
         return None
@@ -161,7 +193,12 @@ def accepted_semantic_declaration(
     )
     accepted: dict[tuple[str, int], SemanticSchemaDeclarationRecord] = {}
     for item in ordered:
-        if semantic_declaration_conflict(item, accepted) is not None:
+        if (
+            _semantic_declaration_conflict(
+                item, accepted, schema_checked=item is checked_declaration
+            )
+            is not None
+        ):
             return None
         accepted[(item.value.schema_id, item.value.version)] = item
     return declaration
@@ -184,15 +221,11 @@ def _schema_weakening_error(
 
 
 def _json_schema_error(value: Any, schema: Mapping[str, Any], *, path: str) -> str | None:
-    """Validate with the declaration's draft and return the first stable error."""
+    """Validate content against the declaration already checked by the caller."""
     plain_schema = _plain_json(schema)
     if not isinstance(plain_schema, dict):
         return "semantic artifact content schema is invalid: $: declaration must be an object"
     validator_type = validators.validator_for(plain_schema)
-    try:
-        validator_type.check_schema(plain_schema)
-    except SchemaError as exc:
-        return f"semantic artifact content schema is invalid: {_format_schema_error(exc)}"
     errors = sorted(
         validator_type(plain_schema).iter_errors(_plain_json(value)),
         key=_validation_error_key,
@@ -212,11 +245,6 @@ def _validation_error_key(error: ValidationError) -> tuple[tuple[str, ...], tupl
         tuple(str(item) for item in error.absolute_schema_path),
         error.message,
     )
-
-
-def _format_schema_error(error: SchemaError) -> str:
-    location = _path_from_parts("$", error.absolute_schema_path)
-    return f"{location}: {error.message}"
 
 
 def _json_path(root: str, error: ValidationError) -> str:

@@ -83,6 +83,7 @@ from orchestrator.graph.decisions import (
     resolve_decision_applicability,
     resolve_verification_decision_context,
 )
+from orchestrator.graph.verification_decision import verification_decision_citations
 from orchestrator.graph.projection_queries import (
     EvidenceClosureError,
     active_requirement_versions_view,
@@ -92,7 +93,7 @@ from orchestrator.graph.projection_queries import (
     evidence_closure_for_node,
     execution_attempts_view,
     file_state_records_view,
-    input_bindings_view,
+    input_bindings_for_node_view,
     leases_view,
     node_kinds_view,
     node_payload_view,
@@ -1409,7 +1410,7 @@ def _candidate_is_bound_to_verifier(
     verifier_node_id: str,
     candidate_id: str,
 ) -> bool:
-    bindings = input_bindings_view(projection).get(verifier_node_id, {})
+    bindings = input_bindings_for_node_view(projection, verifier_node_id)
     candidate_ports = ["candidate_under_test", "semantic_artifact"]
     candidate_ports.extend(port for port in bindings if port.startswith("verification_report_"))
     for port in candidate_ports:
@@ -1879,17 +1880,12 @@ def _evaluated_record_citations(
     node_id: str,
 ) -> dict[str, list[str]]:
     node = node_payload_view(projection, node_id) or {}
-    # Only decision-v1 narrows final-audit authority to the exact acceptance
-    # candidate. Legacy callbacks retain their historical transitive citations.
-    consumer = (
-        "final_audit"
-        if node.get("semantic_stage") == "final_audit"
-        and (applicability := resolve_decision_applicability(projection, node_id)) is not None
-        and applicability.family == "verification_decision"
-        else "check"
-        if node.get("kind") == "check"
-        else "verifier"
-    )
+    if node.get("kind") == "verifier":
+        applicability = resolve_decision_applicability(projection, node_id)
+        if applicability is not None and applicability.family == "verification_decision":
+            return verification_decision_citations(projection, node_id)
+    # Legacy callbacks keep their historical transitive citation contract.
+    consumer = "check" if node.get("kind") == "check" else "verifier"
     return evidence_closure_for_node(projection, node_id, consumer=consumer).citations()
 
 
@@ -1961,7 +1957,7 @@ def _existing_bound_record_ids(
     to_node_id: str,
     to_port: str,
 ) -> list[str]:
-    binding = input_bindings_view(projection).get(to_node_id, {}).get(to_port)
+    binding = input_bindings_for_node_view(projection, to_node_id).get(to_port)
     if binding is None:
         return []
     return list(binding.record_ids)
@@ -1984,7 +1980,7 @@ def _target_port_contract_for_edge(
 
 
 def session_carryover_record_id(projection: GraphProjection, node_id: str) -> str | None:
-    binding = input_bindings_view(projection).get(node_id, {}).get("session_carryover")
+    binding = input_bindings_for_node_view(projection, node_id).get("session_carryover")
     if binding is None:
         return None
     if not binding.record_ids:

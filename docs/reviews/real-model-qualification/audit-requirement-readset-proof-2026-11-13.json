@@ -1,0 +1,25 @@
+{
+  "retained_case": "joined-correction-ce4dc14ab4",
+  "node_id": "verifier-final-audit-corrective-decision-41132e406646be1-488529fba059beca",
+  "evaluated_record_ids": [
+    "check-exec-803",
+    "verification-0e9533af78820d18b620ced5",
+    "check-exec-733",
+    "candidate-corrective-decision-41132e406646be1-488529fba059beca",
+    "file-state-exec-689",
+    "requirement-dynamic-feature-acceptance"
+  ],
+  "canonical_requirement_record_ids": [
+    "requirement-dynamic-feature-acceptance"
+  ],
+  "requirement_authority_identities": [
+    "requirement-dynamic-feature-acceptance",
+    "dynamic_feature_acceptance",
+    "initial",
+    "requirement-dynamic-feature-acceptance"
+  ],
+  "requirement_is_proof_alias": false,
+  "exact_closure_match": true,
+  "retained_store_modified": false,
+  "evidence_kind": "deterministic-pure-recompilation-from-retained-disposable-store"
+}

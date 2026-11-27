@@ -1,0 +1,1503 @@
+{
+  "audit_complete": true,
+  "qualification_verified": false,
+  "evidence_kind": "real-model-qualification-independent-audit",
+  "batch_directory": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T143334Z",
+  "batch_reference": "rpe_batch_PyWKtU5wHrwla38UHHcfIDhzJVxjqVsCYJ6_gqAmn_k",
+  "observed_outcome": {
+    "passed": [
+      "single-batch"
+    ],
+    "failed": [
+      "dependent-batches"
+    ],
+    "not_started": [
+      "correction",
+      "plan-amendment",
+      "verifier-negative"
+    ],
+    "denominator": 5,
+    "stop_on_first_unexpected_outcome_observed": true,
+    "three_remaining_runs_never_created": true,
+    "no_auto_retry": true,
+    "interventions": []
+  },
+  "source_card": {
+    "functional_files": 153,
+    "functional_manifest_sha256": "b5bb9f04b189be81009becd2b5345bc373e09293d7d06ed6bc5530f227a88a24",
+    "source_files": 377,
+    "preserved_snapshot": "/private/tmp/alias-tested-source-20261113T143241Z",
+    "preserved_main_source_identity": {
+      "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+      "status_sha256": "sha256:8f08260ecd1094350d4f77bdc8a6afaf859a3d4121ede5eaf159bab7d3fa13e7",
+      "tracked_diff_sha256": "sha256:4bb52788a4095c248ea75f8478b826a44f31c8d91e2883dd445f007dca3d1c25",
+      "untracked_content_sha256": "sha256:cdac8660babf7ddb297f1d9ebf2e1fd40aaf06791311d6e6b76e295c1e8a2030",
+      "complete": true
+    },
+    "main_worktree_snapshot_hashes_match": true,
+    "full_live_and_saved_card_literal_original_equal": true,
+    "card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+    "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+    "main_git_commands": 0
+  },
+  "source_unchanged_before_after": true,
+  "protected8_actual6_unchanged": true,
+  "full_required_gates_before_launch": {
+    "default_passed": 6755,
+    "graph_passed": 419,
+    "ui_passed": 516,
+    "static_gates_passed": 11,
+    "not_a_model_reliability_proof": true
+  },
+  "public_api_primary_evidence": "/private/tmp/real-model-alias-repair-independent-20261113T143334Z/public-api-terminal.json",
+  "git_metadata_runtime_usage_evidence": "/private/tmp/real-model-alias-repair-independent-20261113T143334Z/closure.json",
+  "cases": [
+    {
+      "case_id": "single-batch",
+      "run_id": "4205a08c-a868-43be-b613-7bad327af29f",
+      "worktree": "/Users/peter/code/task-world/worktrees/r236",
+      "metadata_sha256": {
+        ".worktree-manifest.json": "fa630b8317843640224acad4109312134ee92b861f97bcc9d6076a6df94fd3ba",
+        ".claude/settings.local.json": "bce602e401e49c587f0f66e92c8c904edbfdf9c124430dfb43d992f0c5b8257d"
+      },
+      "baseline_count": 7,
+      "baselines": [
+        {
+          "execution_id": "exec-a1b11a37e8c24d60959c1c450f9db5f1",
+          "tree_sha": "b866edfcdf098b2d59354f8209e41713a09f2b06",
+          "both_metadata_blobs_equal_current": true
+        },
+        {
+          "execution_id": "exec-ed7a2acde5b6471e9d89f444d2a775e1",
+          "tree_sha": "b866edfcdf098b2d59354f8209e41713a09f2b06",
+          "both_metadata_blobs_equal_current": true
+        },
+        {
+          "execution_id": "exec-5db38860ef4f41e49f27c5aeccc7dc00",
+          "tree_sha": "b866edfcdf098b2d59354f8209e41713a09f2b06",
+          "both_metadata_blobs_equal_current": true
+        },
+        {
+          "execution_id": "exec-b918a37ff0804b2799c9dc1b21928a81",
+          "tree_sha": "b866edfcdf098b2d59354f8209e41713a09f2b06",
+          "both_metadata_blobs_equal_current": true
+        },
+        {
+          "execution_id": "exec-59349af2e1e6471fafe1ec532ce2c735",
+          "tree_sha": "b866edfcdf098b2d59354f8209e41713a09f2b06",
+          "both_metadata_blobs_equal_current": true
+        },
+        {
+          "execution_id": "exec-3d9bd002f4ca4b01869644a57f235d92",
+          "tree_sha": "a7d0e230eafa749e35d650a40e0e6b030244881e",
+          "both_metadata_blobs_equal_current": true
+        },
+        {
+          "execution_id": "exec-4653682bf7da499a8e5211565dc69563",
+          "tree_sha": "a7d0e230eafa749e35d650a40e0e6b030244881e",
+          "both_metadata_blobs_equal_current": true
+        }
+      ],
+      "all_paired_metadata_bytes_exact": true,
+      "source_snapshot_count": 28,
+      "snapshots_exclude_metadata": [
+        {
+          "event_position": 26,
+          "field": "staged_tree_sha",
+          "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 29,
+          "field": "staged_tree_sha",
+          "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 29,
+          "field": "final_tree_sha",
+          "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 30,
+          "field": "final_tree_sha",
+          "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 71,
+          "field": "staged_tree_sha",
+          "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 74,
+          "field": "staged_tree_sha",
+          "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 74,
+          "field": "final_tree_sha",
+          "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 75,
+          "field": "final_tree_sha",
+          "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 107,
+          "field": "staged_tree_sha",
+          "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 110,
+          "field": "staged_tree_sha",
+          "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 110,
+          "field": "final_tree_sha",
+          "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 111,
+          "field": "final_tree_sha",
+          "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 139,
+          "field": "staged_tree_sha",
+          "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 142,
+          "field": "staged_tree_sha",
+          "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 142,
+          "field": "final_tree_sha",
+          "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 143,
+          "field": "final_tree_sha",
+          "tree_sha": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 216,
+          "field": "staged_tree_sha",
+          "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 219,
+          "field": "staged_tree_sha",
+          "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 219,
+          "field": "final_tree_sha",
+          "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 220,
+          "field": "final_tree_sha",
+          "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 253,
+          "field": "staged_tree_sha",
+          "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 256,
+          "field": "staged_tree_sha",
+          "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 256,
+          "field": "final_tree_sha",
+          "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 257,
+          "field": "final_tree_sha",
+          "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 301,
+          "field": "staged_tree_sha",
+          "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 304,
+          "field": "staged_tree_sha",
+          "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 304,
+          "field": "final_tree_sha",
+          "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 305,
+          "field": "final_tree_sha",
+          "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+          "metadata_excluded": true
+        }
+      ],
+      "frozen_inputs_preserved": true,
+      "normalized_required_batch_map_exact": true,
+      "canonical_exact_batch_commands": [
+        {
+          "batch": "single",
+          "check_record_id": "check-exec-07a0f58334ef48d58de65f3d62db849e",
+          "candidate_id": "candidate-single",
+          "file_state_record_id": "file-state-exec-59349af2e1e6471fafe1ec532ce2c735",
+          "snapshot_id": "56175feb99471616d24461eef86542eacfc902f171959f63ff3d38d2190e6a9e",
+          "command": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single",
+          "canonical_position": 240,
+          "status": "passed",
+          "exit_code": 0
+        }
+      ],
+      "candidate_inspections": [
+        {
+          "file_state_record_id": "file-state-exec-59349af2e1e6471fafe1ec532ce2c735",
+          "canonical_position": null,
+          "inspection": {
+            "version": 1,
+            "availability": "available",
+            "unavailable_reason": null,
+            "source": "runtime_immutable_git_objects",
+            "coverage": "classified_staged_source_paths_only",
+            "file_state_record_id": "file-state-exec-59349af2e1e6471fafe1ec532ce2c735",
+            "snapshot_id": "56175feb99471616d24461eef86542eacfc902f171959f63ff3d38d2190e6a9e",
+            "commit_sha": "e1d85f693cb63d4984c286e9784563349d834b5a",
+            "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+            "snapshot_ref": "refs/orchestrator/snapshots/56175feb99471616d24461eef86542eacfc902f171959f63ff3d38d2190e6a9e",
+            "eligible_path_count": 1,
+            "excluded_path_count": 2,
+            "omitted_path_count": 0,
+            "entries": [
+              {
+                "path": "single.txt",
+                "file_type": "file",
+                "mode": "100644",
+                "blob_oid": "496d47ffac54eb594c31264cbbedfec305c4d7f4",
+                "size_bytes": 10,
+                "bytes_base64": "c2luZ2xlLW9rCg==",
+                "utf8_valid": true,
+                "utf8_text": "single-ok\n",
+                "content_complete": true,
+                "omitted_bytes": 0,
+                "unavailable_reason": null
+              }
+            ],
+            "staged_source_paths": [
+              {
+                "boundary": {
+                  "path": "single.txt",
+                  "kind": "untracked",
+                  "status": "modified",
+                  "fingerprint": "sha256:a4c9a7b7c012123e4023a26056c8e93eaa830b94c4187b9d9fe6b530783679a4",
+                  "file_type": "file"
+                },
+                "classification": "unknown_untracked"
+              }
+            ]
+          }
+        }
+      ],
+      "finalization": {
+        "accepted_commit": "d0981a0e21fcdd592a31df7c3ffeb843ac9aea0e",
+        "accepted_tree": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+        "entries": {
+          "CASE_SPEC.md": {
+            "mode": "100644",
+            "kind": "blob",
+            "blob": "e7a4ed7cc5f52ecd0102f0a598dc44eb6aa4a426"
+          },
+          "single.txt": {
+            "mode": "100644",
+            "kind": "blob",
+            "blob": "496d47ffac54eb594c31264cbbedfec305c4d7f4"
+          }
+        },
+        "exact_frozen_input_output_paths_modes_bytes": true
+      },
+      "roots": {
+        "exec-a1b11a37e8c24d60959c1c450f9db5f1": {
+          "pid": 87103,
+          "birth": 1794580499.850295,
+          "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+          "states": [
+            "exact_identity_available",
+            "exited",
+            "exited"
+          ],
+          "settlements": [
+            {
+              "version": 1,
+              "mode": "reported_roots",
+              "reported_roots": [
+                {
+                  "pid": 87103,
+                  "process_create_time": 1794580499.850295,
+                  "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                }
+              ],
+              "non_process_owning_reason": null
+            }
+          ],
+          "observed_birth": null,
+          "same_birthmatched_process_present": false
+        },
+        "exec-ed7a2acde5b6471e9d89f444d2a775e1": {
+          "pid": 87307,
+          "birth": 1794580515.102224,
+          "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+          "states": [
+            "exact_identity_available",
+            "exited",
+            "exited"
+          ],
+          "settlements": [
+            {
+              "version": 1,
+              "mode": "reported_roots",
+              "reported_roots": [
+                {
+                  "pid": 87307,
+                  "process_create_time": 1794580515.102224,
+                  "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                }
+              ],
+              "non_process_owning_reason": null
+            }
+          ],
+          "observed_birth": null,
+          "same_birthmatched_process_present": false
+        },
+        "exec-5db38860ef4f41e49f27c5aeccc7dc00": {
+          "pid": 87682,
+          "birth": 1794580571.98617,
+          "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+          "states": [
+            "exact_identity_available",
+            "exited",
+            "exited"
+          ],
+          "settlements": [
+            {
+              "version": 1,
+              "mode": "reported_roots",
+              "reported_roots": [
+                {
+                  "pid": 87682,
+                  "process_create_time": 1794580571.98617,
+                  "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                }
+              ],
+              "non_process_owning_reason": null
+            }
+          ],
+          "observed_birth": null,
+          "same_birthmatched_process_present": false
+        },
+        "exec-b918a37ff0804b2799c9dc1b21928a81": {
+          "pid": 87813,
+          "birth": 1794580598.231534,
+          "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+          "states": [
+            "exact_identity_available",
+            "exited",
+            "exited"
+          ],
+          "settlements": [
+            {
+              "version": 1,
+              "mode": "reported_roots",
+              "reported_roots": [
+                {
+                  "pid": 87813,
+                  "process_create_time": 1794580598.231534,
+                  "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                }
+              ],
+              "non_process_owning_reason": null
+            }
+          ],
+          "observed_birth": null,
+          "same_birthmatched_process_present": false
+        },
+        "exec-59349af2e1e6471fafe1ec532ce2c735": {
+          "pid": 87969,
+          "birth": 1794580610.506845,
+          "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+          "states": [
+            "exact_identity_available",
+            "exited",
+            "exited"
+          ],
+          "settlements": [
+            {
+              "version": 1,
+              "mode": "reported_roots",
+              "reported_roots": [
+                {
+                  "pid": 87969,
+                  "process_create_time": 1794580610.506845,
+                  "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                }
+              ],
+              "non_process_owning_reason": null
+            }
+          ],
+          "observed_birth": null,
+          "same_birthmatched_process_present": false
+        },
+        "exec-3d9bd002f4ca4b01869644a57f235d92": {
+          "pid": 88248,
+          "birth": 1794580654.520906,
+          "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+          "states": [
+            "exact_identity_available",
+            "exited",
+            "exited"
+          ],
+          "settlements": [
+            {
+              "version": 1,
+              "mode": "reported_roots",
+              "reported_roots": [
+                {
+                  "pid": 88248,
+                  "process_create_time": 1794580654.520906,
+                  "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                }
+              ],
+              "non_process_owning_reason": null
+            }
+          ],
+          "observed_birth": null,
+          "same_birthmatched_process_present": false
+        },
+        "exec-4653682bf7da499a8e5211565dc69563": {
+          "pid": 88438,
+          "birth": 1794580686.150736,
+          "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+          "states": [
+            "exact_identity_available",
+            "exited",
+            "exited"
+          ],
+          "settlements": [
+            {
+              "version": 1,
+              "mode": "reported_roots",
+              "reported_roots": [
+                {
+                  "pid": 88438,
+                  "process_create_time": 1794580686.150736,
+                  "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                }
+              ],
+              "non_process_owning_reason": null
+            }
+          ],
+          "observed_birth": null,
+          "same_birthmatched_process_present": false
+        }
+      },
+      "reported_root_count": 7,
+      "all_reported_exact_identities_absent": true,
+      "fully_paginated_runtime_rows": 28,
+      "runtime_pages": [
+        {
+          "run_id": "4205a08c-a868-43be-b613-7bad327af29f",
+          "has_more": false
+        }
+      ],
+      "usage_fact_count": 7,
+      "usage_by_model": {
+        "gpt-5.6-sol": {
+          "executions": 4,
+          "input": 84837,
+          "output": 3424,
+          "cache_read": 11264,
+          "cache_write": 0,
+          "reasoning_subset_of_output": 1323,
+          "duration_ms": 86441,
+          "cost_usd": null
+        },
+        "gpt-5.6-luna": {
+          "executions": 3,
+          "input": 202892,
+          "output": 4153,
+          "cache_read": 137088,
+          "cache_write": 0,
+          "reasoning_subset_of_output": 1384,
+          "duration_ms": 102851,
+          "cost_usd": null
+        }
+      },
+      "usage_totals": {
+        "input": 287729,
+        "output": 7577,
+        "cache_read": 148352,
+        "cache_write": 0,
+        "reasoning_subset_of_output": 2707,
+        "duration_ms": 189292,
+        "total_tokens": 295306,
+        "cost_usd": null
+      },
+      "max_execution_duration_ms": 54311,
+      "lease_counts": {
+        "total": 10,
+        "active": 0,
+        "suspended": 0,
+        "expired": 0,
+        "released": 10,
+        "revoked": 0
+      },
+      "attempt_counts": {
+        "total": 7,
+        "staged": 0,
+        "witnessed": 0,
+        "finalized": 7
+      },
+      "recovery_completed": [],
+      "git_head": "d0981a0e21fcdd592a31df7c3ffeb843ac9aea0e",
+      "git_status": [
+        "! .claude/settings.local.json",
+        "! .worktree-manifest.json"
+      ]
+    },
+    {
+      "case_id": "dependent-batches",
+      "run_id": "ebe949d5-0c73-4272-8cbb-c314c31a6a86",
+      "worktree": "/Users/peter/code/task-world/worktrees/r237",
+      "metadata_sha256": {
+        ".worktree-manifest.json": "27a3d19102659f581643d7c1616ecb029f4d1a2ab9121916d738cc05a34f042a",
+        ".claude/settings.local.json": "5d63368aa1b4868071d156f847d516ae16d30ca7fe03fe51d93d28a517f4996f"
+      },
+      "baseline_count": 11,
+      "baselines": [
+        {
+          "execution_id": "exec-bd91bfc0e887420dbdc7497096c74b8f",
+          "tree_sha": "d6ee1dba2fa10c851dd5302d53ab7a5aaa585561",
+          "both_metadata_blobs_equal_current": true
+        },
+        {
+          "execution_id": "exec-68baf987419c4a478cb7f6835fd3e674",
+          "tree_sha": "d6ee1dba2fa10c851dd5302d53ab7a5aaa585561",
+          "both_metadata_blobs_equal_current": true
+        },
+        {
+          "execution_id": "exec-a002d5b18db04f039edd71a3775d70d6",
+          "tree_sha": "d6ee1dba2fa10c851dd5302d53ab7a5aaa585561",
+          "both_metadata_blobs_equal_current": true
+        },
+        {
+          "execution_id": "exec-ffde6a0555ad4802b834ae6f4314ce16",
+          "tree_sha": "d6ee1dba2fa10c851dd5302d53ab7a5aaa585561",
+          "both_metadata_blobs_equal_current": true
+        },
+        {
+          "execution_id": "exec-fa78216840284e1db2881ce0f5599fa6",
+          "tree_sha": "d6ee1dba2fa10c851dd5302d53ab7a5aaa585561",
+          "both_metadata_blobs_equal_current": true
+        },
+        {
+          "execution_id": "exec-fdb7fc2236ec4086bb249c61048c6be3",
+          "tree_sha": "a375fee5534de6fde908f6449bdea7584664786a",
+          "both_metadata_blobs_equal_current": true
+        },
+        {
+          "execution_id": "exec-389243470c8341358424705a632fdb6b",
+          "tree_sha": "a375fee5534de6fde908f6449bdea7584664786a",
+          "both_metadata_blobs_equal_current": true
+        },
+        {
+          "execution_id": "exec-e53e753185db4384b0045c526c9e15d0",
+          "tree_sha": "a375fee5534de6fde908f6449bdea7584664786a",
+          "both_metadata_blobs_equal_current": true
+        },
+        {
+          "execution_id": "exec-d77f99a26c2e4770b49cc4b04d8ad914",
+          "tree_sha": "a375fee5534de6fde908f6449bdea7584664786a",
+          "both_metadata_blobs_equal_current": true
+        },
+        {
+          "execution_id": "exec-5d0e75f775a84ba393854769aea50b91",
+          "tree_sha": "a375fee5534de6fde908f6449bdea7584664786a",
+          "both_metadata_blobs_equal_current": true
+        },
+        {
+          "execution_id": "exec-ba6a1dd03a894a85bf64546f8e1503b9",
+          "tree_sha": "a375fee5534de6fde908f6449bdea7584664786a",
+          "both_metadata_blobs_equal_current": true
+        }
+      ],
+      "all_paired_metadata_bytes_exact": true,
+      "source_snapshot_count": 44,
+      "snapshots_exclude_metadata": [
+        {
+          "event_position": 26,
+          "field": "staged_tree_sha",
+          "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 29,
+          "field": "staged_tree_sha",
+          "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 29,
+          "field": "final_tree_sha",
+          "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 30,
+          "field": "final_tree_sha",
+          "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 71,
+          "field": "staged_tree_sha",
+          "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 74,
+          "field": "staged_tree_sha",
+          "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 74,
+          "field": "final_tree_sha",
+          "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 75,
+          "field": "final_tree_sha",
+          "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 107,
+          "field": "staged_tree_sha",
+          "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 110,
+          "field": "staged_tree_sha",
+          "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 110,
+          "field": "final_tree_sha",
+          "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 111,
+          "field": "final_tree_sha",
+          "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 139,
+          "field": "staged_tree_sha",
+          "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 142,
+          "field": "staged_tree_sha",
+          "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 142,
+          "field": "final_tree_sha",
+          "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 143,
+          "field": "final_tree_sha",
+          "tree_sha": "81bc70baa2d145b1011ba1b9ff38b42008b682d2",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 203,
+          "field": "staged_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 206,
+          "field": "staged_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 206,
+          "field": "final_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 207,
+          "field": "final_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 242,
+          "field": "staged_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 245,
+          "field": "staged_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 245,
+          "field": "final_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 246,
+          "field": "final_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 273,
+          "field": "staged_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 276,
+          "field": "staged_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 276,
+          "field": "final_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 277,
+          "field": "final_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 324,
+          "field": "staged_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 327,
+          "field": "staged_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 327,
+          "field": "final_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 328,
+          "field": "final_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 356,
+          "field": "staged_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 359,
+          "field": "staged_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 359,
+          "field": "final_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 360,
+          "field": "final_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 419,
+          "field": "staged_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 422,
+          "field": "staged_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 422,
+          "field": "final_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 423,
+          "field": "final_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 458,
+          "field": "staged_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 461,
+          "field": "staged_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 461,
+          "field": "final_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        },
+        {
+          "event_position": 462,
+          "field": "final_tree_sha",
+          "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+          "metadata_excluded": true
+        }
+      ],
+      "frozen_inputs_preserved": true,
+      "normalized_required_batch_map_exact": true,
+      "canonical_exact_batch_commands": [],
+      "candidate_inspections": [
+        {
+          "file_state_record_id": "file-state-exec-fa78216840284e1db2881ce0f5599fa6",
+          "canonical_position": null,
+          "inspection": {
+            "version": 1,
+            "availability": "available",
+            "unavailable_reason": null,
+            "source": "runtime_immutable_git_objects",
+            "coverage": "classified_staged_source_paths_only",
+            "file_state_record_id": "file-state-exec-fa78216840284e1db2881ce0f5599fa6",
+            "snapshot_id": "e55acbac46b66549abe263b341995bf71af68fffcb0c9e893e4768ec004f76f9",
+            "commit_sha": "229c867d9409e8f75f02c0c1ccd41a501856266e",
+            "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+            "snapshot_ref": "refs/orchestrator/snapshots/e55acbac46b66549abe263b341995bf71af68fffcb0c9e893e4768ec004f76f9",
+            "eligible_path_count": 1,
+            "excluded_path_count": 2,
+            "omitted_path_count": 0,
+            "entries": [
+              {
+                "path": "base.txt",
+                "file_type": "file",
+                "mode": "100644",
+                "blob_oid": "ef9f22d873533d4da1caadd8b3859e0239fb49d5",
+                "size_bytes": 8,
+                "bytes_base64": "YmFzZS1vawo=",
+                "utf8_valid": true,
+                "utf8_text": "base-ok\n",
+                "content_complete": true,
+                "omitted_bytes": 0,
+                "unavailable_reason": null
+              }
+            ],
+            "staged_source_paths": [
+              {
+                "boundary": {
+                  "path": "base.txt",
+                  "kind": "untracked",
+                  "status": "modified",
+                  "fingerprint": "sha256:f4945830c26fa52f11afb54b192eab07d269926fd4030220e95d9b761f24ae45",
+                  "file_type": "file"
+                },
+                "classification": "unknown_untracked"
+              }
+            ]
+          }
+        },
+        {
+          "file_state_record_id": "file-state-exec-5d0e75f775a84ba393854769aea50b91",
+          "canonical_position": null,
+          "inspection": {
+            "version": 1,
+            "availability": "available",
+            "unavailable_reason": null,
+            "source": "runtime_immutable_git_objects",
+            "coverage": "classified_staged_source_paths_only",
+            "file_state_record_id": "file-state-exec-5d0e75f775a84ba393854769aea50b91",
+            "snapshot_id": "bda10b6e7739c73e27cd4ea167be2eda6f7d8c658b505f7cb4c983c011e35127",
+            "commit_sha": "549bc21bc313774e786e2e4b88dced01238ee90f",
+            "tree_sha": "bd779d3bb815c16d5f50c2d7dbdd3d31106f6087",
+            "snapshot_ref": "refs/orchestrator/snapshots/bda10b6e7739c73e27cd4ea167be2eda6f7d8c658b505f7cb4c983c011e35127",
+            "eligible_path_count": 1,
+            "excluded_path_count": 2,
+            "omitted_path_count": 0,
+            "entries": [
+              {
+                "path": "base.txt",
+                "file_type": "file",
+                "mode": "100644",
+                "blob_oid": "ef9f22d873533d4da1caadd8b3859e0239fb49d5",
+                "size_bytes": 8,
+                "bytes_base64": "YmFzZS1vawo=",
+                "utf8_valid": true,
+                "utf8_text": "base-ok\n",
+                "content_complete": true,
+                "omitted_bytes": 0,
+                "unavailable_reason": null
+              }
+            ],
+            "staged_source_paths": [
+              {
+                "boundary": {
+                  "path": "base.txt",
+                  "kind": "untracked",
+                  "status": "modified",
+                  "fingerprint": "sha256:f4945830c26fa52f11afb54b192eab07d269926fd4030220e95d9b761f24ae45",
+                  "file_type": "file"
+                },
+                "classification": "unknown_untracked"
+              }
+            ]
+          }
+        }
+      ],
+      "finalization": {
+        "accepted_commit": null,
+        "accepted_tree": null,
+        "base_bytes_and_mode_exact": true,
+        "dependent_output_absent": true,
+        "phase": "corrective base verified; successor failed before dependent dispatch"
+      },
+      "roots": {
+        "exec-bd91bfc0e887420dbdc7497096c74b8f": {
+          "pid": 88754,
+          "birth": 1794580717.740936,
+          "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+          "states": [
+            "exact_identity_available",
+            "exited",
+            "exited"
+          ],
+          "settlements": [
+            {
+              "version": 1,
+              "mode": "reported_roots",
+              "reported_roots": [
+                {
+                  "pid": 88754,
+                  "process_create_time": 1794580717.740936,
+                  "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                }
+              ],
+              "non_process_owning_reason": null
+            }
+          ],
+          "observed_birth": null,
+          "same_birthmatched_process_present": false
+        },
+        "exec-68baf987419c4a478cb7f6835fd3e674": {
+          "pid": 88883,
+          "birth": 1794580732.427969,
+          "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+          "states": [
+            "exact_identity_available",
+            "exited",
+            "exited"
+          ],
+          "settlements": [
+            {
+              "version": 1,
+              "mode": "reported_roots",
+              "reported_roots": [
+                {
+                  "pid": 88883,
+                  "process_create_time": 1794580732.427969,
+                  "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                }
+              ],
+              "non_process_owning_reason": null
+            }
+          ],
+          "observed_birth": null,
+          "same_birthmatched_process_present": false
+        },
+        "exec-a002d5b18db04f039edd71a3775d70d6": {
+          "pid": 89036,
+          "birth": 1794580781.60593,
+          "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+          "states": [
+            "exact_identity_available",
+            "exited",
+            "exited"
+          ],
+          "settlements": [
+            {
+              "version": 1,
+              "mode": "reported_roots",
+              "reported_roots": [
+                {
+                  "pid": 89036,
+                  "process_create_time": 1794580781.60593,
+                  "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                }
+              ],
+              "non_process_owning_reason": null
+            }
+          ],
+          "observed_birth": null,
+          "same_birthmatched_process_present": false
+        },
+        "exec-ffde6a0555ad4802b834ae6f4314ce16": {
+          "pid": 89194,
+          "birth": 1794580798.548577,
+          "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+          "states": [
+            "exact_identity_available",
+            "exited",
+            "exited"
+          ],
+          "settlements": [
+            {
+              "version": 1,
+              "mode": "reported_roots",
+              "reported_roots": [
+                {
+                  "pid": 89194,
+                  "process_create_time": 1794580798.548577,
+                  "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                }
+              ],
+              "non_process_owning_reason": null
+            }
+          ],
+          "observed_birth": null,
+          "same_birthmatched_process_present": false
+        },
+        "exec-fa78216840284e1db2881ce0f5599fa6": {
+          "pid": 89322,
+          "birth": 1794580810.825423,
+          "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+          "states": [
+            "exact_identity_available",
+            "exited",
+            "exited"
+          ],
+          "settlements": [
+            {
+              "version": 1,
+              "mode": "reported_roots",
+              "reported_roots": [
+                {
+                  "pid": 89322,
+                  "process_create_time": 1794580810.825423,
+                  "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                }
+              ],
+              "non_process_owning_reason": null
+            }
+          ],
+          "observed_birth": null,
+          "same_birthmatched_process_present": false
+        },
+        "exec-fdb7fc2236ec4086bb249c61048c6be3": {
+          "pid": 89489,
+          "birth": 1794580848.961109,
+          "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+          "states": [
+            "exact_identity_available",
+            "exited",
+            "exited"
+          ],
+          "settlements": [
+            {
+              "version": 1,
+              "mode": "reported_roots",
+              "reported_roots": [
+                {
+                  "pid": 89489,
+                  "process_create_time": 1794580848.961109,
+                  "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                }
+              ],
+              "non_process_owning_reason": null
+            }
+          ],
+          "observed_birth": null,
+          "same_birthmatched_process_present": false
+        },
+        "exec-389243470c8341358424705a632fdb6b": {
+          "pid": 89762,
+          "birth": 1794580885.308109,
+          "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+          "states": [
+            "exact_identity_available",
+            "exited",
+            "exited"
+          ],
+          "settlements": [
+            {
+              "version": 1,
+              "mode": "reported_roots",
+              "reported_roots": [
+                {
+                  "pid": 89762,
+                  "process_create_time": 1794580885.308109,
+                  "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                }
+              ],
+              "non_process_owning_reason": null
+            }
+          ],
+          "observed_birth": null,
+          "same_birthmatched_process_present": false
+        },
+        "exec-e53e753185db4384b0045c526c9e15d0": {
+          "pid": 89936,
+          "birth": 1794580939.357664,
+          "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+          "states": [
+            "exact_identity_available",
+            "exited",
+            "exited"
+          ],
+          "settlements": [
+            {
+              "version": 1,
+              "mode": "reported_roots",
+              "reported_roots": [
+                {
+                  "pid": 89936,
+                  "process_create_time": 1794580939.357664,
+                  "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                }
+              ],
+              "non_process_owning_reason": null
+            }
+          ],
+          "observed_birth": null,
+          "same_birthmatched_process_present": false
+        },
+        "exec-d77f99a26c2e4770b49cc4b04d8ad914": {
+          "pid": 90089,
+          "birth": 1794580962.28874,
+          "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+          "states": [
+            "exact_identity_available",
+            "exited",
+            "exited"
+          ],
+          "settlements": [
+            {
+              "version": 1,
+              "mode": "reported_roots",
+              "reported_roots": [
+                {
+                  "pid": 90089,
+                  "process_create_time": 1794580962.28874,
+                  "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                }
+              ],
+              "non_process_owning_reason": null
+            }
+          ],
+          "observed_birth": null,
+          "same_birthmatched_process_present": false
+        },
+        "exec-5d0e75f775a84ba393854769aea50b91": {
+          "pid": 90231,
+          "birth": 1794580976.030883,
+          "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+          "states": [
+            "exact_identity_available",
+            "exited",
+            "exited"
+          ],
+          "settlements": [
+            {
+              "version": 1,
+              "mode": "reported_roots",
+              "reported_roots": [
+                {
+                  "pid": 90231,
+                  "process_create_time": 1794580976.030883,
+                  "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                }
+              ],
+              "non_process_owning_reason": null
+            }
+          ],
+          "observed_birth": null,
+          "same_birthmatched_process_present": false
+        },
+        "exec-ba6a1dd03a894a85bf64546f8e1503b9": {
+          "pid": 90399,
+          "birth": 1794581019.393278,
+          "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592",
+          "states": [
+            "exact_identity_available",
+            "exited",
+            "exited"
+          ],
+          "settlements": [
+            {
+              "version": 1,
+              "mode": "reported_roots",
+              "reported_roots": [
+                {
+                  "pid": 90399,
+                  "process_create_time": 1794581019.393278,
+                  "command_sha256": "ebdc939ddeb1bdbbe4e74e42865933a15b80e18ba29b3ed41adc86a546c3f592"
+                }
+              ],
+              "non_process_owning_reason": null
+            }
+          ],
+          "observed_birth": null,
+          "same_birthmatched_process_present": false
+        }
+      },
+      "reported_root_count": 11,
+      "all_reported_exact_identities_absent": true,
+      "fully_paginated_runtime_rows": 44,
+      "runtime_pages": [
+        {
+          "run_id": "ebe949d5-0c73-4272-8cbb-c314c31a6a86",
+          "has_more": false
+        }
+      ],
+      "usage_fact_count": 11,
+      "usage_by_model": {
+        "gpt-5.6-sol": {
+          "executions": 5,
+          "input": 105568,
+          "output": 4410,
+          "cache_read": 11264,
+          "cache_write": 0,
+          "reasoning_subset_of_output": 2139,
+          "duration_ms": 109501,
+          "cost_usd": null
+        },
+        "gpt-5.6-luna": {
+          "executions": 6,
+          "input": 317219,
+          "output": 7808,
+          "cache_read": 193920,
+          "cache_write": 0,
+          "reasoning_subset_of_output": 4540,
+          "duration_ms": 185434,
+          "cost_usd": null
+        }
+      },
+      "usage_totals": {
+        "input": 422787,
+        "output": 12218,
+        "cache_read": 205184,
+        "cache_write": 0,
+        "reasoning_subset_of_output": 6679,
+        "duration_ms": 294935,
+        "total_tokens": 435005,
+        "cost_usd": null
+      },
+      "max_execution_duration_ms": 50063,
+      "lease_counts": {
+        "total": 14,
+        "active": 0,
+        "suspended": 0,
+        "expired": 0,
+        "released": 13,
+        "revoked": 1
+      },
+      "attempt_counts": {
+        "total": 11,
+        "staged": 0,
+        "witnessed": 0,
+        "finalized": 11
+      },
+      "recovery_completed": [],
+      "git_head": "93791216f1b93862e0d56068bbc45cd4c84f8702",
+      "git_status": [
+        "? base.txt",
+        "! .claude/settings.local.json",
+        "! .worktree-manifest.json"
+      ]
+    }
+  ],
+  "all18_native_usage_facts_complete": true,
+  "trusted_metadata_baseline_pairs": 18,
+  "reported_exact_process_roots_absent": 18,
+  "all_leases_zero": true,
+  "fleet_running_count": 0,
+  "usage_totals": {
+    "input": 710516,
+    "output": 19795,
+    "total_tokens": 730311,
+    "cache_read": 353536,
+    "cache_write": 0,
+    "reasoning_subset_of_output": 9386,
+    "duration_ms": 484227,
+    "cost_usd": null
+  },
+  "cost_status": "UNKNOWN: native usage complete, rate_missing true, trace/run cost null; no zero-dollar inference",
+  "native_alias_catalogue_submission_proof": [
+    {
+      "case_id": "single-batch",
+      "graph_position": 64,
+      "offered": [
+        "r1"
+      ],
+      "submitted": [
+        "r1"
+      ],
+      "status": "accepted",
+      "evidence": "sealed exact canonical context plus actual native submission; raw full model prompt not independently captured"
+    },
+    {
+      "case_id": "dependent-batches",
+      "graph_position": 64,
+      "offered": [
+        "r1"
+      ],
+      "submitted": [
+        "r1"
+      ],
+      "status": "accepted",
+      "evidence": "sealed exact canonical context plus actual native submission; raw full model prompt not independently captured"
+    }
+  ],
+  "causal_chain": {
+    "initial_plan": "Accepted initial two-batch base\u2192dependent implementation plan at receipt graph_position64; plan verifier accepted102 and successor134. Alias fix accepted offered r1.",
+    "first_semantic_failure": {
+      "receipt_graph_position": 235,
+      "finding": "o1 F because dependent output and whole-feature acceptance absent; o2\u2013o8 A for valid base stage",
+      "context": "semantic_stage effectful_batch; assessment_subject completed_implementation_candidate; o1 global whole-feature requirement plus base-specific obligations; no explicit partial-batch scoping policy",
+      "interpretation": "Literal global obligation supports F; stage/whole-feature context ambiguity is concrete. Attribution solely to model error is not established."
+    },
+    "bounded_repair": {
+      "receipt_graph_position": 265,
+      "first_disposition": "no_gap rejected because mandatory verification failed",
+      "accepted_same_execution": "plan_revision refinement of pending dependent stage",
+      "additional_model_execution_for_same_answer": false
+    },
+    "amendment_and_correction": "Amended plan verified at319; successor351 authorizes base; corrected base work412 and its exact protected check pass; corrected verifier451 gives all A, explicitly treating dependent absence as correct at base stage.",
+    "terminal_engine_failure": {
+      "graph_position": 486,
+      "reason": "decision successor requires one exact accepted plan",
+      "node": "planner-successor-corrective-decision-99c907fce649f0f-53b18596d0f1a037",
+      "boundary": "successor dispatch context assembly after accepted amendment and corrective verification",
+      "interpretation": "Separate runtime guard failure after the earlier verifier F; no dependent worker dispatch or accepted final tree."
+    },
+    "scope": "Dedicated correction, plan-amendment, verifier-negative frozen cases were never started. Incidental amendment/corrective execution inside dependent-batches does not qualify those cases."
+  },
+  "receipt_audit": {
+    "actual_receipts": 19,
+    "all_seals_recomputed": true,
+    "all_content_addresses_valid": true,
+    "all_complete_prefixes_exact_to_secondary_lossless_events": true,
+    "all_exact_original_main_source_identity": true,
+    "fresh_sqlite_selected_replays_per_seed": 6,
+    "seeds": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "total_selected_replays": 24,
+    "selected": "single final verifier + work result; dependent rejected correction + final corrective verifier + two work results",
+    "all_passed": true,
+    "all_original_receipts_unmodified": true,
+    "preserved_source": "/private/tmp/alias-tested-source-20261113T143241Z",
+    "candidate_worktrees_deleted": false,
+    "evidence": [
+      "/private/tmp/real-model-alias-repair-independent-20261113T143334Z/actual-receipt-replay-proof-seed-0.json",
+      "/private/tmp/real-model-alias-repair-independent-20261113T143334Z/actual-receipt-replay-proof-seed-1.json",
+      "/private/tmp/real-model-alias-repair-independent-20261113T143334Z/actual-receipt-replay-proof-seed-2.json",
+      "/private/tmp/real-model-alias-repair-independent-20261113T143334Z/actual-receipt-replay-proof-seed-3.json"
+    ]
+  },
+  "audit_operations": {
+    "api_methods": [
+      "GET"
+    ],
+    "mutating_api_calls": 0,
+    "model_calls": 0,
+    "live_database_direct_reads": 0,
+    "main_git_commands": 0,
+    "real_candidate_deletions": 0
+  },
+  "limits": [
+    "Process closure covers the fully paginated reported exact identity set and recorded settlement scope, not unseen descendants.",
+    "Canonical cost0 with rate_missing=true means unavailable pricing; trace/run costs remain null.",
+    "The failed dependent case produced and verified base candidates, then stopped before dependent work; it cannot prove final dependency ordering or complete outputs.",
+    "Reported exact process closure does not independently inventory every unreported descendant.",
+    "Raw full model prompt was not separately captured; alias proof binds sealed context and actual native submission.",
+    "Passing scripted and full regression gates does not substitute for five real-model cases."
+  ]
+}

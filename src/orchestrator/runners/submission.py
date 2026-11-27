@@ -131,12 +131,20 @@ def submission_prompt_instruction(contract: SubmissionContract | None) -> str:
     if contract is None or not contract.requires_arguments:
         return "- **submit**()"
     schema = submission_tool_input_schema(contract)
-    return (
+    instruction = (
         "- **submit**(outputs=...)\n"
         "  Required typed completion payload; do not call submit() without outputs.\n"
         "  The exact input JSON Schema is: "
         + json.dumps(schema, sort_keys=True, separators=(",", ":"))
     )
+    if is_decision_submission(contract):
+        instruction += (
+            "\n  A rejected submission is not completion. Read the rejection feedback, "
+            "correct the answer, and call submit again in the same execution. "
+            "Finish only after submit is accepted or the runtime requires a stop. "
+            "Obey rejection and time limits; never start a new execution to repair an answer."
+        )
+    return instruction
 
 
 __all__ = [

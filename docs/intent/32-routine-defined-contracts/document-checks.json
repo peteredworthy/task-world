@@ -1,0 +1,12 @@
+{
+  "plan_sha256": "1a717ac343d066b965f1ffdcc76609973d33aadf3020557362d53a1a38a40663",
+  "html_sha256": "c2f74048f2957ea45684189d94a30f603f5727546c955f01214d3b47e6d6be9e",
+  "audit_findings": 18,
+  "verified_source_anchors": 37,
+  "unique_headings": 19,
+  "links": 32,
+  "all_local_links_and_anchors_resolve": true,
+  "word_count": 4852,
+  "production_code_changed": false,
+  "real_model_calls": 0
+}

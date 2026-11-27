@@ -13,6 +13,7 @@ import pytest
 from dotenv import load_dotenv
 
 from tests.qualification_audit import audit_qualification_nodes
+from tests.qualification_selection import qualification_order
 
 if TYPE_CHECKING:
     from orchestrator.workflow import WorkflowEvent
@@ -20,6 +21,12 @@ if TYPE_CHECKING:
 # Load .env before test collection so that skipif conditions
 # (e.g. os.getenv("OPENAI_API_KEY")) see the values.
 load_dotenv()
+
+# Pytest owns host logging. Optional OpenHands SDK imports occur during test
+# collection, before fixtures can isolate them; its default auto-configuration
+# rewrites existing WARNING loggers (including SQLAlchemy) to INFO. Opt out
+# through the SDK's supported flag to preserve Pytest's root/SQL logging setup.
+os.environ["LOG_AUTO_CONFIG"] = "false"
 
 
 def pytest_xdist_auto_num_workers(config: pytest.Config) -> int:
@@ -188,7 +195,10 @@ def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool:
     return False
 
 
-def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+@pytest.hookimpl(hookwrapper=True, tryfirst=True)
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> Generator[None, None, None]:
     skip_slow = pytest.mark.skip(reason="needs --run-slow to run")
     skip_e2e = pytest.mark.skip(reason="needs --run-e2e to run")
     for item in items:
@@ -198,6 +208,12 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             item.add_marker(skip_slow)
         if "e2e" in item.keywords and not config.getoption("--run-e2e"):
             item.add_marker(skip_e2e)
+    yield
+    # The grouped qualification consumers share the frozen probe's completed
+    # evidence. Its own timeout, rather than another consumer's shorter test
+    # timeout, must govern that expensive session fixture regardless of CLI
+    # path ordering. Python's stable sort preserves all other test order.
+    items.sort(key=lambda item: qualification_order(item.nodeid))
 
 
 def pytest_collection_finish(session: pytest.Session) -> None:

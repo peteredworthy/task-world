@@ -815,6 +815,48 @@ async def test_execute_accepts_corrected_submit_in_same_session() -> None:
     assert responses[11]["success"] is True
 
 
+def test_decision_prompt_explicitly_repairs_rejected_submissions_in_same_execution() -> None:
+    agent, _ = _make_agent([])
+    context = _ctx()
+    context.submission_contract = _decision_submission_contract()
+    prompt = agent._build_prompt(context, False)
+    assert "Call **submit** once" not in prompt
+    assert "rejected" in prompt
+    assert "same execution" in prompt
+    assert "accepted" in prompt
+    assert "stop" in prompt
+
+
+async def test_rejected_decision_then_turn_completion_returns_failure_without_another_start() -> (
+    None
+):
+    agent, transport = _make_agent(
+        [_tool_call_request("submit", {"outputs": {}}, 10), _turn_completed()]
+    )
+    context = _ctx()
+    context.submission_contract = _decision_submission_contract()
+
+    async def reject_submit(_invocation: SubmissionInvocation) -> None:
+        raise SubmissionRejectedError(
+            SubmissionAcknowledgement(
+                disposition="rejected",
+                message="paths_to_inspect must use supplied paths",
+                rejection_category="submission_format_rejected",
+                rejection_evidence=SubmissionRejectionEvidence(
+                    category="submission_format_rejected",
+                    final_diagnostic="paths_to_inspect must use supplied paths",
+                ),
+            )
+        )
+
+    result = await agent.execute(
+        context=context, on_checklist_update=_noop_checklist, on_submit=reject_submit
+    )
+    assert result.success is False
+    assert result.error is not None and "paths_to_inspect" in result.error
+    assert sum(message.get("method") == "turn/start" for message in transport.sent) == 1
+
+
 async def test_execute_stops_after_three_rejected_submissions() -> None:
     notifications = [
         _tool_call_request("submit", {"outputs": {"attempt": attempt}}, 10 + attempt)
@@ -1358,14 +1400,12 @@ async def test_typed_close_does_not_accept_unrelated_terminal_turn() -> None:
             )
         )
 
-    result = await agent.execute(
-        context=context,
-        on_checklist_update=_noop_checklist,
-        on_submit=stage_and_stop,
-    )
-
-    assert result.completion_cause is None
-    assert result.completion_close_request_id is None
+    with pytest.raises(AgentExecutionError, match="terminal notification.*active turn"):
+        await agent.execute(
+            context=context,
+            on_checklist_update=_noop_checklist,
+            on_submit=stage_and_stop,
+        )
 
 
 async def test_decision_ack_loss_after_staging_continues_to_owned_terminal() -> None:

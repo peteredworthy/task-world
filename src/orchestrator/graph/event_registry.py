@@ -259,7 +259,6 @@ PROJECTION_NEUTRAL_EVENT_TYPES = frozenset(
         "file_state_rejected",
         "gatekeeper_cost_recorded",
         "heartbeat_recorded",
-        "outbox_requeued",
         "revision_created",
         "runner_boundary_mismatch",
         "runner_close_requested",

@@ -1,0 +1,206 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-13",
+  "owner": "plan_contract_builder",
+  "status": "final_source_and_tests_held_focused_green_independent_validation_and_full_gate_pending",
+  "worktree": "/Users/peter/code/task-world/worktrees/graph-only-cutover",
+  "source_run_id": "d19bb908-fca2-45cb-912d-d49dd01ff5d4",
+  "source_evidence_directory": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T073133Z",
+  "source_before_snapshot": "/private/tmp/amendment-source-before-20261113T074046Z",
+  "iteration_evidence_directory": "/Users/peter/code/task-world/.orchestrator/evaluations/amendment-dispatch-20261113T074046Z",
+  "model_calls": 0,
+  "historical_evidence_preserved": true,
+  "observed": [
+    "Exact protected --batch single command passed at243; batch verifier266 returned legitimate F for missing substantive direct inspection.",
+    "First scope-valid corrective_work request was rejected286 because constructor required failed mechanical check evidence despite exact same-candidate passing check and failed semantic verification.",
+    "Same-execution bounded repair selected plan_revision314; independently verified amended plan346 passed. Generated successor299 advertised horizon1 with remaining0.",
+    "Original dispatch made no model start; four outbox deliveries reported successor horizon does not match the accepted plan before public runtime_execution_missing_no_callback.",
+    "Captured added executable inspection assumes git status is untracked single.txt. Actual check execution uses an isolated clean candidate snapshot; the exact captured check therefore fails honestly after continuation."
+  ],
+  "five_whys_semantic_failure": [
+    {
+      "why": 1,
+      "basis": "observed_receipt",
+      "finding": "Valid scoped corrective work did not reach a worker because compiler refused its evidence closure."
+    },
+    {
+      "why": 2,
+      "basis": "observed_source_and_red",
+      "finding": "The constructor selected failed CheckResults only, while the exact cited batch check passed."
+    },
+    {
+      "why": 3,
+      "basis": "observed_typed_records",
+      "finding": "Failure was independent substantive verification; passing mechanical execution did not establish all semantic requirements."
+    },
+    {
+      "why": 4,
+      "basis": "observed_contract",
+      "finding": "A generic failed_check_record_ids carrier conflated check evidence with failed checks and had no honest representation for passed checks supporting a failed semantic verdict."
+    },
+    {
+      "why": 5,
+      "basis": "coverage_inference",
+      "finding": "Earlier correction counterexamples used failing mechanical checks and did not combine passed mechanical checks with failed substantive verification. No model internal reasoning is inferred."
+    }
+  ],
+  "five_whys_horizon": [
+    {
+      "why": 1,
+      "basis": "observed_outbox",
+      "finding": "Amended successor could not dispatch because horizon authority contradicted accepted plan length."
+    },
+    {
+      "why": 2,
+      "basis": "observed_generated_patch",
+      "finding": "Correct requested remaining1 was overwritten by inherited remaining0."
+    },
+    {
+      "why": 3,
+      "basis": "observed_stamper",
+      "finding": "Same-horizon preservation requires child horizon equal parent horizon, but generated gap parent omitted planning_horizon."
+    },
+    {
+      "why": 4,
+      "basis": "observed_constructor",
+      "finding": "Batch constructor stamped horizon on executable nodes but not every generated recovery planner."
+    },
+    {
+      "why": 5,
+      "basis": "coverage_inference",
+      "finding": "Prior amendment probes added future work; none drove existing failed-batch refinement through real dispatch. Exact resolver guard was correct and remains strict."
+    }
+  ],
+  "five_whys_existing_batch_continuation": [
+    {
+      "why": 1,
+      "basis": "new_disposable_red",
+      "finding": "After horizon repair, Proceed attempted to materialize an already represented batch and hit strict duplicate-batch refusal."
+    },
+    {
+      "why": 2,
+      "basis": "observed_constructor",
+      "finding": "Proceed used ordinary effectful topology with reused candidate-single identity for a failed existing batch."
+    },
+    {
+      "why": 3,
+      "basis": "observed_authority",
+      "finding": "Verified amendment lineage had not been carried as explicit exact failed-report/candidate rework authority into successor context."
+    },
+    {
+      "why": 4,
+      "basis": "observed_existing_mechanism",
+      "finding": "Existing corrective topology already owned unique replacement candidates, old region supersession, retirement, and exact failed-evidence closure; the amendment producer did not select it."
+    },
+    {
+      "why": 5,
+      "basis": "new_full_path_red",
+      "finding": "Producer-only tests missed both dispatch materialization and terminal region closure. Full ordinary continuation reached a real commit but remained pending until accepted derived Proceed classification could close its exact single completed planner region."
+    }
+  ],
+  "implemented": [
+    "Every generated failed-batch/final-acceptance/final-audit gap planner carries exact current planning_horizon; same-execution repair and sealed assignment rules unchanged.",
+    "Semantic failure may consume directly cited PASSED CheckResults only for the exact failed candidate and same declared batch/task region. New evidence_check_record_ids carries all such evidence; failed_check_record_ids contains exactly actual FAILED statuses. Failed mechanical and final-audit behavior remain causal.",
+    "Verified same-batch amendment binds original failed report explicitly as verification_evidence, amendment record marker, fresh exact independent plan report, and canonical producing DecisionAnswer. Forged/stale/unverified or still-owned old region refuses.",
+    "At horizon>1 the predecessor passing report is recovered from the exact original current-batch producer DecisionAnswer and bound verification_report. A failed current report can never stand in for previous passed-horizon authority.",
+    "Original Proceed model answer remains canonical. Controller emits explicit controller_verified_amendment_rework GapClassification and reuses existing corrective topology: unique new candidate, same accepted scope, exact failed evidence, explicit old region supersession, old owners quiescent.",
+    "Strict duplicate/horizon guards remain. Projection prospective completion and terminal task derivation recognize only the accepted exact derived rework lineage; ordinary planner or forged/mismatched classification cannot close its region.",
+    "Parent-owned dispatch change canonically settles deterministic DecisionContractResolutionError before any runner start at three existing no-start seams, preserving transient delivery retries."
+  ],
+  "evidence_provenance": {
+    "captured_fixture": "tests/fixtures/graph/amendment_dispatch_d19bb908.json",
+    "original_prefix": "All371 lossless journal graph envelopes; exact protected281/333 prefixes CAS/hash verified against API receipts. Imported through fresh GraphEventStore before projection.",
+    "receipts_directory": "/private/tmp/real-model-audit-repair-independent-20261113/single-batch/receipts",
+    "rejected_corrective_receipt": "f4108381e429f4abfb79407b717d616c028b6c5f109303e798d4cfe25d0c658c.json",
+    "accepted_amendment_receipt": "aa90461367e78dfe6c22bed3d472ac7f7b083961005cdd6cac839cef9d7b3e7e.json",
+    "accepted_amended_verifier_receipt": "047fcde346daad3344ffdfdda26087b0c05ee6f861eb580bd58cd19952c98cb9.json",
+    "derived_fixture": "tests/fixtures/graph/amendment_rework_projection.json",
+    "derived_fixture_scope": "Pure-policy projection states normalized by real GraphEventStore from captured data plus new controller-produced metadata. post_rework is a separate fresh authorized ordinary task. Neither is claimed as retained-source historical continuation or paid model proof."
+  },
+  "proof_scope": {
+    "captured_negative": "Exact retained plan/refinement passes original protected command but fails its model-authored dirty-checkout assumption. No audit pass, commit, or frozen single-case qualification is claimed.",
+    "ordinary_positive": "Fresh ORDINARY_TASK.md explicitly permits amendments and requires single.txt plus proof.txt from initial scope. First worker omits proof, original protected check passes, independent verifier fails; conservative refinement adds portable direct byte/mode check; fresh plan verifier passes; new repair candidate/checks/batch verifier/acceptance/audit/finalizer/complete succeed with zero leases.",
+    "routine_responsibility": "The selected plan and task still control semantic scope, required checks, portability of authored commands, independent grades, and any no-amendment obligation. An accepted amendment does not waive frozen task requirements.",
+    "orchestrator_responsibility": "Maintain exact phase authority, evidence semantics, candidate/region lineage, terminal closure, truthful protocol history, and deterministic no-start causal errors.",
+    "model_reliability": "No model transport used; scripted/native DI exercises deterministic infrastructure only."
+  },
+  "red_evidence": [
+    "Before source changes: missing generated parent horizon, exact corrective answer rejection despite passed same-candidate check, real no-start dispatch missing FailureRecord.",
+    "After repairing horizon: strict duplicate existing batch rejection exposed missing amendment rework producer route.",
+    "Full ordinary continuation after commit rejected complete with exact successor-amendment task region pending; retained /Users/peter/code/task-world/.orchestrator/evaluations/amendment-dispatch-20261113T074046Z/amendment-builder-terminal-red.log"
+  ],
+  "green_evidence": {
+    "graph_regressions": {
+      "passed": 286,
+      "seconds": 13.55,
+      "log": "/Users/peter/code/task-world/.orchestrator/evaluations/amendment-dispatch-20261113T074046Z/amendment-builder-regression-green.log"
+    },
+    "pure_controls": {
+      "passed": 14,
+      "seconds": 1.83,
+      "log": "/Users/peter/code/task-world/.orchestrator/evaluations/amendment-dispatch-20261113T074046Z/amendment-builder-controls-green.log"
+    },
+    "full_ordinary_before_final_lineage_strengthening": {
+      "passed": 1,
+      "seconds": 56.19,
+      "log": "/private/tmp/amendment-builder-ordinary-final.log"
+    },
+    "final_integration": {
+      "passed": 7,
+      "seconds": 87.3,
+      "log": "/Users/peter/code/task-world/.orchestrator/evaluations/amendment-dispatch-20261113T074046Z/amendment-builder-integration-green.log",
+      "full_ordinary": "Complete command accepted; canonical completed run; unique repair candidate; real commit; zero active leases."
+    },
+    "static": "Scoped Pyright0errors0warnings; Ruffcheck and formatcheck18ownedfiles passed; graph projection boundary checker passed. Root runs complete ten-file projection closure plus global gates.",
+    "parent_no_start": "docs/reviews/real-model-qualification/dispatch-no-start-builder-2026-11-13.json"
+  },
+  "owned_source_files": [
+    "src/orchestrator/graph/batch_decision.py",
+    "src/orchestrator/graph/correction_decision.py",
+    "src/orchestrator/graph/decision_support.py",
+    "src/orchestrator/graph/reliable_plan_horizon.py",
+    "src/orchestrator/graph/reliable_plan_amendment.py",
+    "src/orchestrator/graph/macros.py",
+    "src/orchestrator/graph/models.py",
+    "src/orchestrator/graph/payload_registry.py",
+    "src/orchestrator/graph/reliable_plan_policy.py",
+    "src/orchestrator/graph/semantic_applicability.py",
+    "src/orchestrator/graph/contracts.py",
+    "src/orchestrator/graph/patch_validator.py",
+    "src/orchestrator/graph/projection_queries.py",
+    "src/orchestrator/graph/projections.py"
+  ],
+  "owned_test_files": [
+    "tests/integration/test_amendment_dispatch_causality.py",
+    "tests/integration/test_amendment_dispatch_authority.py",
+    "tests/unit/test_amendment_rework_policy.py",
+    "tests/unit/test_failed_batch_prior_horizon.py",
+    "tests/unit/test_gap_correction_decision.py",
+    "tests/fixtures/graph/amendment_dispatch_d19bb908.json",
+    "tests/fixtures/graph/amendment_rework_projection.json"
+  ],
+  "new_case_count": 21,
+  "source_held": true,
+  "protected_identity_evidence": "/Users/peter/code/task-world/.orchestrator/evaluations/amendment-dispatch-20261113T074046Z/amendment-builder-protected-identity.json",
+  "decision_plan1_sha256": "sha256:cc5820d9dc5a673a8b7a6d945c71b045c2b23712891e0113571efd6742dc3590",
+  "preserved": "Protected8 byte-identical; frozen card/oracle/arm/limits/stops unchanged; original receipts and failed history retained. No new model call or automatic paid retry.",
+  "retained_final_proofs": {
+    "ordinary": {
+      "database": "/private/tmp/amendment-builder-acceptance-held/test_ordinary_task_verified_am0/ordinary.db",
+      "worktree": "/private/tmp/amendment-builder-acceptance-held/test_ordinary_task_verified_am0/ordinary-worktree",
+      "artifacts": "/private/tmp/amendment-builder-acceptance-held/test_ordinary_task_verified_am0/ordinary-artifacts",
+      "run_id": "ordinary-verified-amendment-rework"
+    },
+    "captured_negative": {
+      "database": "/private/tmp/amendment-builder-acceptance-held/test_captured_refinement_dispa0/captured.db",
+      "worktree": "/private/tmp/amendment-builder-acceptance-held/test_captured_refinement_dispa0/worktree",
+      "artifacts": "/private/tmp/amendment-builder-acceptance-held/test_captured_refinement_dispa0/artifacts",
+      "run_id": "d19bb908-fca2-45cb-912d-d49dd01ff5d4"
+    }
+  },
+  "independent_followup": {
+    "observed": "Fresh public API and canonical-chain readback independently confirmed the ordinary completed revision/candidate/check/commit chain, but FileState202/426 lacked candidate_inspection/diff_summary. The staged capture facts were lost when completion reminted a minimal FileState.",
+    "owner": "recovery_metadata_builder owns separate exact-record durable-envelope fix and actual native typed_work_result regression.",
+    "scope_correction": "This report proves deterministic amendment/correction/terminal continuation. Its scripted A judgments do not prove direct inspection evidence survived native typed submission. Full qualification and final B3 proof remain pending."
+  }
+}

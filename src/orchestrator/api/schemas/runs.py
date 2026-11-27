@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from orchestrator.config import RunnerStartLimit, PauseKind
+from orchestrator.config import GraphExecutionBudget, PauseKind, RequiredBatchCommandPolicy
 
 from pydantic import Field, field_validator, model_validator
 
@@ -31,12 +31,7 @@ class EnvFileRequestConfig(ApiModel):
     files: list[EnvFileSpecSchema] | None = None
 
 
-class GraphExecutionBudgetRequest(ApiModel):
-    """Strict optional runner-start cap for a graph-backed run."""
-
-    model_config = {"extra": "forbid"}
-
-    max_runner_starts: RunnerStartLimit
+GraphExecutionBudgetRequest = GraphExecutionBudget
 
 
 class CreateRunRequest(ApiModel):
@@ -53,6 +48,10 @@ class CreateRunRequest(ApiModel):
     reliable_plan_qualification_reference: str | None = Field(
         default=None,
         pattern=r"^rpq_[A-Za-z0-9_-]{32,128}$",
+    )
+    reliable_plan_evaluation_reference: str | None = Field(
+        default=None,
+        pattern=r"^rpe_case_[A-Za-z0-9_-]{32,128}$",
     )
 
     @field_validator("merge_strategy", mode="before")
@@ -83,6 +82,13 @@ class CreateRunRequest(ApiModel):
         )
         if "graph_execution_budget" in self.config:
             GraphExecutionBudgetRequest.model_validate(self.config["graph_execution_budget"])
+        RequiredBatchCommandPolicy.model_validate(
+            {
+                key: self.config[key]
+                for key in RequiredBatchCommandPolicy.model_fields
+                if key in self.config
+            }
+        )
         return self
 
 

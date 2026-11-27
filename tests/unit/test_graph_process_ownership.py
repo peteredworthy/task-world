@@ -21,6 +21,54 @@ from orchestrator.runners import OpenHandsAgent
 
 
 @pytest.mark.graph_qualification
+async def test_done_callback_retains_cancel_hook_owner_across_timeout_and_retry() -> None:
+    """The production done callback cannot release a still-writing cancel hook."""
+    hook_started = asyncio.Event()
+    release_hook = asyncio.Event()
+    owner_started = asyncio.Event()
+    hook_calls = 0
+
+    async def cancel_hook() -> None:
+        nonlocal hook_calls
+        hook_calls += 1
+        hook_started.set()
+        await release_hook.wait()
+
+    async def owner() -> None:
+        owner_started.set()
+        await asyncio.Future()
+
+    cancellation = ExecutionCancellation(runner_cancel=cancel_hook)
+    registry = RunnerOwnedProcessRegistry(graceful_stop_timeout_seconds=0.02)
+    registry.reserve("run", "execution", cancellation)
+    task = asyncio.create_task(owner())
+    registry.register("execution", task, cancellation)
+    task.add_done_callback(lambda completed: registry.unregister("execution", completed))
+    await owner_started.wait()
+    # SignalConsumer fences first, joins the cancelled driver, and only then
+    # calls quiesce_run. The owner must survive that real ordering gap.
+    registry.prepare_run_quiescence("run", True, False)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    assert registry.is_running("execution")
+    assert hook_calls == 0
+    quiescence = asyncio.create_task(registry.quiesce_execution("execution"))
+    try:
+        await hook_started.wait()
+        with pytest.raises(ProcessQuiescenceError, match="did not quiesce"):
+            await quiescence
+        assert task.done()
+        assert registry.is_running("execution")
+        release_hook.set()
+        await registry.quiesce_execution("execution")
+        assert hook_calls == 1
+        assert not registry.is_running("execution")
+    finally:
+        release_hook.set()
+        await asyncio.gather(task, quiescence, return_exceptions=True)
+
+
+@pytest.mark.graph_qualification
 async def test_uninspectable_root_cannot_be_accepted_as_exited() -> None:
     def uninspectable(_identity: RunnerProcessIdentity) -> RunnerProcessState:
         return RunnerProcessState.UNKNOWN

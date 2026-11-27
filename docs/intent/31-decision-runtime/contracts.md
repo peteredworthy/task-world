@@ -70,6 +70,25 @@ and total plan size must also respect the existing run capability/horizon budget
 
 ## Rejected-plan correction authority
 
+The optional operator policy `required_batch_commands` maps safe batch keys to
+exact executable shell-command literals. The API validates this policy and its
+sealed compatibility alias `evaluation_batch_commands` without rewriting the
+submitted config. When both are supplied they must agree. Compilation captures
+only the normalized generic map in the immutable routine snapshot; a snapshot
+without it does not acquire policy from later live config.
+
+Every declared governed batch must include its exact invocation as an executable
+check. A sentence in acceptance or implementation notes does not schedule a
+check. A supplied binding qualifies only when its resolved invocation is exactly
+the required one. Comparison preserves shell execution and argv element
+boundaries; wrappers, display-text lookalikes and a broad final binding do not
+qualify. Initial proposals, initial replacements, amendments, successor admission
+and effectful horizon construction enforce the same captured policy. A command
+catalog governs matching declared keys; it does not declare an exhaustive batch
+set, and may contain keys introduced by later verified amendments. Semantic
+completeness and the substantive acceptance requirements remain independently
+verified. Runs without this policy retain their existing check choices.
+
 Acceptance of a semantic plan record means that its schema and producer were
 accepted; only its exact independent passing plan report authorizes execution.
 A failed plan-verification report selects plan repair through that verifier's
@@ -77,32 +96,82 @@ exact `semantic_artifact` input, which must also appear in its evaluated records
 It does not select an arbitrary globally accepted plan or manufacture a batch
 or passing report. The protected correction question identifies `initial_plan`
 or `plan_amendment`, includes the complete rejected plan and all frozen plan
-requirements/checks, and offers only `plan_revision` and `escalate`. `no_gap` and
-`corrective_work` are rejected for this phase. Existing batch correction keeps
-its four canonical dispositions; no additional submission family is introduced.
+requirements/checks. `no_gap` and
+`corrective_work` are rejected for plan repair. Correction-decision schema v3
+binds the advertised branches and schema hash to the resolved phase: initial
+rejection offers `replace_plan` and `escalate`; rejected amendments offer
+`plan_revision` and `escalate`; batch correction retains its four dispositions.
+The model packet includes the phase, full proposal, frozen requirement texts,
+exact failed report/judgment and revision rules. No new submission family is
+introduced.
 
-A repair uses the existing addition-only PlanAmendment against the rejected
-proposal. It retains that proposal's requirements, checks and acceptance
-obligations, can narrow existing scope, and respects the frozen patch budget.
-If those bounds cannot express the remedy, the planner must escalate. Follow
+Corrective work selects `scope_items_to_repair` from the runtime's exact
+`scope_item_choices` aliases. These identify existing semantic scope entries;
+they are not paths and are not rephrased descriptions of the remedy. The
+generated schema enumerates the offered aliases, and compiler plus receipt
+identity use the same table. Selection preserves every entry's meaning and
+constraints: choosing a requirement to leave protected files unchanged never
+authorizes editing them. Unknown aliases, duplicates, prose selectors and the
+retired free-form `focus` field are rejected. Accepted-plan requirements,
+checks, scope, assignments and same-execution repair limits remain unchanged.
+Historical v2 records retain their original authored payload and source-bound
+schema identity.
+
+A rejected initial proposal has no independently accepted batch authority.
+`replace_plan` supplies a full corrected `ImplementationPlan`, including checks,
+and may correct the rejected proposal's structure. It must cover every frozen
+requirement alias within the frozen patch budget and available check bindings.
+The original specification and protected checks remain authoritative; independent
+verification must reject weakened or incomplete plans. Full replacement is
+unavailable after independent plan acceptance or effectful work authorization.
+Every replacement verifier retains the exact selected discovery acceptance and
+rubric from the root initial verifier/report lineage. Rejected proposal batch
+structure may change; those selected discovery duties may not. Repeated repair
+does not accumulate synthetic obligations from rejected intermediate repairs.
+The original report and verifier remain in the frozen authority/read set.
+
+A rejected amendment uses the existing addition-only `PlanAmendment` against the
+rejected proposal. It retains requirements, checks and acceptance obligations,
+can narrow existing scope, and respects the frozen patch budget. Existing batch
+keys cannot be supplied as additional batches; refinement lists omit already
+present entries. Generated schemas describe those rules and the packet supplies
+the exact baseline and editable keys. If these bounds cannot express the remedy,
+the planner must escalate. Follow
 explicit `supersedes_record_id` and source-record lineage to the nearest plan
 with an exact passing independent report, if one exists. Preserve that plan's
-batch order, obligations and completed prefix; initial rejection has no verified
-baseline and can refine its first batch. Repeated rejection keeps following the
-same lineage, including an initial-plan repair chain with no passed ancestor.
+batch order, obligations and completed prefix. Repeated initial rejection can
+replace the full proposal while retaining exact source and requirement lineage;
+it never invents a passed ancestor.
 Cyclic, ambiguous, weakened or incomplete authority fails closed. At a later
 horizon, retain the exact passed prior-batch report separately from both the
 rejected plan report and the passed baseline-plan report.
 
 The controller emits a new semantic record with the rejected proposal as its
 superseded record and the full authority lineage as sources. Existing macros
-create a fresh independent legacy plan verifier, a failure gap and a successor
+create a fresh independent plan verifier, a failure gap and a successor
 bound to this exact new plan and its new passing verification. Later horizons
 also bind their original passed prior-batch evidence. No worker or successor is
 authorized by the repair answer alone. The unchanged staging, witness and
 finalization transaction protects repair effects; relevant lineage records,
 requirement identities/versions and producing nodes belong to its read set.
-Typed verification remains slice 4 work.
+Typed plan verification judges complete, feasible and safe planned work and
+validation against every frozen obligation. A proposed baseline capture before
+writing is a precondition to assess, not a demand for future implementation
+results. Factual claims that inspection already occurred require evidence.
+An explicitly selected discovery question about current facts remains blocking:
+the read-only discovery worker must inspect those facts now and record the answer
+in the existing plan summary. Promising a future inspection does not resolve that
+question. Initial planning must select only unanswered facts needed to decide a
+safe plan; implementation prerequisites that do not affect that decision belong
+in ordered implementation steps. DiscoveryBrief v3 requires an explicit
+`questions` field and permits `[]` with a substantive rationale when the supplied
+facts are sufficient. The runtime retains a plan-completeness obligation and
+fresh independent verification in that case. It does not manufacture, filter or
+waive selected questions. Actual work contracts and protected question contexts
+carry the same discovery objective, obligations and stage duties.
+Implementation verifiers and final audits still require completed candidate
+evidence. All minimum grades, mandatory checks and independent findings remain
+enforced.
 
 ## Exact authored answer families
 
@@ -112,11 +181,11 @@ remain `outputs` according to the existing `SubmissionContract` renderer.
 
 | Family and output port | Authored fields |
 |---|---|
-| `DiscoveryBrief`, `decision` | `questions: nonempty string[]`, `rationale: nonempty string`, `focus: string[] = []`. Focus entries are proposed subsets of the supplied scope. Known requirements, commands and scope authority are bound by runtime. |
+| `DiscoveryBrief` v3, `decision` | Required `questions: string[]` with nonempty entries; explicit `[]` when no unanswered fact blocks planning. Required `rationale: nonempty string` explains that choice. `paths_to_inspect: string[] = []` selects exact supplied paths; the emitted schema enumerates them and its hash is bound to the decision request. Omitted/empty path selection inspects all supplied paths. Embedded-only specifications supply no selectable paths. Frozen requirements, commands and scope authority remain runtime-bound. |
 | `ImplementationPlan`, `semantic_artifact` | `summary: nonempty string`, `batches: Batch[]` (nonempty). |
 | `Batch` within the plan | `key: BatchKey`, `objective: nonempty string`, `scope: nonempty string[]`, `requirements: RequirementAlias[]` (nonempty), `depends_on: BatchKey[] = []`, `acceptance: nonempty string[]`, `checks: CheckChoice[]` (nonempty), `review_points: string[] = []`. |
-| `BatchDecision`, `decision` | Discriminator `disposition`. `proceed` requires `implementation_notes: string` (may be empty); `revise_plan` requires `reason: nonempty string`, `amendment: PlanAmendment`; `blocked` requires `blocker: Blocker`. No other branch fields. The current batch is already bound. |
-| `CorrectionDecision`, `decision` | Discriminator `disposition`. `no_gap` requires `reason: nonempty string`, `evidence: EvidenceAlias[]` (nonempty); `corrective_work` requires `diagnosis: nonempty string`, `remedy: nonempty string`, `focus: nonempty string[]`, `evidence: EvidenceAlias[]` (nonempty); `plan_revision` requires `reason: nonempty string`, `amendment: PlanAmendment`; `escalate` requires `blocker: Blocker`. |
+| `BatchDecision` v2, `decision` | Discriminator `disposition`. `proceed` requires `implementation_notes: string` (may be empty); `revise_plan` requires `reason: nonempty string`, `amendment: PlanAmendment`; `blocked` requires `blocker: Blocker`. No other branch fields. The current batch is already bound. V2 documents conservative amendment rules in the generated schema. |
+| `CorrectionDecision` v3, `decision` | Phase-bound discriminator `disposition`. Initial `replace_plan` requires `reason: nonempty string`, `plan: ImplementationPlan`; accepted-plan `no_gap` requires `reason: nonempty string`, `evidence: EvidenceAlias[]` (nonempty); `corrective_work` requires `diagnosis: nonempty string`, `remedy: nonempty string`, `scope_items_to_repair: ScopeItemAlias[]` (nonempty, unique and enumerated from supplied choices), `evidence: EvidenceAlias[]` (nonempty); `plan_revision` requires `reason: nonempty string`, `amendment: PlanAmendment`; `escalate` requires `blocker: Blocker`. Only the current phase's branches appear in its generated schema. |
 | `VerificationDecision`, `decision` | `findings: Finding[]` (nonempty). `Finding` is `{obligation: ObligationAlias, grade: ExistingGrade, reason: nonempty string, evidence: EvidenceAlias[]}`. There is no model-authored overall pass, candidate ID or command status. |
 | `WorkResult`, `decision` | Discriminator `status`. `ready` requires `summary: nonempty string`; `blocked` requires `blocker: Blocker`. Required custom semantic outputs are sibling entries in `outputs`, derived from their declared schemas. The actual code/artifact candidate comes from the owned checkout. |
 
@@ -271,7 +340,13 @@ transaction conflict retry and evidence replay never create a model execution.
 ## Terminal answer and failure accounting
 
 There is one successful terminal submission per request. Rejected answers may
-be corrected within the explicit allowance. After durable staging and an attempt
+be corrected within the explicit allowance in the same execution. Submission
+instructions require correction after a rejection and completion only after
+acceptance or an enforced stop; they must not instruct the model to submit only
+once. A provider turn that ends after rejection without an accepted answer is
+unsuccessful. Recovery must preserve the original rejection cause when refusing
+another execution; a valid decision-v1 contract is not a missing contract.
+After durable staging and an attempt
 to send its acknowledgement, the runtime requests controlled
 phase closure at the adapter's safe transport boundary. It prevents further
 work tools, drains exact owned processes and returns a trusted completion cause

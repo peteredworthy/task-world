@@ -17,8 +17,18 @@ from orchestrator.graph.command_bindings import (
     validate_check_command_binding,
 )
 from orchestrator.graph.decisions import resolve_decision_applicability
+from orchestrator.graph.decision_contracts import CheckChoice
+from orchestrator.graph.decision_support import (
+    required_batch_commands_view,
+    validate_required_batch_checks,
+)
+from orchestrator.graph.reliable_plan_successor import create_decision_successor_ops
 from orchestrator.graph.projection_models import GraphProjection
-from orchestrator.graph.projection_queries import input_bindings_view, node_payload_view
+from orchestrator.graph.projection_queries import (
+    input_bindings_for_node_view,
+    node_payload_view,
+    routine_snapshot_dynamic_feature_view,
+)
 
 
 @dataclass(frozen=True)
@@ -81,7 +91,7 @@ def compile_reliable_plan_horizon_ops(
             "construct_reliable_plan_region requires a reliable-plan planner",
         )
     decision_parent = False
-    if "routine_snapshot" in input_bindings_view(projection).get(proposed_by_node_id, {}):
+    if "routine_snapshot" in input_bindings_for_node_view(projection, proposed_by_node_id):
         decision_parent = (
             resolve_decision_applicability(projection, proposed_by_node_id) is not None
         )
@@ -114,6 +124,20 @@ def compile_reliable_plan_horizon_ops(
                     message=exc.safe_message,
                     path=f"macro_invocations[].args.checks[{check_index}].{field}",
                 ) from exc
+    required_commands = required_batch_commands_view(projection)
+    if scope in required_commands and (
+        parent.get("role") == "gap_planner" or parent.get("semantic_stage") == "successor_planning"
+    ):
+        dynamic = routine_snapshot_dynamic_feature_view(projection) or {}
+        hidden_oracle_command = dynamic.get("hidden_oracle_command")
+        validate_required_batch_checks(
+            scope,
+            [CheckChoice.model_validate(check) for check in check_decisions],
+            required_batch_commands=required_commands,
+            hidden_oracle_command=(
+                hidden_oracle_command if isinstance(hidden_oracle_command, str) else None
+            ),
+        )
     checks = [
         {
             "check_id": f"check-{token}-{index}",
@@ -331,29 +355,36 @@ def compile_reliable_plan_horizon_ops(
             producer for _record_id, producer in successor_requirement_bindings
         ]
         successor_id = f"planner-successor-{token}"
-        ops.extend(
-            primitives.create_successor_planner(
-                {
-                    "region_id": f"successor-{token}",
-                    "node_id": successor_id,
-                    "evidence_source_node_id": verifier_id,
-                    "evidence_source_port": "verification_report",
-                    "planning_horizon": horizon + 1,
-                    "scope": successor_scope,
-                    **(
-                        {
-                            "semantic_schema_id": schema_id,
-                            "semantic_schema_version": schema_version,
-                            "plan_source_node_id": plan_record.producer_node_id,
-                            "plan_verification_source_node_id": plan_verifier_id,
-                            "requirement_source_node_ids": successor_requirement_sources,
-                        }
-                        if decision_parent
-                        else {}
-                    ),
-                }
+        if decision_parent:
+            ops.extend(
+                create_decision_successor_ops(
+                    projection=projection,
+                    plan_record=plan_record,
+                    plan_verifier_node_id=plan_verifier_id,
+                    region_id=f"successor-{token}",
+                    node_id=successor_id,
+                    evidence_source_node_id=verifier_id,
+                    planning_horizon=horizon + 1,
+                    create_successor_planner=primitives.create_successor_planner,
+                    scope=successor_scope,
+                    requirement_ids=next_requirement_ids,
+                    trusted_requirement_record_ids=trusted_next_requirement_record_ids,
+                )
             )
-        )
+        else:
+            ops.extend(
+                primitives.create_successor_planner(
+                    {
+                        "region_id": f"successor-{token}",
+                        "node_id": successor_id,
+                        "evidence_source_node_id": verifier_id,
+                        "evidence_source_port": "verification_report",
+                        "planning_horizon": horizon + 1,
+                        "scope": successor_scope,
+                        "requirement_source_node_ids": successor_requirement_sources,
+                    }
+                )
+            )
         ops.extend(
             primitives.create_gap_planner(
                 {
@@ -399,6 +430,14 @@ def compile_reliable_plan_horizon_ops(
                     }
                 )
             )
+    for operation in ops:
+        node = operation.get("node")
+        if (
+            operation.get("op") == "create_node"
+            and isinstance(node, dict)
+            and cast(dict[str, Any], node).get("role") == "gap_planner"
+        ):
+            cast(dict[str, Any], node)["planning_horizon"] = horizon
     primitives.stamp_semantic_decisions(
         ops,
         scope=scope,

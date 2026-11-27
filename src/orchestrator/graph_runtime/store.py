@@ -58,6 +58,7 @@ from orchestrator.graph_runtime.run_budget import (
     GraphExecutionBudget,
     RepeatedRunFailure,
     RunEffortAccounting,
+    read_budget_exhausted_reason,
 )
 from orchestrator.state import ModelTokenUsage
 from orchestrator.graph import (
@@ -2498,6 +2499,9 @@ class GraphEventStore:
         run_allowance_configured = False
         remaining_run_allowance: int | None = None
         runner_start_limit: int | None = None
+        budget: GraphExecutionBudget | None = None
+        remaining_rejected_answer_allowance: int | None = None
+        budget_exhausted_reason: str | None = None
         if run_model is not None and "graph_execution_budget" in run_model.config:
             run_allowance_configured = True
             try:
@@ -2511,6 +2515,13 @@ class GraphEventStore:
             else:
                 runner_start_limit = budget.max_runner_starts
                 remaining_run_allowance = max(0, budget.max_runner_starts - runner_execution_count)
+                if budget.max_rejected_answers is not None:
+                    remaining_rejected_answer_allowance = max(
+                        0,
+                        budget.max_rejected_answers
+                        - event_counts.get("decision_answer_rejected", 0),
+                    )
+                budget_exhausted_reason = await read_budget_exhausted_reason(self._session, run_id)
         repeated_failures = tuple(
             RepeatedRunFailure(
                 category=str(category),
@@ -2553,6 +2564,9 @@ class GraphEventStore:
             run_allowance_configured=run_allowance_configured,
             remaining_run_allowance=remaining_run_allowance,
             runner_start_limit=runner_start_limit,
+            execution_budget=budget,
+            remaining_rejected_answer_allowance=remaining_rejected_answer_allowance,
+            budget_exhausted_reason=budget_exhausted_reason,
         )
 
     async def append_events(
@@ -3146,6 +3160,17 @@ class GraphEventStore:
             for field in fields
         ]
         nested_payload_selects = [
+            case(
+                (
+                    and_(
+                        EventV2Model.event_type == "output_record_accepted",
+                        func.json_extract(EventV2Model.payload, "$.payload.record_type")
+                        == "decision_answer",
+                    ),
+                    func.json_extract(EventV2Model.payload, "$.payload.schema_version"),
+                ),
+                else_=None,
+            ).label("__decision_answer_schema_version"),
             func.json_extract(EventV2Model.payload, "$.payload.value.status").label(
                 "__value_status"
             ),
@@ -3227,7 +3252,9 @@ class GraphEventStore:
                 and row.get("__value_classification")
             ):
                 payload["classification"] = _json_extract_value(row["__value_classification"])
-            if _is_verification_report_payload(payload):
+            if _is_verification_report_payload(payload) and not (
+                retention_mode == "projection" and isinstance(payload.get("value"), dict)
+            ):
                 value_payload: dict[str, Any] = {}
                 value_outcome = row.get("__value_outcome")
                 if value_outcome is not None:
@@ -3241,6 +3268,17 @@ class GraphEventStore:
                 if value_payload:
                     payload["value"] = value_payload
             record_type = payload.get("record_type")
+            if (
+                retention_mode == "projection"
+                and event_type == "output_record_accepted"
+                and record_type == "decision_answer"
+                and row.get("__decision_answer_schema_version") is not None
+            ):
+                # Match _projection_event's versioned-answer exception. Other
+                # accepted records still discard the legacy envelope version.
+                payload["schema_version"] = _json_extract_payload_value(
+                    "schema_version", row["__decision_answer_schema_version"]
+                )
             if (
                 retention_mode == "projection"
                 and event_type == "output_record_accepted"
@@ -3446,9 +3484,17 @@ class GraphEventStore:
     ) -> GraphProjectionCheckpoint | None:
         """Read a valid full-projection checkpoint without forcing a rebuild."""
         row = await self._session.get(GraphProjectionCheckpointModel, run_id)
-        schema_version = row.projection_schema_version if row is not None else None
+        return await self._validate_projection_checkpoint_row(run_id, row)
+
+    async def _validate_projection_checkpoint_row(
+        self,
+        run_id: str,
+        row: GraphProjectionCheckpointModel | None,
+    ) -> GraphProjectionCheckpoint | None:
+        """Validate or invalidate a checkpoint row already read by this session."""
         if row is None:
             return None
+        schema_version = row.projection_schema_version
         if not checkpoint_schema_is_current(schema_version):
             await self._session.delete(row)
             await self._session.flush()
@@ -3536,8 +3582,33 @@ class GraphEventStore:
         turn a corrupt disposable checkpoint into an unbounded database read:
         a larger recovery is an explicitly unavailable runtime read model.
         """
-        await self.require_current_history_position(run_id, owner="graph_recovery")
-        checkpoint = await self.read_projection_checkpoint(run_id)
+        from orchestrator.graph_runtime.health_evidence_readers import GraphHealthEvidenceReader
+
+        # ``populate_existing`` on the joined owner read would overwrite a
+        # checkpoint already held by this session, including local nested JSON
+        # edits that SQLAlchemy does not track as dirty. Preserve the original
+        # session-owned path in that case.
+        identity = self._session.identity_key(GraphProjectionCheckpointModel, run_id)
+        existing_row = self._session.identity_map.get(identity)
+        authority_position: int | None = None
+        if existing_row is not None:
+            await self.require_current_history_position(run_id, owner="graph_recovery")
+            checkpoint = await self.read_projection_checkpoint(run_id)
+        else:
+            # Read the integrity proof and checkpoint row in the same SQLite
+            # statement. The checkpoint can be used without a tail query only
+            # when its position matches that statement's authority head; a
+            # later writer is observed by the next read or rejected by the
+            # controller's transactional head recheck.
+            authority_position, row = await GraphHealthEvidenceReader(
+                self._session
+            ).read_current_owner(
+                run_id,
+                GraphProjectionCheckpointModel,
+                owner="graph_recovery",
+                guard_owner_until_complete=True,
+            )
+            checkpoint = await self._validate_projection_checkpoint_row(run_id, row)
         if checkpoint is None:
             events = await self._read_runtime_event_window(run_id, from_position=0)
             projection = _projection_from_events(events)
@@ -3546,6 +3617,9 @@ class GraphEventStore:
                 await self.persist_projection_snapshot(run_id, projection, position)
                 await self._session.commit()
             return projection, events, position
+
+        if authority_position is not None and checkpoint.position == authority_position:
+            return checkpoint.projection, [], authority_position
 
         tail = await self._read_runtime_event_window(run_id, from_position=checkpoint.position + 1)
         projection = checkpoint.projection

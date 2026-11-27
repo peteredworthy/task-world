@@ -30,11 +30,14 @@ database, repository, subprocess, or filesystem setup. Collection fails if a
 direct or indirect parametrization is introduced under this directory.
 """
 
+from __future__ import annotations
+
+import asyncio
 import shutil
 import uuid
 from collections.abc import AsyncGenerator
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -44,8 +47,17 @@ from orchestrator.config import RoutineSource
 from orchestrator.db import init_db
 from orchestrator.workflow import InMemorySignalTransport
 
+from tests.integration.ordinary_amendment_proof import OrdinaryNativeAmendmentProof
 from tests.integration.git_helpers import _commit_file, _git, _init_repo
 from tests.integration.signal_helpers import DrainFn, make_drain_fn
+from tests.qualification_selection import (
+    frozen_probe_selected,
+    grouped_or_serial,
+    validated_joined_evidence,
+)
+
+if TYPE_CHECKING:
+    from orchestrator.graph_runtime import FrozenEvaluationProbeResult, ReliablePlanJoinedCaseRun
 
 __all__ = ["_git", "_init_repo", "_commit_file", "_setup_conflict", "DrainFn"]
 
@@ -245,3 +257,62 @@ async def _setup_conflict(
     assert back_merge_resp.json()["status"] == "conflicts"
 
     return run_id, worktree_path
+
+
+@pytest.fixture(scope="session")
+def ordinary_native_amendment_proof(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> OrdinaryNativeAmendmentProof:
+    """Build once, dispose all runtime resources, then share immutable proof only.
+
+    Both consumers carry the same xdist group so qualification uses one worker.
+    The candidate checkout is deleted and its receipts replayed before sharing.
+    """
+    from tests.integration.test_native_work_result_inspection import (
+        _build_ordinary_native_amendment_proof,
+    )
+
+    root = tmp_path_factory.mktemp("ordinary-native-amendment-proof")
+    proof = asyncio.run(_build_ordinary_native_amendment_proof(root))
+    (root / "completed-native-proof.json").write_text(proof.model_dump_json(indent=2))
+    return proof
+
+
+@pytest.fixture(scope="session")
+def frozen_evaluation_probe_result(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> FrozenEvaluationProbeResult:
+    """Run the complete default frozen probe once for its grouped consumers."""
+    from orchestrator.graph_runtime import run_frozen_evaluation_api_probe
+
+    root = tmp_path_factory.mktemp("frozen-evaluation") / "probe"
+    return asyncio.run(run_frozen_evaluation_api_probe(root))
+
+
+@pytest.fixture(scope="session")
+def decision_v1_joined_run(
+    request: pytest.FixtureRequest,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> ReliablePlanJoinedCaseRun:
+    """Share executed evidence only when the complete default probe is selected."""
+    from orchestrator.graph import canonical_decision_v1_joined_case_manifest
+    from orchestrator.graph_runtime import run_reliable_plan_joined_cases
+
+    if frozen_probe_selected(
+        (item.nodeid for item in request.session.items),
+        grouped_or_serial=grouped_or_serial(request.config),
+    ):
+        probe: FrozenEvaluationProbeResult = request.getfixturevalue(
+            "frozen_evaluation_probe_result"
+        )
+        if probe.joined_run is None:
+            raise AssertionError("frozen evaluation did not retain its joined evidence")
+        joined = probe.joined_run
+    else:
+        joined = asyncio.run(
+            run_reliable_plan_joined_cases(
+                canonical_decision_v1_joined_case_manifest(),
+                root=tmp_path_factory.mktemp("joined-decision-v1"),
+            )
+        )
+    return validated_joined_evidence(joined)

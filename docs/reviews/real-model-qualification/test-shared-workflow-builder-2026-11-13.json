@@ -1,0 +1,95 @@
+{
+  "scope": "Test-harness-only shared immutable completed native amendment proof; production source unchanged and no models called.",
+  "red_evidence": {
+    "log": "/Users/peter/code/task-world/.orchestrator/evaluations/alias-contract-20261113T110221Z/make-test-final.log",
+    "failure": "Ordinary duplicated lifecycle exceeded existing120second deadline during final-audit prompt readback; no semantic rejection/recovery. Default6751+4skip and serial8passed; graph407passed/1timeout.",
+    "public_disposable_readback": "Failed ordinary:540events,15settledphase receipts116.372388874s, phase16final-audit runner_baseline_recorded. Native duplicate:573events,17settledphases99.521744752s,completed.",
+    "interpretation": "Both tests repeated the same full17phase lifecycle. The ordinary run had slower early phase wall times under parallel qualification; no new selector lookup was present in the verification-family timeout stack. This fix removes duplicated work rather than changing runtime budgets or weakening timing checks."
+  },
+  "implementation": [
+    "Central synchronous session fixture invokes full async native lifecycle/replay helper once, then returns frozen recursively immutable Pydantic values only; all engines and executor work are already disposed/joined.",
+    "Both original named tests retain graph qualification markers and120second deadlines; only these two share one xdist_group.",
+    "Every original lifecycle, native inspection, candidate deletion and two receipt replay assertion remains inside the proof builder. Both named consumers add intent-specific completion/commit/output/inspection/replay assertions.",
+    "Candidate repository is deleted and both exact receipts replayed before fixture returns; consumer order cannot mutate shared evidence or hide repository dependencies.",
+    "Scripted verifier still covers plan verification, failed initial batch, amendment verification and final audit in this same run. The corrective verifier now always uses the stronger native consumed-packet path. The separate captured wrong-checkout control remains unchanged."
+  ],
+  "verification": {
+    "grouped_native_first": "2 passed63.08seconds,2xdistworkers/loadgroup,onefixture/proofID",
+    "ordinary_alone": "1 passed61.09seconds,full17phaseproof",
+    "native_alone": "1 passed61.10seconds,full17phaseproof",
+    "static": "Targeted Ruff and Pyright passed. Root owns global static/full make.",
+    "initial_builder_correction": "First grouped attempt completed lifecycle but my added raw-event build_projection readback rejected storage run_id metadata; fixed by using public GraphController.read_projection. That failed attempt is retained at /private/tmp/shared-native-together-20261113."
+  },
+  "proofs": {
+    "native_first_together": {
+      "artifact": "/private/tmp/shared-native-together-fixed-20261113/popen-gw0/ordinary-native-amendment-proof0/completed-native-proof.json",
+      "fixture_instances": 1,
+      "evidence_id": "sha256:21a51406f5bde1915e8b8eb5ed55d70ac0cd450e378f8ae50e46df6818dd7173",
+      "phase_count": 17,
+      "phase_seconds": 55.02670883387327,
+      "run_state": "completed",
+      "candidate_repository_removed": true,
+      "corrective_replay_statuses": [
+        "accepted",
+        "accepted"
+      ],
+      "all_deliveries_once": true,
+      "undelivered_rows": 0,
+      "scripted_verifier_phases": [
+        "verifier-plan-decision-d3e2fba7fd3478d-e54a45384e65b1a0",
+        "verifier-batch-decision-190de8dea5ae3a8-0430a2fa65b291bd",
+        "verifier-plan-amendment-decision-2480cd802d5ff30-f07f7f604f197ec1",
+        "verifier-final-audit-corrective-decision-557d3b20f27e287-015c180426ab2726"
+      ]
+    },
+    "ordinary_alone": {
+      "artifact": "/private/tmp/shared-native-ordinary-alone-20261113/ordinary-native-amendment-proof0/completed-native-proof.json",
+      "fixture_instances": 1,
+      "evidence_id": "sha256:da2462159e5aacd9f105be6d211624d5c453340c270f5b975058729f9b571690",
+      "phase_count": 17,
+      "phase_seconds": 55.21114000235684,
+      "run_state": "completed",
+      "candidate_repository_removed": true,
+      "corrective_replay_statuses": [
+        "accepted",
+        "accepted"
+      ],
+      "all_deliveries_once": true,
+      "undelivered_rows": 0,
+      "scripted_verifier_phases": [
+        "verifier-plan-decision-d3e2fba7fd3478d-e54a45384e65b1a0",
+        "verifier-batch-decision-190de8dea5ae3a8-0430a2fa65b291bd",
+        "verifier-plan-amendment-decision-f12f9d01b4e4073-8faf8250fa953182",
+        "verifier-final-audit-corrective-decision-4b64339172d1a83-e324854c6dec0cdf"
+      ]
+    },
+    "native_alone": {
+      "artifact": "/private/tmp/shared-native-native-alone-20261113/ordinary-native-amendment-proof0/completed-native-proof.json",
+      "fixture_instances": 1,
+      "evidence_id": "sha256:5b6ba6e8e27df7da0912aa4ec5c59d1826e7f169bd65c1b846d0a96b9ba622e6",
+      "phase_count": 17,
+      "phase_seconds": 55.283056834945455,
+      "run_state": "completed",
+      "candidate_repository_removed": true,
+      "corrective_replay_statuses": [
+        "accepted",
+        "accepted"
+      ],
+      "all_deliveries_once": true,
+      "undelivered_rows": 0,
+      "scripted_verifier_phases": [
+        "verifier-plan-decision-d3e2fba7fd3478d-e54a45384e65b1a0",
+        "verifier-batch-decision-190de8dea5ae3a8-0430a2fa65b291bd",
+        "verifier-plan-amendment-decision-2480cd802d5ff30-f07f7f604f197ec1",
+        "verifier-final-audit-corrective-decision-557d3b20f27e287-015c180426ab2726"
+      ]
+    }
+  },
+  "held_test_sha256": {
+    "tests/integration/ordinary_amendment_proof.py": "04065741d21b30b9561e524302ae26262354a73149203d7f6218fc0dc9221fac",
+    "tests/integration/conftest.py": "0df92810252bed725587a7085a0f254957412e257849813c185b5b6b57ca9cd1",
+    "tests/integration/test_native_work_result_inspection.py": "7bbf374a0cc1804db918960b034a3e6ab6a69811b39178cdc808de14c73cc058",
+    "tests/integration/test_amendment_dispatch_authority.py": "a1b9eb1ebb477ee11e9fde5da713148f1cd507fa4e8d987db14742e2930c4abd"
+  },
+  "remaining": "Root reruns full required make test on re-frozen functional manifest; independent current production evidence remains attributable to unchanged production source."
+}

@@ -1,5 +1,14 @@
 # Dynamic graph review resolution ledger
 
+## November 12 qualification follow-through
+
+The current prerequisites for the five-case real-model card are tracked in the
+[qualification ledger](../reviews/real-model-qualification/requirements-ledger.md):
+durable limits, frozen task/Agent inputs, protected causal oracles, post-cleanup
+resource receipts and batch stop ownership. The historical findings below are
+retained as evidence. Scripted infrastructure proof does not establish model
+reliability; no real-model cohort has run as part of this follow-through.
+
 Source: `dynamic-graph-implementation-review-COMBINED-2026-09-24.html`.
 This ledger tracks observable behavior; a passing unit test alone does not close a row.
 The operator separately authorized the prepared five-case decision-v1 model card on 2026-09-24, with a maximum of 80 model executions and four hours. Model results remain pending until an API-only, budget-enforced launch and its evidence are recorded below.

@@ -1,0 +1,112 @@
+{
+  "evidence_kind": "real-model-qualification-causal-diagnosis",
+  "date": "2026-11-12",
+  "run_id": "f60f2a2c-f6d7-4fc7-b2b0-a156229f61c2",
+  "case_id": "single-batch",
+  "summary": "The advertised discovery-brief contract omits a runtime restriction on focus. A rejected answer then encounters conflicting completion instructions: the prompt says submit once, while the adapter expects another submission in the same turn. Terminal recovery reports a misleading legacy-contract eligibility error. Scripted qualification did not exercise this composition.",
+  "scope": {
+    "new_paid_model_calls": 0,
+    "production_code_changed": false,
+    "frozen_batch_changed": false,
+    "qualification_outcome": "failed_and_stopped",
+    "cases_passed": 0,
+    "cases_failed": 1,
+    "cases_not_started": 4,
+    "measured_qualification_model": "gpt-5.6-sol",
+    "chat_model_setting_requested_and_accepted_by_app": "gpt-6.1-sol"
+  },
+  "five_whys": [
+    {
+      "why": "Why did qualification stop?",
+      "answer": "The initial planner produced no accepted discovery brief. Its node failed, the run paused, and the first unexpected outcome latched the batch stop rule before the other four cases started.",
+      "evidence": "The retained public verdict, graph events, execution trace, and batch stop receipt agree. Product implementation and verification were never reached.",
+      "confidence": "observed"
+    },
+    {
+      "why": "Why was the discovery brief rejected?",
+      "answer": "The model populated focus with six requirement statements. The compiler accepts only members of the bound scope choices, which in this case contained only CASE_SPEC.md.",
+      "evidence": "The original answer passes the advertised submission schema but fails the production decision compiler. Replaying the same frozen context with only focus changed to [CASE_SPEC.md], or with focus omitted, compiles successfully.",
+      "confidence": "observed_and_counterfactually_reproduced"
+    },
+    {
+      "why": "Why was the interface vulnerable to that interpretation?",
+      "answer": "The emitted focus schema is an array of nonempty strings with no enum or description tying it to available_choices. The prompt supplies the choices separately and asks for unresolved questions and constraints. The model's rationale recognizes CASE_SPEC.md as the sole choice, yet treats focus as requirement prose.",
+      "evidence": "The protected question context, retained answer, production schema, and reconstructed prompt demonstrate the ambiguity. The model's internal reason for selecting prose cannot be proven from this evidence.",
+      "confidence": "contract_mismatch_proven_model_causation_inferred"
+    },
+    {
+      "why": "Why did rejection become terminal instead of receiving a correction?",
+      "answer": "The decision prompt says Call submit once. The adapter returns rejection feedback and waits for a corrected submission in the same turn, but this model turn completed after the first rejection. A fresh decision-v1 execution is deliberately prohibited. Recovery then reports semantic correction has no applicable decision contract because its guard tests legacy recovery eligibility, even though the current decision-v1 contract resolves correctly.",
+      "evidence": "Scripted transport through the production adapter reproduces both outcomes with one admitted model start: rejection plus normal completion yields no accepted answer; rejection plus a supplied correction yields acceptance. Replaying the recorded recovery payload reproduces the node failure while the current decision context still resolves. This proves adapter behavior, not that the prompt alone caused the model to stop.",
+      "confidence": "control_flow_proven_prompt_effect_inferred"
+    },
+    {
+      "why": "Why did deterministic preflight miss this?",
+      "answer": "The scripted fixture supplies focus=[CASE_SPEC.md] directly. The corrected-submit transport test queues a successful second submission itself. The prompt test checks the generic schema and key presence. Those checks do not establish agreement among the model-facing field meaning, rejection feedback, native turn completion, and one-execution policy.",
+      "evidence": "All 16 focused tests pass alongside the retained failing real answer and the offline counterexamples.",
+      "confidence": "observed_test_coverage_gap"
+    }
+  ],
+  "causal_boundaries": {
+    "primary_contract_owner": "graph decision schema/context and discovery-brief compiler",
+    "repair_contract_owners": "runner decision prompt and Codex submit/completion handling",
+    "terminal_diagnostic_owners": "graph runtime rejection recovery and graph command legacy-recovery eligibility guard",
+    "test_gap": "composition of the emitted contract, actual rejected payload, terminal turn, and bounded recovery"
+  },
+  "findings_not_to_conflate": [
+    "The execution consumed one model start and one rejected answer. The two-rejection and 180-second execution limits were not exhausted; measured duration was 16038 ms.",
+    "The compiler rejected the out-of-scope answer and qualification refused acceptance. Increasing execution budgets would not address the demonstrated interface inconsistency.",
+    "The legacy recovery diagnostic does not prove that the current decision contract is missing. Re-enabling legacy redispatch would violate the intended decision-v1 execution policy.",
+    "The adapter reports a successful transport completion in the scripted rejected-then-completed probe, but the dispatcher separately checks acceptance and does not falsely accept the task.",
+    "The source-worktree warning names .orchestrator/. Its two content-addressed blobs are the bound question context and the exact rejected-answer receipt, with matching hashes. ArtifactRootResolver intentionally places these runtime artifacts in the project main checkout; the driver's new-dirty-path check reports that directory. This warning is not evidence that the model edited source and did not cause the earlier answer rejection.",
+    "The questions schema requires at least one question even when the retained answer says no unresolved design choice exists. That is a separate semantic design concern; the focus-only counterfactual shows it was not the rejection blocker in this run."
+  ],
+  "corrective_priorities": [
+    "Generate the model-facing focus description and allowed values from the same frozen choices used by validation; preserve and document the empty/omitted default.",
+    "Define completion as accepted submission, and explicitly permit bounded correction after a rejection in the same authorized execution. Keep the existing rejection, time, and start limits enforced.",
+    "Report terminal decision-v1 submission rejection directly, retaining the original diagnostic and no-redispatch rule instead of suggesting that its current contract is absent.",
+    "Add a cross-boundary regression using this retained answer, the actual generated packet, rejection followed by turn completion, and corrected submission within the same execution. Keep scripted infrastructure proof distinct from later real-model qualification."
+  ],
+  "validation": {
+    "offline_probe": "/Users/peter/code/task-world/.orchestrator/evaluations/20261112T194641Z/diagnosis/reproduce.py",
+    "probe_results": "/Users/peter/code/task-world/.orchestrator/evaluations/20261112T194641Z/diagnosis/causal-probes.json",
+    "frozen_context_reproduced": true,
+    "original_answer_schema_accepts_compiler_rejects": true,
+    "focus_only_correction_compiles": true,
+    "omitted_focus_compiles": true,
+    "same_execution_adapter_scenarios_reproduced": true,
+    "terminal_recovery_failure_reproduced": true,
+    "pytest_command": "PATH=\"/private/tmp/task-world-qualification-venv/bin:$PATH\" UV_CACHE_DIR=/private/tmp/task-world-uv-cache uv run --no-sync pytest -n 0 tests/unit/test_initial_planning_decision.py tests/unit/test_codex_server_transport.py::test_execute_accepts_corrected_submit_in_same_session tests/integration/test_graph_decision_runtime.py::test_decision_v1_recovery_does_not_redispatch_after_candidate_rejection",
+    "pytest_result": "16 passed in 3.54s",
+    "limits": [
+      "No new model experiment establishes that changing the prompt or model will resolve the complete five-case qualification.",
+      "The reconstructed prompt uses production prompt construction and retained decision inputs; it is not a captured complete native model transcript.",
+      "Offline replay uses fresh SQLite and production storage, compiler, adapter, and command code. It does not invoke the complete authorization/provenance receipt-replay entry point.",
+      "Recovery replay preserves recorded event payloads, positions, and timestamps. Post-receipt actor metadata absent from public readback is explicitly reconstructed."
+    ]
+  },
+  "source_references": [
+    "src/orchestrator/graph/decision_contracts.py:242",
+    "src/orchestrator/graph/discovery_brief.py:194",
+    "src/orchestrator/graph_runtime/prompts.py:398",
+    "src/orchestrator/runners/agents/codex/common.py:820",
+    "src/orchestrator/runners/agents/codex/agent.py:1111",
+    "src/orchestrator/runners/agents/codex/agent.py:1700",
+    "src/orchestrator/graph_runtime/dispatch.py:3846",
+    "src/orchestrator/graph/commands/boundary.py:2397",
+    "src/orchestrator/graph/decision_support.py:767",
+    "src/orchestrator/graph_runtime/reliable_plan_qualification_fixtures.py:334",
+    "tests/unit/test_initial_planning_decision.py:277",
+    "tests/unit/test_codex_server_transport.py:776",
+    "src/orchestrator/artifacts/resolution.py:18",
+    "src/orchestrator/workflow/graph_driver.py:891"
+  ],
+  "frozen_evidence": {
+    "directory": "/Users/peter/code/task-world/.orchestrator/evaluations/20261112T194641Z",
+    "original_report": "/Users/peter/code/task-world/docs/reviews/real-model-qualification/real-model-results-2026-11-12.json",
+    "card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+    "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+    "rejected_answer_receipt_sha256": "sha256:946f19d267c8c68668c6a82819d910edde97b8cc8feae73372d679bbbe334b22",
+    "source_manifest_sha256": "3400c6a4a7eeadd2b84538b80abeeed594aa00186c6451f755a2d21adb99e5cf"
+  }
+}

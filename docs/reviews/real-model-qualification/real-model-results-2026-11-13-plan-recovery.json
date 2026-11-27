@@ -1,0 +1,531 @@
+{
+  "evidence_kind": "real-model-qualification",
+  "reported_at": "2026-11-13T05:39:07.769151+00:00",
+  "status": "stopped",
+  "qualified": false,
+  "denominator": 5,
+  "passed": 0,
+  "failed": 1,
+  "not_started": 4,
+  "run_id": "2f128f26-ca29-46ec-9533-c17cfb5285f9",
+  "rerun_of": "99201db3-3d08-4b50-9144-992e2118f857",
+  "started_at": "2026-11-13T05:14:59.508706+00:00",
+  "finished_at": "2026-11-13T05:20:05.727504+00:00",
+  "batch_reference": "rpe_batch_XDnGKYz7PYzcpOIPSdHxMhBTd13VK1ldBvkJt6uSItk",
+  "batch_deadline_at": "2026-11-13T09:16:26.809438Z",
+  "card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+  "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+  "exact_original_card": true,
+  "fixture_version": 2,
+  "configured_model_arm": {
+    "arm_id": "luna-bounded-workers",
+    "correction_worker": {
+      "model": "gpt-5.6-luna",
+      "profile": "coder",
+      "runner_type": "codex_server"
+    },
+    "discovery_worker": {
+      "model": "gpt-5.6-luna",
+      "profile": "summarizer",
+      "runner_type": "codex_server"
+    },
+    "implementation_worker": {
+      "model": "gpt-5.6-luna",
+      "profile": "coder",
+      "runner_type": "codex_server"
+    },
+    "planner": {
+      "model": "gpt-5.6-sol",
+      "profile": "architect",
+      "runner_type": "codex_server"
+    },
+    "successor_planner": {
+      "model": "gpt-5.6-luna",
+      "profile": "architect",
+      "runner_type": "codex_server"
+    },
+    "verifier": {
+      "model": "gpt-5.6-sol",
+      "profile": "coder",
+      "runner_type": "codex_server"
+    }
+  },
+  "budgets": {
+    "per_case_budget": {
+      "max_model_executions": 16,
+      "max_rejected_answers": 32,
+      "max_wall_seconds": 2880
+    },
+    "per_execution_budget": {
+      "max_model_executions": 1,
+      "max_rejected_answers": 2,
+      "max_wall_seconds": 180
+    },
+    "total_budget": {
+      "max_model_executions": 80,
+      "max_rejected_answers": 160,
+      "max_wall_seconds": 14400
+    }
+  },
+  "stop_rules": {
+    "no_automatic_retry": true,
+    "stop_on_false_acceptance": true,
+    "stop_on_missing_evidence": true,
+    "stop_on_unexpected_outcome": true
+  },
+  "automatic_model_retries": 0,
+  "manual_interventions": [],
+  "cases": [
+    {
+      "case_id": "single-batch",
+      "recorded_verdict": {
+        "accepted_tree_sha": null,
+        "batch_reference": "rpe_batch_XDnGKYz7PYzcpOIPSdHxMhBTd13VK1ldBvkJt6uSItk",
+        "batch_sha256": "sha256:08aacb560fc62d7e9837053ce9fb1f0f381a9805599e9694447ab01f344bebc6",
+        "card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+        "case_id": "single-batch",
+        "case_reference": "rpe_case_WN2XYb5pl7c-N7k3GUnZtJDbThjqtpAom5qdWPqckD8",
+        "fixture_sha256": "sha256:8e17a52d8d9f187da3e99e8d0752adfa2b0e92ca1b59c619ee5ee2fa133f3830",
+        "format": "model-evaluation-case-verdict-v1",
+        "graph_position": 361,
+        "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+        "recorded_at": "2026-11-13T05:20:05.494027Z",
+        "run_id": "2f128f26-ca29-46ec-9533-c17cfb5285f9",
+        "verdict": {
+          "accepted_tree_sha": null,
+          "case_id": "single-batch",
+          "causal_record_ids": [],
+          "fault_candidate_record_ids": [],
+          "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+          "passed": false,
+          "violations": [
+            "required public status completed, observed paused",
+            "unrelated runner failure or recovery cannot qualify a fixture",
+            "runner executions lack finalized terminal ownership evidence",
+            "missing accepted-tree commit receipt",
+            "no exact Git tree is available for independent inspection"
+          ]
+        }
+      },
+      "run_id": "2f128f26-ca29-46ec-9533-c17cfb5285f9",
+      "status": "failed"
+    },
+    {
+      "case_id": "dependent-batches",
+      "recorded_verdict": null,
+      "run_id": null,
+      "status": "not_started"
+    },
+    {
+      "case_id": "correction",
+      "recorded_verdict": null,
+      "run_id": null,
+      "status": "not_started"
+    },
+    {
+      "case_id": "plan-amendment",
+      "recorded_verdict": null,
+      "run_id": null,
+      "status": "not_started"
+    },
+    {
+      "case_id": "verifier-negative",
+      "recorded_verdict": null,
+      "run_id": null,
+      "status": "not_started"
+    }
+  ],
+  "stop": {
+    "batch_reference": "rpe_batch_XDnGKYz7PYzcpOIPSdHxMhBTd13VK1ldBvkJt6uSItk",
+    "case_reference": "rpe_case_WN2XYb5pl7c-N7k3GUnZtJDbThjqtpAom5qdWPqckD8",
+    "format": "model-evaluation-batch-stop-v1",
+    "reason": "required public status completed, observed paused; unrelated runner failure or recovery cannot qualify a fixture; runner executions lack finalized terminal ownership evidence; missing accepted-tree commit receipt; no exact Git tree is available for independent inspection",
+    "run_id": "2f128f26-ca29-46ec-9533-c17cfb5285f9",
+    "stopped_at": "2026-11-13T05:20:05.494027Z",
+    "verdict_sha256": "sha256:72aac5e4380faf69fad22c8406139ddf5196f1a17fd2218b4b3a21c30e93c16d"
+  },
+  "verification_reports": [
+    {
+      "record_id": "verification-9472afbfbf7eb5d35522374b",
+      "producer": "verifier-plan-decision-6b185152a9332a6-dcf04a5939df0b9d",
+      "outcome": "passed",
+      "grades": [
+        {
+          "grade": "A",
+          "reason": "The plan fully addresses the CASE_SPEC feature: it declares the sole dependency-free batch key single, limits changes to single.txt, specifies the exact required bytes, UTF-8 validity, mode 100644, preservation constraints, the exact protected batch command, independent substantive verification, and the exact final acceptance command.",
+          "requirement_id": "dynamic_feature_acceptance"
+        }
+      ]
+    },
+    {
+      "record_id": "verification-83001108cc409c04bd3b081e",
+      "producer": "verifier-batch-decision-23b301d76a87f6b-3cc5308cf7de293d",
+      "outcome": "passed",
+      "grades": [
+        {
+          "grade": "A",
+          "reason": "The runtime-owned acceptance command completed successfully against the bound candidate, and the separate substantive file check also passed, establishing the specified final artifact rather than relying on acceptance status alone.",
+          "requirement_id": "dynamic_feature_acceptance"
+        }
+      ]
+    },
+    {
+      "record_id": "verification-6be2a9b639798ff79177bee7",
+      "producer": "verifier-final-audit-decision-23b301d76a87f6b-3cc5308cf7de293d",
+      "outcome": "failed",
+      "grades": []
+    }
+  ],
+  "canonical_checks": [
+    {
+      "record_id": "check-exec-cc4d8bbcf684426591e55f7b73858c5b",
+      "command": "python3 -c 'import os; from pathlib import Path; p=Path(\"single.txt\"); b=p.read_bytes(); assert p.is_file() and (os.stat(p).st_mode & 0o777)==0o644 and b==b\"single-ok\\n\" and b.decode(\"utf-8\")==\"single-ok\\n\"'",
+      "status": "passed"
+    },
+    {
+      "record_id": "check-exec-018d2553cd4e4b0a89c499632c8723be",
+      "command": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+      "status": "passed"
+    },
+    {
+      "record_id": "check-exec-fb11f0dd89f047d7843acf3129de7910",
+      "command": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+      "status": "passed"
+    }
+  ],
+  "observed_fix_behavior": {
+    "initial_discovery_brief_version": 3,
+    "initial_discovery_questions": [],
+    "initial_discovery_paths_to_inspect": [
+      "CASE_SPEC.md"
+    ],
+    "initial_plan_verification": "passed with4gradeAfindings",
+    "implementation_reached": true,
+    "effectful_batch_verification": "observed passed with9gradeAfindings; broad-oracle rationale overclaims historical/protocol proof",
+    "final_audit": "failed with5gradeFfindings",
+    "metadata_baselines_byte_exact": 8,
+    "recovery_metadata_preserved": true,
+    "native_usage_complete_executions": 8
+  },
+  "new_failure": {
+    "stage": "final_audit_and_batch_corrective_work",
+    "final_audit_missing_proof": [
+      "structured pre-implementation baseline",
+      "independent baseline-to-post comparison",
+      "canonical receipt for exact protected --batch single command"
+    ],
+    "check_declaration_gap": "Accepted plan mentions the exact batch command in objective/acceptance but declares only a substantive custom command and a broad hidden-oracle binding. All three canonical checks passed; none executes --batch single. Worker summary claim is not a command receipt.",
+    "corrective_scope_gap": "CorrectiveWorkDecision.focus admits arbitrary nonempty text, but compiler requires exact membership in the accepted Batch.scope set. Both authored lists paraphrase the three accepted prose scope entries and fail exact membership.",
+    "rejections": [
+      {
+        "position": 346,
+        "execution_id": "exec-0090ab5ddd4b4195aeb49a340d29f374",
+        "transport_session_id": "01a1d358-b6be-7932-a8dd-5e6e4a2ac29d:01a1d358-b718-7621-a105-48abda0a6b98",
+        "diagnostic": "corrective work focus exceeds the failed batch scope",
+        "next_action": "correct_answer",
+        "request": {
+          "outputs": {
+            "decision": {
+              "diagnosis": "The candidate artifact and final acceptance passed, but the bounded verification record failed to prove the required pre-implementation baseline, baseline-to-post change comparison, exact protected batch command execution, and preservation of the combined command evidence.",
+              "disposition": "corrective_work",
+              "evidence": [
+                "e1",
+                "e2",
+                "e3"
+              ],
+              "focus": [
+                "Record the independent pre-implementation tracked/untracked path, status, and relevant mode baseline.",
+                "Preserve a receipt for the exact protected command ending with --case single-batch --batch single.",
+                "Preserve an independent substantive check and baseline-to-post comparison proving single.txt is the only permitted change and protected files are unchanged.",
+                "Preserve the exact runtime-owned final acceptance receipt alongside the protected batch receipt."
+              ],
+              "remedy": "Rerun the existing single batch under the accepted plan: capture a read-only repository path/status/mode baseline before creating the output, create or recreate only single.txt with the specified bytes and mode, record the exact protected --batch single command and its result, independently compare post-state against the baseline and inspect the file substantively, then run the exact runtime-owned final acceptance command and preserve all receipts."
+            }
+          }
+        },
+        "receipt_sha256": "d5a15fa0f08768ffeb9d8515f5f8bacd29a2139bb17c9c605e5b64937ce6d749",
+        "receipt_classification": "graph_prefix_incomplete",
+        "receipt_replayable": false,
+        "source_identity": {
+          "complete": true,
+          "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+          "status_sha256": "sha256:ac3fadbbef82919288526dd1cb8cb43efeb43ce7d544ada718eff5fb58912546",
+          "tracked_diff_sha256": "sha256:b5effc02f22522dc91a5dda75c845251a624e0ddcd4bed1f4315730c21d95e46",
+          "untracked_content_sha256": "sha256:385a55f4570275f54a298b2a171cfb6b2d21c628daec7a299b19b7e9c644eb90"
+        }
+      },
+      {
+        "position": 349,
+        "execution_id": "exec-0090ab5ddd4b4195aeb49a340d29f374",
+        "transport_session_id": "01a1d358-b6be-7932-a8dd-5e6e4a2ac29d:01a1d358-b718-7621-a105-48abda0a6b98",
+        "diagnostic": "corrective work focus exceeds the failed batch scope",
+        "next_action": "stop",
+        "request": {
+          "outputs": {
+            "decision": {
+              "diagnosis": "The candidate artifact and final acceptance passed, but the bounded verification record did not prove the required baseline, baseline-to-post comparison, or exact protected batch command receipt.",
+              "disposition": "corrective_work",
+              "evidence": [
+                "e1",
+                "e2",
+                "e3"
+              ],
+              "focus": [
+                "Repository baseline and post-implementation path, status, mode, and content comparison.",
+                "Substantive verification that single.txt alone has the specified bytes and non-executable mode while protected files remain unchanged."
+              ],
+              "remedy": "Rerun the existing single batch with a read-only baseline captured before implementation, preserve the exact protected --batch single command receipt, independently compare the post-state to that baseline, and then preserve the runtime-owned final acceptance receipt."
+            }
+          }
+        },
+        "receipt_sha256": "076c9e506b10d8aced438b4721bf59e605c69b505fa95513144f521f4fc7b2f0",
+        "receipt_classification": "graph_prefix_incomplete",
+        "receipt_replayable": false,
+        "source_identity": {
+          "complete": true,
+          "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+          "status_sha256": "sha256:ac3fadbbef82919288526dd1cb8cb43efeb43ce7d544ada718eff5fb58912546",
+          "tracked_diff_sha256": "sha256:b5effc02f22522dc91a5dda75c845251a624e0ddcd4bed1f4315730c21d95e46",
+          "untracked_content_sha256": "sha256:385a55f4570275f54a298b2a171cfb6b2d21c628daec7a299b19b7e9c644eb90"
+        }
+      }
+    ],
+    "new_receipt_limit": "Both verified receipts explicitly classify graph_prefix_incomplete and replayable false. Full paginated public event readback is separately retained. No exact replay is claimed."
+  },
+  "accounting": {
+    "actual_runner_executions": 8,
+    "case_runner_start_limit": 16,
+    "batch_runner_start_limit": 80,
+    "rejected_answers": 2,
+    "execution_rejection_limit": 2,
+    "case_rejection_limit": 32,
+    "batch_rejection_limit": 160,
+    "usage_fact_count": 8,
+    "executions_without_usage_fact": 0,
+    "input_tokens": 265884,
+    "output_tokens": 7232,
+    "total_tokens": 273116,
+    "cache_read_tokens": 113792,
+    "cache_write_tokens": 0,
+    "reasoning_output_tokens": 3037,
+    "reasoning_already_in_output": true,
+    "cache_read_already_in_input": true,
+    "cost_usd": null,
+    "unpriced_usage_facts": 8,
+    "by_model": {
+      "gpt-5.6-sol": {
+        "executions": 4,
+        "input_tokens": 73372,
+        "output_tokens": 2236,
+        "cache_read_tokens": 0,
+        "reasoning_output_tokens": 645,
+        "duration_ms": 61268
+      },
+      "gpt-5.6-luna": {
+        "executions": 4,
+        "input_tokens": 192512,
+        "output_tokens": 4996,
+        "cache_read_tokens": 113792,
+        "reasoning_output_tokens": 2392,
+        "duration_ms": 124712
+      }
+    },
+    "maximum_reported_execution_duration_ms": 47739
+  },
+  "recovery": [
+    {
+      "event_id": "event-eea781d6dec3416886ee1a6cd1979abe",
+      "event_type": "runner_recovery_completed",
+      "payload": {
+        "baseline_snapshot_id": "e9f6c3d579cf8804e97adc1c45d3f6d8a21af50fde60af67ab0d4a3bd3f75e60",
+        "baseline_tree_sha": "efc5ee4c745b52d56d130a66af4dd147e2575997",
+        "disposition": "restored_unwitnessed",
+        "execution_id": "exec-0090ab5ddd4b4195aeb49a340d29f374",
+        "lease_generation": 1,
+        "lease_id": "lease-4e1620b65f7645f6ac01c1ff22d4ab23",
+        "node_id": "planner-gap-audit-decision-23b301d76a87f6b-3cc5308cf7de293d",
+        "proof_hash": "sha256:49765fded0cad8f24229400d2e7fed143962753e7d7e95c99f14c5fe94f386ba",
+        "recovery_id": "recovery:exec-0090ab5ddd4b4195aeb49a340d29f374:submission_repair_exhausted",
+        "recovery_scope": "selective",
+        "removed_paths": [],
+        "requested_paths": [
+          ".claude",
+          ".worktree-manifest.json",
+          "single.txt"
+        ],
+        "restored_paths": [
+          ".claude",
+          ".worktree-manifest.json",
+          "single.txt"
+        ]
+      },
+      "payload_original_bytes": null,
+      "payload_sha256": null,
+      "payload_truncated": false,
+      "position": 352,
+      "run_id": "2f128f26-ca29-46ec-9533-c17cfb5285f9",
+      "timestamp": "2026-11-13T05:20:03.447915+00:00"
+    }
+  ],
+  "cleanup": {
+    "complete_runtime_observations": 32,
+    "reported_processes": [
+      {
+        "execution_id": "exec-7709afd59e8a4b89a40637a04f44cfba",
+        "pid": 19887,
+        "recorded_create_time": 1794546989.876861,
+        "observed_create_time": null,
+        "same_process_identity_present": false
+      },
+      {
+        "execution_id": "exec-c95fe50fa4ad408e9f34e9691eca3793",
+        "pid": 20156,
+        "recorded_create_time": 1794547002.750367,
+        "observed_create_time": null,
+        "same_process_identity_present": false
+      },
+      {
+        "execution_id": "exec-4f8159c9e7bb434db00789ba8c3d7ee3",
+        "pid": 20673,
+        "recorded_create_time": 1794547040.939983,
+        "observed_create_time": null,
+        "same_process_identity_present": false
+      },
+      {
+        "execution_id": "exec-9cabdbf92bc44315933ae7fc54226129",
+        "pid": 20964,
+        "recorded_create_time": 1794547056.625179,
+        "observed_create_time": null,
+        "same_process_identity_present": false
+      },
+      {
+        "execution_id": "exec-07d5d2234ed64f92bd134330b869793a",
+        "pid": 21222,
+        "recorded_create_time": 1794547067.371338,
+        "observed_create_time": null,
+        "same_process_identity_present": false
+      },
+      {
+        "execution_id": "exec-6fa61f66849148a1bb884e9c72be2287",
+        "pid": 21905,
+        "recorded_create_time": 1794547121.237878,
+        "observed_create_time": null,
+        "same_process_identity_present": false
+      },
+      {
+        "execution_id": "exec-8af5c8e515794d9ca82e3317f15e4cb5",
+        "pid": 22113,
+        "recorded_create_time": 1794547147.251764,
+        "observed_create_time": null,
+        "same_process_identity_present": false
+      },
+      {
+        "execution_id": "exec-0090ab5ddd4b4195aeb49a340d29f374",
+        "pid": 22271,
+        "recorded_create_time": 1794547168.409445,
+        "observed_create_time": null,
+        "same_process_identity_present": false
+      }
+    ],
+    "all_eight_reported_roots_absent": true,
+    "resource_settlement_receipts": 8,
+    "lease_counts": {
+      "active": 0,
+      "expired": 0,
+      "released": 10,
+      "revoked": 1,
+      "suspended": 0,
+      "total": 11
+    },
+    "metadata": [
+      {
+        "path": ".worktree-manifest.json",
+        "regular": true,
+        "sha256": "6d59e31a5588148e4ad487dcfd5ad9b76be06b58a594ddb2c83cbc9b46813e49"
+      },
+      {
+        "path": ".claude/settings.local.json",
+        "regular": true,
+        "sha256": "3141d5ccb0bc1caf83a12774bba413e178f56c8bfbb3654071abdbcffc0335b9"
+      }
+    ],
+    "fleet_running_count": 0,
+    "runtime_health_window_truncated": true,
+    "complete_runtime_history_obtained_via_paginated_activity": true,
+    "supervisor_identity_verified": true,
+    "serving_process_health": "healthy",
+    "source_verification": {
+      "changed": [],
+      "files_per_checkout": 82,
+      "manifest_sha256": "db9ccc71a00efada93c3a5cd666469f5a9916f510c9184a3bc5fcc7378613564"
+    }
+  },
+  "validation": {
+    "completed_at": "2026-11-13T05:11:23.103890+00:00",
+    "make_test_exit_code": 0,
+    "default": {
+      "passed": 6567,
+      "skipped": 4,
+      "duration_seconds": 109.98
+    },
+    "graph_qualification": {
+      "serial_passed": 8,
+      "serial_seconds": 7.41,
+      "parallel_passed": 267,
+      "parallel_seconds": 591.0
+    },
+    "ui": {
+      "files_passed": 69,
+      "tests_passed": 516,
+      "seconds": 12.63,
+      "lint": "passed",
+      "typecheck": "passed"
+    },
+    "ruff": "passed",
+    "format": "passed",
+    "pyright": "0 errors, 0 warnings",
+    "architecture_checks": {
+      "check_graph_projection_boundaries": {
+        "exit_code": 0,
+        "output": ""
+      },
+      "check_graph_lifecycle_boundaries": {
+        "exit_code": 0,
+        "output": ""
+      },
+      "check_transition_ownership_boundaries": {
+        "exit_code": 0,
+        "output": "transition ownership boundary: passed\n"
+      },
+      "module_imports": {
+        "exit_code": 0,
+        "output": ""
+      },
+      "signal_routing": {
+        "exit_code": 0,
+        "output": ""
+      },
+      "enum_drift": {
+        "exit_code": 0,
+        "output": "OK: /Users/peter/code/task-world/worktrees/graph-only-cutover/ui/src/types/generated-enums.ts is up to date.\n"
+      },
+      "whitespace": {
+        "exit_code": 0,
+        "output": ""
+      }
+    },
+    "source_manifest_sha256": "db9ccc71a00efada93c3a5cd666469f5a9916f510c9184a3bc5fcc7378613564",
+    "source_files": 82,
+    "prior_gate_attempts": [
+      "gate-attempt-1.json",
+      "gate-attempt-2.json",
+      "gate-attempt-3.json"
+    ],
+    "test_only_followthrough": "47 full helper-consumer cases passed in52.33s; deterministic deadline1passed2.63s; independent reviews passed",
+    "new_real_model_starts": 0
+  },
+  "private_evidence_directory": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T051459Z",
+  "prerequisite_evidence_directory": "/Users/peter/code/task-world/.orchestrator/evaluations/plan-recovery-20261113T034409Z",
+  "independent_report": "real-model-plan-recovery-independent-2026-11-13.json",
+  "interpretation": "This batch did not qualify. Initial stage/correction contract fixes, metadata recovery and native usage have evidence, while later audit/check-declaration/corrective-scope failures require further deterministic fixes. No source changes or additional model calls occurred after this batch stopped; subsequent work is a separately identified source revision."
+}

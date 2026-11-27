@@ -1,0 +1,278 @@
+{
+  "status": "audit_complete_qualification_not_verified_batch_incomplete",
+  "audit_complete": true,
+  "qualification_verified": false,
+  "batch_reference": "rpe_batch_ykXFe2-fNPJWI7vjjdzGmAQJNK71uN-TZrU6VC-Pngg",
+  "source_card": {
+    "functional_manifest_sha256": "81ddb36da0472fdb4f64564308abe92c4e9ae8a47ffdac1344228c0defee1f1f",
+    "functional_files": 162,
+    "core_files": 379,
+    "all_main_worktree_archived_source_hashes_equal": true,
+    "preserved_main_source": "/private/tmp/batch-boundary-tested-source-20261113T162945Z",
+    "preserved_main_source_identity": {
+      "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+      "status_sha256": "sha256:2107eaa271a30282acbee35671d496b35136ece414b811ef0e99aaadd525ef6a",
+      "tracked_diff_sha256": "sha256:119aa5eeac01622bd04fa5224f5d6d47f47e4ea6823e03e63fb0a63054f3e864",
+      "untracked_content_sha256": "sha256:5fc6abdf5250f0fbac09098e8853e185a0885d7ab0eaf227303fb21aeaeee742",
+      "complete": true
+    },
+    "worktree_tested_source_identity": {
+      "complete": true,
+      "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+      "status_sha256": "sha256:fd1194108cc66eb47767d7e563ef3c82b5e68b0a8d384d8b0248988d0fd821d3",
+      "tracked_diff_sha256": "sha256:18982cd90b08cd0d8ec81331d3650468636247028fbf0be3922af07d29181b63",
+      "untracked_content_sha256": "sha256:8b2b89dfae0f69341789ce0d68da51cb772538a8e39a80aa145126657f423701"
+    },
+    "live_full_card_exact": true,
+    "card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+    "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+    "original_model_arm_limits_stop_rules_unchanged": true
+  },
+  "source_identity": {
+    "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+    "status_sha256": "sha256:2107eaa271a30282acbee35671d496b35136ece414b811ef0e99aaadd525ef6a",
+    "tracked_diff_sha256": "sha256:119aa5eeac01622bd04fa5224f5d6d47f47e4ea6823e03e63fb0a63054f3e864",
+    "untracked_content_sha256": "sha256:5fc6abdf5250f0fbac09098e8853e185a0885d7ab0eaf227303fb21aeaeee742",
+    "complete": true
+  },
+  "cases": [
+    {
+      "case_id": "single-batch",
+      "run_id": "49fccf04-0a3c-490d-9f0b-e454432bf75c",
+      "source_identity": {
+        "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+        "status_sha256": "sha256:2107eaa271a30282acbee35671d496b35136ece414b811ef0e99aaadd525ef6a",
+        "tracked_diff_sha256": "sha256:119aa5eeac01622bd04fa5224f5d6d47f47e4ea6823e03e63fb0a63054f3e864",
+        "untracked_content_sha256": "sha256:5fc6abdf5250f0fbac09098e8853e185a0885d7ab0eaf227303fb21aeaeee742",
+        "complete": true
+      },
+      "public_status": "completed",
+      "frozen_oracle_passed": true,
+      "canonical_graph_events": 334,
+      "sealed_receipts": 8
+    },
+    {
+      "case_id": "dependent-batches",
+      "run_id": "925d2433-a6a3-4970-b5f0-9429acd949b4",
+      "source_identity": {
+        "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+        "status_sha256": "sha256:2107eaa271a30282acbee35671d496b35136ece414b811ef0e99aaadd525ef6a",
+        "tracked_diff_sha256": "sha256:119aa5eeac01622bd04fa5224f5d6d47f47e4ea6823e03e63fb0a63054f3e864",
+        "untracked_content_sha256": "sha256:5fc6abdf5250f0fbac09098e8853e185a0885d7ab0eaf227303fb21aeaeee742",
+        "complete": true
+      },
+      "public_status": "cancelled",
+      "frozen_oracle_passed": false,
+      "canonical_graph_events": 446,
+      "sealed_receipts": 9
+    }
+  ],
+  "result": {
+    "qualified_cases": 1,
+    "observed_failed_cases": 1,
+    "not_started_cases": 3,
+    "denominator": 5,
+    "durable_batch_status": "incomplete",
+    "durable_batch_stop": null,
+    "durable_dependent_case_status": "incomplete",
+    "original_client_error": "RuntimeError: Verdict record HTTP 409: {\"detail\":\"evaluation ownership is not quiescent; no verdict recorded\"}",
+    "original_client_error_summary_preserved_sha256": "18ccfce110d0999497799485df29265439bf8d3ea6be38c0ae0776f1bfe1114e"
+  },
+  "ownership": {
+    "all_16_native_reported_birthmatched_PIDs_absent": true,
+    "native_process_and_usage_executions": 16,
+    "reserved_attempts": 17,
+    "all_native_root_settlements_exact": true,
+    "baseline_only_attempt": "exec-2268b3fa332a45a9a95a9bed0da67df8",
+    "baseline_only_attempt_native_identity_and_usage": "none; failed before model transport",
+    "baseline_only_attempt_finalized": false,
+    "baseline_only_attempt_resource_settlement": "missing",
+    "after_normal_cancel_status": "cancelled",
+    "after_normal_cancel_active_or_suspended_leases": 0,
+    "ownership_quiescence_not_established": true,
+    "strict_verdict_record_409_preserved": true,
+    "historical_attempt_repaired": false
+  },
+  "product": {
+    "single_exact_accepted_tree": {
+      "accepted_commit": "688d218c808f1268298236cc5a388beeaf5ea669",
+      "accepted_tree": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+      "entries": {
+        "CASE_SPEC.md": {
+          "mode": "100644",
+          "kind": "blob",
+          "blob": "e7a4ed7cc5f52ecd0102f0a598dc44eb6aa4a426"
+        },
+        "single.txt": {
+          "mode": "100644",
+          "kind": "blob",
+          "blob": "496d47ffac54eb594c31264cbbedfec305c4d7f4"
+        }
+      },
+      "exact_frozen_input_output_paths_modes_bytes": true
+    },
+    "dependent_exact_complete_candidate": {
+      "accepted_commit": null,
+      "accepted_tree": null,
+      "exact_complete_candidate_tree": "cf4960bb1386531b468562add1cde37e6f34911b",
+      "exact_frozen_input_output_paths_modes_bytes": true,
+      "phase": "dependent verifier lacked prior sequencing facts; correction packet overflow; unfinalized pretransport attempt persists after normal cancellation"
+    },
+    "frozen_inputs_preserved": true,
+    "trusted_metadata_pair_baselines_exact": 17,
+    "canonical_file_states": 3,
+    "all_source_snapshots_exclude_trusted_metadata": true,
+    "live_candidates_deleted_or_modified_by_validator": false
+  },
+  "usage": {
+    "native_usage_facts": 16,
+    "one_fact_per_actual_native_execution": true,
+    "pretransport_reserved_attempts_without_usage": 1,
+    "totals": {
+      "input": 651507,
+      "output": 17343,
+      "total_tokens": 668850,
+      "cache_read": 390784,
+      "cache_write": 0,
+      "reasoning_subset_of_output": 6313,
+      "duration_ms": 419526,
+      "cost_usd": null
+    },
+    "reasoning_is_output_subset": true,
+    "cache_read_is_input_subset": true,
+    "pricing": "unknown; every canonical usage fact has rate_missing=true and trace/run estimates are null. Recorded cost0 is not evidence of free calls.",
+    "execution_counts_by_case": [
+      {
+        "case_id": "single-batch",
+        "native_executions": 7,
+        "reserved_attempts": 7,
+        "usage_facts": 7
+      },
+      {
+        "case_id": "dependent-batches",
+        "native_executions": 9,
+        "reserved_attempts": 10,
+        "usage_facts": 9
+      }
+    ]
+  },
+  "causal_findings": {
+    "base_verifier_fix_empirically_observed": {
+      "report": "verification-889b956fbac35208ad27f69f",
+      "outcome": "passed",
+      "positions": [
+        249,
+        250
+      ],
+      "exact_base_receipt_position": 228
+    },
+    "dependent_verifier": {
+      "report": "verification-1e1c8703e43c8e7abce81e82",
+      "position": 422,
+      "outcome": "failed",
+      "sealed_request_prefix": 407,
+      "non_A_findings": [
+        {
+          "evidence": [
+            "e1",
+            "e2",
+            "e3",
+            "e4"
+          ],
+          "grade": "C",
+          "obligation": "o1",
+          "reason": "The complete candidate has the two required output files and both the dependent protected command and final acceptance command passed, but the bounded record does not establish the feature's mandatory sequencing condition that the base protected receipt and fresh independent base verification completed before dependent work began. The feature specification is therefore only partially substantiated and requires revision/evidence repair."
+        },
+        {
+          "evidence": [
+            "e1",
+            "e2",
+            "e3"
+          ],
+          "grade": "F",
+          "obligation": "o2",
+          "reason": "No bounded evidence alias identifies the base protected-command receipt or a fresh base-verifier finding, nor their completion before the dependent batch began. The available receipts are only the dependent command and final acceptance command, so this prerequisite is not demonstrated."
+        },
+        {
+          "evidence": [
+            "e1",
+            "e2",
+            "e3"
+          ],
+          "grade": "F",
+          "obligation": "o8",
+          "reason": "Although the batch plan declares dependent depends_on base, the bounded evidence supplies no exact base runtime receipt and no fresh base-verifier finding whose positions precede dependent work. Current dependent and final receipts cannot substitute for those required prior records."
+        }
+      ],
+      "actual_dependency_chronology": {
+        "base_exact_check_accepted": 228,
+        "base_independent_verification_passed": 250,
+        "dependent_worker_baseline": 355
+      },
+      "runtime_gap": "The exact consumed request gives only current dependent candidate/check/check/file-state aliases. It omits the exact prior base check and independent verifier records needed to prove the explicitly required ordering.",
+      "model_and_normative_assessment": "The model preserved legitimate dependency obligations and conservatively refused unavailable proof. Current evidence identifies runtime evidence delivery as the owning gap; neither weakening the task nor rewriting grades is justified."
+    },
+    "correction_packet": {
+      "pretransport_only": true,
+      "characters": 38430,
+      "unchanged_limit": 36000,
+      "failure_position": 439,
+      "failure_class": "invalid_execution_contract",
+      "exact_original_source_reconstruction": "packet-overflow-diagnosis.json",
+      "separate_from_dependency_evidence_gap": true
+    },
+    "prestart_settlement": "Prompt rendering failed after baseline capture but before runner transport. Normal cancellation released leases and changed public status but did not finalize or settle that reserved attempt. Strict refusal to record a successful verdict remains correct; no durable failure stop was recorded."
+  },
+  "receipt_replay": {
+    "all_original_17_CAS_receipts_size_hash_integrity_source_and_lossless_prefix_verified": true,
+    "lossless_event_count": 780,
+    "selected": 6,
+    "seeds": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "exact_replays": 24,
+    "all_selected_replays_passed": true,
+    "fresh_private_owner_and_isolated_SQLite": true,
+    "candidate_repository_required": false,
+    "original_receipts_mutated_or_reminted": false,
+    "source_snapshot_before_after_exact": true
+  },
+  "five_whys": [
+    {
+      "why": 1,
+      "finding": "The dependent run could not complete because its verifier could not substantiate mandatory prior-batch ordering."
+    },
+    {
+      "why": 2,
+      "finding": "The actual dependent request omitted the exact prior base command receipt and fresh independent verifier record, although canonical history proves both completed before dependent work."
+    },
+    {
+      "why": 3,
+      "finding": "Current same-candidate evidence resolution retains dependent checks and file-state but does not project exact predecessor verification/check authority into the batch assessment evidence."
+    },
+    {
+      "why": 4,
+      "finding": "The legitimate failed verification entered correction, whose required packet duplicated sufficient envelope/plan data to exceed the fixed36000-character budget before model transport."
+    },
+    {
+      "why": 5,
+      "finding": "Dispatch captured a baseline before validating the bounded prompt; late invalid-contract handling failed the node without terminal attempt ownership, so ordinary cancellation still left strict verdict admission unable to record a durable batch stop."
+    }
+  ],
+  "method_limits": [
+    "Public live state came only from paginated GET endpoints; secondary JSONL supplied omitted actor/schema envelopes and was cross-checked against primary public identities and untruncated payloads. No live database reads.",
+    "Prompt diagnosis reconstructs original production rendering from preserved119aa source and exact original prefixes. It is not a retained provider wire transcript; the overflowing gap request never reached model transport.",
+    "Physical-root closure covers the complete reported exact identity set, not unseen descendants or the unreported pretransport reservation.",
+    "An audit-complete result is not a five-case qualification pass. This batch remains incomplete and single-use; three later cases were never created."
+  ],
+  "validator_model_calls": 0,
+  "validator_live_mutations": 0,
+  "validator_source_edits": 0,
+  "api_methods": [
+    "GET"
+  ],
+  "evidence_directory": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T163002Z/independent-terminal-audit"
+}

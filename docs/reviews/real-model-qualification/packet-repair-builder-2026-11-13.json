@@ -1,0 +1,117 @@
+{
+  "role": "builder",
+  "source_held": true,
+  "paid_model_calls": 0,
+  "live_state_changes": 0,
+  "sources": {
+    "src/orchestrator/graph/verification_decision.py": "a64f8b0c1881c0a7565c9fa50bdb86f100ee7298587120ff7664565f4aa02efa",
+    "src/orchestrator/graph/projection_queries.py": "fa3cf5d64ecb6667c294713ed5a0b74c7d8d244cad500861c3066063bfde559c",
+    "src/orchestrator/graph_runtime/prompts.py": "434942b2bf686eba2ff5e7f2584ee098136967e80a4e8f5e552884e873e6ab5c",
+    "src/orchestrator/graph_runtime/dispatch.py": "d49838a10b16d4d919d3f29090171b228d0fff0903453816025e4985916f82d6",
+    "src/orchestrator/api/routers/model_evaluation_batch.py": "5d37f4388dba4923778ac147ffc309ab9ccbf33d7e335df49da7225057e2b413"
+  },
+  "tests": {
+    "tests/unit/test_packet_repair_native.py": "00d97d92df912629a4762626a57aa9c2dbbfe5bf8b44dde7c4aa39779778a365",
+    "tests/integration/test_graph_dispatch_failure_disposition.py": "c559f77751da977d0fe006b4f325caf91edf74ad4f794516dd45a1b6abe61415",
+    "tests/integration/evaluation_missing_ownership_proof.py": "5d67e09e335f6be8ea3cfddb17b321c928d9a059cd500457b278a18445fd7838",
+    "tests/integration/test_frozen_model_evaluation_api_probe.py": "08e0660906e69a625643d8f5af1a9506d3b0f8a8088ffa318f2747c4831a1e32",
+    "tests/fixtures/packet_repair/prefix-407.json.gz": "15968fab003e2f1acfb7c912a3dde6b1de7fb2e596c13f4c1584ec8009762eef",
+    "tests/fixtures/packet_repair/prefix-437.json.gz": "26192b45554aed2695e239642ad54ea0c086ea473e89d84fde2af5f164a8b9d2"
+  },
+  "protected_unchanged": {
+    "protected_eight": true,
+    "actual_six_frozen_oracle_source_inputs": true
+  },
+  "decision_plan_v1_sha256": "sha256:cc5820d9dc5a673a8b7a6d945c71b045c2b23712891e0113571efd6742dc3590",
+  "packets": {
+    "407": {
+      "required_characters": 35702,
+      "bounded_characters": 36000
+    },
+    "437": {
+      "required_characters": 35448,
+      "bounded_characters": 35448
+    }
+  },
+  "five_whys": [
+    "The dependent verifier rejected o1/o2/o8 because its offered aliases lacked the base exact check and fresh verifier chronology despite canonical check228/report249/PASS250 preceding baseline355.",
+    "Same-candidate proof expansion correctly protected current checks, but predecessor control bindings were never separately resolved as narrowly scoped proof aliases or compiler authority.",
+    "The failed correction duplicated selected_batch and canonical record-envelope citations; its required contract reached38430 characters against36000, and final prompt assembly occurred after durable baseline438 and acknowledge_start.",
+    "InvalidExecutionContractError used lease-only agent_died even when a durable attempt owned the baseline, leaving an unfinalized attempt and unaccepted worktree state.",
+    "Evaluation POST applied a positive-qualification quiescence gate before its protected oracle, so unknown ownership could not durably stop a batch as a failed verdict."
+  ],
+  "repairs": {
+    "P1": "Typed exact causal predecessor dependency, active accepted plan, candidate/FileState, mandatory command/snapshot/outcome and check/report/PASS/binding/lease chronology validation. Only exact predecessor check/report aliases relax cross-candidate citation; full referenced records remain in sealed read set. Model-facing typed facts avoid duplicating prior source bytes already inspected in current candidate.",
+    "P2": "Model-only FailedEvidenceDisplay preserves complete report.value and judgment.value/content, exact record identity/hash/positions and unique envelope facts. The selected batch is an exact key/index/accepted-plan reference into the unchanged full plan. Existing36000 packet limit and canonical answer schema unchanged.",
+    "P3": "Final prompt, submission contract and tools are prepared before runner construction/start admission/baseline, serialized immutably and reused with runtime callbacks installed later. Legitimate later contract defects request durable no-retry recovery, restore owned work and clear baseline memory.",
+    "P4": "Terminal-only POST computes the frozen protected verdict, forces false and appends exact resource violations before durable single-use failure stop. Protected GET/oracle/authority and ownership observation semantics unchanged."
+  },
+  "red": [
+    {
+      "case": "exact437",
+      "observed": "InvalidExecutionContractError: required38430>36000; native407 predecessor aliases absent;2 failures before source edits"
+    },
+    {
+      "case": "early preflight",
+      "observed": "real driver contract test factory_create_runner_calls1 instead of0 before dispatch repair"
+    },
+    {
+      "case": "late-owned contract",
+      "observed": "new strengthened regression replayed against preserved pre-repair source imports at /private/tmp/batch-boundary-tested-source-20261113T162945Z/src; baseline_captured instead of recovered and unaccepted late-contract.txt leaked;1 failure"
+    },
+    {
+      "case": "P4 actual POST",
+      "observed": "independent isolated history-copy protected GET false with exact missing ownership, POST409 and no durable stop; /private/tmp/packet-independent-p4-red.json"
+    }
+  ],
+  "green": [
+    {
+      "case": "focused regression",
+      "observed": "170 passed in17.03s",
+      "command": "uv run --no-sync pytest -n 0 tests/unit/test_packet_repair_native.py tests/unit/test_verification_evidence_context.py tests/unit/test_graph_decisions.py tests/unit/test_gap_correction_decision.py tests/integration/test_graph_dispatch_failure_disposition.py tests/integration/test_graph_agent_prompt_dispatch.py tests/integration/test_reliable_plan_dispatch_packet.py tests/integration/test_native_decision_work_access.py -q"
+    },
+    {
+      "case": "final strengthened real driver",
+      "observed": "5 passed in6.71s; early budget/attempt/baseline0, late recovered/start1, actual SignalConsumer\u2192publicpaused/cause, restored mutation, no leases/retries/agent_died, fresh redelivery idempotent"
+    },
+    {
+      "case": "P4 permanent helper",
+      "observed": "Passed on copied generated qualifying case with originalDB hash and five grants/consumed owners unchanged; helper is now called within existing five-case generated API regression."
+    },
+    {
+      "case": "static",
+      "observed": "Ruff format/check and Pyright0errors on all changed source/tests; graph projection boundary checker exit0."
+    }
+  ],
+  "independent_product_proof": [
+    "/private/tmp/packet-independent-native.json",
+    "/private/tmp/packet-independent-predecessor-controls.json",
+    "/private/tmp/packet-independent-p3.json",
+    "/private/tmp/packet-independent-p4-green.json"
+  ],
+  "remaining": [
+    "Independent validator final identity/focused regression on held bytes",
+    "Root full make gate and fresh no-model five-case API/receipt20-seed post-checkout-deletion proof",
+    "One newly authorized five-case real-model batch and final HTML, owned by root"
+  ],
+  "limitations": [
+    "Scripted/no-model proof qualifies infrastructure, not model reliability.",
+    "Unknown historical process ownership remains unknown; no ownership receipts or historical outcomes were invented.",
+    "The new permanent P4 helper uses a disposable copied generated database and restores only its test-owned verdict/stop point; positive authority and canonical graph/product evidence remain unchanged."
+  ],
+  "root_full_gate_test_alignment_followup": {
+    "at": "2026-11-13T17:30:33.198612+00:00",
+    "production_source_unchanged": true,
+    "cause": "Required full suite exposed one obsolete duplicate-batch packet assertion and one worker fixture missing its mandatory preflight contract.",
+    "changes": "Resolve the exact batch reference into full unchanged canonical plan/scope; make worker fixture otherwise valid while retaining exact missing protected-receipt failure and zero runner creation.",
+    "files": {
+      "tests/unit/test_correction_scope_selection.py": "b06567447ab3a4f208a81ac8f227189868704853f06b7f65693a71dff3d6090d",
+      "tests/unit/test_graph_dispatch_on_output.py": "2ec5c48fbc0fff496774c8f16d4b3a9c5525ad715716597d96484c3c2de42ea4"
+    },
+    "builder_full_files_passed": 136,
+    "independent_targeted_tests_passed": 2,
+    "archived_original_builder_report": "/Users/peter/code/task-world/.orchestrator/evaluations/packet-repair-20261113T164654Z/builder-report-before-contract-test-alignment.json",
+    "failed_full_gate_receipt": "/Users/peter/code/task-world/.orchestrator/evaluations/packet-repair-20261113T164654Z/make-test-final-exit-contract-test-alignment.json",
+    "behavioral_assertions_and_watchdogs_preserved": true
+  }
+}

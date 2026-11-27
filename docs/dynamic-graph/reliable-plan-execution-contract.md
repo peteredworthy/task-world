@@ -440,6 +440,50 @@ The work described here is complete when:
 - a Luna worker run on the deterministic graph completes the reference scenario
   without relying on unstated plan inference.
 
+## Verified amendment recovery contract (2026-11-13)
+
+Every generated recovery planner carries the current planning horizon. A
+same-batch amendment preserves that horizon and the exact remaining-horizon
+authority; the successor resolver continues to refuse contradictory values.
+For horizons after the first, the previous passing batch report comes from the
+original batch producer's canonical decision and exact bound predecessor, never
+from the failed current report or a search for any passing report.
+
+A failed substantive verdict can require correction even when the mechanical
+checks passed. `evidence_check_record_ids` identifies the exact supporting check
+receipts. `failed_check_record_ids` contains only receipts whose status is
+actually failed. Passed supporting checks must be directly cited by the failed
+report and belong to its exact candidate, declared batch, and task region.
+
+An independently verified amendment that refines an already failed batch uses
+the existing corrective topology. The successor binds the exact failed report,
+the amended plan, and fresh independent plan verification. The original model
+answer remains `proceed`; the controller records
+`controller_verified_amendment_rework` classification provenance. Correction
+creates a distinct candidate and explicitly supersedes the failed region.
+Stale, forged, unverified, or still-owned lineage refuses before effects. Ordinary
+initial or future-batch `proceed` retains its original topology and strict
+duplicate-batch checks.
+
+Accepted corrective work closes the exact completed planner region only when
+its canonical classification, amendment marker, failed report, failed candidate,
+and superseded region agree. A committed tree alone does not establish run
+completion: final acceptance, independent audit, final gate, terminal invariants,
+and runner quiescence remain required. Amendment and correction history remains
+visible and cannot waive a task's no-amendment requirement.
+
+Checks execute in isolated clean candidate snapshots. Authored commands must
+inspect that candidate without depending on an agent's dirty working-tree
+status. Deterministic contract resolution failures at dispatch produce causal
+no-start failures; transient infrastructure delivery failures retain retries.
+
+The captured failure, five-whys diagnosis, ordinary-task continuation proof,
+and explicit limits are recorded in
+[`amendment-dispatch-builder-2026-11-13.json`](../reviews/real-model-qualification/amendment-dispatch-builder-2026-11-13.json).
+The captured model-authored check remains an honest failing control. The
+successful continuation is a separate ordinary task that permits amendments;
+it does not establish frozen-case or model reliability.
+
 ## Non-goals
 
 - Estimating correct change size from file counts, deleted lines, or test counts.

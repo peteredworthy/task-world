@@ -47,6 +47,8 @@ from orchestrator.graph_runtime import (
     GraphProcessRegistry,
     GraphEventStore,
     GraphExecutionBudget,
+    GraphExecutionBudgetExhaustedError,
+    read_execution_budget_state,
     GraphRunLifecycleService,
     GraphReadModelUnavailable,
     MANAGED_LEASE_TTL_SECONDS,
@@ -1094,6 +1096,31 @@ class GraphRunDriver:
                 prime_dispatch = False
             clock = getattr(self, "_clock", None) or getattr(controller, "_clock", SystemClock())
             preflight_projection = await read_projection(run_id)
+            # A durable expiry/rejection stop is stronger than ready-node
+            # status. Reopening or replacing the driver cannot reset it.
+            budget_reason = None
+            if execution_budget is not None:
+                async with self._session_factory() as budget_session:
+                    try:
+                        current_budget = await read_execution_budget_state(
+                            budget_session,
+                            run_id,
+                            now=clock.now(),
+                        )
+                        budget_reason = (
+                            current_budget.block_reason(now=clock.now())
+                            if current_budget is not None
+                            else None
+                        )
+                    except GraphExecutionBudgetExhaustedError as exc:
+                        budget_reason = str(exc)
+            if budget_reason is not None and not preflight_projection.active_leases:
+                return GraphRunOutcome(
+                    run_id=run_id,
+                    run_state=preflight_projection.run_state,
+                    completed=False,
+                    blocked_reason=budget_reason,
+                )
             if not preflight_projection.active_leases and preflight_projection.ready_nodes:
                 async with self._session_factory() as session:
                     accounting = await GraphEventStore(session).run_effort_accounting(run_id)

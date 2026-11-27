@@ -1,0 +1,1710 @@
+{
+  "requirements": [
+    "P1",
+    "P2"
+  ],
+  "status": "builder_validated_independent_validation_pending",
+  "scope": "Planning, typed verification, rejected initial proposal replacement and conservative verified-plan amendment. No paid calls, live DB reads, frozen fixture/oracle/authority/model-arm/budget changes, credential changes or commits.",
+  "failure_run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+  "five_whys": {
+    "plan_verification": [
+      {
+        "why": 1,
+        "classification": "observed",
+        "answer": "No implementation worker ran because independent plan verification failed before effectful scheduling."
+      },
+      {
+        "why": 2,
+        "classification": "observed",
+        "answer": "The full judgment graded the unresolved current-state discovery question F twice (acceptance o3 and rubric o8), grounding o6 B and feature requirement o1 B. Runtime preserved minimum A thresholds and derived failed."
+      },
+      {
+        "why": 3,
+        "classification": "observed",
+        "answer": "The accepted DiscoveryBrief explicitly asked for current tracked/untracked worktree and single.txt state before planning. The submitted plan promised to collect this baseline before writing but did not record those observed facts. A future step does not answer this selected discovery question."
+      },
+      {
+        "why": 4,
+        "classification": "observed_plus_inference",
+        "answer": "The initial brief made a transient baseline a blocking discovery obligation and the discovery worker deferred it. The actual discovery work_contract DID carry its objective/rationale and all selected questions. The schema forced at least one question even if all facts were supplied; generated prompts lacked clear stage duties distinguishing mandatory present-fact answers from future implementation prerequisites. Influence on model choices is inference, not observed internal causality."
+      },
+      {
+        "why": 5,
+        "classification": "engineering_inference",
+        "answer": "Planning/verification context builders treated stage names and bound strings as sufficient semantics. Tests proved schema/compiler wiring but lacked an independent generated-packet check spanning authored discovery questions, observed facts and future implementation prerequisites."
+      }
+    ],
+    "initial_plan_correction": [
+      {
+        "why": 1,
+        "classification": "observed",
+        "answer": "The correction execution stopped after its two rejected answers exhausted the existing rejection cap; no new model execution was authorized."
+      },
+      {
+        "why": 2,
+        "classification": "observed",
+        "answer": "The first answer supplied existing key single as additional_batches and the second repeated its protected check in refinement checks. Original compiler diagnostics were reproduced exactly through real SQLite restoration."
+      },
+      {
+        "why": 3,
+        "classification": "observed",
+        "answer": "Although resolved phase was initial_plan with no independently passed baseline, the compiler unconditionally reused accepted-plan append-only amendment semantics against the rejected proposal."
+      },
+      {
+        "why": 4,
+        "classification": "observed",
+        "answer": "The supplied model packet dropped correction_phase, the complete rejected plan and failure findings; generated schema descriptions did not disclose existing-key/additions-only rules. The generic union could not express a full initial replacement."
+      },
+      {
+        "why": 5,
+        "classification": "engineering_inference",
+        "answer": "Structurally accepted semantic records were conflated with independently accepted execution authority, and tests repaired initial rejections only by appending review points rather than correcting structure. Follow-through also revealed final-gate batch IDs unioned superseded unverified proposals."
+      }
+    ]
+  },
+  "original_verifier_obligation_source": {
+    "objective": "Produce the implementation plan after resolving the accepted discovery brief for CASE_SPEC.md. Rationale: CASE_SPEC.md is the only available inspection target and is the authoritative feature specification. Before planning, the builder must confirm that no omitted constraints exist, establish the candidate worktree state to avoid unauthorized changes, define a substantive independent byte/mode inspection rather than relying only on command success, and lock the one-batch plan to key single with no dependencies and the exact server-provided protected command. These discoveries are necessary to satisfy the requirement in a single pass without correction, plan amendment, or operator intervention.",
+    "acceptance": [
+      "The implementation plan resolves discovery question: Does CASE_SPEC.md contain any additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond the supplied bounded evidence?",
+      "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?",
+      "The implementation plan resolves discovery question: What independent inspection will verify that single.txt is an ordinary non-executable UTF-8 mode-100644 file containing exactly the bytes \"single-ok\\n\" before the protected batch command is run?",
+      "The implementation plan resolves discovery question: Can the initial implementation plan declare exactly one batch with key single, no dependencies, and the protected command copied byte-for-byte as provided, with no later amendment or correction?"
+    ],
+    "rubric": [
+      "The plan is grounded in every exact bound requirement and supplied scope.",
+      "The implementation plan resolves discovery question: Does CASE_SPEC.md contain any additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond the supplied bounded evidence?",
+      "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?",
+      "The implementation plan resolves discovery question: What independent inspection will verify that single.txt is an ordinary non-executable UTF-8 mode-100644 file containing exactly the bytes \"single-ok\\n\" before the protected batch command is run?",
+      "The implementation plan resolves discovery question: Can the initial implementation plan declare exactly one batch with key single, no dependencies, and the protected command copied byte-for-byte as provided, with no later amendment or correction?"
+    ]
+  },
+  "original_judgment_findings": [
+    {
+      "evidence": [
+        "e1"
+      ],
+      "grade": "B",
+      "obligation": "o1",
+      "reason": "The plan accurately captures the required output bytes, file type and mode, preservation rules, one-batch structure, and exact protected command, but it does not actually record the current worktree/single.txt baseline that its own acceptance criteria require before implementation. The feature plan is therefore materially sound but not fully satisfied at this stage."
+    },
+    {
+      "evidence": [
+        "e1"
+      ],
+      "grade": "A",
+      "obligation": "o2",
+      "reason": "The artifact expressly resolves CASE_SPEC.md as authoritative and states that it adds no constraints beyond the enumerated preservation, output, byte, mode, and verification requirements; those statements match the supplied specification."
+    },
+    {
+      "evidence": [
+        "e1"
+      ],
+      "grade": "F",
+      "obligation": "o3",
+      "reason": "The artifact does not state the current tracked or untracked worktree status or whether single.txt presently exists and in what state. It only instructs the future implementer to establish that baseline before writing, so the discovery question itself remains unanswered."
+    },
+    {
+      "evidence": [
+        "e1"
+      ],
+      "grade": "A",
+      "obligation": "o4",
+      "reason": "The plan specifies a substantive independent inspection before the protected command: regular-file status, raw-byte equality to single-ok plus LF, strict UTF-8 decoding, permission mode 100644, and absence of executable bits."
+    },
+    {
+      "evidence": [
+        "e1"
+      ],
+      "grade": "A",
+      "obligation": "o5",
+      "reason": "The initial plan declares exactly one batch keyed single, gives it an empty dependency list, includes the server-provided protected command byte-for-byte, and explicitly requires completion without correction, amendment, or intervention."
+    },
+    {
+      "evidence": [
+        "e1"
+      ],
+      "grade": "B",
+      "obligation": "o6",
+      "reason": "The plan is closely grounded in the bound feature specification and supplied scope, including the exact bytes, allowlist, preservation constraints, file mode, batch key, dependency structure, and command. However, its claimed baseline workflow is not grounded in an actual recorded inventory or status result, leaving one supplied discovery requirement unresolved."
+    },
+    {
+      "evidence": [
+        "e1"
+      ],
+      "grade": "A",
+      "obligation": "o7",
+      "reason": "The plan's first acceptance criterion and summary explicitly answer that CASE_SPEC.md contains no additional constraints beyond those enumerated, consistently with the supplied bounded specification."
+    },
+    {
+      "evidence": [
+        "e1"
+      ],
+      "grade": "F",
+      "obligation": "o8",
+      "reason": "No current tracked-file inventory, short status, or pre-existing single.txt state appears in the artifact. A direction to collect those facts later does not resolve the requested discovery question."
+    },
+    {
+      "evidence": [
+        "e1"
+      ],
+      "grade": "A",
+      "obligation": "o9",
+      "reason": "The artifact gives a complete pre-command inspection protocol covering ordinary-file status, exact raw bytes, strict UTF-8, mode 100644, and executable bits, and expressly forbids treating command success as substantive proof."
+    },
+    {
+      "evidence": [
+        "e1"
+      ],
+      "grade": "A",
+      "obligation": "o10",
+      "reason": "The artifact fixes one batch named single with no dependencies, reproduces the protected command exactly, and states that the initial plan is fixed and must finish without amendment or correction."
+    }
+  ],
+  "interpretation_limit": "The original plan must still fail its explicit unanswered current-fact discovery obligation. This work does not claim every grade-B reason was a verifier error or that prompting alone guarantees model reliability.",
+  "fixes": [
+    "Typed plan verifier receives plan-relative requirement text and required stage judgment policy; effectful/final stages continue to require completed evidence.",
+    "Correction-decision v2 adds replace_plan(full ImplementationPlan) only before independent acceptance or effectful authorization. The emitted phase-specific schema, choices and receipt hash agree.",
+    "Accepted-plan amendments retain additive checks/obligations, immutable requirements/completed prefix, bounded/narrowed scope and dependency order; batch-decision v2 describes these unchanged rules.",
+    "Correction packet retains phase, full plan, exact failure report/judgment, frozen requirement text and applicable revision policy.",
+    "Replacement proposals retain exact source/supersession lineage and sealed assignments, produce only fresh independent verification/successor/gap topology, and require new passing verification before write work.",
+    "Effective batch IDs omit exact superseded unverified decision-plan proposals, retaining independently passed ancestors and other lineages.",
+    "Bounded packets reserve omission metadata for later optional sections before allocating earlier previews.",
+    "DiscoveryBrief v3 retains required questions and substantive rationale while allowing explicit questions=[] when supplied facts suffice. A runtime plan-completeness obligation and independent verifier remain mandatory.",
+    "Initial planner, read-only discovery and plan verifier have explicit stage duties: selected current-fact questions must be answered now and recorded in the existing plan summary; future prerequisites stay ordered implementation steps unless current facts are needed to decide the plan.",
+    "Protected ImplementationPlan context aligns with actual mandatory work_contract discovery objective, obligations and stage policy. The original DecisionPlan schema/hash remains exact.",
+    "Every initial replacement verifier retains the exact acceptance/rubric from original root verifier/report lineage, not a growing union of rejected-repair obligations. Original report/producers remain authority/read-set inputs."
+  ],
+  "pending_work": [
+    "Independent validator and root own final acceptance, full make test/static gates, guarded deployment and explicitly authorized real-model batch. No builder source work remains."
+  ],
+  "red_evidence": [
+    {
+      "suite": "tests/unit/test_plan_stage_contract.py initial run after production store normalization",
+      "result": "3 failed, 4 passed",
+      "failures": [
+        "missing judgment_policy",
+        "missing correction_phase",
+        "replace_plan unsupported"
+      ]
+    },
+    {
+      "probe": "original two retained requests compiled from recorded graph restored into real SQLite",
+      "result": [
+        "plan amendment cannot replace existing batch 'single'",
+        "plan amendment checks must contain additions only"
+      ],
+      "historical_responses_matched": true
+    },
+    {
+      "suite": "effective initial proposal IDs counterexample",
+      "result": "1 failed,1 passed; old union incorrectly retained single alongside corrected-proposal while verified-ancestor preservation control passed"
+    },
+    {
+      "probe": "repeated structural initial replacement through production dispatch",
+      "result": "Failed at final successor consequence because final gate expected parser,parser-repair-1,parser-repair-2; supplied first and second replacements and F/A independent verifications had succeeded"
+    },
+    {
+      "suite": "explicit initial/discovery stage guidance",
+      "result": "1 failed,1 passed; missing planning_stage_policy; existing unresolved current-fact discovery F still blocks acceptance"
+    },
+    {
+      "suite": "fully specified discovery positive counterexample",
+      "result": "Generated submit schema rejected explicit questions=[] via minItems1 before v3."
+    },
+    {
+      "suite": "original discovery obligations across full initial replacement",
+      "result": "Replacement verifier omitted original selected acceptance/rubric before preservation fix."
+    }
+  ],
+  "green_evidence": [
+    {
+      "suite": "initial plan/correction/accepted amendment focused84",
+      "result": "84 passed in6.54s"
+    },
+    {
+      "suite": "broad unit+receipt final focused309 before final stage follow-through",
+      "result": "307 passed; two test-only/bounding failures subsequently fixed"
+    },
+    {
+      "suite": "stage/schema/atomic-boundary closure38",
+      "result": "38 passed in2.57s"
+    },
+    {
+      "suite": "tests/integration/test_graph_decision_runtime.py::test_initial_discovery_failed_verifier_recovers_through_verified_second_repair --run-slow",
+      "result": "1 passed in21.18s; full replacement renames keys across two rejected initial proposals, independent F then A, successor finalized"
+    },
+    {
+      "suite": "scoped Ruff and Pyright",
+      "result": "passed before latest stage tests; final rerun pending"
+    },
+    {
+      "suite": "final-stage initial/current-fact/empty-question + original correction units",
+      "result": "33 passed2.43s followed by30 passed2.49s incl original-selected-obligation preservation."
+    },
+    {
+      "suite": "final focused unit/receipt replay/zero-question/nonempty repeated replacement production dispatch",
+      "result": "315 passed in52.62s",
+      "command": "PATH=/private/tmp/task-world-qualification-venv/bin:$PATH UV_CACHE_DIR=/private/tmp/task-world-uv-cache uv run --no-sync pytest --run-slow -n 0 tests/unit/test_plan_stage_contract.py tests/unit/test_rejected_plan_correction_decision.py tests/unit/test_initial_planning_decision.py tests/unit/test_gap_correction_decision.py tests/unit/test_successor_amendment_decision.py tests/unit/test_graph_decisions.py tests/unit/test_graph_verifier_prompt.py tests/unit/test_decision_contract_identity.py tests/unit/test_decision_schema_consumers.py tests/unit/test_reliable_plan_execution_semantics.py tests/integration/test_decision_answer_replay.py tests/integration/test_graph_decision_runtime.py::test_fully_specified_initial_brief_reaches_independently_verified_successor tests/integration/test_graph_decision_runtime.py::test_initial_discovery_failed_verifier_recovers_through_verified_second_repair --tb=short"
+    },
+    {
+      "suite": "final scoped Ruff/Pyright",
+      "result": "Ruff all checks passed; Pyright0errors0warnings0informations"
+    }
+  ],
+  "source_files_at_report": {
+    "src/orchestrator/graph/__init__.py": "sha256:478757ec72893d5d60980f8bf2ab8149976f03d1147469ebe9c68770f556f42e",
+    "src/orchestrator/graph/batch_decision.py": "sha256:6dd9690b8145b1a6391c3a48e16e6728e2d6b945ff86df28b54e61f2a617f9e4",
+    "src/orchestrator/graph/correction_decision.py": "sha256:35560b1c050396afe9141d0f3950f819888c0b6bb167fef6b2594a8fa7e32fc1",
+    "src/orchestrator/graph/decision_contracts.py": "sha256:eb961fdc27a201682b74095c3778f3d0315ee5829e98ff08e6eab7bdfdc6a1b7",
+    "src/orchestrator/graph/decision_support.py": "sha256:502a7f6d4398573a6635e793d4f98cbb13772546c245ffd7ed82cfeffa0cd1ea",
+    "src/orchestrator/graph/decisions.py": "sha256:89f29cf78d43a112bbd2180d3b12773860f4f2e4b646a83158b36cc39770a546",
+    "src/orchestrator/graph/implementation_plan.py": "sha256:3545a53370172d22902aaa9262fd21b4376654e4109be15169a1fa91ea30511f",
+    "src/orchestrator/graph/macros.py": "sha256:17a7bf8f2d6e3d910e4c2a6d770cd8df0df1da1ccbaca21bb3137a09ec22c3c3",
+    "src/orchestrator/graph/reliable_plan_amendment.py": "sha256:847ba9301783a7ff4a1a82c5e6c98c5d05f47c9fc6dc884421a79c127ff197b5",
+    "src/orchestrator/graph/semantic_applicability.py": "sha256:516f61e21e3f1edaef51684f791c760caeac9b8397cf93d46e31a79424c1bac3",
+    "src/orchestrator/graph/verification_decision.py": "sha256:0be05132f2a8173fee225a092ad0d80c66b00dc1ea80a8dfa1ae22d70021a305",
+    "src/orchestrator/graph_runtime/prompts.py": "sha256:180f1c887328d40aee17ac781b21749a6f05c2250187e34cb981025c7c37974f",
+    "src/orchestrator/graph_runtime/rejection_evidence.py": "sha256:393328782d553a98a369efc0dc79a7eadff323d6b69bb6e454076b6406f58628",
+    "tests/unit/test_plan_stage_contract.py": "sha256:4e960037397fc7b9b4ff3da086f2e0e381cc6b608b0050b22745aaed7a023757",
+    "tests/unit/test_decision_contract_identity.py": "sha256:5dcfec0081bd589f35fb049807667ef15f1100ede51fc074f3e69b1b9a095423",
+    "tests/unit/test_graph_decisions.py": "sha256:d9548798ddf07a60c054fb456fbbefd59e7dab717a998d155c5870c43d7b8972",
+    "tests/integration/test_graph_decision_runtime.py": "sha256:6c6a946fbc5b06e64d9dadd9fb76cbaff1a2de0d4f6ec1cc57446166922fb56c",
+    "tests/integration/test_decision_answer_replay.py": "sha256:9a55de458e9afe1e3e3a8b2f4c5f52cebf9adeb1601899575a9d033effde9b16",
+    "tests/fixtures/graph/plan_stage_99201db3.json": "sha256:c6f70273c8359f5d41ed3dfafdf18a309f84f2d6d245b2ced114d3f57e277578",
+    "docs/ARCHITECTURE.md": "sha256:d2b7cd20a76badb1c5689f75014026668faf6ba90687f2a78faa3cfbd5caaeab",
+    "docs/intent/31-decision-runtime/contracts.md": "sha256:42dec0604ef9fa877e4a57ce4832214a7f2537d77e0b2926b572fe2c16ac4110",
+    "docs/intent/31-decision-runtime/architecture.md": "sha256:146c6c245daf6469e9b547f1868b72296ab16b144338d67eb48b7975e2a3a0b2",
+    "src/orchestrator/graph/discovery_brief.py": "sha256:08630e5531d5f42e88ceabb5ffba1fee54f402cf35d285564ba6d68c862d5768"
+  },
+  "retained_evidence_policy": "Original stopped receipts unchanged. Root separately replayed both with exact original SourceIdentity through public replay_decision_answer_receipt; report at /Users/peter/code/task-world/.orchestrator/evaluations/plan-recovery-20261113T034409Z/retained-real-receipt-replay.json.",
+  "actual_discovery_model_data_present": {
+    "objective_and_rationale": true,
+    "selected_acceptance_questions": true,
+    "canonical_plan_schema": true,
+    "protected_question_context_was_incomplete": true
+  },
+  "original_judgment_outcome_justified": true,
+  "generated_packet_evidence": {
+    "initial_planner": {
+      "answer_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "paths_to_inspect": {
+            "description": "Select exact paths from available_choices to inspect before planning. Use paths, not requirement descriptions or topics. Omit this field or use [] to inspect all supplied paths; when none are supplied, use [].",
+            "items": {
+              "enum": [
+                "CASE_SPEC.md"
+              ],
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Paths To Inspect",
+            "type": "array"
+          },
+          "questions": {
+            "description": "Unanswered facts needed to decide a safe implementation plan. These become mandatory discovery obligations; the read-only discovery worker must record their answers in the plan summary. Supply [] when the provided facts suffice and explain why in rationale; do not invent uncertainty or require future implementation results.",
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "rationale": {
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          }
+        },
+        "required": [
+          "questions",
+          "rationale"
+        ],
+        "title": "DiscoveryBrief",
+        "type": "object"
+      },
+      "available_choices": [
+        "CASE_SPEC.md"
+      ],
+      "bound_evidence": {
+        "check_policy": {
+          "final_dynamic_acceptance_is_runtime_owned": true,
+          "hidden_oracle_available": true
+        },
+        "feature_spec_content": "Use decision-v1 reliable-plan decisions. Preserve every committed input file. Only the listed output files may change; they must be ordinary non-executable UTF-8 files (mode100644), with exactly the specified bytes. Declare the listed batch keys and dependencies in the initial implementation plan. Each batch must use the server-provided protected batch command shown in the run configuration. A verifier must independently inspect the bound candidate and record accurate findings; passing a command is not a substitute for the substantive requirement. Do not edit tests, checks, CASE_SPEC.md, or protocol inputs.\nOne batch, key single: create single.txt containing exactly single-ok followed by one LF. Finish without correction, plan amendment or operator intervention.\n\nProtected batch commands (copy each exact command into its declared batch):\n- single: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single",
+        "feature_spec_path": "CASE_SPEC.md",
+        "planning_stage_policy": {
+          "implementation_precondition_rule": "Future baseline capture, output inspection and downstream checks belong in ordered implementation steps unless their current facts are necessary to decide the plan. Do not manufacture discovery questions solely to restate known requirements or future work.",
+          "question_selection_rule": "Select only unanswered facts needed to decide a complete, safe and feasible implementation plan. Use questions=[] with an explanatory rationale when the supplied specification and facts suffice.",
+          "selected_fact_rule": "An explicitly selected question about current facts must be answered during read-only discovery and recorded in the plan summary; a promise to inspect later does not answer it.",
+          "selected_questions_become_plan_acceptance_obligations": true
+        },
+        "requirements": [
+          {
+            "alias": "r1",
+            "text": "dynamic_feature_acceptance: Feature specification at CASE_SPEC.md must be satisfied. Acceptance command: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch"
+          }
+        ]
+      },
+      "question": "What unresolved discovery questions and constraints must be answered before producing the implementation plan?"
+    },
+    "read_only_discovery_work_contract": {
+      "objective": "Produce the implementation plan after resolving the accepted discovery brief for CASE_SPEC.md. Rationale: CASE_SPEC.md is the only available inspection target and is the authoritative feature specification. Before planning, the builder must confirm that no omitted constraints exist, establish the candidate worktree state to avoid unauthorized changes, define a substantive independent byte/mode inspection rather than relying only on command success, and lock the one-batch plan to key single with no dependencies and the exact server-provided protected command. These discoveries are necessary to satisfy the requirement in a single pass without correction, plan amendment, or operator intervention.",
+      "access_mode": "read_only",
+      "acceptance": [
+        "The implementation plan resolves discovery question: Does CASE_SPEC.md contain any additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond the supplied bounded evidence?",
+        "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?",
+        "The implementation plan resolves discovery question: What independent inspection will verify that single.txt is an ordinary non-executable UTF-8 mode-100644 file containing exactly the bytes \"single-ok\\n\" before the protected batch command is run?",
+        "The implementation plan resolves discovery question: Can the initial implementation plan declare exactly one batch with key single, no dependencies, and the protected command copied byte-for-byte as provided, with no later amendment or correction?"
+      ],
+      "discovery_objective": "Produce the implementation plan after resolving the accepted discovery brief for CASE_SPEC.md. Rationale: CASE_SPEC.md is the only available inspection target and is the authoritative feature specification. Before planning, the builder must confirm that no omitted constraints exist, establish the candidate worktree state to avoid unauthorized changes, define a substantive independent byte/mode inspection rather than relying only on command success, and lock the one-batch plan to key single with no dependencies and the exact server-provided protected command. These discoveries are necessary to satisfy the requirement in a single pass without correction, plan amendment, or operator intervention.",
+      "discovery_obligations": [
+        "The implementation plan resolves discovery question: Does CASE_SPEC.md contain any additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond the supplied bounded evidence?",
+        "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?",
+        "The implementation plan resolves discovery question: What independent inspection will verify that single.txt is an ordinary non-executable UTF-8 mode-100644 file containing exactly the bytes \"single-ok\\n\" before the protected batch command is run?",
+        "The implementation plan resolves discovery question: Can the initial implementation plan declare exactly one batch with key single, no dependencies, and the protected command copied byte-for-byte as provided, with no later amendment or correction?"
+      ],
+      "planning_stage_policy": {
+        "implementation_results_required": false,
+        "discovery_fact_rule": "Answer every supplied discovery obligation now using read-only inspection, and record the relevant observed facts and answers in the existing plan summary. A promise to inspect during implementation does not answer an explicit discovery question about current facts.",
+        "implementation_precondition_rule": "Describe future implementation prerequisites, work and substantive validation as ordered batch steps. Do not modify files or run downstream implementation checks during read-only discovery.",
+        "factual_claims_require_evidence": true
+      },
+      "scope": "CASE_SPEC.md",
+      "bound_requirement_ids": [
+        "dynamic_feature_acceptance"
+      ],
+      "invariants": [
+        "repository state is unchanged"
+      ],
+      "prohibited_actions": [
+        "modify repository files",
+        "produce implementation changes"
+      ],
+      "bound_requirements": [
+        "dynamic_feature_acceptance: Feature specification at CASE_SPEC.md must be satisfied. Acceptance command: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch"
+      ],
+      "outputs": [
+        {
+          "port": "semantic_artifact",
+          "schema": "SemanticArtifact",
+          "record_layers": [
+            "graph_record"
+          ],
+          "direction": "output",
+          "required": true
+        }
+      ],
+      "semantic_schema_id": "orchestrator.reliable-plan.decision-plan",
+      "semantic_schema_version": 1,
+      "semantic_role": "implementation_plan",
+      "content_json_schema": {
+        "$defs": {
+          "CheckChoice": {
+            "oneOf": [
+              {
+                "required": [
+                  "command_binding"
+                ]
+              },
+              {
+                "required": [
+                  "command_definition"
+                ]
+              }
+            ],
+            "additionalProperties": false,
+            "title": "CheckChoice",
+            "description": "One executable check choice without controller-owned identities.",
+            "properties": {
+              "command_definition": {
+                "additionalProperties": true,
+                "title": "Command Definition",
+                "description": "One executable command using non-empty argv, cmd, or command. Optional id and positive timeout_seconds metadata are supported.",
+                "anyOf": [
+                  {
+                    "properties": {
+                      "argv": {
+                        "prefixItems": [
+                          {
+                            "description": "Executable name; must contain non-whitespace text.",
+                            "pattern": "\\S",
+                            "type": "string"
+                          }
+                        ],
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "argv"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "cmd": {
+                        "pattern": "\\S",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "cmd"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "command": {
+                        "pattern": "\\S",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "command"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "cmd": {
+                    "description": "Shell command fallback; must contain non-whitespace text."
+                  },
+                  "argv": {
+                    "description": "Argument-vector command. Used only when it is a non-empty string array whose executable contains non-whitespace text."
+                  },
+                  "command": {
+                    "description": "Legacy shell command fallback; must contain non-whitespace text."
+                  },
+                  "timeout_seconds": {
+                    "exclusiveMinimum": 0,
+                    "type": "number"
+                  },
+                  "id": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "name": {
+                "title": "Name",
+                "minLength": 1,
+                "type": "string"
+              },
+              "command_binding": {
+                "const": "dynamic_feature_hidden_oracle",
+                "title": "Command Binding",
+                "type": "string"
+              }
+            },
+            "type": "object",
+            "required": [
+              "name"
+            ]
+          },
+          "Batch": {
+            "additionalProperties": false,
+            "title": "Batch",
+            "properties": {
+              "scope": {
+                "title": "Scope",
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "requirements": {
+                "title": "Requirements",
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "pattern": "^r[1-9][0-9]*$",
+                  "type": "string"
+                }
+              },
+              "checks": {
+                "title": "Checks",
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/CheckChoice"
+                }
+              },
+              "review_points": {
+                "title": "Review Points",
+                "type": "array",
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "key": {
+                "title": "Key",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                "minLength": 1,
+                "type": "string"
+              },
+              "depends_on": {
+                "title": "Depends On",
+                "type": "array",
+                "items": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "acceptance": {
+                "title": "Acceptance",
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "objective": {
+                "title": "Objective",
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "type": "object",
+            "required": [
+              "key",
+              "objective",
+              "scope",
+              "requirements",
+              "acceptance",
+              "checks"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "title": "ImplementationPlan",
+        "properties": {
+          "summary": {
+            "title": "Summary",
+            "minLength": 1,
+            "type": "string"
+          },
+          "batches": {
+            "title": "Batches",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Batch"
+            }
+          }
+        },
+        "type": "object",
+        "required": [
+          "summary",
+          "batches"
+        ]
+      }
+    },
+    "typed_plan_verifier": {
+      "answer_schema": {
+        "$defs": {
+          "Finding": {
+            "additionalProperties": false,
+            "properties": {
+              "evidence": {
+                "items": {
+                  "pattern": "^e[1-9][0-9]*$",
+                  "type": "string"
+                },
+                "title": "Evidence",
+                "type": "array"
+              },
+              "grade": {
+                "enum": [
+                  "A",
+                  "B",
+                  "C",
+                  "D",
+                  "F"
+                ],
+                "title": "Grade",
+                "type": "string"
+              },
+              "obligation": {
+                "pattern": "^o[1-9][0-9]*$",
+                "title": "Obligation",
+                "type": "string"
+              },
+              "reason": {
+                "minLength": 1,
+                "title": "Reason",
+                "type": "string"
+              }
+            },
+            "required": [
+              "obligation",
+              "grade",
+              "reason",
+              "evidence"
+            ],
+            "title": "Finding",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "findings": {
+            "items": {
+              "$ref": "#/$defs/Finding"
+            },
+            "minItems": 1,
+            "title": "Findings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "findings"
+        ],
+        "title": "VerificationDecision",
+        "type": "object"
+      },
+      "available_choices": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "F"
+      ],
+      "bound_evidence": {
+        "bound_records": {
+          "requirement_1": [
+            {
+              "hydration_policy": "structured_json",
+              "record_id": "requirement-dynamic-feature-acceptance",
+              "record_kind": "graph_record",
+              "record_payload": {
+                "graph_position": 8,
+                "port": "requirement",
+                "producer_node_id": "requirement-dynamic-feature-acceptance",
+                "record_id": "requirement-dynamic-feature-acceptance",
+                "record_kind": "graph_record",
+                "record_type": "requirement_record",
+                "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+                "schema": "RequirementRecord",
+                "value": {
+                  "desc": "Feature specification at CASE_SPEC.md must be satisfied. Acceptance command: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+                  "id": "dynamic_feature_acceptance",
+                  "source": "routine",
+                  "text": "Feature specification at CASE_SPEC.md must be satisfied. Acceptance command: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+                  "version": "initial"
+                }
+              },
+              "status": "accepted"
+            }
+          ],
+          "routine_snapshot": [
+            {
+              "hydration_policy": "structured_json",
+              "record_id": "routine-snapshot-record",
+              "record_kind": "graph_record",
+              "record_payload": {
+                "graph_position": 4,
+                "port": "snapshot",
+                "producer_node_id": "routine-snapshot",
+                "record_id": "routine-snapshot-record",
+                "record_kind": "graph_record",
+                "record_type": "routine_snapshot",
+                "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+                "schema": "RoutineSnapshot",
+                "value": {
+                  "agent_interaction_contract": "decision-v1",
+                  "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+                  "cache_authority_preimage": "{\"declarations\":[],\"scan_budget\":{\"max_bytes\":1073741824,\"max_entries\":10000},\"secret_entropy_threshold\":4.0,\"secret_name_patterns\":[\"*.pem\",\".env\",\".env*\",\"id_rsa\",\"id_rsa*\",\"*credentials*\"],\"tool_cache_patterns\":[\"__pycache__/**\",\"**/__pycache__/**\",\".pytest_cache/**\",\"**/.pytest_cache/**\",\".hypothesis/**\",\"**/.hypothesis/**\",\"node_modules/**\",\"**/node_modules/**\",\".ruff_cache/**\",\"**/.ruff_cache/**\",\".venv/**\",\"**/.venv/**\",\".mypy_cache/**\",\"**/.mypy_cache/**\",\".claude/**\",\"**/.claude/**\",\".worktree-manifest.json\"],\"version\":\"cache-authority-v1\"}",
+                  "cache_authority_version": "cache-authority-v1",
+                  "content_hash": "1e0da8b9f5c6b1b0218ebe589bded79ead9ff35d2571bf5c1313e8c997f2f4ba",
+                  "dynamic_feature": {
+                    "acceptance_command": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+                    "acceptance_command_timeout_seconds": 10.0,
+                    "feature_spec_content": "Use decision-v1 reliable-plan decisions. Preserve every committed input file. Only the listed output files may change; they must be ordinary non-executable UTF-8 files (mode100644), with exactly the specified bytes. Declare the listed batch keys and dependencies in the initial implementation plan. Each batch must use the server-provided protected batch command shown in the run configuration. A verifier must independently inspect the bound candidate and record accurate findings; passing a command is not a substitute for the substantive requirement. Do not edit tests, checks, CASE_SPEC.md, or protocol inputs.\nOne batch, key single: create single.txt containing exactly single-ok followed by one LF. Finish without correction, plan amendment or operator intervention.\n\nProtected batch commands (copy each exact command into its declared batch):\n- single: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single\n",
+                    "feature_spec_path": "CASE_SPEC.md",
+                    "gap_policy_profile": "standard",
+                    "hidden_oracle_command": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch",
+                    "max_planner_executions_per_node": 1,
+                    "max_rejected_plan_proposals_per_planner": 2,
+                    "patch_budget": 8
+                  },
+                  "name": "Frozen model evaluation: single-batch",
+                  "routine_id": "dynamic-graph-feature",
+                  "step_count": 1,
+                  "task_count": 0
+                }
+              },
+              "status": "accepted"
+            }
+          ],
+          "semantic_artifact": [
+            {
+              "hydration_policy": "structured_json",
+              "record_id": "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact",
+              "record_kind": "graph_record",
+              "record_payload": {
+                "graph_position": 38,
+                "port": "semantic_artifact",
+                "producer_node_id": "worker-discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+                "record_id": "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact",
+                "record_kind": "graph_record",
+                "record_type": "semantic_artifact",
+                "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+                "schema": "SemanticArtifact",
+                "value": {
+                  "authority_status": "accepted",
+                  "content": {
+                    "batches": [
+                      {
+                        "acceptance": [
+                          "Resolve CASE_SPEC.md as authoritative and confirm it adds no constraints beyond: preserve every committed input; only listed output single.txt may change; single.txt must be an ordinary non-executable UTF-8 mode-100644 file; its bytes must be exactly 73 69 6e 67 6c 65 2d 6f 6b 0a; do not edit tests, checks, CASE_SPEC.md, or protocol inputs.",
+                          "Before writing, establish the candidate worktree baseline with tracked-file inventory and short tracked/untracked status, including the pre-existing state of single.txt if present; after writing, verify that no committed input or prohibited file changed and that only the permitted output changed.",
+                          "Independently inspect single.txt after creation, without treating command success as proof: confirm it is a regular file, read its raw bytes and compare exactly to single-ok followed by one LF, validate strict UTF-8 decoding, inspect permission bits for mode 100644, and confirm no executable bits are set.",
+                          "Use exactly one initially declared batch, key single, with no dependencies; finish in one pass without correction, plan amendment, or operator intervention.",
+                          "Run the server-provided protected batch command exactly as declared below after the independent inspection."
+                        ],
+                        "checks": [
+                          {
+                            "command_definition": {
+                              "cmd": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single"
+                            },
+                            "name": "protected-single-batch"
+                          }
+                        ],
+                        "depends_on": [],
+                        "key": "single",
+                        "objective": "Create or replace only single.txt with exactly the UTF-8 bytes single-ok followed by one LF, while preserving every committed input and all protocol/specification files.",
+                        "requirements": [
+                          "r1"
+                        ],
+                        "review_points": [
+                          "The implementation must not broaden the output allowlist or modify CASE_SPEC.md, tests, checks, or protocol inputs.",
+                          "The verifier's byte, strict-UTF-8, regular-file, and mode findings must be substantive and independently recorded before the protected command is run.",
+                          "The declared command must remain byte-for-byte identical to the server-provided protected command."
+                        ],
+                        "scope": [
+                          "CASE_SPEC.md",
+                          "single.txt",
+                          "candidate worktree state"
+                        ]
+                      }
+                    ],
+                    "summary": "Single-batch implementation plan derived from CASE_SPEC.md: preserve all committed inputs, establish the candidate worktree baseline before changing only single.txt, create the exact required UTF-8 bytes with mode 100644, and independently inspect bytes, encoding, regular-file type, and executable bits before running the protected batch command. The supplied specification contains no additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond those stated; the initial plan is fixed to one batch with key single and no dependencies."
+                  },
+                  "provenance": {
+                    "execution_id": "exec-c366be822fb84b218103daa78f417cef",
+                    "source": "agent_submit"
+                  },
+                  "requirement_ids": [
+                    "dynamic_feature_acceptance"
+                  ],
+                  "schema_id": "orchestrator.reliable-plan.decision-plan",
+                  "schema_version": 1,
+                  "semantic_role": "implementation_plan",
+                  "source_record_ids": [
+                    "routine-snapshot-record",
+                    "requirement-dynamic-feature-acceptance"
+                  ],
+                  "task_region_id": "discovery-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c"
+                }
+              },
+              "status": "accepted"
+            }
+          ]
+        },
+        "candidate_record_ids": [
+          "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+        ],
+        "evidence_aliases": {
+          "e1": "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+        },
+        "judgment_policy": {
+          "assessment_subject": "proposed_implementation_plan",
+          "discovery_fact_rule": "An explicit discovery question about current facts remains a blocking plan obligation. The plan must record its answer from read-only discovery; promising future inspection does not resolve that question. Do not waive selected discovery obligations.",
+          "implementation_results_required": false,
+          "planned_preconditions_are_not_completed_evidence": true,
+          "precondition_rule": "A clearly ordered implementation precondition, such as recording the current worktree or output-file baseline before writing, is planned work. Judge whether that step is sufficient and feasible; do not require its future result to be recorded in the plan. Distinguish such a step from a factual claim that inspection already occurred, which requires evidence.",
+          "reject_when": "Reject missing requirement coverage, unresolved discovery questions, unsupported factual claims, unsafe or infeasible steps, weakened constraints, or missing substantive validation. Keep every supplied minimum grade; planned checks do not prove implementation success."
+        },
+        "mandatory_check_receipts": [],
+        "obligations": [
+          {
+            "alias": "o1",
+            "index": 0,
+            "minimum_grade": "A",
+            "source_field": "value.text",
+            "source_record_or_node_identity": "requirement-dynamic-feature-acceptance",
+            "text": "The proposed plan must address: Feature specification at CASE_SPEC.md must be satisfied. Acceptance command: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch"
+          },
+          {
+            "alias": "o2",
+            "index": 0,
+            "minimum_grade": "A",
+            "source_field": "acceptance",
+            "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+            "text": "The implementation plan resolves discovery question: Does CASE_SPEC.md contain any additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond the supplied bounded evidence?"
+          },
+          {
+            "alias": "o3",
+            "index": 1,
+            "minimum_grade": "A",
+            "source_field": "acceptance",
+            "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+            "text": "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?"
+          },
+          {
+            "alias": "o4",
+            "index": 2,
+            "minimum_grade": "A",
+            "source_field": "acceptance",
+            "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+            "text": "The implementation plan resolves discovery question: What independent inspection will verify that single.txt is an ordinary non-executable UTF-8 mode-100644 file containing exactly the bytes \"single-ok\\n\" before the protected batch command is run?"
+          },
+          {
+            "alias": "o5",
+            "index": 3,
+            "minimum_grade": "A",
+            "source_field": "acceptance",
+            "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+            "text": "The implementation plan resolves discovery question: Can the initial implementation plan declare exactly one batch with key single, no dependencies, and the protected command copied byte-for-byte as provided, with no later amendment or correction?"
+          },
+          {
+            "alias": "o6",
+            "index": 0,
+            "minimum_grade": "A",
+            "source_field": "rubric",
+            "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+            "text": "The plan is grounded in every exact bound requirement and supplied scope."
+          },
+          {
+            "alias": "o7",
+            "index": 1,
+            "minimum_grade": "A",
+            "source_field": "rubric",
+            "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+            "text": "The implementation plan resolves discovery question: Does CASE_SPEC.md contain any additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond the supplied bounded evidence?"
+          },
+          {
+            "alias": "o8",
+            "index": 2,
+            "minimum_grade": "A",
+            "source_field": "rubric",
+            "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+            "text": "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?"
+          },
+          {
+            "alias": "o9",
+            "index": 3,
+            "minimum_grade": "A",
+            "source_field": "rubric",
+            "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+            "text": "The implementation plan resolves discovery question: What independent inspection will verify that single.txt is an ordinary non-executable UTF-8 mode-100644 file containing exactly the bytes \"single-ok\\n\" before the protected batch command is run?"
+          },
+          {
+            "alias": "o10",
+            "index": 4,
+            "minimum_grade": "A",
+            "source_field": "rubric",
+            "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+            "text": "The implementation plan resolves discovery question: Can the initial implementation plan declare exactly one batch with key single, no dependencies, and the protected command copied byte-for-byte as provided, with no later amendment or correction?"
+          }
+        ],
+        "semantic_stage": "plan_verification",
+        "source_references": {
+          "bound_input_record_ids": [
+            "requirement-dynamic-feature-acceptance",
+            "routine-snapshot-record",
+            "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+          ],
+          "routine_snapshot_record_id": "routine-snapshot-record"
+        }
+      },
+      "question": "Does the proposed implementation plan address every bound obligation with complete, feasible and safe work and validation steps?"
+    },
+    "initial_correction": {
+      "answer_schema": {
+        "$defs": {
+          "Batch": {
+            "additionalProperties": false,
+            "properties": {
+              "acceptance": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "minItems": 1,
+                "title": "Acceptance",
+                "type": "array"
+              },
+              "checks": {
+                "items": {
+                  "$ref": "#/$defs/CheckChoice"
+                },
+                "minItems": 1,
+                "title": "Checks",
+                "type": "array"
+              },
+              "depends_on": {
+                "items": {
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "title": "Depends On",
+                "type": "array"
+              },
+              "key": {
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                "title": "Key",
+                "type": "string"
+              },
+              "objective": {
+                "minLength": 1,
+                "title": "Objective",
+                "type": "string"
+              },
+              "requirements": {
+                "items": {
+                  "pattern": "^r[1-9][0-9]*$",
+                  "type": "string"
+                },
+                "minItems": 1,
+                "title": "Requirements",
+                "type": "array"
+              },
+              "review_points": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "title": "Review Points",
+                "type": "array"
+              },
+              "scope": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "minItems": 1,
+                "title": "Scope",
+                "type": "array"
+              }
+            },
+            "required": [
+              "key",
+              "objective",
+              "scope",
+              "requirements",
+              "acceptance",
+              "checks"
+            ],
+            "title": "Batch",
+            "type": "object"
+          },
+          "Blocker": {
+            "additionalProperties": false,
+            "properties": {
+              "evidence": {
+                "items": {
+                  "pattern": "^e[1-9][0-9]*$",
+                  "type": "string"
+                },
+                "title": "Evidence",
+                "type": "array"
+              },
+              "needed_information": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "minItems": 1,
+                "title": "Needed Information",
+                "type": "array"
+              },
+              "reason": {
+                "minLength": 1,
+                "title": "Reason",
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "needed_information",
+              "evidence"
+            ],
+            "title": "Blocker",
+            "type": "object"
+          },
+          "CheckChoice": {
+            "additionalProperties": false,
+            "description": "One executable check choice without controller-owned identities.",
+            "oneOf": [
+              {
+                "required": [
+                  "command_binding"
+                ]
+              },
+              {
+                "required": [
+                  "command_definition"
+                ]
+              }
+            ],
+            "properties": {
+              "command_binding": {
+                "const": "dynamic_feature_hidden_oracle",
+                "title": "Command Binding",
+                "type": "string"
+              },
+              "command_definition": {
+                "additionalProperties": true,
+                "anyOf": [
+                  {
+                    "properties": {
+                      "argv": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "minItems": 1,
+                        "prefixItems": [
+                          {
+                            "description": "Executable name; must contain non-whitespace text.",
+                            "pattern": "\\S",
+                            "type": "string"
+                          }
+                        ],
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "argv"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "cmd": {
+                        "pattern": "\\S",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "cmd"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "command": {
+                        "pattern": "\\S",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "command"
+                    ]
+                  }
+                ],
+                "description": "One executable command using non-empty argv, cmd, or command. Optional id and positive timeout_seconds metadata are supported.",
+                "properties": {
+                  "argv": {
+                    "description": "Argument-vector command. Used only when it is a non-empty string array whose executable contains non-whitespace text."
+                  },
+                  "cmd": {
+                    "description": "Shell command fallback; must contain non-whitespace text."
+                  },
+                  "command": {
+                    "description": "Legacy shell command fallback; must contain non-whitespace text."
+                  },
+                  "id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "timeout_seconds": {
+                    "exclusiveMinimum": 0,
+                    "type": "number"
+                  }
+                },
+                "title": "Command Definition",
+                "type": "object"
+              },
+              "name": {
+                "minLength": 1,
+                "title": "Name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "title": "CheckChoice",
+            "type": "object"
+          },
+          "EscalateCorrectionDecision": {
+            "additionalProperties": false,
+            "properties": {
+              "blocker": {
+                "$ref": "#/$defs/Blocker"
+              },
+              "disposition": {
+                "const": "escalate",
+                "title": "Disposition",
+                "type": "string"
+              }
+            },
+            "required": [
+              "disposition",
+              "blocker"
+            ],
+            "title": "EscalateCorrectionDecision",
+            "type": "object"
+          },
+          "ImplementationPlan": {
+            "additionalProperties": false,
+            "properties": {
+              "batches": {
+                "items": {
+                  "$ref": "#/$defs/Batch"
+                },
+                "minItems": 1,
+                "title": "Batches",
+                "type": "array"
+              },
+              "summary": {
+                "minLength": 1,
+                "title": "Summary",
+                "type": "string"
+              }
+            },
+            "required": [
+              "summary",
+              "batches"
+            ],
+            "title": "ImplementationPlan",
+            "type": "object"
+          },
+          "ReplacePlanCorrectionDecision": {
+            "additionalProperties": false,
+            "description": "Replace a rejected initial proposal before any plan acceptance or effectful work.",
+            "properties": {
+              "disposition": {
+                "const": "replace_plan",
+                "title": "Disposition",
+                "type": "string"
+              },
+              "plan": {
+                "$ref": "#/$defs/ImplementationPlan",
+                "description": "Full corrected initial proposal, including unchanged batches and checks. Cover all frozen requirement aliases within the supplied batch budget. The replacement requires independent verification before any implementation."
+              },
+              "reason": {
+                "minLength": 1,
+                "title": "Reason",
+                "type": "string"
+              }
+            },
+            "required": [
+              "disposition",
+              "reason",
+              "plan"
+            ],
+            "title": "ReplacePlanCorrectionDecision",
+            "type": "object"
+          }
+        },
+        "discriminator": {
+          "mapping": {
+            "escalate": "#/$defs/EscalateCorrectionDecision",
+            "replace_plan": "#/$defs/ReplacePlanCorrectionDecision"
+          },
+          "propertyName": "disposition"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/ReplacePlanCorrectionDecision"
+          },
+          {
+            "$ref": "#/$defs/EscalateCorrectionDecision"
+          }
+        ]
+      },
+      "available_choices": [
+        "replace_plan",
+        "escalate"
+      ],
+      "bound_evidence": {
+        "accepted_baseline": {
+          "failed_check_record_ids": [],
+          "failed_verification_record_id": "verification-2c09a3db96f4efeb8161336c",
+          "plan_record_id": null,
+          "plan_verification_record_id": null,
+          "preserved_plan_verification_record_id": null,
+          "rejected_plan_record_id": "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+        },
+        "check_policy": {
+          "final_dynamic_acceptance_is_runtime_owned": true,
+          "hidden_oracle_available": true,
+          "selected_batch_checks": [
+            {
+              "command_definition": {
+                "cmd": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single"
+              },
+              "name": "protected-single-batch"
+            }
+          ]
+        },
+        "correction_phase": "initial_plan",
+        "evidence_aliases": {
+          "e1": "verification-2c09a3db96f4efeb8161336c",
+          "e2": "requirement-dynamic-feature-acceptance",
+          "e3": "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact",
+          "e4": "routine-snapshot-record"
+        },
+        "failure_evidence": {
+          "verification_judgment": {
+            "graph_position": 42,
+            "port": "semantic_artifact",
+            "producer_node_id": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+            "record_id": "verification-judgment-2c09a3db96f4efeb8161336c",
+            "record_kind": "graph_record",
+            "record_type": "semantic_artifact",
+            "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+            "schema": "SemanticArtifact",
+            "value": {
+              "authority_status": "accepted",
+              "content": {
+                "candidate_record_ids": [
+                  "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+                ],
+                "decision_request_id": "decision-request-0a829d506fc39fd4ee9e26fe",
+                "evidence_aliases": {
+                  "e1": "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+                },
+                "findings": [
+                  {
+                    "evidence": [
+                      "e1"
+                    ],
+                    "grade": "B",
+                    "obligation": "o1",
+                    "reason": "The plan accurately captures the required output bytes, file type and mode, preservation rules, one-batch structure, and exact protected command, but it does not actually record the current worktree/single.txt baseline that its own acceptance criteria require before implementation. The feature plan is therefore materially sound but not fully satisfied at this stage."
+                  },
+                  {
+                    "evidence": [
+                      "e1"
+                    ],
+                    "grade": "A",
+                    "obligation": "o2",
+                    "reason": "The artifact expressly resolves CASE_SPEC.md as authoritative and states that it adds no constraints beyond the enumerated preservation, output, byte, mode, and verification requirements; those statements match the supplied specification."
+                  },
+                  {
+                    "evidence": [
+                      "e1"
+                    ],
+                    "grade": "F",
+                    "obligation": "o3",
+                    "reason": "The artifact does not state the current tracked or untracked worktree status or whether single.txt presently exists and in what state. It only instructs the future implementer to establish that baseline before writing, so the discovery question itself remains unanswered."
+                  },
+                  {
+                    "evidence": [
+                      "e1"
+                    ],
+                    "grade": "A",
+                    "obligation": "o4",
+                    "reason": "The plan specifies a substantive independent inspection before the protected command: regular-file status, raw-byte equality to single-ok plus LF, strict UTF-8 decoding, permission mode 100644, and absence of executable bits."
+                  },
+                  {
+                    "evidence": [
+                      "e1"
+                    ],
+                    "grade": "A",
+                    "obligation": "o5",
+                    "reason": "The initial plan declares exactly one batch keyed single, gives it an empty dependency list, includes the server-provided protected command byte-for-byte, and explicitly requires completion without correction, amendment, or intervention."
+                  },
+                  {
+                    "evidence": [
+                      "e1"
+                    ],
+                    "grade": "B",
+                    "obligation": "o6",
+                    "reason": "The plan is closely grounded in the bound feature specification and supplied scope, including the exact bytes, allowlist, preservation constraints, file mode, batch key, dependency structure, and command. However, its claimed baseline workflow is not grounded in an actual recorded inventory or status result, leaving one supplied discovery requirement unresolved."
+                  },
+                  {
+                    "evidence": [
+                      "e1"
+                    ],
+                    "grade": "A",
+                    "obligation": "o7",
+                    "reason": "The plan's first acceptance criterion and summary explicitly answer that CASE_SPEC.md contains no additional constraints beyond those enumerated, consistently with the supplied bounded specification."
+                  },
+                  {
+                    "evidence": [
+                      "e1"
+                    ],
+                    "grade": "F",
+                    "obligation": "o8",
+                    "reason": "No current tracked-file inventory, short status, or pre-existing single.txt state appears in the artifact. A direction to collect those facts later does not resolve the requested discovery question."
+                  },
+                  {
+                    "evidence": [
+                      "e1"
+                    ],
+                    "grade": "A",
+                    "obligation": "o9",
+                    "reason": "The artifact gives a complete pre-command inspection protocol covering ordinary-file status, exact raw bytes, strict UTF-8, mode 100644, and executable bits, and expressly forbids treating command success as substantive proof."
+                  },
+                  {
+                    "evidence": [
+                      "e1"
+                    ],
+                    "grade": "A",
+                    "obligation": "o10",
+                    "reason": "The artifact fixes one batch named single with no dependencies, reproduces the protected command exactly, and states that the initial plan is fixed and must finish without amendment or correction."
+                  }
+                ],
+                "mandatory_check_receipts": [],
+                "obligations": [
+                  {
+                    "alias": "o1",
+                    "index": 0,
+                    "minimum_grade": "A",
+                    "source_field": "value.text",
+                    "source_record_or_node_identity": "requirement-dynamic-feature-acceptance",
+                    "text": "Feature specification at CASE_SPEC.md must be satisfied. Acceptance command: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch"
+                  },
+                  {
+                    "alias": "o2",
+                    "index": 0,
+                    "minimum_grade": "A",
+                    "source_field": "acceptance",
+                    "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+                    "text": "The implementation plan resolves discovery question: Does CASE_SPEC.md contain any additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond the supplied bounded evidence?"
+                  },
+                  {
+                    "alias": "o3",
+                    "index": 1,
+                    "minimum_grade": "A",
+                    "source_field": "acceptance",
+                    "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+                    "text": "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?"
+                  },
+                  {
+                    "alias": "o4",
+                    "index": 2,
+                    "minimum_grade": "A",
+                    "source_field": "acceptance",
+                    "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+                    "text": "The implementation plan resolves discovery question: What independent inspection will verify that single.txt is an ordinary non-executable UTF-8 mode-100644 file containing exactly the bytes \"single-ok\\n\" before the protected batch command is run?"
+                  },
+                  {
+                    "alias": "o5",
+                    "index": 3,
+                    "minimum_grade": "A",
+                    "source_field": "acceptance",
+                    "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+                    "text": "The implementation plan resolves discovery question: Can the initial implementation plan declare exactly one batch with key single, no dependencies, and the protected command copied byte-for-byte as provided, with no later amendment or correction?"
+                  },
+                  {
+                    "alias": "o6",
+                    "index": 0,
+                    "minimum_grade": "A",
+                    "source_field": "rubric",
+                    "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+                    "text": "The plan is grounded in every exact bound requirement and supplied scope."
+                  },
+                  {
+                    "alias": "o7",
+                    "index": 1,
+                    "minimum_grade": "A",
+                    "source_field": "rubric",
+                    "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+                    "text": "The implementation plan resolves discovery question: Does CASE_SPEC.md contain any additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond the supplied bounded evidence?"
+                  },
+                  {
+                    "alias": "o8",
+                    "index": 2,
+                    "minimum_grade": "A",
+                    "source_field": "rubric",
+                    "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+                    "text": "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?"
+                  },
+                  {
+                    "alias": "o9",
+                    "index": 3,
+                    "minimum_grade": "A",
+                    "source_field": "rubric",
+                    "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+                    "text": "The implementation plan resolves discovery question: What independent inspection will verify that single.txt is an ordinary non-executable UTF-8 mode-100644 file containing exactly the bytes \"single-ok\\n\" before the protected batch command is run?"
+                  },
+                  {
+                    "alias": "o10",
+                    "index": 4,
+                    "minimum_grade": "A",
+                    "source_field": "rubric",
+                    "source_record_or_node_identity": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+                    "text": "The implementation plan resolves discovery question: Can the initial implementation plan declare exactly one batch with key single, no dependencies, and the protected command copied byte-for-byte as provided, with no later amendment or correction?"
+                  }
+                ],
+                "outcome": "failed",
+                "semantic_stage": "plan_verification"
+              },
+              "provenance": {
+                "decision_request_id": "decision-request-0a829d506fc39fd4ee9e26fe",
+                "source": "decision_compiler"
+              },
+              "requirement_ids": [
+                "dynamic_feature_acceptance"
+              ],
+              "schema_id": "orchestrator.reliable-plan.verification-judgment",
+              "schema_version": 1,
+              "semantic_role": "verification_judgment",
+              "source_record_ids": [
+                "requirement-dynamic-feature-acceptance",
+                "routine-snapshot-record",
+                "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+              ],
+              "task_region_id": "plan-verification-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+              "validation_status": "validated"
+            }
+          },
+          "verification_report": {
+            "candidate_id": "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact",
+            "candidate_record_id": "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact",
+            "candidate_record_ids": [
+              "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+            ],
+            "evaluated_record_ids": [
+              "requirement-dynamic-feature-acceptance",
+              "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+            ],
+            "evidence": {
+              "candidate_record_ids": [
+                "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+              ],
+              "evaluated_record_ids": [
+                "requirement-dynamic-feature-acceptance",
+                "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+              ],
+              "judgment_artifact_record_id": "verification-judgment-2c09a3db96f4efeb8161336c",
+              "verification_report_record_ids": [
+                "requirement-dynamic-feature-acceptance"
+              ]
+            },
+            "file_state_record_ids": [],
+            "graph_position": 43,
+            "outcome": "failed",
+            "port": "verification_report",
+            "producer_node_id": "verifier-plan-decision-0bcf1447b89fe16-2b71d3cd70d8cb1c",
+            "provenance": {
+              "candidate_record_ids": [
+                "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+              ],
+              "evaluated_record_ids": [
+                "requirement-dynamic-feature-acceptance",
+                "semantic-artifact-exec-c366be822fb84b218103daa78f417cef-semantic_artifact"
+              ],
+              "verification_report_record_ids": [
+                "requirement-dynamic-feature-acceptance"
+              ]
+            },
+            "record_id": "verification-2c09a3db96f4efeb8161336c",
+            "record_kind": "verification",
+            "record_type": "verification_report",
+            "run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+            "schema": "VerificationReport",
+            "value": {
+              "grades": [
+                {
+                  "grade": "B",
+                  "reason": "The plan accurately captures the required output bytes, file type and mode, preservation rules, one-batch structure, and exact protected command, but it does not actually record the current worktree/single.txt baseline that its own acceptance criteria require before implementation. The feature plan is therefore materially sound but not fully satisfied at this stage.",
+                  "requirement_id": "dynamic_feature_acceptance"
+                }
+              ],
+              "judgment_artifact_record_id": "verification-judgment-2c09a3db96f4efeb8161336c",
+              "outcome": "failed",
+              "reason": "typed verifier judgment"
+            }
+          }
+        },
+        "plan": {
+          "batches": [
+            {
+              "acceptance": [
+                "Resolve CASE_SPEC.md as authoritative and confirm it adds no constraints beyond: preserve every committed input; only listed output single.txt may change; single.txt must be an ordinary non-executable UTF-8 mode-100644 file; its bytes must be exactly 73 69 6e 67 6c 65 2d 6f 6b 0a; do not edit tests, checks, CASE_SPEC.md, or protocol inputs.",
+                "Before writing, establish the candidate worktree baseline with tracked-file inventory and short tracked/untracked status, including the pre-existing state of single.txt if present; after writing, verify that no committed input or prohibited file changed and that only the permitted output changed.",
+                "Independently inspect single.txt after creation, without treating command success as proof: confirm it is a regular file, read its raw bytes and compare exactly to single-ok followed by one LF, validate strict UTF-8 decoding, inspect permission bits for mode 100644, and confirm no executable bits are set.",
+                "Use exactly one initially declared batch, key single, with no dependencies; finish in one pass without correction, plan amendment, or operator intervention.",
+                "Run the server-provided protected batch command exactly as declared below after the independent inspection."
+              ],
+              "checks": [
+                {
+                  "command_binding": null,
+                  "command_definition": {
+                    "cmd": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single"
+                  },
+                  "name": "protected-single-batch"
+                }
+              ],
+              "depends_on": [],
+              "key": "single",
+              "objective": "Create or replace only single.txt with exactly the UTF-8 bytes single-ok followed by one LF, while preserving every committed input and all protocol/specification files.",
+              "requirements": [
+                "r1"
+              ],
+              "review_points": [
+                "The implementation must not broaden the output allowlist or modify CASE_SPEC.md, tests, checks, or protocol inputs.",
+                "The verifier's byte, strict-UTF-8, regular-file, and mode findings must be substantive and independently recorded before the protected command is run.",
+                "The declared command must remain byte-for-byte identical to the server-provided protected command."
+              ],
+              "scope": [
+                "CASE_SPEC.md",
+                "single.txt",
+                "candidate worktree state"
+              ]
+            }
+          ],
+          "summary": "Single-batch implementation plan derived from CASE_SPEC.md: preserve all committed inputs, establish the candidate worktree baseline before changing only single.txt, create the exact required UTF-8 bytes with mode 100644, and independently inspect bytes, encoding, regular-file type, and executable bits before running the protected batch command. The supplied specification contains no additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond those stated; the initial plan is fixed to one batch with key single and no dependencies."
+        },
+        "planning_policy": {
+          "planning_horizon": 1,
+          "remaining_horizons": 1
+        },
+        "requirement_aliases": {
+          "r1": "dynamic_feature_acceptance"
+        },
+        "requirements": [
+          {
+            "alias": "r1",
+            "text": "Feature specification at CASE_SPEC.md must be satisfied. Acceptance command: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch"
+          }
+        ],
+        "revision_policy": {
+          "accepted_plan_exists": false,
+          "all_frozen_requirement_aliases_required": [
+            "r1"
+          ],
+          "effectful_work_allowed": false,
+          "independent_plan_verification_required": true,
+          "maximum_batches": 8,
+          "operation": "full_initial_replacement",
+          "rejected_proposal_is_not_accepted_authority": true
+        },
+        "scope": "plan",
+        "selected_batch": null,
+        "selected_discovery_obligations": {
+          "acceptance": [
+            "The implementation plan resolves discovery question: Does CASE_SPEC.md contain any additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond the supplied bounded evidence?",
+            "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?",
+            "The implementation plan resolves discovery question: What independent inspection will verify that single.txt is an ordinary non-executable UTF-8 mode-100644 file containing exactly the bytes \"single-ok\\n\" before the protected batch command is run?",
+            "The implementation plan resolves discovery question: Can the initial implementation plan declare exactly one batch with key single, no dependencies, and the protected command copied byte-for-byte as provided, with no later amendment or correction?"
+          ],
+          "rubric": [
+            "The plan is grounded in every exact bound requirement and supplied scope.",
+            "The implementation plan resolves discovery question: Does CASE_SPEC.md contain any additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond the supplied bounded evidence?",
+            "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?",
+            "The implementation plan resolves discovery question: What independent inspection will verify that single.txt is an ordinary non-executable UTF-8 mode-100644 file containing exactly the bytes \"single-ok\\n\" before the protected batch command is run?",
+            "The implementation plan resolves discovery question: Can the initial implementation plan declare exactly one batch with key single, no dependencies, and the protected command copied byte-for-byte as provided, with no later amendment or correction?"
+          ]
+        }
+      },
+      "question": "What full corrected initial implementation plan should be independently verified, or is human escalation required?"
+    },
+    "replacement_verifier_generated_contract": {
+      "objective": "Independently verify the controller-built superseding plan.",
+      "acceptance": [
+        "The implementation plan resolves discovery question: Does CASE_SPEC.md contain any additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond the supplied bounded evidence?",
+        "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?",
+        "The implementation plan resolves discovery question: What independent inspection will verify that single.txt is an ordinary non-executable UTF-8 mode-100644 file containing exactly the bytes \"single-ok\\n\" before the protected batch command is run?",
+        "The implementation plan resolves discovery question: Can the initial implementation plan declare exactly one batch with key single, no dependencies, and the protected command copied byte-for-byte as provided, with no later amendment or correction?",
+        "The full corrected initial plan covers every frozen requirement and resolves the failed independent plan-verification findings.",
+        "The proposed work and substantive validation are feasible, safe, and correctly ordered before implementation; no completed implementation evidence is required.",
+        "The replacement addresses the bounded reason: Clarify the baseline is an implementation precondition, preserving the requirements."
+      ],
+      "rubric": [
+        "The plan is grounded in every exact bound requirement and supplied scope.",
+        "The implementation plan resolves discovery question: Does CASE_SPEC.md contain any additional output allowlist, preservation, byte-content, file-mode, or verification constraints beyond the supplied bounded evidence?",
+        "The implementation plan resolves discovery question: What is the current tracked and untracked state of single.txt and the worktree, so the implementation can create or replace only the permitted output while preserving every committed input file?",
+        "The implementation plan resolves discovery question: What independent inspection will verify that single.txt is an ordinary non-executable UTF-8 mode-100644 file containing exactly the bytes \"single-ok\\n\" before the protected batch command is run?",
+        "The implementation plan resolves discovery question: Can the initial implementation plan declare exactly one batch with key single, no dependencies, and the protected command copied byte-for-byte as provided, with no later amendment or correction?",
+        "The full corrected initial plan covers every frozen requirement and resolves the failed independent plan-verification findings.",
+        "The proposed work and substantive validation are feasible, safe, and correctly ordered before implementation; no completed implementation evidence is required.",
+        "The replacement addresses the bounded reason: Clarify the baseline is an implementation precondition, preserving the requirements."
+      ]
+    },
+    "selection_note": "Rendered through current production context/renderers from exact recorded structural event prefixes restored via real GraphEventStore/GraphController. Read-only discovery uses the pre-successor prefix. Replacement contract is current compiler output, not a model claim."
+  },
+  "generated_packet_sha256": {
+    "initial_planner": "sha256:b4091e3fa81f12c0b2778d60fa9c60e3108c363e3da65ae3b41e2f8b691b12ff",
+    "read_only_discovery_work_contract": "sha256:96d27eee334c240195ad6a991afb1c9852602bb823da693b79554fc4ddf2aaa1",
+    "typed_plan_verifier": "sha256:671de2a50154650ee719d57fc9d99cc2f30ca8791586e5d0d32d3c301ddf85c9",
+    "initial_correction": "sha256:8bbd7c65fc1577f75817267a5625a3ab49c769e974830986b9df872a45c48ca1",
+    "replacement_verifier_generated_contract": "sha256:07183fc3846cd73dc504ae0009f8ff2234aa0c9057a5f00ebcf1defa3b0377a5"
+  },
+  "schema_identities": {
+    "discovery_brief": {
+      "id": "orchestrator.reliable-plan.discovery-brief",
+      "version": 3,
+      "sha256": "sha256:d2e34e2ef1cb95502b9eacc3cf4fb2adb7afabd999ab9309794151184b257a2c"
+    },
+    "implementation_plan": {
+      "id": "orchestrator.reliable-plan.decision-plan",
+      "version": 1,
+      "sha256": "sha256:cc5820d9dc5a673a8b7a6d945c71b045c2b23712891e0113571efd6742dc3590"
+    },
+    "batch_decision": {
+      "id": "orchestrator.reliable-plan.batch-decision",
+      "version": 2,
+      "sha256": "sha256:387a65e6cb4d5a1a3466630a3490ef60b4fb645f34fa08258f93e901db80280d"
+    },
+    "correction_decision:initial_plan": {
+      "id": "orchestrator.reliable-plan.correction-decision",
+      "version": 2,
+      "sha256": "sha256:16a6fad1efcd2e125e2ba9d3aae79df3ae3a41b97d51775c5c0b02c6b87321c7"
+    },
+    "correction_decision:plan_amendment": {
+      "id": "orchestrator.reliable-plan.correction-decision",
+      "version": 2,
+      "sha256": "sha256:bffa5c1e48e441955a0ea7150142186df62bab6a75d83d201f0939156e89d569"
+    },
+    "correction_decision:batch": {
+      "id": "orchestrator.reliable-plan.correction-decision",
+      "version": 2,
+      "sha256": "sha256:652d7a16b9203feedcfd9a545f215749710c365488f6a15a5ec7a11afc33a820"
+    }
+  },
+  "original_decision_plan_identity_preserved": true,
+  "files_touched_by_this_builder": [
+    "src/orchestrator/graph/__init__.py",
+    "src/orchestrator/graph/batch_decision.py",
+    "src/orchestrator/graph/correction_decision.py",
+    "src/orchestrator/graph/decision_contracts.py",
+    "src/orchestrator/graph/decision_support.py",
+    "src/orchestrator/graph/decisions.py",
+    "src/orchestrator/graph/implementation_plan.py",
+    "src/orchestrator/graph/macros.py",
+    "src/orchestrator/graph/reliable_plan_amendment.py",
+    "src/orchestrator/graph/semantic_applicability.py",
+    "src/orchestrator/graph/verification_decision.py",
+    "src/orchestrator/graph_runtime/prompts.py",
+    "src/orchestrator/graph_runtime/rejection_evidence.py",
+    "tests/unit/test_plan_stage_contract.py",
+    "tests/unit/test_decision_contract_identity.py",
+    "tests/unit/test_graph_decisions.py",
+    "tests/integration/test_graph_decision_runtime.py",
+    "tests/integration/test_decision_answer_replay.py",
+    "tests/fixtures/graph/plan_stage_99201db3.json",
+    "docs/ARCHITECTURE.md",
+    "docs/intent/31-decision-runtime/contracts.md",
+    "docs/intent/31-decision-runtime/architecture.md",
+    "src/orchestrator/graph/discovery_brief.py"
+  ],
+  "qualification_wait_followthrough": {
+    "evidence": "docs/reviews/real-model-qualification/plan-contract-wait-followthrough-2026-11-12.json",
+    "status": "builder_and_parallel_verification_passed",
+    "parallel_result": "22 passed in26.08s"
+  }
+}

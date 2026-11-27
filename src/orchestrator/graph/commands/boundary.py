@@ -30,7 +30,7 @@ from orchestrator.graph.decisions import (
     DecisionSubmissionEnvelope,
     compile_decision,
     compile_implementation_plan,
-    decision_answer_schema,
+    decision_answer_schema_for_node,
     decode_submission_payload,
     resolve_decision_context,
     resolve_decision_applicability,
@@ -702,8 +702,8 @@ def handle_stage_runner_submission(
             }:
                 raise ValueError("decision family is not activated")
             resolved = resolve_decision_context(projection, payload.node_id)
-            schema_id, schema_version, schema_sha256, _schema = decision_answer_schema(
-                cast(Any, applicability.family)
+            schema_id, schema_version, schema_sha256, _schema = decision_answer_schema_for_node(
+                projection, payload.node_id
             )
             request = decision_envelope.request
             if (
@@ -1121,8 +1121,8 @@ def handle_finalize_runner_execution(
             }:
                 raise ValueError("decision family is not activated")
             resolved = resolve_decision_context(projection, attempt.node_id)
-            schema_id, schema_version, schema_sha256, _schema = decision_answer_schema(
-                cast(Any, applicability.family)
+            schema_id, schema_version, schema_sha256, _schema = decision_answer_schema_for_node(
+                projection, attempt.node_id
             )
             request = decision_envelope.request
             if (
@@ -2395,6 +2395,19 @@ def _semantic_correction_rejection_reason(
         if not all(isinstance(value, str) and value for value in staged_identity):
             return "candidate correction requires the staged candidate input"
     if not decision_recovery_uses_legacy_contract(projection, attempt.node_id):
+        if (
+            attempt.recovery_reason == "submission_format_rejected"
+            and not attempt.retry_after_recovery
+        ):
+            try:
+                decision = resolve_decision_applicability(projection, attempt.node_id)
+            except (TypeError, ValueError):
+                decision = None
+            if decision is not None:
+                return (
+                    "Decision submission was rejected; another execution is not authorized. "
+                    f"Original rejection: {attempt.recovery_error_detail}"
+                )
         return "semantic correction has no applicable decision contract"
     return None
 

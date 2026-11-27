@@ -135,13 +135,15 @@ task-world/
 │   │   ├── websocket.py       # WebSocket connection manager
 │   │   ├── mcp/               # Per-execution graph MCP transport
 │   │   │   └── graph_dispatcher.py # Token-scoped graph MCP dispatcher
-│   │   ├── routers/           # API endpoints (12 routers)
+│   │   ├── routers/           # API endpoints
 │   │   │   ├── agents.py      # GET/POST/PUT/DELETE /api/agents
 │   │   │   ├── runners.py     # GET /api/agent-runners
 │   │   │   ├── model_profiles.py # GET/PUT /api/agent-runners/{type}/model-profile-defaults
 │   │   │   ├── routines.py    # /api/routines CRUD + validate
 │   │   │   ├── cost_rollup.py # GET /api/runs/cost-rollup graph usage aggregation
 │   │   │   ├── runs.py        # /api/runs CRUD + lifecycle
+│   │   │   ├── model_evaluation.py # Frozen five-case preflight and independent result readback
+│   │   │   ├── model_evaluation_batch.py # Explicit verdict settlement, batch sequence and stop readback
 │   │   │   ├── repos.py       # /api/repos (repository browser)
 │   │   │   ├── config.py      # GET /api/config
 │   │   │   ├── clarifications.py
@@ -165,7 +167,8 @@ task-world/
 │   │
 │   ├── config/                # All configuration: enums, models, routine loading
 │   │   ├── enums.py           # RunStatus, TaskStatus, AgentRunnerType, ModelProfile, etc.
-│   │   ├── budgets.py        # Shared API/stored runner-start bounds
+│   │   ├── budgets.py        # Shared strict runner-start, rejection, and execution-time bounds
+│   │   ├── required_batch_commands.py # Typed per-batch executable checks and sealed alias normalization
 │   │   ├── pause.py          # Public pause kinds derived from retained reasons
 │   │   ├── failures.py        # Provider-neutral bounded failure diagnostics
 │   │   ├── global_config.py   # config.json loader
@@ -280,6 +283,11 @@ task-world/
 │   │   ├── rejection_evidence.py # Private bounded rejected-plan capture and isolated replay
 │   │   ├── outbox.py          # Durable side-effect outbox mapping/dispatcher
 │   │   ├── reliable_plan_qualification.py # Grant issuance, consumption, runtime binding
+│   │   ├── evaluation_fixtures.py # Frozen model-facing tasks, commands, and five-case card
+│   │   ├── evaluation_authority.py # Durable batch/case grants and launch/input admission
+│   │   ├── evaluation_oracle.py # Protected candidate checks and causal product verification
+│   │   ├── evaluation_probe.py # Disposable no-model proof through the frozen evaluation APIs
+│   │   ├── run_budget.py      # Durable effort/deadline admission and accounting
 │   │   ├── reliable_plan_scenarios.py # Graph interaction-contract and joined decision-v1 qualification
 │   │   ├── joined_reliable_plan_driver.py # Disposable typed-case fixtures over GraphRunDriver
 │   │   ├── health_evidence_readers.py # Shared scalar history integrity and bounded health/evidence reads
@@ -290,7 +298,9 @@ task-world/
 │   │   ├── snapshot_publication.py # Outbox-owned exact snapshot-ref publication effect
 │   │   ├── snapshot_cleanup.py # Outbox-owned snapshot and managed-ref cleanup effect
 │   │   ├── runner_recovery.py # Outbox-owned runner baseline restoration and acknowledgement effect
+│   │   ├── process_observation.py # Conservative platform I/O adaptation and bounded exact-stop ownership
 │   │   ├── process_ownership.py # Process-local runner ownership, exact identity, and quiescence
+│   │   ├── process_settlement.py # Durable post-cleanup receipts and independent exact-root observations
 │   │   └── store.py           # Graph event store and summary read models
 │   │
 │   ├── runners/               # Agent execution: all runner types, detection, profiles
@@ -765,7 +775,7 @@ stale, reused, uninspectable, or mismatched identities.
 
 ### Immutable Graph Projection
 
-`GraphProjection` is a schema-26, grouped, deeply immutable read model. Its
+`GraphProjection` is a schema-27, grouped, deeply immutable read model. Its
 root groups and every reachable projection model are frozen; dynamic indexes use
 `FrozenMap`, ordered collections use tuples, and reducers make persistent
 updates with `model_copy`/`map_set` rather than mutation. `RecordStore.by_id`
@@ -854,6 +864,26 @@ exact plan and report, including correction lineage. Shared pure queries read
 inline content or controller-validated referenced content and interpret the
 supported batch identities consistently. Selected but invalid authority blocks
 admission instead of silently becoming an absent plan.
+
+Typed plan-verifier packets judge proposed work and substantive validation,
+including ordered baseline preconditions, without requiring future implementation
+results. Their original grade thresholds still determine acceptance. Correction
+schema v3 is phase-bound: a rejected initial plan can supply a full `replace_plan`
+before any independent plan acceptance or effectful authorization; accepted-plan
+amendments retain addition-only preservation rules. Packets include the full
+proposal, frozen requirements, exact failure evidence and applicable revision
+rules. Schemas, choices and receipt hashes select the same phase. Each proposal
+requires a fresh independent verifier before implementation. Batch-decision v2
+describes the unchanged conservative amendment rules in its generated schema.
+Corrective work uses `scope_items_to_repair` aliases enumerated from exact
+accepted scope entries. Semantic scope text keeps its meaning and constraints;
+the selector does not reinterpret prose as paths. The generated schema, frozen
+context, compiler resolution and receipt hash share those choices.
+DiscoveryBrief v3 permits an explicit empty question list with a substantive
+rationale when the frozen facts suffice. Selected current-fact questions remain
+mandatory: read-only discovery must answer them in the plan summary. Its actual
+work contract and protected question context include those same obligations
+and distinguish present observations from future implementation prerequisites.
 
 Reliable-plan dogfood uses the public `usage_metrics_view` carrier query and
 the `ReliablePlanEvaluationConfig`, qualification, result, comparison artifact,
@@ -1194,6 +1224,11 @@ Sealed reliable-plan assignments bypass this mutable settings resolution.
 |--------|------|-------------|
 | POST | `/api/runs` | Create a new run |
 | POST | `/api/runs/reliable-plan-qualification` | Execute the canonical ten reliable-plan regressions server-side and issue one opaque, single-use qualification reference |
+| GET | `/api/runs/reliable-plan-evaluation/manifest` | Read the frozen five-case model card, model-facing inputs, routine identities and protected oracle digest |
+| POST | `/api/runs/reliable-plan-evaluation/preflight` | Validate the selected card/model arm and five prepared source repositories, then issue durable case authority and normal create-request bundles; no model execution |
+| GET | `/api/runs/reliable-plan-evaluation/results/{run_id}` | Independently inspect a bound case's canonical causal evidence and exact accepted Git products; caller-supplied result booleans are not accepted |
+| POST | `/api/runs/reliable-plan-evaluation/results/{run_id}/record` | Compute and durably record a quiescent case verdict; a failure stops the batch, while a passing predecessor permits the next canonical case |
+| GET | `/api/runs/reliable-plan-evaluation/batches/{reference}/results` | Read all five fixed members, complete/incomplete/failed status, canonical aggregate usage and retained stop evidence, including after expiry |
 | GET | `/api/runs` | List runs (filterable) |
 | GET | `/api/runs/fleet` | Full-history fleet search and composed filters (`search`, `status`, `repo_name`, `recent_hours` by `updated_at`, `needs_input`), deterministic `updated_at`/ID descending pages (`limit` 1–100, `offset`); returns fleet running and matching counts, generation time and explicit status/attention completeness. Search matches ID, repo, routine ID/name and status; project matches a case-insensitive substring. Needs-input returns confirmed actionable requests and reports unknown classifications separately. Each request scans history in bounded batches; results can change between pages. |
 | GET | `/api/runs/cost-rollup` | Aggregate canonical graph `node_usage_recorded` facts by day, node kind, model, profile, and/or run |
@@ -1416,3 +1451,52 @@ fleet identity uses the same run repository and graph readback. Missing current
 graph facts are explicitly unavailable, including fleet status and attention
 completeness. See [Storage and recovery](reviews/graph-only-cutover/storage-and-recovery.md)
 and [the cutover requirements ledger](reviews/graph-only-cutover/requirements-ledger.md).
+
+### Frozen model qualification
+
+The evaluation preflight binds exactly five committed source trees, embedded
+routines, substantive task protocols, protected commands, model assignments and
+oracle identities. It runs deterministic qualification once and returns normal
+create requests with distinct single-use qualification and case grants. It
+starts no model. The initial deterministic qualification can take several
+minutes; clients must allow for that foreground request.
+
+| Scope | Runner-start reservations | Rejected answers | Wall time |
+| --- | --- | --- | --- |
+| One execution | 1 | 2 | 180 seconds |
+| One case | 16 | 32 | 2,880 seconds |
+| Fixed five-case batch | 80 | 160 | 14,400 seconds |
+
+Canonical baselines charge starts conservatively, including a reservation whose
+process never launches. Admission also guards actual CLI/Codex model starts.
+Counts and absolute deadlines survive restart; submission checks, staged close
+and adapter completion remain inside the whole-turn allowance. Deadline stop
+begins before persistence so a held SQLite writer cannot extend model work.
+
+Frozen source admission inventories physical files, including ignored paths.
+Prepared checkouts permit only the exact server-generated metadata recorded
+after fresh worktree creation; embedded cases do not discover or copy outside
+routine assets. Independent result checks read exact Git objects and canonical
+candidate/check/report/decision relationships. Controlled fault findings use a
+strict structured byte-mismatch diagnostic verified against the candidate.
+
+Resource proof uses typed post-cleanup settlement facts and independent exact
+reported-process observations. HTTP handlers do not inspect the executor's
+mutable registry. Missing settlement, unknown identity or a surviving reported
+root cannot qualify. Deliberately detached descendants remain outside the
+supported runner contract. Old observations retain their readback but do not
+gain invented settlement evidence.
+
+Cases settle in canonical card order through the explicit record endpoint;
+ordinary start/resume cannot skip a missing predecessor or a retained stop.
+GET case and batch results remain inspection-only after deadline expiry. The
+no-model public-path command is:
+
+```bash
+uv run python examples/evaluation/qualify_frozen_cases.py --workspace /private/tmp/frozen-evaluation-proof
+```
+
+Use a fresh workspace. Scripted results prove infrastructure and protected
+checks; actual model qualification is a separate requested execution. Current
+acceptance evidence is in
+[the qualification ledger](reviews/real-model-qualification/requirements-ledger.md).

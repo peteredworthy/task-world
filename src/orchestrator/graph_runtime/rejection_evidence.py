@@ -43,6 +43,14 @@ from orchestrator.graph_runtime.controller import (
     GraphController,
 )
 from orchestrator.graph_runtime.store import GraphEventStore
+from orchestrator.graph_runtime.rejection_prefix import (
+    MAX_DECISION_PREFIX_EXPANDED_BYTES,
+    CompressedDecisionPrefix,
+    decision_prefix_bytes,
+    decode_decision_prefix,
+    encode_decision_prefix,
+    validate_decision_prefix,
+)
 from orchestrator.graph_runtime.submission_gate import (
     SubmissionGateCommandResult,
     gate_rejection_evidence,
@@ -254,6 +262,13 @@ class DecisionAnswerReceiptArtifact(BaseModel):
     answer: dict[str, Any] | None = None
     question_context: dict[str, Any] | None = None
     graph_prefix: tuple[EventEnvelope, ...] | None = None
+    graph_prefix_compressed: CompressedDecisionPrefix | None = None
+
+    @model_validator(mode="after")
+    def prefix_has_one_representation(self) -> DecisionAnswerReceiptArtifact:
+        if self.graph_prefix is not None and self.graph_prefix_compressed is not None:
+            raise ValueError("decision receipt prefix cannot have two representations")
+        return self
 
     @field_validator(
         "answer_schema_sha256",
@@ -295,12 +310,52 @@ class DecisionAnswerReplayResult(BaseModel):
 
 def _decision_contract_identity(
     answer_family: str,
+    question_context: dict[str, Any] | None = None,
 ) -> tuple[str, int, str]:
     if not is_decision_family_name(answer_family):
         raise BoundaryValidationError("unknown decision answer family")
     try:
+        supplied_paths = None
+        correction_phase = None
+        correction_scope_aliases = None
+        if answer_family == "discovery_brief" and question_context is not None:
+            choices = question_context.get("scope_choices")
+            if not isinstance(choices, list) or any(
+                not isinstance(path, str) for path in cast(list[object], choices)
+            ):
+                raise ValueError("discovery question context has no supplied path choices")
+            supplied_paths = tuple(cast(list[str], choices))
+        if answer_family == "correction_decision" and question_context is not None:
+            phase = question_context.get("correction_phase")
+            if phase not in {"batch", "initial_plan", "plan_amendment"}:
+                raise ValueError("correction question context has no phase")
+            correction_phase = phase
+            choices = question_context.get("scope_item_choices")
+            if not isinstance(choices, list):
+                raise ValueError("correction question context has no scope-item choices")
+            aliases: list[str] = []
+            for index, raw_choice in enumerate(cast(list[object], choices), 1):
+                if not isinstance(raw_choice, dict):
+                    raise ValueError("correction scope-item choice must be an object")
+                choice = cast(dict[str, Any], raw_choice)
+                alias = choice.get("alias")
+                scope_item = choice.get("scope_item")
+                if (
+                    not isinstance(alias, str)
+                    or alias != f"s{index}"
+                    or not isinstance(scope_item, str)
+                    or not scope_item.strip()
+                ):
+                    raise ValueError("correction scope-item choices are malformed")
+                aliases.append(alias)
+            if phase == "batch" and not aliases:
+                raise ValueError("batch correction has no authorized scope-item choices")
+            correction_scope_aliases = tuple(aliases)
         schema_id, schema_version, schema_sha256, _schema = decision_answer_schema(
-            cast(Any, answer_family)
+            cast(Any, answer_family),
+            supplied_paths=supplied_paths,
+            correction_phase=correction_phase,
+            correction_scope_aliases=correction_scope_aliases,
         )
     except (TypeError, ValueError) as exc:
         raise BoundaryValidationError("unknown decision answer family") from exc
@@ -317,6 +372,9 @@ def _decision_answer_receipt_integrity_hash(
     receipt: DecisionAnswerReceiptArtifact,
 ) -> str:
     payload = receipt.model_dump(mode="json", exclude={"receipt_integrity_sha256"})
+    # Preserve pre-extension v1 seals when compressed storage is absent.
+    if payload.get("graph_prefix_compressed") is None:
+        payload.pop("graph_prefix_compressed", None)
     outcome = payload.get("rejection_outcome")
     # The absent admission extension must preserve pre-extension v1 seals.
     if isinstance(outcome, dict):
@@ -389,7 +447,9 @@ async def capture_decision_answer_receipt(
     non-replayable manifest.  An upstream transport failure that supplied no
     arguments therefore cannot be mistaken for a received answer.
     """
-    schema_id, schema_version, schema_sha256 = _decision_contract_identity(answer_family)
+    schema_id, schema_version, schema_sha256 = _decision_contract_identity(
+        answer_family, question_context
+    )
     request_bytes = _receipt_value_bytes(request) if request is not None else b""
     response_bytes = _receipt_value_bytes(response) if response is not None else b""
     contract_request: dict[str, Any] | None = (
@@ -404,7 +464,14 @@ async def capture_decision_answer_receipt(
         session_factory,
         run_id,
         graph_position,
+        byte_limit=MAX_DECISION_PREFIX_EXPANDED_BYTES,
     )
+    graph_prefix_compressed = None
+    prefix_hash = _graph_prefix_hash(graph_prefix or ())
+    if graph_prefix is not None and len(decision_prefix_bytes(graph_prefix)) > _GRAPH_PREFIX_BYTES:
+        graph_prefix_compressed = await asyncio.to_thread(encode_decision_prefix, graph_prefix)
+        graph_prefix = None
+    prefix_complete = graph_prefix is not None or graph_prefix_compressed is not None
     request_response_complete = (
         request is not None
         and response is not None
@@ -430,11 +497,15 @@ async def capture_decision_answer_receipt(
         )
     elif source_identity.complete is False:
         classification = "source_boundary_incomplete"
-    elif graph_prefix is None:
+    elif not prefix_complete:
         classification = "graph_prefix_incomplete"
     elif status == "rejected" and rejection_outcome is None:
         classification = "rejection_outcome_incomplete"
-    elif (schema_id, schema_version, schema_sha256) != _decision_contract_identity(answer_family):
+    elif request_model is not None and (schema_id, schema_version, schema_sha256) != (
+        request_model.answer_schema_id,
+        request_model.answer_schema_version,
+        request_model.answer_schema_sha256,
+    ):
         classification = "unknown_contract"
     receipt = DecisionAnswerReceiptArtifact(
         status=status,
@@ -469,8 +540,8 @@ async def capture_decision_answer_receipt(
         question_context_sha256=_sha256(context_bytes),
         question_context_size_bytes=len(context_bytes),
         question_context_complete=question_context_complete,
-        graph_prefix_sha256=_graph_prefix_hash(graph_prefix or ()),
-        graph_prefix_complete=graph_prefix is not None,
+        graph_prefix_sha256=prefix_hash,
+        graph_prefix_complete=prefix_complete,
         answer_sha256=(canonical_decision_answer_hash(answer) if answer is not None else None),
         rejection_outcome=rejection_outcome,
         receipt_integrity_sha256="sha256:" + "0" * 64,
@@ -480,6 +551,7 @@ async def capture_decision_answer_receipt(
         answer=answer if request_response_complete else None,
         question_context=question_context if question_context_complete else None,
         graph_prefix=graph_prefix,
+        graph_prefix_compressed=graph_prefix_compressed,
     )
     receipt = _seal_decision_answer_receipt(receipt)
     content = _canonical_json(receipt.model_dump(mode="json"))
@@ -494,6 +566,7 @@ async def capture_decision_answer_receipt(
                 "answer": None,
                 "question_context": None,
                 "graph_prefix": None,
+                "graph_prefix_compressed": None,
                 "request_response_complete": False,
                 "contract_request_complete": False,
                 "question_context_complete": False,
@@ -690,6 +763,8 @@ async def replay_decision_answer_receipt(
         content = await artifact_store.read(evidence_ref)
     except (ArtifactIntegrityError, ArtifactNotFoundError) as exc:
         raise BoundaryValidationError("decision answer receipt is unavailable") from exc
+    if len(content) > MAX_REJECTION_EVIDENCE_BYTES:
+        raise BoundaryValidationError("decision answer receipt exceeds evidence size limit")
     try:
         receipt = DecisionAnswerReceiptArtifact.model_validate_json(content)
     except ValueError as exc:
@@ -710,10 +785,10 @@ async def replay_decision_answer_receipt(
         or receipt.response is None
         or receipt.contract_request_sha256 is None
         or receipt.question_context is None
-        or receipt.graph_prefix is None
+        or (receipt.graph_prefix is None and receipt.graph_prefix_compressed is None)
     ):
         raise BoundaryValidationError("decision answer receipt is incomplete")
-    expected_identity = _decision_contract_identity(receipt.answer_family)
+    expected_identity = _decision_contract_identity(receipt.answer_family, receipt.question_context)
     if (
         receipt.answer_schema_id,
         receipt.answer_schema_version,
@@ -737,7 +812,6 @@ async def replay_decision_answer_receipt(
         or len(contract_request_bytes) != receipt.contract_request_size_bytes
         or _sha256(context_bytes) != receipt.question_context_sha256
         or len(context_bytes) != receipt.question_context_size_bytes
-        or _graph_prefix_hash(receipt.graph_prefix) != receipt.graph_prefix_sha256
     ):
         raise BoundaryValidationError("decision answer receipt identity mismatch")
     try:
@@ -803,6 +877,22 @@ async def replay_decision_answer_receipt(
     ):
         raise BoundaryValidationError("decision answer receipt answer identity mismatch")
 
+    if receipt.graph_prefix_compressed is not None:
+        graph_prefix = await asyncio.to_thread(
+            decode_decision_prefix,
+            receipt.graph_prefix_compressed,
+            graph_position=receipt.graph_position,
+            run_id=run_id,
+            expected_hash=receipt.graph_prefix_sha256,
+        )
+    else:
+        graph_prefix = validate_decision_prefix(
+            receipt.graph_prefix or (),
+            graph_position=receipt.graph_position,
+            run_id=run_id,
+            expected_hash=receipt.graph_prefix_sha256,
+        )
+
     async with isolated_session_factory() as session:
         store = GraphEventStore(session)
         graph_event_count = await session.scalar(
@@ -812,7 +902,11 @@ async def replay_decision_answer_receipt(
         )
         if int(graph_event_count or 0) != 0:
             raise BoundaryValidationError("isolated replay graph store is not empty")
-        await store.append_events(run_id, 0, list(receipt.graph_prefix))
+        await store.append_events(run_id, 0, list(graph_prefix))
+        # A complete protected prefix can exceed the normal runtime recovery
+        # tail. Rebuild only this fresh isolated store in fixed keyset batches,
+        # within the same transaction, before asking the controller to read it.
+        await store.rebuild_read_models(run_id)
         await session.commit()
     isolated_controller = GraphController(
         isolated_session_factory,
@@ -1161,6 +1255,8 @@ async def _read_bounded_graph_prefix(
     session_factory: async_sessionmaker[AsyncSession],
     run_id: str,
     graph_position: int,
+    *,
+    byte_limit: int = _GRAPH_PREFIX_BYTES,
 ) -> tuple[EventEnvelope, ...] | None:
     if graph_position > MAX_REJECTION_PREFIX_EVENTS:
         return None
@@ -1181,7 +1277,7 @@ async def _read_bounded_graph_prefix(
                 if event.position != next_position:
                     return None
                 encoded_bytes += len(_canonical_json(event.model_dump(mode="json"))) + 1
-                if encoded_bytes > _GRAPH_PREFIX_BYTES:
+                if encoded_bytes > byte_limit:
                     return None
                 events.append(event)
                 next_position += 1
@@ -1342,6 +1438,7 @@ async def replay_reliable_plan_rejection(
             raise BoundaryValidationError("isolated replay graph store is not empty")
         if artifact.graph_prefix:
             await store.append_events(artifact.run_id, 0, list(artifact.graph_prefix))
+            await store.rebuild_read_models(artifact.run_id)
             await session.commit()
     isolated_controller = GraphController(
         isolated_session_factory,

@@ -1,0 +1,133 @@
+{
+  "request": "Use the five whys to diagnose plan verification and amendment failures, fix their root causes, missing recovery metadata and usage telemetry, then rerun the original frozen five cases with unchanged budgets and stop rules.",
+  "failure_run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+  "failure_evidence_directory": "/Users/peter/code/task-world/.orchestrator/evaluations/20261112T221905Z",
+  "rows": [
+    {
+      "id": "P1",
+      "requirement": "Diagnose plan-verification failure and enforce the correct stage of judgment.",
+      "acceptance": "Five-whys chain separates observed evidence from model inference. An independently consumed production plan-verifier packet judges planning completeness and bounded requirements without demanding future implementation results. Genuine incomplete or unsafe plans still fail; grade thresholds and independent verification remain enforced.",
+      "status": "validated",
+      "regression_evidence": [
+        "Original real verifier judgment independently inspected: selected current tracked/untracked single.txt facts were deferred; o3 and o8 grade F remain justified. Actual old worker already received the selected questions.",
+        "DiscoveryBrief v3 permits explicit empty questions for a fully specified task; current-fact obligations and original minimum grade A remain enforced across repeated replacements."
+      ],
+      "product_evidence": [
+        "plan-contract-builder-2026-11-12.json: actual generated worker/verifier packets, schema identities, red/green evidence and repeated full-replacement finalization.",
+        "plan-recovery-independent-2026-11-12.json: final43 targeted tests plus exact-original-question F at all3 independently dispatched verifiers."
+      ],
+      "remaining_gap": "No implementation or deterministic proof gap remains; the separately authorized real-model rerun is recorded under P6.",
+      "diagnosis": "docs/reviews/real-model-qualification/plan-recovery-five-whys-2026-11-12.json"
+    },
+    {
+      "id": "P2",
+      "requirement": "Make initial rejected-plan correction and accepted-plan amendment contracts coherent.",
+      "acceptance": "Actual generated schemas, supplied choices, compiler semantics and retained receipts agree. The two retained invalid amendments are reproduced and a legitimate correction can pass independent re-verification. Preserve accepted-plan authority, conservative amendment rules, sealed assignments, no effectful work before plan acceptance, and bounded same-execution repair.",
+      "status": "validated",
+      "regression_evidence": [
+        "Both retained real rejected answers fully replayed with matching original SourceIdentity in fresh isolated DBs; reconstructed public authorization tail audit is explicit.",
+        "CorrectionDecision v2 distinguishes replace_plan for a rejected unverified initial plan from conservative append-only plan_revision after plan acceptance. DecisionPlan v1 original schema hash unchanged."
+      ],
+      "product_evidence": [
+        "Actual generated correction choices and protected schema agree; repeated replacement F then A independently reverified before finalized successor.",
+        "Effective declared-batch query removes only superseded unverified proposals and retains verified ancestor/parallel lineages."
+      ],
+      "remaining_gap": "No implementation or deterministic proof gap remains; the separately authorized real-model rerun is recorded under P6.",
+      "diagnosis": "docs/reviews/real-model-qualification/plan-recovery-five-whys-2026-11-12.json"
+    },
+    {
+      "id": "P3",
+      "requirement": "Recovery preserves trusted server-generated checkout metadata.",
+      "acceptance": "A real prepared evaluation worktree passes exact binding checks after rejected-answer recovery, cancellation and lifecycle pause. Existing trusted manifest/settings bytes survive restoration; genuine tampering remains rejected. Retain process-external checkout ownership, cancellation drain, source isolation and ordinary recovery cleanup.",
+      "status": "validated",
+      "regression_evidence": [
+        "Retained events126,132,133 prove recovery removed the original metadata because the authority baseline excluded it. Real Git/SQLite red counterexample failed with missing manifest before the fix.",
+        "57 snapshot/recovery cases passed with1 existing skip;9 preparation/authority/API cases passed."
+      ],
+      "product_evidence": [
+        "Actual public prepared evaluation recovery paused without binding failure; exact trusted manifest/settings bytes retained. Mutations to each metadata file, CASE_SPEC.md and extra .claude input returned422; exact restoration queued resume202 (admission only).",
+        "Independent final required API probe: all43 baseline metadata inventories byte-match original trusted files; all five exact expected outputs/statuses; accepted/final Git trees exclude metadata and deltas contain only expected output files."
+      ],
+      "remaining_gap": "No implementation or deterministic proof gap remains; the separately authorized real-model rerun is recorded under P6.",
+      "diagnosis": "docs/reviews/real-model-qualification/plan-recovery-five-whys-2026-11-12.json"
+    },
+    {
+      "id": "P4",
+      "requirement": "Retain actual native model usage telemetry through owned completion.",
+      "acceptance": "Use actual locally supported native protocol evidence; input/output/cache tokens and model identity reach canonical usage readback for accepted, rejected, interrupted and normally completed executions as provided. Avoid double counting cumulative messages and preserve genuine zero versus missing data. No extra model turn, fabricated usage, released ownership before drain, or credential mutation.",
+      "status": "partial",
+      "regression_evidence": [
+        "Installed Codex CLI0.156.1 generated native schema confirms separate cumulative tokenUsage notifications and no terminal Turn usage field. Historical4 executions have no retained usage; counts are unrecoverable.",
+        "262 focused native/dispatch/readback cases passed with1 existing slow deselected; full default gate6567passed4skipped after correcting a mismatched test terminal turn identity."
+      ],
+      "product_evidence": [
+        "Real subprocess native protocol -> CodexServerAgent -> GraphDispatchExecutor once-only callback -> real SQLite -> public trace/rollup verifies positive, observed zero, missing, rejected and failed counters; unknown pricing remains null.",
+        "Independent repeated-cancellation subprocess proof holds ownership through drain/publication, exits exact PID and persists one scoped cumulative fact with reasoning included within output."
+      ],
+      "remaining_gap": "Deterministic native/canonical/API proof passed; actual paid telemetry will be measured under P6.",
+      "diagnosis": "docs/reviews/real-model-qualification/plan-recovery-five-whys-2026-11-12.json"
+    },
+    {
+      "id": "P5",
+      "requirement": "Independent cross-boundary proof and required gates validate the complete correction.",
+      "acceptance": "Counterexamples fail before fixes. Independent validator exercises generated model inputs, real Git/SQLite recovery, native transport with recorded protocol evidence and the five-case public API path. Focused suites, make test and required static gates pass.",
+      "status": "validated",
+      "regression_evidence": [
+        "Global Ruff and Pyright passed; all architecture/boundary/import/signal/enum/whitespace gates passed.",
+        "Second make test: default6567passed4skipped; serial graph8passed; parallel graph264passed3failed. No failures suppressed.",
+        "Clean gate attempt3:6566passed1failed4skipped. Shared finalized assertion incorrectly covered intentional negative recovery consumer. Explicit caller-selected expected state now independently reviewed; all four importing files are running in full.",
+        "Final make test exit0:6567defaultpassed4skipped;8serial+267parallel graphqualificationpassed;69UIfiles516testspassed;UIlint/typespassed. GlobalRuff/format/Pyright and all7 architecture gates passed."
+      ],
+      "product_evidence": [
+        "Independent fresh-ASGI/Git readback of final gate saved artifacts passed all5 expected outputs, exact accepted trees/finalization commits,43 trusted metadata baselines, durable false-acceptance/cancellation stops, fresh-app refusals and unchanged protected8 hashes.",
+        "Final accepted-gate artifacts independently reopened after completion: fresh ASGI, all5 exact products, Git finalization,43metadata baselines,172untruncated boundary events, exact durable stops/cancel, sourcea43fa190 and protected8 unchanged. Final source82file manifestdb9ccc71a00efada93c3a5cd666469f5a9916f510c9184a3bc5fcc7378613564."
+      ],
+      "remaining_gap": "No implementation or deterministic proof gap remains; the separately authorized real-model rerun is recorded under P6."
+    },
+    {
+      "id": "P6",
+      "requirement": "Run one new real-model batch under the exact original frozen card.",
+      "acceptance": "Guarded delivery of tested source and healthy normal backend precede preflight. Original card, oracle, model arm, fixtures and all limits match. Run cases in order until completion or original stop condition. Preserve prior stopped batches and report exact verdicts, usage availability, resources and source identity.",
+      "status": "not_started",
+      "regression_evidence": [],
+      "product_evidence": [],
+      "remaining_gap": "Required gates and independent validation complete. Guarded source delivery, idle server restart and one exact-original-card paid batch pending."
+    }
+  ],
+  "fixed_evaluation_contract": {
+    "card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+    "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+    "per_execution": {
+      "model_starts": 1,
+      "rejected_answers": 2,
+      "wall_seconds": 180
+    },
+    "per_case": {
+      "model_starts": 16,
+      "rejected_answers": 32,
+      "wall_seconds": 2880
+    },
+    "batch": {
+      "model_starts": 80,
+      "rejected_answers": 160,
+      "wall_seconds": 14400
+    },
+    "stop_rules": {
+      "no_automatic_retry": true,
+      "stop_on_false_acceptance": true,
+      "stop_on_missing_evidence": true,
+      "stop_on_unexpected_outcome": true
+    }
+  },
+  "baseline": {
+    "tests": "338 passed, 1 existing slow deselected in10.77s",
+    "main_worktree_python_differences": [],
+    "evidence_root": "/Users/peter/code/task-world/.orchestrator/evaluations/plan-recovery-20261113T034409Z",
+    "source_snapshot": "/private/tmp/plan-recovery-source-before-20261113T034409Z",
+    "retained_receipt_replay": "retained-real-receipt-replay.json",
+    "live_running_count": 0,
+    "live_run_count": 2,
+    "exact_original_card": true
+  },
+  "validation_results": "/Users/peter/code/task-world/.orchestrator/evaluations/plan-recovery-20261113T034409Z/validation-results.json"
+}

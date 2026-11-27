@@ -3222,10 +3222,14 @@ async def test_decision_retry_missing_receipt_blocks_before_runner_creation() ->
             self.create_calls += 1
             return OutputAgent([])
 
+    worker_contract = {
+        "effect_contract": "effectful_write",
+        "access_mode": "write",
+    }
     prior_events = [
         _event(
             "node_created",
-            {"node_id": "worker-1", "kind": "worker", "state": "running"},
+            {"node_id": "worker-1", "kind": "worker", "state": "running", **worker_contract},
             1,
         ),
         _event(
@@ -3277,7 +3281,7 @@ async def test_decision_retry_missing_receipt_blocks_before_runner_creation() ->
             4,
         ),
     ]
-    context = _context(graph_events=prior_events)
+    context = _context(node_payload=worker_contract, graph_events=prior_events)
     factory = RecordingFactory()
     executor = RecordingExecutor(agent_factory=factory)
     executor.dispatch_context = context

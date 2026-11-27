@@ -240,7 +240,7 @@ def test_rejected_amendment_uses_last_verified_plan_and_exact_prior_horizon() ->
                 "disposition": "corrective_work",
                 "diagnosis": "Rejected plan",
                 "remedy": "Edit code",
-                "focus": ["src/api.py"],
+                "scope_items_to_repair": ["s1"],
                 "evidence": ["e1"],
             },
             "permits only",

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Literal, Protocol, TypeAlias, cast
 
 from pydantic import Field, StrictInt, field_validator, model_validator
 
+from orchestrator.config import RequiredBatchCommandPolicy
+from orchestrator.graph.command_bindings import check_command_invocation
 from orchestrator.graph.boundary_types import validate_callback_json
 from orchestrator.graph.contracts import (
     DEFAULT_NODE_CONTRACTS,
@@ -19,12 +21,16 @@ from orchestrator.graph.contracts import (
     validate_node_payload,
 )
 from orchestrator.graph.decision_contracts import (
+    DECISION_PLAN_SCHEMA_ID,
+    DECISION_PLAN_SCHEMA_VERSION,
     DecisionModel,
+    CheckChoice,
     ImplementationPlan,
     PlanAmendment,
     require_non_whitespace,
 )
 from orchestrator.graph.models import (
+    CandidateRecord,
     DecisionAnswerRecord,
     GapClassificationRecord,
     RequirementRecord,
@@ -41,9 +47,13 @@ from orchestrator.graph.projection_collections import (
 )
 from orchestrator.graph.projection_queries import (
     edges_view,
-    input_bindings_view,
+    edge_by_id,
+    input_bindings_for_node_view,
+    leases_view,
     node_payload_view,
+    output_record_payload_view,
     output_record_payloads_view,
+    routine_snapshot_dynamic_feature_view,
 )
 from orchestrator.graph.projections import GraphProjection
 
@@ -55,6 +65,161 @@ DECISION_COMPILER_CONTRACT_VERSION = 1
 
 class DecisionContractResolutionError(ValueError):
     """Raised when claimed decision authority cannot be resolved exactly."""
+
+
+def previous_horizon_report_for_failed_batch(
+    projection: GraphProjection,
+    failed_report: VerificationReportRecord,
+    plan: ImplementationPlan,
+    horizon: int,
+) -> VerificationReportRecord | None:
+    """Recover the original current-batch producer's exact predecessor binding."""
+    if horizon == 1:
+        return None
+    records = output_record_payloads_view(projection)
+    seen: set[str] = set()
+    report = failed_report
+    while report.record_id not in seen:
+        seen.add(report.record_id)
+        candidate = records.get(report.candidate_id)
+        if not isinstance(candidate, CandidateRecord):
+            break
+        worker = node_payload_view(projection, candidate.producer_node_id) or {}
+        if worker.get("semantic_stage") == "corrective_work":
+            prior = records.get(worker.get("failed_verification_record_id"))
+            if not isinstance(prior, VerificationReportRecord):
+                break
+            report = prior
+            continue
+        decisions = [
+            record
+            for record in records.values()
+            if isinstance(record, DecisionAnswerRecord)
+            and record.value.consequence_patch_id == worker.get("patch_id")
+        ]
+        if len(decisions) != 1:
+            break
+        binding = input_bindings_for_node_view(projection, decisions[0].producer_node_id).get(
+            "verification_report"
+        )
+        if binding is None or len(binding.record_ids) != 1:
+            break
+        prior = records.get(binding.record_ids[0])
+        producer = (
+            node_payload_view(projection, prior.producer_node_id)
+            if isinstance(prior, VerificationReportRecord)
+            else None
+        )
+        if (
+            isinstance(prior, VerificationReportRecord)
+            and prior.outcome == "passed"
+            and prior.record_id in decisions[0].value.bound_input_record_ids
+            and producer is not None
+            and producer.get("planning_horizon") == horizon - 1
+            and producer.get("declared_batch_id") == plan.batches[horizon - 2].key
+        ):
+            return prior
+        break
+    raise DecisionContractResolutionError(
+        "failed batch amendment lacks its exact previous passing horizon authority"
+    )
+
+
+def verified_amendment_rework_failure(
+    projection: GraphProjection, node_id: str
+) -> VerificationReportRecord | None:
+    """Prove controller-built, independently verified same-batch rework authority."""
+    node = node_payload_view(projection, node_id) or {}
+    if node.get("semantic_stage") != "successor_planning" or node.get("role") != "planner":
+        return None
+    bindings = input_bindings_for_node_view(projection, node_id)
+    failed_binding = bindings.get("verification_evidence")
+    plan_binding = bindings.get("semantic_artifact")
+    passed_binding = bindings.get("plan_verification_report")
+    if any(
+        binding is None or len(binding.record_ids) != 1
+        for binding in (failed_binding, plan_binding, passed_binding)
+    ):
+        return None
+    assert failed_binding is not None and plan_binding is not None and passed_binding is not None
+    records = output_record_payloads_view(projection)
+    failed = records.get(failed_binding.record_ids[0])
+    plan = records.get(plan_binding.record_ids[0])
+    passed = records.get(passed_binding.record_ids[0])
+    if (
+        not isinstance(failed, VerificationReportRecord)
+        or failed.outcome != "failed"
+        or not isinstance(plan, SemanticArtifactRecord)
+        or not isinstance(passed, VerificationReportRecord)
+        or passed.outcome != "passed"
+    ):
+        return None
+    if (
+        node.get("recovery_of_record_id") != failed.record_id
+        or node.get("recovery_of_node_id") != failed.producer_node_id
+        or node.get("recovery_reason") != "failed_verification"
+        or node.get("failed_candidate_id") != failed.candidate_id
+        or node.get("accepted_plan_amendment_record_id") != plan.record_id
+        or plan.value.schema_id != DECISION_PLAN_SCHEMA_ID
+        or plan.value.schema_version != DECISION_PLAN_SCHEMA_VERSION
+        or plan.value.semantic_role != "implementation_plan"
+        or plan.value.authority_status != "accepted"
+        or plan.value.supersedes_record_id is None
+        or plan.value.provenance.get("source") != "controller_correction_compiler"
+        or not {failed.record_id, plan.value.supersedes_record_id}.issubset(
+            plan.value.source_record_ids
+        )
+        or not verification_report_directly_binds_candidate(projection, passed, plan.record_id)
+        or (node_payload_view(projection, passed.producer_node_id) or {}).get("semantic_stage")
+        != "plan_verification"
+    ):
+        return None
+    decisions = [
+        record
+        for record in records.values()
+        if isinstance(record, DecisionAnswerRecord)
+        and record.producer_node_id == plan.producer_node_id
+        and record.value.family == "correction_decision"
+        and record.value.answer.get("disposition") == "plan_revision"
+        and record.value.consequence_patch_id == node.get("patch_id")
+        and failed.record_id in record.value.bound_input_record_ids
+    ]
+    if len(decisions) != 1:
+        return None
+    original = records.get(plan.value.supersedes_record_id)
+    if not isinstance(original, SemanticArtifactRecord) or not any(
+        isinstance(report, VerificationReportRecord)
+        and report.outcome == "passed"
+        and report.record_id in plan.value.source_record_ids
+        and verification_report_directly_binds_candidate(projection, report, original.record_id)
+        and (node_payload_view(projection, report.producer_node_id) or {}).get("semantic_stage")
+        == "plan_verification"
+        for report in records.values()
+    ):
+        return None
+    candidate = records.get(failed.candidate_id)
+    verifier = node_payload_view(projection, failed.producer_node_id) or {}
+    if not isinstance(candidate, CandidateRecord):
+        return None
+    worker = node_payload_view(projection, candidate.producer_node_id) or {}
+    if (
+        verifier.get("declared_batch_id") != node.get("scope")
+        or verifier.get("planning_horizon") != node.get("planning_horizon")
+        or worker.get("declared_batch_id") != node.get("scope")
+        or worker.get("planning_horizon") != node.get("planning_horizon")
+        or not isinstance(worker.get("task_region_id"), str)
+        or worker.get("task_region_id") != verifier.get("task_region_id")
+    ):
+        return None
+    if any(
+        lease.state == "active"
+        and isinstance(lease.node_id, str)
+        and (node_payload_view(projection, lease.node_id) or {}).get("task_region_id")
+        == worker.get("task_region_id")
+        for lease in leases_view(projection).values()
+    ):
+        return None
+    return failed
 
 
 DecisionAnswerFamily: TypeAlias = Literal[
@@ -122,6 +287,7 @@ class DecisionCompilation(_DecisionModel):
         "no_gap",
         "corrective_work",
         "plan_revision",
+        "replace_plan",
         "escalate",
     ] = "proceed"
     completion_state: Literal["completed", "failed"] = "completed"
@@ -160,8 +326,8 @@ def bound_input(
     port: str,
     record_id: str,
 ) -> DecisionBoundInput:
-    binding = input_bindings_view(projection).get(node_id, {}).get(port)
-    record = output_record_payloads_view(projection).get(record_id)
+    binding = input_bindings_for_node_view(projection, node_id).get(port)
+    record = output_record_payload_view(projection, record_id)
     positions = binding.record_bound_positions if binding is not None else None
     if (
         binding is None
@@ -192,9 +358,8 @@ def bound_decision_read_set(
 ) -> tuple[str, ...]:
     """Bind record and domain identities used by decision authority events."""
     authority = [node_id, *(item.record_id for item in bound_inputs)]
-    records = output_record_payloads_view(projection)
     for item in bound_inputs:
-        record = records.get(item.record_id)
+        record = output_record_payload_view(projection, item.record_id)
         if isinstance(record, RequirementRecord):
             authority.extend(
                 value
@@ -208,8 +373,7 @@ def bound_requirement_rows(
     projection: GraphProjection,
     node_id: str,
 ) -> list[tuple[str, RequirementRecord, str]]:
-    bindings = input_bindings_view(projection).get(node_id, {})
-    records = output_record_payloads_view(projection)
+    bindings = input_bindings_for_node_view(projection, node_id)
 
     def requirement_port_order(item: tuple[str, object]) -> tuple[int, str]:
         port = item[0]
@@ -225,7 +389,7 @@ def bound_requirement_rows(
                 f"decision requirement input {port!r} must bind one exact record"
             )
         record_id = binding.record_ids[0]
-        record = records.get(record_id)
+        record = output_record_payload_view(projection, record_id)
         if not isinstance(record, RequirementRecord):
             raise DecisionContractResolutionError("bound requirement has invalid record type")
         rows.append((port, record, record_id))
@@ -272,8 +436,8 @@ def verification_report_directly_binds_candidate(
     candidate_record_id: str,
 ) -> bool:
     """Return whether a report directly judged one exact candidate."""
-    binding = (
-        input_bindings_view(projection).get(report.producer_node_id, {}).get("semantic_artifact")
+    binding = input_bindings_for_node_view(projection, report.producer_node_id).get(
+        "semantic_artifact"
     )
     return (
         binding is not None
@@ -291,6 +455,111 @@ class PlanAmendmentContext(Protocol):
     planning_horizon: int
     plan_requirement_aliases: FrozenMap[str, str]
     hidden_oracle_available: bool
+
+
+def plan_amendment_policy(
+    context: PlanAmendmentContext, plan: ImplementationPlan
+) -> dict[str, Any]:
+    """Expose the compiler's conservative rules alongside the exact authored baseline."""
+    return {
+        "operation": "conservative_amendment",
+        "existing_batch_keys": [batch.key for batch in plan.batches],
+        "refinable_batch_keys": [
+            batch.key for batch in plan.batches[context.planning_horizon - 1 :]
+        ],
+        "additional_batch_keys_must_be_new": True,
+        "list_fields_are_additions_only": ["acceptance", "checks", "review_points", "depends_on"],
+        "omit_existing_list_entries": True,
+        "scope_may_only_narrow": True,
+        "existing_requirement_aliases_are_immutable": True,
+        "completed_prefix_is_immutable": True,
+        "maximum_batches": context.maximum_batches,
+        "available_additional_batches": context.maximum_batches - len(plan.batches),
+        "dependencies_must_precede_their_batch": True,
+        "independent_plan_verification_required": True,
+    }
+
+
+def required_batch_commands_view(projection: GraphProjection) -> FrozenMap[str, str]:
+    """Read only the generic policy frozen in this run's routine snapshot."""
+    dynamic = routine_snapshot_dynamic_feature_view(projection) or {}
+    if "required_batch_commands" not in dynamic:
+        return FrozenMap()
+    policy = RequiredBatchCommandPolicy.model_validate(
+        {"required_batch_commands": dynamic["required_batch_commands"]}
+    )
+    return FrozenMap(policy.normalized_commands)
+
+
+def validate_required_batch_checks(
+    batch_key: str,
+    checks: Sequence[CheckChoice],
+    *,
+    required_batch_commands: Mapping[str, str],
+    hidden_oracle_command: str | None = None,
+) -> None:
+    """Require the governed invocation itself, including shell/argv semantics."""
+    required = required_batch_commands.get(batch_key)
+    if required is None:
+        return
+    expected = check_command_invocation({"cmd": required})
+    if expected is None:
+        raise ValueError(f"batch {batch_key!r} required check command is not executable")
+    for check in checks:
+        definition = check.command_definition
+        if definition is None and check.command_binding == "dynamic_feature_hidden_oracle":
+            definition = {"cmd": hidden_oracle_command}
+        if definition is not None and check_command_invocation(definition) == expected:
+            return
+    raise ValueError(
+        f"batch {batch_key!r} must declare the exact required executable check: {required}"
+    )
+
+
+def validate_plan_required_commands(
+    plan: ImplementationPlan,
+    *,
+    required_batch_commands: Mapping[str, str],
+    hidden_oracle_command: str | None = None,
+) -> None:
+    """Apply per-key obligations without treating the command catalog as exhaustive."""
+    for batch in plan.batches:
+        validate_required_batch_checks(
+            batch.key,
+            batch.checks,
+            required_batch_commands=required_batch_commands,
+            hidden_oracle_command=hidden_oracle_command,
+        )
+
+
+def validate_plan_bounds(
+    plan: ImplementationPlan,
+    *,
+    requirement_aliases: set[str],
+    maximum_batches: int,
+    hidden_oracle_available: bool,
+) -> None:
+    """Validate frozen authority for an initial proposal or its full replacement."""
+    selected = {alias for batch in plan.batches for alias in batch.requirements}
+    unknown = sorted(selected - requirement_aliases)
+    if unknown:
+        raise ValueError(
+            f"implementation plan contains unknown requirement aliases: {unknown}; valid requirement aliases: {sorted(requirement_aliases)}"
+        )
+    missing = sorted(requirement_aliases - selected)
+    if missing:
+        raise ValueError(f"implementation plan omits bound requirement aliases: {missing}")
+    if len(plan.batches) > maximum_batches:
+        raise ValueError(
+            "implementation plan exceeds frozen planning horizon: "
+            f"{len(plan.batches)} > {maximum_batches}"
+        )
+    if not hidden_oracle_available and any(
+        check.command_binding == "dynamic_feature_hidden_oracle"
+        for batch in plan.batches
+        for check in batch.checks
+    ):
+        raise ValueError("implementation plan selected an unavailable check binding")
 
 
 def apply_plan_amendment(
@@ -351,7 +620,7 @@ def apply_plan_amendment(
         unknown_requirements = sorted(set(additional.requirements) - aliases)
         if unknown_requirements:
             raise ValueError(
-                f"plan amendment contains unknown requirement aliases: {unknown_requirements}"
+                f"plan amendment contains unknown requirement aliases: {unknown_requirements}; valid requirement aliases: {sorted(aliases)}"
             )
         if not set(additional.scope).issubset(authorized_scope):
             raise ValueError("plan amendment additional batch exceeds authorized scope")
@@ -498,7 +767,7 @@ def _resolve_bound_interaction_contract(
     node_id: str,
 ) -> tuple[Literal["decision-v1"] | None, str] | None:
     """Resolve frozen interaction selection through one exact binding authority."""
-    binding = input_bindings_view(projection).get(node_id, {}).get("routine_snapshot")
+    binding = input_bindings_for_node_view(projection, node_id).get("routine_snapshot")
     if binding is None:
         return None
     if binding.to_node_id != node_id or binding.to_port != "routine_snapshot":
@@ -543,7 +812,7 @@ def _resolve_bound_interaction_contract(
         )
 
     record_id = record_ids[0]
-    record = output_record_payloads_view(projection).get(record_id)
+    record = output_record_payload_view(projection, record_id)
     if not isinstance(record, RoutineSnapshotRecord):
         raise DecisionContractResolutionError(
             "routine snapshot binding does not reference a routine snapshot record"
@@ -577,7 +846,7 @@ def _resolve_bound_interaction_contract(
             "routine snapshot bound position is inconsistent with record and binding positions"
         )
 
-    edge = edges_view(projection).get(binding.edge_id or "")
+    edge = edge_by_id(projection, binding.edge_id or "")
     producer = node_payload_view(projection, record.producer_node_id)
     expected_producer_contract = DEFAULT_NODE_CONTRACTS.contract_for(
         "routine_snapshot", "routine_snapshot"
@@ -776,6 +1045,9 @@ def decision_recovery_uses_legacy_contract(
 
 
 __all__ = [
+    "required_batch_commands_view",
+    "validate_plan_required_commands",
+    "validate_required_batch_checks",
     "DecisionAnswerFamily",
     "DecisionApplicability",
     "DecisionBoundInput",

@@ -14,11 +14,15 @@ import hashlib
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Protocol, runtime_checkable
+from time import perf_counter
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 import psutil
 
 from orchestrator.graph_runtime.errors import ProcessQuiescenceError
+
+if TYPE_CHECKING:
+    from orchestrator.workflow import GraphRunnerResourceSettlement
 
 
 class GraphProcessRegistry(Protocol):
@@ -38,6 +42,10 @@ class ExecutionCancellation:
     runner_cancel: Callable[[], Awaitable[None]] | None = None
     runner_call_active: bool = False
     recovery_cleanup_task: asyncio.Task[None] | None = None
+    quiescence_requested: bool = False
+    runner_cancel_task: asyncio.Future[None] | None = None
+    budget_exhaustion_reason: str | None = None
+    resource_settlement: GraphRunnerResourceSettlement | None = None
 
 
 @dataclass(frozen=True)
@@ -89,7 +97,13 @@ def observe_runner_process(identity: RunnerProcessIdentity) -> RunnerProcessStat
         return RunnerProcessState.GONE
     except (psutil.AccessDenied, OSError):
         return RunnerProcessState.UNKNOWN
-    return RunnerProcessState.ALIVE if observed == identity else RunnerProcessState.GONE
+    if observed.create_time != identity.create_time:
+        return RunnerProcessState.GONE
+    # execv changes the command while preserving the same OS process. That
+    # drift cannot prove exit and does not authorize signalling a stale hash.
+    if observed.command_sha256 != identity.command_sha256:
+        return RunnerProcessState.UNKNOWN
+    return RunnerProcessState.ALIVE
 
 
 def signal_exact_runner_process(identity: RunnerProcessIdentity, *, force: bool) -> bool:
@@ -117,12 +131,15 @@ async def stop_exact_runner_process(
     *,
     timeout_seconds: float = 5.0,
     observe: Callable[[RunnerProcessIdentity], RunnerProcessState] = observe_runner_process,
+    monotonic: Callable[[], float] = perf_counter,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> None:
     """Stop the reported root and return only after its exact identity is gone.
 
     Unknown observations are never exit evidence. They can occur briefly while
     a killed process exits, so allow the bounded observation window to resolve
-    them. No descendants are discovered or signalled.
+    them. The real timeout remains a hard ceiling when the clock or sleep is
+    injected. No descendants are discovered or signalled.
     """
     state = await asyncio.to_thread(observe, identity)
     if state is RunnerProcessState.GONE:
@@ -134,13 +151,16 @@ async def stop_exact_runner_process(
             raise ProcessQuiescenceError(
                 f"cannot stop exact runner process identity (pid={identity.pid})"
             ) from exc
+    deadline = monotonic() + timeout_seconds
     try:
         async with asyncio.timeout(timeout_seconds):
             while True:
+                if monotonic() >= deadline:
+                    raise TimeoutError
                 state = await asyncio.to_thread(observe, identity)
                 if state is RunnerProcessState.GONE:
                     return
-                await asyncio.sleep(0.01)
+                await sleep(min(0.01, max(0.0, deadline - monotonic())))
     except TimeoutError as exc:
         raise ProcessQuiescenceError(
             f"runner process exit is unconfirmed (pid={identity.pid}, state={state.value})"
@@ -228,7 +248,20 @@ class RunnerOwnedProcessRegistry:
 
     def unregister(self, execution_id: str, task: asyncio.Task[None]) -> None:
         existing = self._tasks.get(execution_id)
-        if existing is not None and existing[1] is task and task.done():
+        if existing is not None:
+            cancel_task = existing[2].runner_cancel_task
+            if cancel_task is not None and (
+                not cancel_task.done()
+                or cancel_task.cancelled()
+                or cancel_task.exception() is not None
+            ):
+                return
+        if (
+            existing is not None
+            and existing[1] is task
+            and task.done()
+            and not existing[2].quiescence_requested
+        ):
             self._tasks.pop(execution_id, None)
 
     def is_running(self, execution_id: str) -> bool:
@@ -253,6 +286,7 @@ class RunnerOwnedProcessRegistry:
             if owner_run_id == run_id:
                 cancellation.runner_loss = runner_loss
                 cancellation.retry_after_recovery = retry_after_recovery
+                cancellation.quiescence_requested = True
 
     async def quiesce_run(
         self,
@@ -287,6 +321,17 @@ class RunnerOwnedProcessRegistry:
                 raise ProcessQuiescenceError(
                     f"execution {execution_id} runner is still active in its owner task"
                 )
+            cancel_task = owner[2].runner_cancel_task
+            if cancel_task is not None and not cancel_task.done():
+                raise ProcessQuiescenceError(
+                    f"execution {execution_id} cancellation hook is still active"
+                )
+            if cancel_task is not None and (
+                cancel_task.cancelled() or cancel_task.exception() is not None
+            ):
+                raise ProcessQuiescenceError(
+                    f"execution {execution_id} cancellation hook did not confirm quiescence"
+                )
             return
         await self._quiesce_execution(
             execution_id,
@@ -313,10 +358,12 @@ class RunnerOwnedProcessRegistry:
             )
         cancellation.runner_loss = runner_loss
         cancellation.retry_after_recovery = retry_after_recovery
+        cancellation.quiescence_requested = True
         interrupted = False
-        cancel_task: asyncio.Future[None] | None = None
-        if cancellation.runner_cancel is not None:
+        cancel_task = cancellation.runner_cancel_task
+        if cancel_task is None and cancellation.runner_cancel is not None:
             cancel_task = asyncio.ensure_future(cancellation.runner_cancel())
+            cancellation.runner_cancel_task = cancel_task
         # Cancellation may race a blocked runner.cancel() transport write. Start
         # both operations, then join both before releasing the worktree owner.
         # A timeout here would permit recovery to restore files while either
@@ -338,6 +385,10 @@ class RunnerOwnedProcessRegistry:
         # Both the wrapper and the runner-cancel callback have completed; only
         # now may the worktree owner be released.
         await join_tasks_through_cancellation(waiters)
+        if cancel_task is not None and (
+            cancel_task.cancelled() or cancel_task.exception() is not None
+        ):
+            raise ProcessQuiescenceError(f"runner cancellation failed for execution {execution_id}")
         if self._tasks.get(execution_id) == owner:
             self._tasks.pop(execution_id, None)
         if interrupted:

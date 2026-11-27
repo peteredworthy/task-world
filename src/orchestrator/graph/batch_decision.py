@@ -31,25 +31,33 @@ from orchestrator.graph.decision_support import (
     bound_requirement_rows,
     canonical_decision_answer_hash,
     plan_requirement_authority,
+    plan_amendment_policy,
+    required_batch_commands_view,
     resolve_decision_applicability,
+    validate_plan_required_commands,
+    verified_amendment_rework_failure,
     verification_report_directly_binds_candidate,
 )
 from orchestrator.graph.models import (
     DecisionAnswerRecord,
     DecisionAnswerValue,
+    GapClassificationRecord,
+    GapClassificationValue,
     RequirementRecord,
     SemanticArtifactRecord,
     VerificationReportRecord,
 )
 from orchestrator.graph.projection_collections import FrozenMap, thaw_json
 from orchestrator.graph.projection_queries import (
-    input_bindings_view,
+    input_bindings_for_node_view,
+    leases_view,
     node_payload_view,
     output_record_payloads_view,
     routine_snapshot_dynamic_feature_view,
 )
 from orchestrator.graph.projections import GraphProjection
 from orchestrator.graph.semantic_artifacts import semantic_artifact_content
+from orchestrator.graph.task_evidence import frozen_feature_specification
 
 
 _DecisionModel = DecisionModel
@@ -77,12 +85,21 @@ class ResolvedBatchDecisionContext(_DecisionModel):
     maximum_batches: StrictInt = Field(ge=1)
     bound_inputs: tuple[DecisionBoundInput, ...]
     hidden_oracle_available: bool = False
+    rework_failure: VerificationReportRecord | None = None
+    feature_specification: FrozenMap[str, Any] = Field(
+        default_factory=lambda: FrozenMap[str, Any]()
+    )
+    hidden_oracle_command: str | None = None
+    required_batch_commands: FrozenMap[str, str] = Field(
+        default_factory=lambda: FrozenMap[str, str]()
+    )
 
     @field_validator(
         "requirement_aliases",
         "plan_requirement_aliases",
         "plan_requirement_record_ids",
         "evidence_aliases",
+        "required_batch_commands",
         mode="before",
     )
     @classmethod
@@ -108,7 +125,10 @@ class ResolvedBatchDecisionContext(_DecisionModel):
         return {
             "question": "How should the selected verified implementation batch proceed?",
             "answer_family": "batch_decision",
+            "feature_specification": dict(self.feature_specification.object_items()),
             "selected_batch": self.selected_batch.model_dump(mode="json"),
+            "plan": self.accepted_plan.model_dump(mode="json"),
+            "revision_policy": plan_amendment_policy(self, self.accepted_plan),
             "requirement_aliases": dict(self.requirement_aliases.object_items()),
             "evidence_aliases": dict(self.evidence_aliases.object_items()),
             "remaining_horizons": self.remaining_horizons,
@@ -121,6 +141,7 @@ class ResolvedBatchDecisionContext(_DecisionModel):
                     for check in self.selected_batch.checks
                 ],
                 "hidden_oracle_available": self.hidden_oracle_available,
+                "required_batch_commands": dict(self.required_batch_commands.object_items()),
                 "final_dynamic_acceptance_is_runtime_owned": True,
             },
             "source_references": {
@@ -142,7 +163,7 @@ def resolve_batch_decision_context(
     if applicability is None or applicability.family != "batch_decision":
         raise DecisionContractResolutionError("node is not a decision-v1 successor")
     node = node_payload_view(projection, node_id) or {}
-    bindings = input_bindings_view(projection).get(node_id, {})
+    bindings = input_bindings_for_node_view(projection, node_id)
     horizon_verifier_binding = bindings.get("verification_report")
     plan_verifier_binding = bindings.get("plan_verification_report")
     plan_binding = bindings.get("semantic_artifact")
@@ -294,6 +315,20 @@ def resolve_batch_decision_context(
         ],
     ]
     dynamic = routine_snapshot_dynamic_feature_view(projection) or {}
+    rework_failure = verified_amendment_rework_failure(projection, node_id)
+    if node.get("recovery_of_record_id") is not None and rework_failure is None:
+        raise DecisionContractResolutionError(
+            "verified amendment rework lineage is invalid or still owned"
+        )
+    if rework_failure is not None:
+        bound.append(
+            bound_input(
+                projection,
+                node_id=node_id,
+                port="verification_evidence",
+                record_id=rework_failure.record_id,
+            )
+        )
     patch_budget = dynamic.get("patch_budget")
     if (
         not isinstance(patch_budget, int)
@@ -308,11 +343,15 @@ def resolve_batch_decision_context(
     return ResolvedBatchDecisionContext(
         node_id=node_id,
         routine_snapshot_record_id=applicability.routine_snapshot_record_id,
+        feature_specification=FrozenMap(
+            frozen_feature_specification(projection, applicability.routine_snapshot_record_id)
+        ),
         plan_record_id=plan_id,
         plan_verification_record_id=plan_verifier_id,
         horizon_verification_record_id=horizon_verifier_id,
         accepted_plan=plan,
         selected_batch=selected,
+        rework_failure=rework_failure,
         requirement_aliases=FrozenMap(aliases),
         plan_requirement_aliases=FrozenMap(plan_aliases),
         plan_requirement_record_ids=FrozenMap(plan_requirement_records),
@@ -329,6 +368,12 @@ def resolve_batch_decision_context(
         maximum_batches=patch_budget,
         bound_inputs=tuple(bound),
         hidden_oracle_available=bool(dynamic.get("hidden_oracle_command")),
+        hidden_oracle_command=(
+            value
+            if isinstance(value := dynamic.get("hidden_oracle_command"), str) and value
+            else None
+        ),
+        required_batch_commands=required_batch_commands_view(projection),
     )
 
 
@@ -359,59 +404,151 @@ def compile_batch_decision(
     if not isinstance(horizon_verification, VerificationReportRecord):
         raise DecisionContractResolutionError("bound horizon verification became unavailable")
     semantic_records: tuple[SemanticArtifactRecord, ...] = ()
+    gap_records: tuple[GapClassificationRecord, ...] = ()
     completion_state: Literal["completed", "failed"] = "completed"
     failure_reason: str | None = None
     if isinstance(parsed, ProceedBatchDecision):
-        batch = resolved.selected_batch
-        requirement_ids = [aliases[alias] for alias in batch.requirements]
-        next_batch = (
-            resolved.accepted_plan.batches[resolved.planning_horizon]
-            if resolved.remaining_horizons > 1
-            else None
+        validate_plan_required_commands(
+            resolved.accepted_plan,
+            required_batch_commands=resolved.required_batch_commands,
+            hidden_oracle_command=resolved.hidden_oracle_command,
         )
-        plan_aliases = cast(dict[str, str], dict(resolved.plan_requirement_aliases.object_items()))
-        plan_requirement_records = cast(
-            dict[str, str], dict(resolved.plan_requirement_record_ids.object_items())
-        )
-        from orchestrator.graph.macros import compile_reliable_plan_region_ops
+        if resolved.rework_failure is not None:
+            from orchestrator.graph.macros import compile_reliable_plan_correction_ops
 
-        ops = compile_reliable_plan_region_ops(
-            {
-                "operation_key": operation_key,
-                "scope": batch.key,
-                "objective": batch.objective,
-                "requirement_ids": requirement_ids,
-                "dependencies": list(batch.depends_on),
-                "acceptance": list(batch.acceptance),
-                "checks": [
-                    item.model_dump(mode="json", exclude_none=True) for item in batch.checks
+            batch = resolved.selected_batch
+            failure = resolved.rework_failure
+            leases = [
+                lease
+                for lease in leases_view(projection).values()
+                if lease.node_id == node_id and lease.state == "active"
+            ]
+            if len(leases) != 1 or leases[0].execution_id is None:
+                raise DecisionContractResolutionError(
+                    "amendment rework requires one active controller-owned execution"
+                )
+            gap_id = f"classified-gap-{leases[0].execution_id}"
+            gap_records = (
+                GapClassificationRecord(
+                    record_id=gap_id,
+                    record_kind="output",
+                    record_type="classified_gap",
+                    producer_node_id=node_id,
+                    producer_port="classified_gap",
+                    port="classified_gap",
+                    schema="GapClassification",
+                    schema_version=1,
+                    provenance={
+                        "source": "controller_verified_amendment_rework",
+                        "model_answer_family": "batch_decision",
+                        "model_disposition": "proceed",
+                        "evaluated_record_ids": [
+                            failure.record_id,
+                            *failure.evaluated_record_ids,
+                            resolved.plan_record_id,
+                            resolved.plan_verification_record_id,
+                        ],
+                    },
+                    value=GapClassificationValue(
+                        milestone_kind=batch.key,
+                        classification="corrective_work_required",
+                        source="controller_verified_amendment_rework",
+                        task_region_id=str(
+                            (node_payload_view(projection, node_id) or {}).get("task_region_id")
+                            or node_id
+                        ),
+                        attempt_number=1,
+                    ),
+                ),
+            )
+            plan_aliases = cast(
+                dict[str, str], dict(resolved.plan_requirement_aliases.object_items())
+            )
+            plan_records = cast(
+                dict[str, str], dict(resolved.plan_requirement_record_ids.object_items())
+            )
+            ops = compile_reliable_plan_correction_ops(
+                projection=projection,
+                proposed_by_node_id=node_id,
+                patch_id=patch_id,
+                operation_key=operation_key,
+                scope=batch.key,
+                objective=f"{batch.objective} Implementation notes: {parsed.implementation_notes}",
+                acceptance=list(batch.acceptance),
+                checks=[check.model_dump(mode="json", exclude_none=True) for check in batch.checks],
+                rubric=list(batch.review_points) or list(batch.acceptance),
+                requirement_ids=[plan_aliases[alias] for alias in batch.requirements],
+                requirement_sources=[
+                    cast(RequirementRecord, records[plan_records[alias]]).producer_node_id
+                    for alias in batch.requirements
                 ],
-                "rubric": list(batch.review_points) or list(batch.acceptance),
-            },
-            projection=projection,
-            proposed_by_node_id=node_id,
-            patch_id=patch_id,
-            trusted_plan_record_id=resolved.plan_record_id,
-            trusted_plan_verification_record_id=resolved.plan_verification_record_id,
-            trusted_requirement_record_ids=resolved.requirement_record_ids,
-            implementation_notes=parsed.implementation_notes,
-            next_scope=next_batch.key if next_batch is not None else None,
-            next_requirement_ids=(
-                [plan_aliases[alias] for alias in next_batch.requirements]
-                if next_batch is not None
+                requirement_bindings=tuple(
+                    (
+                        plan_records[alias],
+                        cast(RequirementRecord, records[plan_records[alias]]).producer_node_id,
+                    )
+                    for alias in batch.requirements
+                ),
+                classification_record_id=gap_id,
+            )
+        else:
+            batch = resolved.selected_batch
+            requirement_ids = [aliases[alias] for alias in batch.requirements]
+            next_batch = (
+                resolved.accepted_plan.batches[resolved.planning_horizon]
+                if resolved.remaining_horizons > 1
                 else None
-            ),
-            trusted_next_requirement_record_ids=(
-                tuple(plan_requirement_records[alias] for alias in next_batch.requirements)
-                if next_batch is not None
-                else None
-            ),
-        )
+            )
+            plan_aliases = cast(
+                dict[str, str], dict(resolved.plan_requirement_aliases.object_items())
+            )
+            plan_requirement_records = cast(
+                dict[str, str], dict(resolved.plan_requirement_record_ids.object_items())
+            )
+            from orchestrator.graph.macros import compile_reliable_plan_region_ops
+
+            ops = compile_reliable_plan_region_ops(
+                {
+                    "operation_key": operation_key,
+                    "scope": batch.key,
+                    "objective": batch.objective,
+                    "requirement_ids": requirement_ids,
+                    "dependencies": list(batch.depends_on),
+                    "acceptance": list(batch.acceptance),
+                    "checks": [
+                        item.model_dump(mode="json", exclude_none=True) for item in batch.checks
+                    ],
+                    "rubric": list(batch.review_points) or list(batch.acceptance),
+                },
+                projection=projection,
+                proposed_by_node_id=node_id,
+                patch_id=patch_id,
+                trusted_plan_record_id=resolved.plan_record_id,
+                trusted_plan_verification_record_id=resolved.plan_verification_record_id,
+                trusted_requirement_record_ids=resolved.requirement_record_ids,
+                implementation_notes=parsed.implementation_notes,
+                next_scope=next_batch.key if next_batch is not None else None,
+                next_requirement_ids=(
+                    [plan_aliases[alias] for alias in next_batch.requirements]
+                    if next_batch is not None
+                    else None
+                ),
+                trusted_next_requirement_record_ids=(
+                    tuple(plan_requirement_records[alias] for alias in next_batch.requirements)
+                    if next_batch is not None
+                    else None
+                ),
+            )
     elif isinstance(parsed, RevisePlanBatchDecision):
         prospective = apply_plan_amendment(
             resolved,
             parsed.amendment,
             original=resolved.accepted_plan,
+        )
+        validate_plan_required_commands(
+            prospective,
+            required_batch_commands=resolved.required_batch_commands,
+            hidden_oracle_command=resolved.hidden_oracle_command,
         )
         amendment_record_id = f"semantic-artifact-amendment-{digest[:24]}"
         current_node = node_payload_view(projection, node_id) or {}
@@ -529,6 +666,14 @@ def compile_batch_decision(
         ),
     )
     read_authority = [node_id, *(item.record_id for item in resolved.bound_inputs)]
+    if resolved.rework_failure is not None:
+        read_authority.extend(resolved.rework_failure.evaluated_record_ids)
+        read_authority.extend(
+            evidence_record.producer_node_id
+            for record_id in resolved.rework_failure.evaluated_record_ids
+            if (evidence_record := records.get(record_id)) is not None
+            and evidence_record.producer_node_id is not None
+        )
     for record_id in resolved.requirement_record_ids:
         requirement = records.get(record_id)
         if not isinstance(requirement, RequirementRecord):
@@ -555,6 +700,7 @@ def compile_batch_decision(
         ops=tuple(ops),
         decision_record=record,
         semantic_records=semantic_records,
+        gap_records=gap_records,
         bound_inputs=resolved.bound_inputs,
         read_set=tuple(dict.fromkeys(read_authority)),
         disposition=parsed.disposition,

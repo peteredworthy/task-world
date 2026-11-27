@@ -1,0 +1,288 @@
+{
+  "request": "Fix the newly demonstrated native implementation-plan alias contract omission; preserve the stopped authority and rerun unchanged frozen five-case qualification after independent proof and full gates; finish HTML ownership presentation.",
+  "prior_evidence": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T105139Z",
+  "source_snapshot": "/private/tmp/amendment-tested-source-20261113T105122Z",
+  "rows": [
+    {
+      "id": "C1",
+      "requirement": "Actual native implementation-plan prompt offers the exact required bounded alias catalogue and selection rules, consistent with its canonical decision context.",
+      "acceptance": "Captured dependent prefix native prompt derives validr1without privileged knowledge; realmulti-alias catalogues, task/schema authority andtruncationfailclosed; existingunknown/rawIDs refuse.",
+      "status": "validated_independent_product_proof_and_full_gate",
+      "builder_evidence": "docs/reviews/real-model-qualification/alias-repair-builder-evidence-2026-11-13.json",
+      "remaining_gap": "Independent genuine-prefix/native-route validation and final held-source gates."
+    },
+    {
+      "id": "C2",
+      "requirement": "Native submission selector schema and repair feedback expose admissible requirement choices without changing the canonical frozen schema.",
+      "acceptance": "Contextual schema enum matches exact resolved aliases; repair lists validchoices; canonicalDecisionPlan1/hash/requirementcoverage unchanged.",
+      "status": "validated_independent_product_proof_and_full_gate",
+      "builder_evidence": "docs/reviews/real-model-qualification/alias-repair-builder-evidence-2026-11-13.json",
+      "remaining_gap": "Independent genuine-prefix/native-route validation and final held-source gates."
+    },
+    {
+      "id": "C3",
+      "requirement": "Independently prove actual native initial/repair/amendment paths from consumed inputs and replay genuine stopped receipts.",
+      "acceptance": "No hardcodedr1orprivilegedresolver inproducer; actualnativeparse picks onlyofferedchoices; oldrejects reproducible on matchingoldsource; negativecontrols retainstrictness.",
+      "status": "validated_independent_product_proof_and_full_gate",
+      "builder_evidence": "docs/reviews/real-model-qualification/alias-repair-builder-evidence-2026-11-13.json",
+      "remaining_gap": "Independent genuine-prefix/native-route validation and final held-source gates."
+    },
+    {
+      "id": "C3a",
+      "requirement": "Frozen verifier contexts serialize matching check receipts in canonical order independent of process hash seed.",
+      "acceptance": "Exactlate297prefix newcontexts sameacrossseeds0/1/2/3; NEWactualreceipts crossprocessreplayaftercheckoutdeletion; originalsealedreceiptretainedwithoutremintanditsoldorderinglimitation disclosed.",
+      "status": "validated_independent_product_proof_and_full_gate",
+      "evidence": [
+        "receipt-order-builder-2026-11-13.json"
+      ]
+    },
+    {
+      "id": "C4",
+      "requirement": "Required source-bound regression/static/full gates and independent product proof pass on held corrected source.",
+      "acceptance": "Fullmake/static/protected8+actual6/card/DecisionPlan1unchanged; typednative+fiveAPIproof usesfixedtaskfixtures; testharnessfixes remain.",
+      "status": "validated_independent_product_proof_and_full_gate",
+      "additional_evidence": [
+        "test-mcp-listener-ownership-builder-2026-11-13.json"
+      ]
+    },
+    {
+      "id": "C4a",
+      "requirement": "Read one accepted record without reconstructing every unrelated record, preserving the existing detached mutable payload contract.",
+      "acceptance": "Public singular query preserves exact payload, missing/file_state behavior and detached nested mutability; selected-record cost is independent of unrelated records; migrated singleton.get callers preserve values. Full required eight-worker gate must pass, including actual17phase native workflow under empirically calibrated300-second NEW whole-fixture test watchdog. Frozen model execution/case/batch budgets, schema and card remain unchanged.",
+      "status": "validated_independent_product_proof_and_full_gate",
+      "evidence": [
+        "record-view-builder-2026-11-13.json"
+      ],
+      "profile": "Real ordinary context44all-recordqueries0.263of0.452s (58percent); same371eventprefix10allmapqueries0.074svsimmutablebynodequery<0.001s. LegacyAPI mutability forbidsunsafe directcanonicalreplacement.",
+      "harness_criterion_amendment": {
+        "previous_acceptance": "Publicsingularquery exactpayloadparity/missing/file_statefilter/independentnestedmutability; deterministicselected-record costindependentofunrelatedrecords; narrowexisting singleton.get callerssamevalues; actualnative17phaseallasserts withinunchanged120s underfullrequiredgate; protectedschema/card/budgetsunchanged.",
+        "reason": "The self-introduced120-second whole-fixture watchdog expired during healthy multi-phase work. A private controlled eight-runner diagnostic completed the actual17phase builder, both untouched consumers, commit, cleanup, checkout deletion and2accepted replays in220.652seconds.",
+        "replacement_test_watchdog_seconds": 300,
+        "observed_headroom_percent": 36.0,
+        "evidence": "test-parallel-workflow-watchdog-diagnostic-2026-11-13.json",
+        "independent_review": "Actual wrapper, module hashes, full proof and overlap independently verified; diagnostic does not count as a full-gate pass.",
+        "frozen_model_budgets_and_stop_rules_unchanged": true,
+        "all_behavioral_assertions_retained": true,
+        "mandatory_graph_qualification_retained": true
+      }
+    },
+    {
+      "id": "C4b",
+      "requirement": "Submission gate owns process-group and output-pipe settlement through cancellation, including cancellation during final output draining.",
+      "acceptance": "Real subprocess counterexamples, unchanged original30s watchdog, repeated cancellation and exact group/HOME cleanup; source-bound full gate passes without protected evaluator or model-budget changes.",
+      "status": "validated_independent_product_proof_and_full_gate",
+      "evidence": [
+        "submission-gate-cancellation-builder-2026-11-13.json",
+        "record-view-independent-2026-11-13.json"
+      ],
+      "observed": {
+        "cases": 20,
+        "max_settlement_seconds": 0.134,
+        "process_groups_homes_git_registrations_settled": true
+      }
+    },
+    {
+      "id": "C5",
+      "requirement": "New ordered real-model five-case batch with unchanged originalbudgets/arm/stop rules and noauto retries.",
+      "acceptance": "Onlynew singleuseauthority afternewsourceproof; all5expected outcomes andcompleteusage/metadata/ownership verification; stopfirstfailure.",
+      "status": "not_started"
+    },
+    {
+      "id": "C6",
+      "requirement": "Complete HTML walkthrough with current observed outcomes, alias5whys and ownership.",
+      "acceptance": "Retain alloldstopsincl firstsuccessfulsingle/faileddependent, latestactualresultdata; render16slidesdesktop/mobile/print/accessibility.",
+      "status": "draft_authored_final_result_and_layout_QA_pending"
+    }
+  ],
+  "paid_calls_this_revision": 0,
+  "card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+  "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+  "decision_plan_v1_sha256": "sha256:cc5820d9dc5a673a8b7a6d945c71b045c2b23712891e0113571efd6742dc3590",
+  "current_source_manifest": {
+    "files": 153,
+    "sha256": "b5bb9f04b189be81009becd2b5345bc373e09293d7d06ed6bc5530f227a88a24",
+    "source_diff_sha256": "sha256:eab9bcccce8cd8fc20079103e6a2059566f3b4739864ffa3da3675b3584641ed"
+  },
+  "canonical_catalogue_closure": "Initial protected context now pairs explicit requirement_alias_order with corresponding texts; two/four-alias crossseed controls pass. Builderstatic/focusedpassed, independent/fullgatepending.",
+  "canonical_command_compatibility_closure": "Scoped selector validation preserves explicit-null canonical command choices; unchanged accepted refinement and wrong-checkout negative control pass. Full transport shape is not revalidated as selector membership.",
+  "shared_workflow_harness_closure": {
+    "production_code_unchanged": true,
+    "both_original_tests_retained": true,
+    "test_deadlines_seconds": 120,
+    "real_phases": 17,
+    "actual_post_deletion_replays": 2,
+    "grouped_seconds": 63.08,
+    "ordinary_alone_seconds": 61.09,
+    "native_alone_seconds": 61.1,
+    "proof_model": "recursively frozen Pydantic scalar/tuple values; no live runtime handles"
+  },
+  "record_view_before_source_snapshot": "/private/tmp/alias-source-before-record-view-20261113T121905Z",
+  "current_gate_failure": {
+    "status": "historical_red_fixed_independently_full_gate_rerun_running",
+    "test": "test_cancelled_gate_kills_process_group_and_cleans_workspace",
+    "watchdog_seconds": 30,
+    "passed": 6753,
+    "skipped": 4,
+    "graph_and_ui_reached": false,
+    "log": "make-test-final-process-cancellation-timeout.log",
+    "diagnosis": "Real sentinel probe reproduces pending process and pipe settlement after initial SIGKILL; second signal to the same owned group settles cancellation. Exact descendant identity proof and narrow repair are in progress."
+  },
+  "full_gate_followup": {
+    "status": "test_watchdog_calibration_then_required_awake_full_gate_pending",
+    "log": "make-test-final-screensaver-confounded.log",
+    "source_unchanged": true,
+    "default_tests": 6757,
+    "projection_timing_tests": 8,
+    "parallel_graph_passed": 408,
+    "ordinary_progress": 10,
+    "ordinary_total_phases": 17,
+    "operator_observation": "Screensaver active; CPU power level may have changed.",
+    "observed_power": "AC supply, lowpowermode0; no recorded thermal/performance warning; CPU frequency unavailable.",
+    "next_action": "Scope temporary awake assertions to foreground test and model commands; repair MCP test ownership assumption; preserve all original test watchdogs/model budgets.",
+    "awake_receipt": "awake-gate-20261113T133734Z.json",
+    "unchanged_parallel_workers": 8,
+    "unchanged_existing_watchdogs": false,
+    "mcp_listener_caller_fixed": true,
+    "new_acceptance_test_watchdog_amendment": {
+      "from_seconds": 120,
+      "to_seconds": 300,
+      "affected_tests": 2,
+      "new_tests_in_this_work": true,
+      "all_assertions_retained": true,
+      "mandatory_graph_qualification_retained": true,
+      "test_selection": "Only the two long consumers become slow; make test still requires both in --run-slow graph qualification."
+    },
+    "frozen_model_limits_unchanged": true
+  },
+  "parallel_healthy_completion_diagnostic": {
+    "status": "passed_diagnostic_only_not_full_gate",
+    "wall_seconds": 220.652,
+    "self_cpu_seconds": 49.3,
+    "child_cpu_seconds": 20.678,
+    "phases": 17,
+    "original_consumers": 2,
+    "accepted_replays_after_checkout_deletion": 2,
+    "eight_active_tests_overlap_seconds": 146.18,
+    "auxiliary_graph": "cancelled_after_target_observation_exit130",
+    "all_owned_processes_absent": true,
+    "evidence": "test-parallel-workflow-watchdog-diagnostic-2026-11-13.json"
+  },
+  "full_gate": {
+    "status": "passed",
+    "at": "2026-11-13T14:29:18.527271+00:00",
+    "summary": "6,755 default Python tests, 419 graph qualification tests, and 516 UI tests passed; lint, type checks, and permanent architecture boundaries passed.",
+    "default_python": {
+      "passed": 6755,
+      "seconds": 113.67,
+      "skipped": 4
+    },
+    "serial_projection_timing": {
+      "passed": 8,
+      "seconds": 7.47
+    },
+    "parallel_graph_qualification": {
+      "passed": 411,
+      "seconds": 540.45
+    },
+    "ui": {
+      "passed": 516,
+      "files": 69,
+      "lint": "passed",
+      "typecheck": "passed"
+    },
+    "static_gates": {
+      "ruff": {
+        "exit_code": 0,
+        "output": "All checks passed!\n",
+        "checked_python_files": null
+      },
+      "format": {
+        "exit_code": 0,
+        "output": "830 files already formatted\n",
+        "checked_python_files": null
+      },
+      "pyright": {
+        "exit_code": 0,
+        "output": "0 errors, 0 warnings, 0 informations\n",
+        "checked_python_files": null
+      },
+      "projection": {
+        "exit_code": 0,
+        "output": "",
+        "checked_python_files": null
+      },
+      "lifecycle": {
+        "exit_code": 0,
+        "output": "",
+        "checked_python_files": null
+      },
+      "transition": {
+        "exit_code": 0,
+        "output": "transition ownership boundary: passed\n",
+        "checked_python_files": null
+      },
+      "module_imports": {
+        "exit_code": 0,
+        "output": "",
+        "checked_python_files": 895
+      },
+      "signal_routing": {
+        "exit_code": 0,
+        "output": "",
+        "checked_python_files": 895
+      },
+      "enum_drift": {
+        "exit_code": 0,
+        "output": "OK: /Users/peter/code/task-world/worktrees/graph-only-cutover/ui/src/types/generated-enums.ts is up to date.\n",
+        "checked_python_files": null
+      },
+      "whitespace": {
+        "exit_code": 0,
+        "output": "",
+        "checked_python_files": null
+      },
+      "staged_whitespace": {
+        "exit_code": 0,
+        "output": "",
+        "checked_python_files": null
+      }
+    },
+    "full_gate": {
+      "command": "make test",
+      "started_at": "2026-11-13T14:16:35.064231+00:00",
+      "finished_at": "2026-11-13T14:28:16.410157+00:00",
+      "seconds": 701.38,
+      "exit_code": 0,
+      "log": "/Users/peter/code/task-world/.orchestrator/evaluations/alias-contract-20261113T110221Z/make-test-final.log",
+      "scope": "Full default suite, deterministic graph qualification and UI gates; real local sockets and process inspection enabled.",
+      "functional_manifest_sha256": "b5bb9f04b189be81009becd2b5345bc373e09293d7d06ed6bc5530f227a88a24",
+      "source_changed_during_gate": []
+    },
+    "source_identity": {
+      "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+      "status_sha256": "sha256:d8cbc155356695232bd3bb7b25d0fad35d9d3b9d997466ae98b17084a2b42073",
+      "tracked_diff_sha256": "sha256:eab9bcccce8cd8fc20079103e6a2059566f3b4739864ffa3da3675b3584641ed",
+      "untracked_content_sha256": "sha256:e1b26fbcc45e190fcbe447dee4c9edd63490c70806d27a26e70aef9717c36bed",
+      "complete": true
+    },
+    "functional_files": 153,
+    "functional_manifest_sha256": "b5bb9f04b189be81009becd2b5345bc373e09293d7d06ed6bc5530f227a88a24",
+    "historical_failed_attempts": [
+      "make-test-initial-alias-schema-regression.log",
+      "make-test-ordinary-duplicate-timeout.log",
+      "make-test-shared-fixture-timeout.log",
+      "make-test-final-process-cancellation-timeout.log",
+      "make-test-final-screensaver-confounded.log",
+      "make-test-final-awake-handshake-race.log"
+    ],
+    "unchanged_model_budgets_and_stop_rules": true,
+    "paid_model_calls": 0,
+    "power_control": {
+      "scoped_keep_awake": true,
+      "record": "/Users/peter/code/task-world/.orchestrator/evaluations/alias-contract-20261113T110221Z/awake-gate-20261113T141634Z.json",
+      "persistent_settings_changed": false,
+      "assertion_released": true,
+      "cpu_frequency_measured": false
+    }
+  }
+}

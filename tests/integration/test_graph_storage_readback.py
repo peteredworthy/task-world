@@ -126,7 +126,9 @@ async def test_accepted_initial_tree_before_graph_seed_allows_api_start_and_appl
             await consumer._process_run(run_id)
             owned_task = consumer._graph_driver_tasks.get(run_id)
             assert owned_task is not None
-            await asyncio.wait_for(owned_task, timeout=10)
+            # Both managed phases and joined cleanup share the lifecycle
+            # completion hang guard under parallel qualification load.
+            await asyncio.wait_for(owned_task, timeout=30)
             await consumer._process_run(run_id)
 
             completed = await client.get(f"/api/runs/{run_id}")

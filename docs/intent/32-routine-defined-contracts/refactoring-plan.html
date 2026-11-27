@@ -1,0 +1,386 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Routine defined contracts and graphs refactoring plan</title><style>
+:root{color-scheme:light;--ink:#172b3a;--muted:#516573;--blue:#195d8b;--line:#d4dfe6;--wash:#eef5f8}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:#edf2f4;color:var(--ink);font:17px/1.58 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+main{max-width:1160px;margin:26px auto;background:white;padding:42px 58px 64px;border:1px solid var(--line)}h1{font-size:38px;line-height:1.16;letter-spacing:-.025em;margin:0 0 20px}h2{font-size:27px;line-height:1.25;border-top:1px solid var(--line);padding-top:28px;margin:40px 0 18px}h3{font-size:21px;line-height:1.3;margin:30px 0 14px}p{margin:0 0 16px}li{margin-bottom:10px}a{color:var(--blue);text-underline-offset:3px;overflow-wrap:anywhere}a:focus-visible{outline:3px solid #d0a04b;outline-offset:3px}
+.status{padding:16px 20px;border-left:4px solid var(--blue);background:var(--wash);margin-bottom:25px}.status strong{display:block}nav{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14px;margin:0 0 30px;padding-bottom:22px;border-bottom:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.45;margin:22px 0}th{text-align:left;font-size:12px;letter-spacing:.04em;color:var(--muted);padding:10px 12px 10px 0}td{vertical-align:top;border-top:1px solid var(--line);padding:12px 14px 12px 0;overflow-wrap:anywhere}th:last-child,td:last-child{padding-right:0}td:first-child{min-width:55px}
+code{font:0.9em ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--wash);padding:1px 4px;overflow-wrap:anywhere}pre{padding:18px;background:var(--wash);white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line);font-size:14px}pre code{padding:0}blockquote{margin:20px 0;padding:14px 20px;border-left:4px solid var(--blue);background:var(--wash)}footer{border-top:1px solid var(--line);margin-top:35px;padding-top:18px;color:var(--muted);font-size:13px}
+@media(max-width:760px){body{font-size:16px}main{margin:0;border:0;padding:26px 22px 40px}h1{font-size:31px}h2{font-size:25px}h3{font-size:20px}table,tbody,tr,td{display:block;width:100%}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}tr{border-top:1px solid var(--line);padding:14px 0}td{border:0;padding:0 0 11px}td:first-child{font-size:16px;font-weight:650}td:not(:first-child)::before{content:attr(data-label);display:block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:3px 0 4px}td:last-child{padding-bottom:0}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}@media print{@page{size:letter;margin:.6in}body{background:white;font-size:10pt;line-height:1.4}main{max-width:none;margin:0;padding:0;border:0}nav{display:none}.status{padding:10pt 12pt}h1{font-size:25pt}h2{font-size:18pt;margin-top:22pt;padding-top:14pt;break-after:avoid}h3{font-size:13pt;margin-top:16pt;break-after:avoid}p{orphans:3;widows:3;margin-bottom:9pt}table{font-size:8.5pt;line-height:1.32}th{font-size:8pt}td{padding:7pt 9pt 8pt 0}tr{break-inside:avoid}thead{display:table-header-group}pre{font-size:8.5pt;break-inside:avoid}a{color:inherit;text-decoration:none}footer{font-size:8pt}}
+</style></head><body><main><aside class="status"><strong>Audit and implementation plan · real-model hold active</strong>Start with a complete tiny exchange, then widen its behavior across the same ownership boundaries. No refactor implementation is claimed.</aside><nav aria-label="Plan sections"><a href="#the-decision">The decision</a><a href="#what-the-audit-established">What the audit established</a><a href="#contract-and-ownership-decisions">Contract and ownership decisions</a><a href="#the-thin-path-and-how-it-widens">The thin path and how it widens</a><a href="#durability-and-compatibility-rules">Durability and compatibility rules</a><a href="#fast-iteration-and-proof-discipline">Fast iteration and proof discipline</a><a href="#acceptance-checklist-and-first-work-order">Acceptance checklist and first work order</a><a href="#audit-and-baseline-scope">Audit and baseline scope</a></nav><h1 id="routine-defined-contracts-and-graphs-refactoring-plan">Routine defined contracts and graphs refactoring plan</h1>
+<p>Prepared 13 November 2026, America/New_York. Status: audited proposal; implementation has not started. <strong>Real-model execution remains on explicit hold.</strong> Passing any slice or gate does not release that hold.</p>
+<h2 id="the-decision">The decision</h2>
+<p>Make the receiving input contract, authored in the routine, the authority for what a producing LLM must emit. Resolve that contract once for the exchange and use it for the producer’s context, submit schema, acceptance validation, and the consumer’s bound input. Let routines define graph structure and authorized graph construction. Keep execution safety and durability in the existing engine.</p>
+<p>Implement this through small complete paths. The first change must already load a routine, run a producer through its actual transport/callback, reject an invalid answer, deliver a valid answer to a consumer, and expose the accepted result durably. Later changes widen that working path. There is no “build schemas, then build dispatch, then integrate” phase.</p>
+<p>The target is not a universal workflow service. Contract definition, pure resolution, topology compilation, packet hydration, transport, acceptance, and lifecycle ownership remain separate responsibilities. A shared immutable contract value connects them; it does not perform all their jobs.</p>
+<p><strong>First work order:</strong> <a href="#v0-make-the-smallest-complete-exchange-real">V0</a>, one receiving <code>{topic: string}</code> contract through real create/start/submit/consume/readback, with one invalid answer. The broader audit below guides the widening and retirement work; it is not permission to refactor every listed file before this proof exists.</p>
+<h2 id="what-the-audit-established">What the audit established</h2>
+<p>General graph operations, immutable projections, semantic schema declarations, and a shared submission contract already exist. Reuse them. The gap is the placement and derivation of application policy: important answer families, role/port rules, evidence scopes, reliable-plan expansion, and completion obligations are selected in Python.</p>
+<p>The earlier decision-v1 design explicitly reserves its executable plan to a built-in schema. This refactor changes the target for <strong>new routine-defined execution</strong>. Preserve the old protocol’s meaning for historical and existing runs; do not quietly reinterpret it.</p>
+<p>The audit below records 18 assumptions and the boundary each must reach. Its 37 source anchors and file hashes are retained in <a href="audit-inventory.json">the audit inventory</a>. These are inspected assumptions, not a claim that every hardcoded primitive is a defect.</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Observed assumption</th>
+<th>Target owner</th>
+<th>Slice</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="ID">A01</td>
+<td data-label="Observed assumption"><strong>Authoring is steps and tasks, not a declared graph.</strong> RoutineConfig exposes steps and semantic artifact schemas, but no routine-authored graph/consumer-contract definition.</td>
+<td data-label="Target owner">Routine definition and config compiler</td>
+<td data-label="Slice">V0</td>
+<td data-label="Evidence"><a href="file:///Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/config/models.py#L748">source</a></td>
+</tr>
+<tr>
+<td data-label="ID">A02</td>
+<td data-label="Observed assumption"><strong>Ports and roles are application aware.</strong> The node registry lists workflow roles and fixed ports; dynamic ports are recognized by purpose-specific prefixes.</td>
+<td data-label="Target owner">Routine application ports; graph platform capability registry</td>
+<td data-label="Slice">V0,V2</td>
+<td data-label="Evidence"><a href="file:///Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph/contracts.py#L48">source</a></td>
+</tr>
+<tr>
+<td data-label="ID">A03</td>
+<td data-label="Observed assumption"><strong>Submission schema starts from the producer.</strong> _submission_contract chooses a decision family or the producer node semantic_schema_id; it does not generally resolve the receiving input contract.</td>
+<td data-label="Target owner">Graph contract resolver; runtime supplies its resolved result</td>
+<td data-label="Slice">V0,V1</td>
+<td data-label="Evidence"><a href="file:///Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph_runtime/dispatch.py#L541">source</a></td>
+</tr>
+<tr>
+<td data-label="ID">A04</td>
+<td data-label="Observed assumption"><strong>Executable answer families are built in.</strong> Decision-v1 uses a fixed Python catalogue of discovery, implementation, batch, correction, verification and work-result answers.</td>
+<td data-label="Target owner">Routine contract data and explicit legacy compatibility</td>
+<td data-label="Slice">V5,V6</td>
+<td data-label="Evidence"><a href="file:///Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph/decision_contracts.py#L665">source</a></td>
+</tr>
+<tr>
+<td data-label="ID">A05</td>
+<td data-label="Observed assumption"><strong>Stage names select answer behavior.</strong> Kind/role/semantic_stage selects the answer family; unrecognized combinations fail rather than resolve routine-defined contracts.</td>
+<td data-label="Target owner">Routine node contract bindings; generic resolver</td>
+<td data-label="Slice">V0,V5,V6</td>
+<td data-label="Evidence"><a href="file:///Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph/decision_support.py#L960">source</a></td>
+</tr>
+<tr>
+<td data-label="ID">A06</td>
+<td data-label="Observed assumption"><strong>Prompt assembly contains workflow policy.</strong> The worker packet has implementation-plan branches and selected protected-context fields; other decision stages have specialized hydration.</td>
+<td data-label="Target owner">Routine contract/policy definitions; runtime generic hydration</td>
+<td data-label="Slice">V0,V1,V3</td>
+<td data-label="Evidence"><a href="file:///Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph_runtime/prompts.py#L1384">source</a></td>
+</tr>
+<tr>
+<td data-label="ID">A07</td>
+<td data-label="Observed assumption"><strong>Compilation adds a particular execution pattern.</strong> The routine compiler orders steps, constructs task regions and has dynamic-feature and reliable-plan assignment branches.</td>
+<td data-label="Target owner">Routine graph/presets; generic graph compilation</td>
+<td data-label="Slice">V0,V2,V5</td>
+<td data-label="Evidence"><a href="file:///Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph/compiler.py#L211">source</a></td>
+</tr>
+<tr>
+<td data-label="ID">A08</td>
+<td data-label="Observed assumption"><strong>Macro names are a fixed construction catalogue.</strong> Macro expansion switches over named constructors, including a privileged reliable-plan constructor. Raw graph operations also exist.</td>
+<td data-label="Target owner">Routine-owned templates over existing graph operations</td>
+<td data-label="Slice">V4,V5</td>
+<td data-label="Evidence"><a href="file:///Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph/macros.py#L599">source</a></td>
+</tr>
+<tr>
+<td data-label="ID">A09</td>
+<td data-label="Observed assumption"><strong>Reliable-plan code builds its own topology.</strong> The horizon and finalization constructors choose batch/check/verifier/successor structure and append final acceptance, audit and gate nodes.</td>
+<td data-label="Target owner">Optional reliable-plan routine/preset data</td>
+<td data-label="Slice">V5a,V5b,V5c</td>
+<td data-label="Evidence"><a href="file:///Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph/reliable_plan_horizon.py#L65">source</a></td>
+</tr>
+<tr>
+<td data-label="ID">A10</td>
+<td data-label="Observed assumption"><strong>Evidence meaning is inferred from stages.</strong> Verification context derives plan/batch/final-audit and historical predecessor applicability in specialized Python paths.</td>
+<td data-label="Target owner">Routine declares evidence relationships; graph checks generic relationships</td>
+<td data-label="Slice">V3,V5b,V5c</td>
+<td data-label="Evidence"><a href="file:///Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph/verification_decision.py#L1378">source</a></td>
+</tr>
+<tr>
+<td data-label="ID">A11</td>
+<td data-label="Observed assumption"><strong>Plan applicability is a special semantic policy.</strong> Plan authority and correction applicability recognize implementation_plan, plan_verification, effectful_batch and corrective_work.</td>
+<td data-label="Target owner">Reliable-plan preset policy using generic bound evidence primitives</td>
+<td data-label="Slice">V3,V5</td>
+<td data-label="Evidence"><a href="file:///Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph/semantic_applicability.py#L155">source</a></td>
+</tr>
+<tr>
+<td data-label="ID">A12</td>
+<td data-label="Observed assumption"><strong>Patch safety and workflow rules are mixed.</strong> Patch admission invokes semantic-stage invariants and has specialized corrective/finalization dependencies as well as generic topology and resource checks.</td>
+<td data-label="Target owner">Graph kernel for invariants; routine for semantic branches</td>
+<td data-label="Slice">V2,V4,V5</td>
+<td data-label="Evidence"><a href="file:///Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph/patch_validator.py#L364">source</a></td>
+</tr>
+<tr>
+<td data-label="ID">A13</td>
+<td data-label="Observed assumption"><strong>Completion has reliable-plan-specific obligations.</strong> Final-gate policy checks all declared batches, dynamic_feature_acceptance and a final independent audit.</td>
+<td data-label="Target owner">Routine terminal obligations; generic completion evaluator</td>
+<td data-label="Slice">V0,V2,V3,V5b</td>
+<td data-label="Evidence"><a href="file:///Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph/commands/final_gate_policy.py#L29">source</a></td>
+</tr>
+<tr>
+<td data-label="ID">A14</td>
+<td data-label="Observed assumption"><strong>Completion transport knows decision-v1.</strong> Runtime completion chooses the interaction contract from decision applicability, while dispatch assembles family-specific authored versus controller-owned outputs.</td>
+<td data-label="Target owner">Generic exchange manifest and effect boundary; legacy adapter only for old format</td>
+<td data-label="Slice">V0,V1,V3,V6</td>
+<td data-label="Evidence"><a href="file:///Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph_runtime/completion.py#L319">source</a></td>
+</tr>
+<tr>
+<td data-label="ID">A15</td>
+<td data-label="Observed assumption"><strong>Durable declaration/binding shapes are insufficient.</strong> RoutineSnapshotValue knows decision-v1 and dynamic_feature; semantic_schema_id is commonly node-wide, while PortModel carries a schema label rather than a complete receiving contract reference.</td>
+<td data-label="Target owner">Versioned routine graph snapshot and per-exchange binding</td>
+<td data-label="Slice">V0,V1,V2</td>
+<td data-label="Evidence"><a href="file:///Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph/models.py#L665">source</a></td>
+</tr>
+<tr>
+<td data-label="ID">A16</td>
+<td data-label="Observed assumption"><strong>Public progress is primarily steps/tasks.</strong> graph_step_summaries presents graph state through RoutineConfig.steps and task-region ownership.</td>
+<td data-label="Target owner">API generic graph/contract readback with existing step/task compatibility view</td>
+<td data-label="Slice">V0,V2</td>
+<td data-label="Evidence"><a href="file:///Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/api/presenters/graph_steps.py#L64">source</a></td>
+</tr>
+<tr>
+<td data-label="ID">A17</td>
+<td data-label="Observed assumption"><strong>The specialized design and tests are intentional.</strong> Decision-v1 explicitly forbids replacing its built-in executable plan with a custom routine schema. Existing frozen evaluation cases measure that protocol.</td>
+<td data-label="Target owner">New routine-defined protocol plus historical compatibility; separate future qualification</td>
+<td data-label="Slice">V0,V5,V6</td>
+<td data-label="Evidence"><a href="file:///Users/peter/code/task-world/worktrees/graph-only-cutover/docs/intent/31-decision-runtime/contracts.md#L26">source</a></td>
+</tr>
+<tr>
+<td data-label="ID">A18</td>
+<td data-label="Observed assumption"><strong>Unknown authoring fields can disappear.</strong> A read-only real-object probe supplied graph to RoutineConfig: validation accepted it but the serialized model discarded graph. The current top-level model uses Pydantic default extra-field handling.</td>
+<td data-label="Target owner">Config/API versioned authoring schema</td>
+<td data-label="Slice">V0</td>
+<td data-label="Evidence"><a href="file:///Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/config/models.py#L748">source</a></td>
+</tr>
+</tbody>
+</table>
+<p>One small behavioral probe also matters: today <code>RoutineConfig</code> accepts an unknown <code>graph</code> field and then omits it from serialization. See <a href="authoring-probe.json">the real-object authoring probe</a>. The new authoring mode must reject misspelled or unsupported policy instead of silently losing it.</p>
+<h2 id="contract-and-ownership-decisions">Contract and ownership decisions</h2>
+<h3 id="a-consumer-contract-is-more-than-json-schema">A consumer contract is more than JSON Schema</h3>
+<p>The routine supplies the payload schema, its meaning, acceptance obligations, evidence requirements, and any allowed choices. Distinguish three kinds of acceptance: structural/schema validation; deterministic checks; and semantic judgment by a configured independent node. JSON Schema does not prove a natural-language obligation. The producer and the configured reviewer must receive the same frozen obligation text, and deterministic checks must actually execute.</p>
+<p>A schema-valid artifact and task fulfillment are distinct accepted facts. A configured check/review may still reject the work. Independent judgments retain fresh LLM contexts and exact evidence bindings; a role label alone does not establish independence.</p>
+<p>For <code>source.output → target.input</code>, the target input references one exact routine contract version. The source declares an output port, not a second handwritten schema. A routine’s declared result is also a consumer, so a terminal output has an authoritative receiving contract even without another agent.</p>
+<p>Initially require fan-out consumers of one output to resolve the same contract identity and effective constraints. Reject conflicting contracts before execution. Use separate outputs or an explicit adapter node for conversion. Do not build a schema-subtyping engine, merge schemas heuristically, or silently translate values.</p>
+<h3 id="separate-definition-from-execution-binding">Separate definition from execution binding</h3>
+<p>An immutable <strong>definition</strong> includes schema, instructions/meaning, and declared obligations. Its digest covers all of those, not only schema shape. A frozen <strong>exchange binding</strong> identifies the producer/consumer ports, exact definition/version, graph position, resolved choices and evidence references. It has its own digest. Canonical records remain authoritative; derived packets carry IDs/hashes and bounded views rather than becoming another record store.</p>
+<p>The producer receives the safe contract view: exact authored fields, constraints, choices and evidence duties. Runtime-owned record IDs, snapshots, leases and hidden command bodies stay runtime-owned. No validator may demand an authored value that the producer was never given authority or information to produce. If required context cannot fit, refuse before runner construction, baseline/start admission or budget charge; do not truncate mandatory rules.</p>
+<p>Freeze the binding before the call. A graph update cannot change an in-flight consumer contract. Late answers must match the original binding, and cannot be rebound to a newer contract. Changing a contract requires a new version and an explicit future-work transition; format repair does not change the contract.</p>
+<h3 id="keep-the-owners-distinct">Keep the owners distinct</h3>
+<table>
+<thead>
+<tr>
+<th>Owner</th>
+<th>Owns</th>
+<th>Must not own</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="Owner">Routine author and versioned routine data</td>
+<td data-label="Owns">Domain contracts, node definitions/templates, connections, evidence relationships, acceptance, semantic repair choices and terminal obligations</td>
+<td data-label="Must not own">Lease authority, trusted candidate facts or arbitrary runtime privileges</td>
+</tr>
+<tr>
+<td data-label="Owner"><code>config</code></td>
+<td data-label="Owns">Strict versioned authoring models, loading and diagnostics</td>
+<td data-label="Must not own">Runtime graph mutation, runner calls or business-stage defaults</td>
+</tr>
+<tr>
+<td data-label="Owner"><code>graph</code> contract resolution</td>
+<td data-label="Owns">Pure receiving-contract lookup, per-port compatibility, definition/binding identity</td>
+<td data-label="Must not own">Filesystem hydration, transport rendering or application-stage inference</td>
+</tr>
+<tr>
+<td data-label="Owner"><code>graph</code> topology compiler</td>
+<td data-label="Owns">Routine graph/template expansion into existing validated operations, explicit ownership and local identity allocation</td>
+<td data-label="Must not own">Model invocation, prompt prose or independently authored copies of schemas</td>
+</tr>
+<tr>
+<td data-label="Owner"><code>graph</code> acceptance and canonical records</td>
+<td data-label="Owns">Validate against the frozen binding, enforce provenance, publish accepted facts atomically</td>
+<td data-label="Must not own">Choosing a different contract after seeing the answer</td>
+</tr>
+<tr>
+<td data-label="Owner"><code>graph_runtime</code></td>
+<td data-label="Owns">Bound evidence hydration, dispatch/staging/witnessing, cancellation, budgets and process settlement</td>
+<td data-label="Must not own">Authoring payload meaning, rubrics or mandatory workflow stages</td>
+</tr>
+<tr>
+<td data-label="Owner"><code>runners</code></td>
+<td data-label="Owns">Render/transport the supplied submission contract and deliver the callback</td>
+<td data-label="Must not own">Importing reliable-plan families or deriving workflow policy</td>
+</tr>
+<tr>
+<td data-label="Owner">Existing finalization and lifecycle owners</td>
+<td data-label="Owns">Quiescence, accepted-tree receipts when repository changes exist, lifecycle signals</td>
+<td data-label="Must not own">Requiring a final audit merely because a custom graph has run</td>
+</tr>
+<tr>
+<td data-label="Owner">API, CLI and presenters</td>
+<td data-label="Owns">Validate requests; show contracts, graph state, blockers and results</td>
+<td data-label="Must not own">Becoming an alternate execution or lifecycle writer</td>
+</tr>
+</tbody>
+</table>
+<p>Retain platform handler kinds and capability limits. Domain role names and application ports come from the routine, not string-prefix conventions. Keep pure logic separate from I/O, dependencies explicit, Pydantic at boundaries, and imports through top-level public APIs. A resolver must not need a runner, DB session and Git manager. No global routine registry, mutable cross-request cache, new scheduler, or second event store is introduced.</p>
+<p>Static graph nodes retain the routine definition key as their authoring owner. Dynamically created instances retain the defining template/node key, construction record and explicit instance key. Allocate internal ownership IDs from those lossless identities; never infer ownership by splitting names or invent step/task rows to fit the old presenter. Existing step/task identity generation stays unchanged for legacy routines.</p>
+<h2 id="the-thin-path-and-how-it-widens">The thin path and how it widens</h2>
+<p>The starting routine is deliberately unrelated to coding: a read-only worker produces a tiny facts object; a read-only consumer echoes the accepted object; a declared result receives it under the same contract. Start with the existing semantic-artifact carrier and smallest supported ports. There is no implied planner, verifier, batch, audit, repository candidate or repository commit. Process/effect checks and quiescence still apply.</p>
+<p>The proposed authoring surface has a strict versioned <code>graph</code> alternative to legacy <code>steps</code>: contracts, node definitions, edges, declared results and acceptance obligations. A contract reference is ordinary data identity, not <code>ref:</code>/<code>use:</code> YAML inheritance. Keep all definitions explicit and source-versioned. Reuse canonical semantic schema, requirement, artifact and binding records; the new graph definition and binding must be durable, not recoverable only from a live YAML file.</p>
+<p>The new <code>graph</code> version selects the new authoring protocol. It cannot be combined with legacy interaction flags or a competing <code>steps</code> definition. Omission continues to select the existing legacy behavior; rejection of a new definition never falls back to it.</p>
+<p>The first implementation chooses the minimal precise serialized form while exercising that whole path. Treat interface names below as responsibilities, not a mandate to prebuild classes or modules. Keep a small versioned exchange descriptor if existing strict record shapes need extension. Do not hide policy in free-form provenance or overload human-facing decision/approval records.</p>
+<table>
+<thead>
+<tr>
+<th>Slice</th>
+<th>Routine and graph behavior</th>
+<th>Producer and acceptance behavior</th>
+<th>Observable proof</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="Slice">V0</td>
+<td data-label="Routine and graph behavior">One contract, one producer, one consumer, one declared result</td>
+<td data-label="Producer and acceptance behavior">Actual context/tool schema derive from consumer; invalid submission refuses; valid result is handed off</td>
+<td data-label="Observable proof">Public API reaches completed with exact consumer value and contract identity</td>
+</tr>
+<tr>
+<td data-label="Slice">V1</td>
+<td data-label="Routine and graph behavior">Required fields, enum choices and bounded repair</td>
+<td data-label="Producer and acceptance behavior">Change only routine data; old-shaped answer fails, new-shaped answer passes; restart preserves binding</td>
+<td data-label="Observable proof">Consumer sees only accepted value; prompt/tool/validator/readback identities agree</td>
+</tr>
+<tr>
+<td data-label="Slice">V2</td>
+<td data-label="Routine and graph behavior">Different domains, arbitrary application ports, fan-out/join and no-agent graph</td>
+<td data-label="Producer and acceptance behavior">Same generic path supports each shape; conflicting consumers refuse early</td>
+<td data-label="Observable proof">Routine-only edits change topology and outputs; no automatic reliable-plan nodes</td>
+</tr>
+<tr>
+<td data-label="Slice">V3</td>
+<td data-label="Routine and graph behavior">Optional checks/review, repository effects and causal evidence relationships</td>
+<td data-label="Producer and acceptance behavior">Same obligations reach producer, checks and review; preserve exact current/prior facts</td>
+<td data-label="Observable proof">Positive and negative output/evidence cases, plus accepted Git proof for a write routine</td>
+</tr>
+<tr>
+<td data-label="Slice">V4</td>
+<td data-label="Routine and graph behavior">An agent constructs a bounded graph using routine-owned definitions</td>
+<td data-label="Producer and acceptance behavior">A generic construction contract governs accepted operations; declared rejection/repair branches run</td>
+<td data-label="Observable proof">Atomic expansion, new-node execution, restart and terminal result through public route</td>
+</tr>
+<tr>
+<td data-label="Slice">V5a–c</td>
+<td data-label="Routine and graph behavior">Reliable-plan becomes a selectable preset, widened in three working increments</td>
+<td data-label="Producer and acceptance behavior">Same contract and runtime path; no new core family/stage branches</td>
+<td data-label="Observable proof">Basic, dependent/audit, then amendment/recovery behavior with captured failures retained</td>
+</tr>
+<tr>
+<td data-label="Slice">V6</td>
+<td data-label="Routine and graph behavior">New-run routing and cleanup finish</td>
+<td data-label="Producer and acceptance behavior">Default path derives contracts generically; legacy is an explicit bounded compatibility boundary</td>
+<td data-label="Observable proof">Different routines run unchanged engine code; forbidden policy dependencies are absent</td>
+</tr>
+</tbody>
+</table>
+<h3 id="v0-make-the-smallest-complete-exchange-real">V0 — Make the smallest complete exchange real</h3>
+<p><strong>Scenario.</strong> Load a versioned routine through the normal create/start path. The receiver requires <code>{topic: string}</code>. A scripted native transport reads the actual <code>turn/start</code> context/tool schema and first submits the wrong shape, then a valid object within one permitted execution. The consumer observes the accepted object; the run completes and its detail/digest show the bound contract. Do not give the script a fixture-private answer or a separately maintained schema.</p>
+<p><strong>Work across owners.</strong> <code>config</code> accepts the new graph alternative strictly; graph compilation accepts its schema/obligation records and bindings; contract resolution reads the receiving port; runtime hydrates its safe view; the existing <code>SubmissionContract</code> and callback carry it; acceptance and completion publish the result. This slice includes minimal read-only completion so integration is not postponed. Preserve repository-write acceptance on the legacy path.</p>
+<p><strong>Exit.</strong> One public joined test proves success and refusal, actual packet contents, consumer value, durable identity, zero unexpected file effects, settled resources and completed status. Unknown contract/mode/field rejects with 422 or a typed preflight error. Ambiguous <code>steps</code> plus <code>graph</code> rejects. No core switch recognizes <code>topic</code>, the routine ID or its role label. Do not start a wider schema framework until this path works.</p>
+<h3 id="v1-widen-constraints-repair-and-restart-together">V1 — Widen constraints, repair and restart together</h3>
+<p><strong>Scenario.</strong> A second routine version changes the receiving field and adds an enum chosen from supplied runtime values. Only routine data changes. The former answer is now rejected, the prompt and submit schema contain the new requirement, and the next permitted answer succeeds. Restart at the binding/staging boundary and reproduce the same result.</p>
+<p><strong>Work across owners.</strong> Config versioning, pure resolver, native context/tool rendering, validator feedback and durable binding evolve together. The same contract is used for initial submission and bounded repair. Schema preparation is scoped and detached; every value is still validated. The consumer never sees a staged/rejected answer.</p>
+<p><strong>Exit.</strong> Tests change only the receiver definition and assert the same definition/binding digests at all five boundaries. Counterexamples cover omitted field, extra field, wrong enum, stale version, graph update during execution, late callback, duplicate delivery, and required context too large before admission. Verify exact reconstruction after fresh SQLite reopen and multiple process hash seeds. No retry/case budget increase is allowed as a repair.</p>
+<h3 id="v2-prove-graph-generality-and-routine-owned-completion">V2 — Prove graph generality and routine-owned completion</h3>
+<p><strong>Scenarios.</strong> Keep V0 green while adding (a) two extractors feeding a merge/classify node, with named inputs; (b) one producer feeding two compatible consumers; and (c) a deterministic-only graph. Use domains and labels unrelated to discovery, implementation or audits. Add an incompatible fan-out case that refuses before dispatch.</p>
+<p><strong>Work across owners.</strong> Widen routine node/port/edge definitions, graph binding/cardinality, runtime output assembly, generic completion and API graph readback in the same pass. Associate each application output with its exact per-port contract; the current node-wide <code>semantic_schema_id</code> must not be used as a multi-output shortcut. If the strict carrier requires a versioned extension, add it here and prove old serialization unchanged. Application ports must not depend on names such as <code>verification_report_*</code>.</p>
+<p><strong>Exit.</strong> Editing only a routine adds a node, changes connectivity and selects terminal results, without a Python registry edit. The no-agent graph has zero agent starts. Read-only graphs finish without synthesized coding candidates/audits. Engine-wide pending work, quiescence and authority checks still block completion; a routine cannot disable them. Existing step/task API views remain compatible, while generic graph nodes/contracts/results are visible without fake task ownership.</p>
+<h3 id="v3-add-checks-judgment-evidence-and-repository-writes">V3 — Add checks, judgment, evidence and repository writes</h3>
+<p><strong>Scenarios.</strong> First add a deterministic check to the facts exchange. Then add an independent reviewer. Separately use a tiny write routine that produces a file and accepted-tree receipt. Keep the unchecked read-only routine working. Each is a complete widening, not a new verification subsystem built in isolation.</p>
+<p><strong>Work across owners.</strong> Routines declare obligations, checks and evidence relationships. The graph layer validates exact current-output and accepted-dependency relationships; runtime gathers those bound records. The reviewer sees the same normative text plus the configured evidence. Checks, snapshots and FileState remain controller-produced. Generic policies evaluate references/statuses using existing typed selectors/check nodes; there is no arbitrary expression interpreter.</p>
+<p><strong>Exit.</strong> Cover a correct payload with missing/wrong evidence, a wrong payload with passing broad checks, legitimate historical predecessor proof, and foreign/late/mutated proof. The latter refuse without discarding applicable history. Repository writes retain existing scope, clean-snapshot checks, accepted-tree proof and process-external Git ownership. The routine may choose valid acceptance structure for a new graph; it may not downgrade already sealed requirements or legacy/frozen qualification safeguards.</p>
+<h3 id="v4-let-an-agent-construct-and-repair-a-graph">V4 — Let an agent construct and repair a graph</h3>
+<p><strong>Scenario.</strong> A graph-building node selects routine-defined nodes/templates and connects them into either a short chain or a fan-out/join graph. The decision is derived from supplied task data. Reject an invalid connection, then accept an authorized construction/repair and execute the new nodes to a declared result. Restart after expansion.</p>
+<p><strong>Work across owners.</strong> The receiving graph controller has a routine-selected construction contract over existing graph operations and explicit template definitions. Reuse <code>submit_graph_patch</code>/atomic command handling; do not add a second mutation transport. Code assigns canonical IDs and checks generic topology, capabilities, ownership and bounded growth. The routine declares semantic branch/rework choices; engine recovery owns crashes, leases, settlement and safe redelivery.</p>
+<p><strong>Exit.</strong> The complete graph definition and required receiving contracts exist before a producer is dispatched, even if a later branch is not yet instantiated. Unknown templates/contracts, dangling ports, forbidden cycles, invalid cardinality, excess growth, stale reads and capability escalation refuse atomically. No partial nodes or starts leak. A graph-building LLM cannot rewrite its own receiving contract to make an answer pass. Corrective work preserves exact failed-input linkage. A new routine can authorize a different construction pattern without a core stage-name branch.</p>
+<h3 id="v5-move-the-reliable-plan-preset-in-working-increments">V5 — Move the reliable-plan preset in working increments</h3>
+<p>Use routine-owned contracts/templates/policies to express the existing reliable-plan behavior. The reusable preset is versioned data selected by a routine, not a universal implicit path. Keep the generic examples running in every increment.</p>
+<table>
+<thead>
+<tr>
+<th>Increment</th>
+<th>Complete behavior added</th>
+<th>Acceptance and retirement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="Increment">V5a</td>
+<td data-label="Complete behavior added">Plan → one batch → checks/review → declared result</td>
+<td data-label="Acceptance and retirement">Consumer contracts replace new-path family selection; compare intended old/new outcomes, not accidental node IDs. Retire equivalent new-run stage routing only after proof.</td>
+</tr>
+<tr>
+<td data-label="Increment">V5b</td>
+<td data-label="Complete behavior added">Two dependent batches → final checks/audit</td>
+<td data-label="Acceptance and retirement">Routine declares prerequisite and whole-feature evidence needs. Reproduce captured omissions and preserve current versus historical candidate identity. Move horizon/finalization defaults into preset data.</td>
+</tr>
+<tr>
+<td data-label="Increment">V5c</td>
+<td data-label="Complete behavior added">Failed plan/batch/audit → bounded amendment or correction → result</td>
+<td data-label="Acceptance and retirement">Routine declares replacement/refinement rules and completed-prefix obligations. Reproduce exact failed-lineage cases and foreign/stale negatives. Remove corresponding new-path compiler/callback special cases only when the replacement path passes.</td>
+</tr>
+</tbody>
+</table>
+<p>Each increment crosses authoring, compilation, dispatch, acceptance, recovery and readback. Do not migrate “all schemas” first and leave the existing compiler to guess their meaning. Generic engine primitives validate binding, provenance and allowed effects; they do not learn new reliable-plan stage names. Any truly custom deterministic semantic check is an explicit configured check, not an implicit branch in shared dispatch.</p>
+<h3 id="v6-finish-routing-remove-duplicates-protect-history">V6 — Finish routing, remove duplicates, protect history</h3>
+<p>Make all supported newly authored graph routines use the common resolution/dispatch/acceptance path. Prove a contract-only edit and a topology-only edit in unrelated routines with no engine source change. Audit the named hotspots again: no business-family switch in shared prompt/submit/runtime/completion code; no role-prefix port inference on new graphs; no implicit audit/coding topology.</p>
+<p>Legacy formats remain explicitly versioned. Isolate their interpretation rather than maintaining a second scheduler, runner stack or event store. Never auto-convert an active run or replay an old receipt under changed semantics. Preserve original source-pinned receipts and their known limitations. Retain only the compatibility code required for supported old readback/resume; list each remaining call site and retirement condition. Delete duplicate live producers/resolvers once all new-run callers have moved. Do not call the refactor complete while both old and new new-run implementations remain available indefinitely.</p>
+<p>Add a narrow ownership/import gate: generic runtime/runners must not import preset family models or dispatch on preset stage names. Keep a reviewed legacy allowlist with explicit call sites; it cannot become a blanket exclusion. Run the existing architecture, storage/projection, transition and signal-routing gates as well.</p>
+<h2 id="durability-and-compatibility-rules">Durability and compatibility rules</h2>
+<p>The immutable run definition must capture routine graph/contracts, meaning and obligation references, template versions, and compiled binding identity. Recovery must not reread mutable routine files to decide what an earlier producer was required to emit. Store schemas once in canonical schema declarations, obligations in canonical requirement records, and refer to them from graph/exchange bindings. Use existing outbox, CAS and accepted-record mechanisms.</p>
+<p>Existing <code>RoutineSnapshotValue</code> and port records are not sufficient merely by adding an unvalidated JSON dictionary. Introduce strict explicit versioned nested payloads where needed. Old envelopes, omission/null distinctions and serialized output stay unchanged; test original fixtures and every-split replay. Do not change SQL schema, add migrations, rewrite journals, remint receipts or rebuild the live database. Validate supported storage against disposable fresh databases. If an actual storage-layout change becomes necessary, stop and revise this plan before implementing it.</p>
+<p>Old <code>decision-v1</code> remains a distinct historical protocol. A compatibility adapter may translate supported old <em>new-run authoring</em> into the common compiled representation where equivalence is demonstrated; it must not silently reinterpret already accepted events. Keep existing resume/lifecycle owners and explicit runner selection. No legacy fallback is selected after a new graph contract fails validation.</p>
+<p>The five frozen model cases, oracle, authority, limits and stop rules remain untouched. They describe their existing protocol. Generic graph qualification needs its own deterministic cases; a future paid comparison needs an explicitly frozen, authorized protocol/card. Neither passing this plan’s tests nor preserving old cases authorizes another paid run.</p>
+<h2 id="fast-iteration-and-proof-discipline">Fast iteration and proof discipline</h2>
+<p>Work by behavior, not by module. One builder may touch several owners for one narrow scenario; each function still has one responsibility. Keep one immutable exchange descriptor and typed return boundaries, not a central object that loads YAML, hydrates files, calls models, validates answers and mutates the graph. Independent review checks the receiving contract and public behavior, not just the builder’s selected files.</p>
+<p>For every widening:</p>
+<ol>
+<li>Choose one observable scenario and one counterexample. Use current public routes and native callback paths with real objects. Begin with a failing behavioral proof for the missing capability.</li>
+<li>Implement the small complete path across its actual owners. Add no unused future framework or placeholder implementation of the next slice.</li>
+<li>Verify the producer’s actual packet and tool schema, accepted/rejected callback, consumer value, public readback and source-pinned durable facts. Parse structured values; do not assert JSON whitespace or reproduce the implementation in tests.</li>
+<li>Keep previous scenarios green. Record changed behavior, contract identity, proof command, elapsed time, source revision, deletion achieved, and remaining gap in a compact ledger.</li>
+<li>If the path does not work, reduce the behavior surface or correct the owning boundary. Do not continue building later modules against imagined interfaces.</li>
+</ol>
+<p>Use the existing context-driven scripted native transport, actual FastAPI integration harness, real Git/files, real disposable SQLite and injected clocks. No mocking/patching. A script derives fields/choices from the actual dispatched packet; it must not know a fixture-private schema or manufactured passing report. Scripted transport proves infrastructure, not model capability.</p>
+<p>Native-transport probes use an injected scripted JSON-RPC endpoint, not a real provider connection. A test configured as a Codex Server boundary test must still fail if it attempts a paid model call. User-selected runner semantics remain explicit.</p>
+<p>Suggested new joined suite: <code>tests/integration/test_routine_contract_exchange.py</code>, with small names such as <code>consumer_change_drives_prompt_submit_validation_and_handoff</code>, <code>stale_contract_refuses_before_start</code>, and <code>different_routine_changes_graph_without_engine_edits</code>. Extend existing focused tests where they already cover a boundary. Add deterministic accepted cases to <code>graph_qualification</code>; paid tests remain separate and opt-in.</p>
+<p>Once the first new test exists, the basic edit loop is:</p>
+<pre><code class="language-bash">uv run pytest -n 0 tests/integration/test_routine_contract_exchange.py -k consumer_change
+uv run pytest -n 0 tests/unit/test_graph_dynamic_contract.py tests/unit/test_decision_schema_consumers.py
+uv run ruff check &lt;changed-python-files&gt;
+uv run pyright
+uv run python scripts/check_graph_projection_boundaries.py
+</code></pre>
+<p>The new test path and changed-file placeholder above are planned work, not commands already run. Add the affected callback/storage tests for the slice; do not treat this short list as a substitute for the required final gates.</p>
+<p>Timing targets guide decomposition: pure cases under one second; the initial two-node joined case under ten seconds; a compact V0–V2 matrix around thirty seconds. These are design goals, not replacement watchdogs. Record actual times; profile if they drift. Prepare an immutable schema once per operation while checking every value. Never solve slow iteration by skipping checks or increasing frozen model budgets.</p>
+<p>During edits, run the new focused case, affected owner tests, Ruff/type checks and relevant permanent boundary checks. Use <code>make test-changed</code> where its coverage map is reliable. Run <code>make test</code> on held source at coherent checkpoints after V2, V4 and V6, and when new failures justify it; do not rerun a thirteen-minute full gate after every field edit. If committing, the mandatory pre-commit full gate is the gate—avoid a redundant full run immediately before it. All failures still must be fixed; no bypasses, suppressed tests or silent dependency skips.</p>
+<p>At ninety minutes without a demonstrable thin path, review slice size and ownership before continuing. Two failed correction cycles on the same acceptance scenario trigger a design review, not a third broad rewrite or model probe. These are review checkpoints, not promises that a slice finishes in ninety minutes. Track engineering, focused proof, full gate and coordination elapsed time separately; record unknown time honestly.</p>
+<h2 id="acceptance-checklist-and-first-work-order">Acceptance checklist and first work order</h2>
+<p>The refactor is accepted only when all of these are observed:</p>
+<ul>
+<li>A receiver-only routine change changes the producer’s actual context, tool content schema, validator and consumer binding consistently.</li>
+<li>Contract identity/version, meaning, constraints and effective choices survive staging, rejection, bounded repair, restart and replay without a hidden second specification.</li>
+<li>At least three substantially different routine graphs work: a read-only exchange, a fan-out/join or deterministic graph, and an effectful checked/reviewed graph. An agent can construct a permitted new topology from routine definitions.</li>
+<li>Payload contracts and graph changes require routine data edits, not Python family/role/stage additions. Multi-output ports are bound independently.</li>
+<li>Generic structural, effect, provenance, budget, ownership, finalization and lifecycle safeguards remain enforced. Semantic evidence/recovery choices are routine policy.</li>
+<li>Reliable-plan is an explicit selectable preset through the common path; duplicate live special-case producers are retired, and remaining legacy call sites are listed.</li>
+<li>Historical fixtures/storage/receipts remain exact, the required regression/static gates pass, and the real-model hold remains active.</li>
+</ul>
+<p><strong>Start with V0 only.</strong> Its first work order is the consumer-owned <code>{topic: string}</code> exchange through real create/start/submit/consume/readback, plus one invalid answer. Deliver that proof, its ownership map, and the changed-source diff before widening. A collection of new contract classes without the working exchange is not a completed slice.</p>
+<h2 id="audit-and-baseline-scope">Audit and baseline scope</h2>
+<p>Audited checkout: <code>/Users/peter/code/task-world/worktrees/graph-only-cutover</code>, source diff <code>c21823073f9d1e0acfb911abc7c0f5ab94fa4325fce06535167739056a135dc6</code>. The existing held baseline passed 6,833 default Python tests, 488 graph qualification tests and 516 UI tests. That is evidence for the current code, not for this proposed refactor. This task performed source inspection and one real-object configuration probe; it did not implement the refactor, restart the live server, run paid models or repeat the full test suite.</p>
+<p>Update <code>docs/ARCHITECTURE.md</code>, routine authoring examples and <code>AGENTS.md</code> when each new public authoring/runtime behavior lands, so documentation no longer implies every task must take the same builder/verifier path. Do not rewrite old failure reports as successes.</p>
+<footer>Canonical implementation plan: <a href="refactoring-plan.md">Markdown</a> · <a href="audit-inventory.json">Source audit and hashes</a> · <a href="authoring-probe.json">Authoring probe</a>. Source links point to the audited worktree. Prepared 13 November 2026 23:23 EST.</footer></main></body></html>

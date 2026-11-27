@@ -1,0 +1,565 @@
+{
+  "title": "Ordinary/native amendment whole-fixture watchdog diagnostic under actual parallel graph qualification",
+  "recorded_utc": "2026-11-13T14:10:58.537692+00:00",
+  "classification": "controlled diagnostic; NONACCEPTANCE; no full-suite acceptance credit",
+  "purpose": "Determine whether the actual complete 17-phase proof, both original consumer assertions, checkout deletion and accepted receipt replays can finish healthily under eight real concurrent test runners before calibrating the newly introduced whole-fixture hang guard.",
+  "source": {
+    "root": "/Users/peter/code/task-world/worktrees/graph-only-cutover",
+    "head_provided_by_parent": "797575e133360d5271f1e732b670ea161c41c230",
+    "held_production_tracked_diff_sha256_provided_by_parent": "eab9bcccce8cd8fc20079103e6a2059566f3b4739864ffa3da3675b3584641ed",
+    "held_core_377_files_combined_sha256_provided_by_parent": "529e962571c1187e2c80eea0907c5d8e678b2b6f4542b28dcf565b30f2d2194a",
+    "held_153_file_manifest_sha256_provided_by_parent": "c2cac684732c4e66a5725df8db2e3cc60a1210df08a91680246ba1b0097383c5",
+    "ready_file_test_only_hold_sha256_provided_by_parent": "d567bab0a43047e3f6e43fe7789d36c2bdbbaf5b66aac381c07914ef8d20c491",
+    "actual_imported_modules_sha256_checked_before_and_after": {
+      "/Users/peter/code/task-world/worktrees/graph-only-cutover/tests/integration/test_native_work_result_inspection.py": "7bbf374a0cc1804db918960b034a3e6ab6a69811b39178cdc808de14c73cc058",
+      "/Users/peter/code/task-world/worktrees/graph-only-cutover/tests/integration/test_amendment_dispatch_authority.py": "a1b9eb1ebb477ee11e9fde5da713148f1cd507fa4e8d987db14742e2930c4abd",
+      "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/graph_runtime/__init__.py": "52f95494d6a30621a4e996a1e654c4980abda6657b6bbfa14c91127a32399ca6"
+    },
+    "import_paths_asserted_after_pytest_config": true,
+    "source_or_repository_test_edits_by_diagnostician": false
+  },
+  "raw_evidence_directory": "/private/tmp/task-world-parallel-diagnostic-20261113/evidence-go-2",
+  "raw_report": "/private/tmp/task-world-parallel-diagnostic-20261113/evidence-go-2/report.md",
+  "raw_proof": "/private/tmp/task-world-parallel-diagnostic-20261113/evidence-go-2/completed-native-proof.json",
+  "proof_sha256": "5ebda0b6a01c4ff143633d821a54c945ccdf18934d4aa576fc1d01404e20913c",
+  "time": {
+    "started_utc": "2026-11-13T14:03:45.874872+00:00",
+    "completed_utc": "2026-11-13T14:07:26.529019+00:00",
+    "proof_wall_seconds": 220.65240783290938,
+    "pytest_result": "1 passed in 221.41s",
+    "proof_exit_code": 0
+  },
+  "definition": {
+    "nonacceptance_diagnostic": true,
+    "commands": {
+      "graph": [
+        "uv",
+        "run",
+        "--no-sync",
+        "pytest",
+        "-c",
+        "/Users/peter/code/task-world/worktrees/graph-only-cutover/pyproject.toml",
+        "--rootdir",
+        "/Users/peter/code/task-world/worktrees/graph-only-cutover",
+        "--run-slow",
+        "--run-e2e",
+        "--timeout=180",
+        "-q",
+        "--dist",
+        "loadgroup",
+        "-m",
+        "graph_qualification",
+        "tests/unit",
+        "tests/integration",
+        "-n7",
+        "-p",
+        "diag_plugin",
+        "--deselect=tests/unit/test_graph_projection_performance.py",
+        "--deselect=tests/integration/test_amendment_dispatch_authority.py::test_ordinary_task_verified_amendment_rework_completes_checks_audit_and_commit",
+        "--deselect=tests/integration/test_native_work_result_inspection.py::test_native_txt_work_result_keeps_inspection_through_finalization"
+      ],
+      "proof": [
+        "uv",
+        "run",
+        "--no-sync",
+        "pytest",
+        "-c",
+        "/Users/peter/code/task-world/worktrees/graph-only-cutover/pyproject.toml",
+        "--rootdir",
+        "/Users/peter/code/task-world/worktrees/graph-only-cutover",
+        "--run-slow",
+        "--run-e2e",
+        "--timeout=180",
+        "-q",
+        "-n0",
+        "-o",
+        "addopts=",
+        "-p",
+        "tests.conftest",
+        "/private/tmp/task-world-parallel-diagnostic-20261113/test_private_full_proof.py"
+      ]
+    },
+    "excluded": [
+      "tests/unit/test_graph_projection_performance.py",
+      "tests/integration/test_amendment_dispatch_authority.py::test_ordinary_task_verified_amendment_rework_completes_checks_audit_and_commit",
+      "tests/integration/test_native_work_result_inspection.py::test_native_txt_work_result_keeps_inspection_through_finalization"
+    ],
+    "diagnostic_proof_watchdog_seconds": 600,
+    "graph_test_timeout_seconds": 180,
+    "production_model_budgets_changed": false,
+    "supervisor_pid": 32920,
+    "started_wall": 1794578624.0815191,
+    "sample_interval_seconds": 0.25
+  },
+  "actual_callable_path": {
+    "builder": "tests.integration.test_native_work_result_inspection._build_ordinary_native_amendment_proof",
+    "consumer_functions_awaited_unchanged": [
+      "tests.integration.test_amendment_dispatch_authority.test_ordinary_task_verified_amendment_rework_completes_checks_audit_and_commit",
+      "tests.integration.test_native_work_result_inspection.test_native_txt_work_result_keeps_inspection_through_finalization"
+    ],
+    "private_wrapper": "/private/tmp/task-world-parallel-diagnostic-20261113/test_private_full_proof.py",
+    "wrapper_timeout_seconds": 600,
+    "wrapper_timeout_scope": "private diagnostic only; never an acceptance or production/model budget change"
+  },
+  "complete_proof": {
+    "evidence_id": "sha256:807198516bf4aa78ccdb9f63b6a7edca21ad94120dfbfa5ffdc1cd8ddb610677",
+    "run_state": "completed",
+    "phases": 17,
+    "all_original_builder_and_both_consumer_assertions_passed": true,
+    "all_phase_undelivered_rows_zero": true,
+    "all_delivery_attempts_one": true,
+    "real_commit_sha": "013c96d7f34aed2cbdfb114f847b71cef42832b4",
+    "outputs": [
+      {
+        "path": "single.txt",
+        "content": "single-ok\n",
+        "git_blob": "496d47ffac54eb594c31264cbbedfec305c4d7f4"
+      },
+      {
+        "path": "proof.txt",
+        "content": "approved\n",
+        "git_blob": "367ff430540e7bc5c23d699de65ee5af6706b274"
+      }
+    ],
+    "file_state_count": 2,
+    "corrective_inspected_paths": [
+      "proof.txt",
+      "single.txt"
+    ],
+    "candidate_repository_removed_before_replays": true,
+    "corrective_replay_statuses": [
+      "accepted",
+      "accepted"
+    ]
+  },
+  "parallel_overlap": {
+    "graph_workers": {
+      "gw0": 32927,
+      "gw1": 32928,
+      "gw2": 32929,
+      "gw3": 32930,
+      "gw4": 32931,
+      "gw5": 32932,
+      "gw6": 32933
+    },
+    "proof_process_pid": 32926,
+    "actual_graph_test_nodes_started": 406,
+    "excluded_nodes_started": [],
+    "sampling_requested_interval_seconds": 0.25,
+    "sampling_actual_mean_interval_seconds": 0.2960797587609097,
+    "integrated_actual_timestamp_seconds": {
+      "seven_graph_workers_alive_with_proof_seconds_sampled": 218.87037004088052,
+      "seven_graph_tests_active_with_proof_seconds_sampled": 146.17959249881096,
+      "some_graph_test_active_with_proof_seconds_sampled": 213.56212949985638
+    },
+    "event_log": "/private/tmp/task-world-parallel-diagnostic-20261113/evidence-go-2/worker-events.jsonl",
+    "process_cpu_context_switch_samples": "/private/tmp/task-world-parallel-diagnostic-20261113/evidence-go-2/process-samples.jsonl"
+  },
+  "resource_observation": {
+    "self_cpu_seconds_including_startup": 49.300304000000004,
+    "reaped_child_cpu_seconds": 20.678117999999998,
+    "sum_recorded_cpu_seconds": 69.978422,
+    "wall_minus_sum_recorded_cpu_seconds_not_exact_wait_duration": 150.67398583290935,
+    "self_voluntary_context_switches": 6251,
+    "self_involuntary_context_switches": 396399,
+    "scoped_caffeinate": "caffeinate -ims; active assertions captured before test launch",
+    "limits": [
+      "CPU counters include startup outside proof timer and reaped child work; CPU sums are not exact blocking-wait measurements.",
+      "Actual overlap changes as graph tests finish; seven graph worker processes overlapped proof for 218.87s, all seven graph tests simultaneously active for 146.18s.",
+      "No CPU-frequency/thermal history was collected. This diagnostic does not establish screensaver, thermal throttling, filesystem contention or any specific scheduler/production boundary as the cause.",
+      "One healthy observation cannot establish the universal upper bound for every host/load combination."
+    ]
+  },
+  "five_whys": [
+    {
+      "why": "Why did the earlier new integration acceptance fixture fail?",
+      "answer": "The new 120s watchdog interrupted the shared full-lifecycle fixture before its 17 phases and downstream proof completed; both consumers surfaced that shared fixture interruption."
+    },
+    {
+      "why": "Why was 120s insufficient?",
+      "answer": "The actual unchanged builder, original consumer assertions, candidate deletion and accepted replays completed healthily in 220.652s under actual eight-runner overlap in this controlled diagnostic."
+    },
+    {
+      "why": "Why does parallel elapsed time exceed the isolated observation?",
+      "answer": "This run recorded 49.300s self CPU plus 20.678s reaped-child CPU during a 220.652s proof. It establishes substantial elapsed time beyond recorded CPU work under real concurrent test activity, but does not separate I/O waiting from scheduler delay or attribute power/thermal behavior."
+    },
+    {
+      "why": "Why calibrate the new whole-fixture watchdog rather than production/model budgets?",
+      "answer": "Every original assertion completed, all 17 phases had zero undelivered rows and single delivery attempts, the run committed correct output bytes, and both corrective receipts replayed accepted after candidate deletion. The observed interruption belongs to a newly introduced test-wide hang guard; production model budgets/stops were not changed or exercised by this deterministic diagnostic."
+    },
+    {
+      "why": "Why is this diagnostic not acceptance of the requested work?",
+      "answer": "A private 600s cap deliberately allowed observation beyond the failed 120s limit, and the seven-worker auxiliary graph workload was intentionally interrupted after target observation. The actual full eight-worker gate with the selected bounded test-only guard and all original assertions must still pass; five frozen real-model reruns retain their original model budgets/stops."
+    }
+  ],
+  "recommendation": {
+    "new_whole_fixture_guard_seconds": 300,
+    "basis": "Observed healthy full proof 220.652s; 300s leaves 79.348s (~36%) headroom as a bounded initial calibration, not a proven platform-wide upper bound.",
+    "markers": "Parent proposes slow on both consumers while retaining graph_qualification; all bodies/assertions unchanged.",
+    "scope": "Only the newly added whole-fixture integration test watchdog/selection markers. No production code or frozen real-model budgets/stops change.",
+    "next_required_evidence": "Independent review and actual original eight-worker full acceptance gate; deterministic diagnostic has no paid-model acceptance credit."
+  },
+  "auxiliary_graph_termination": {
+    "status": "cancelled_after_target_observation",
+    "exit_code": 130,
+    "reason": "Parent explicitly authorized ending the auxiliary workload once the complete actual17-phase proof, both original consumers and post-deletion replays were saved.",
+    "actual_cancel_record": {
+      "status": "cancelled_after_target_observation",
+      "elapsed": 224.24544833390974,
+      "wall": 1794578848.314181,
+      "graph_pid": 32923,
+      "owned_descendants": [
+        {
+          "pid": 32925,
+          "created": 1794578624.094227
+        },
+        {
+          "pid": 32927,
+          "created": 1794578625.524659
+        },
+        {
+          "pid": 32928,
+          "created": 1794578625.56269
+        },
+        {
+          "pid": 32929,
+          "created": 1794578625.598455
+        },
+        {
+          "pid": 32930,
+          "created": 1794578625.636743
+        },
+        {
+          "pid": 32931,
+          "created": 1794578625.67547
+        },
+        {
+          "pid": 32932,
+          "created": 1794578625.718117
+        },
+        {
+          "pid": 32933,
+          "created": 1794578625.762786
+        },
+        {
+          "pid": 41172,
+          "created": 1794578742.520581
+        },
+        {
+          "pid": 41175,
+          "created": 1794578742.531879
+        },
+        {
+          "pid": 41177,
+          "created": 1794578742.543951
+        },
+        {
+          "pid": 41179,
+          "created": 1794578742.555857
+        },
+        {
+          "pid": 41190,
+          "created": 1794578742.642713
+        },
+        {
+          "pid": 41193,
+          "created": 1794578742.656192
+        },
+        {
+          "pid": 41197,
+          "created": 1794578742.70324
+        },
+        {
+          "pid": 41200,
+          "created": 1794578742.71526
+        },
+        {
+          "pid": 41209,
+          "created": 1794578742.786873
+        },
+        {
+          "pid": 41210,
+          "created": 1794578742.797441
+        },
+        {
+          "pid": 48777,
+          "created": 1794578848.286888
+        },
+        {
+          "pid": 33021,
+          "created": 1794578632.712564
+        },
+        {
+          "pid": 34109,
+          "created": 1794578651.874832
+        }
+      ]
+    },
+    "suite_pass_claim": false,
+    "KeyboardInterrupt_trace": "Expected from intentional owned-group SIGINT, preserved in graph.log; not reported as a full suite pass or independent test defect.",
+    "cleanup": {
+      "checked_utc": "2026-11-13T14:10:58.536919+00:00",
+      "method": "os.kill(pid, 0) read-only existence checks on exact captured owned PID set",
+      "captured_owned_pids": [
+        32919,
+        32920,
+        32923,
+        32924,
+        32925,
+        32926,
+        32927,
+        32928,
+        32929,
+        32930,
+        32931,
+        32932,
+        32933,
+        33021,
+        34109,
+        41172,
+        41175,
+        41177,
+        41179,
+        41190,
+        41193,
+        41197,
+        41200,
+        41209,
+        41210,
+        48777
+      ],
+      "absent_pids": [
+        32919,
+        32920,
+        32923,
+        32924,
+        32925,
+        32926,
+        32927,
+        32928,
+        32929,
+        32930,
+        32931,
+        32932,
+        32933,
+        33021,
+        34109,
+        41172,
+        41175,
+        41177,
+        41179,
+        41190,
+        41193,
+        41197,
+        41200,
+        41209,
+        41210,
+        48777
+      ],
+      "present_pids": [],
+      "permission_denied_pids": [],
+      "all_captured_owned_processes_absent": true,
+      "supervisor_group_cleanup_survivors": []
+    }
+  },
+  "initial_launch": {
+    "directory": "/private/tmp/task-world-parallel-diagnostic-20261113/evidence-go-1",
+    "status": "sandbox process-enumeration refusal before proof observation",
+    "cause": "macOS sysctl/psutil enumeration denied by sandbox",
+    "cleanup": "Supervisor finally terminated and awaited both newly created process groups. Successful retry used approved process-observation escalation."
+  },
+  "production_model_budgets_and_stops": {
+    "unchanged": true,
+    "paid_models_invoked": false,
+    "diagnostic_timeout_must_not_be_reused_as_model_budget": true
+  },
+  "phase_observations": [
+    {
+      "ordinal": 1,
+      "node_id": "planner-plan",
+      "graph_position": 57,
+      "phase_wall_seconds": 5.4679289169143885,
+      "first_observed_proof_elapsed": 6.5353408749215305,
+      "first_observed_main_cpu": 4.675566208,
+      "graph_tests_active_at_first_observation": 0,
+      "undelivered_rows": 0,
+      "all_attempts_one": true
+    },
+    {
+      "ordinal": 2,
+      "node_id": "worker-discovery-decision-d3e2fba7fd3478d-e54a45384e65b1a0",
+      "graph_position": 93,
+      "phase_wall_seconds": 4.379942917032167,
+      "first_observed_proof_elapsed": 10.738486333051696,
+      "first_observed_main_cpu": 6.21850304,
+      "graph_tests_active_at_first_observation": 7,
+      "undelivered_rows": 0,
+      "all_attempts_one": true
+    },
+    {
+      "ordinal": 3,
+      "node_id": "verifier-plan-decision-d3e2fba7fd3478d-e54a45384e65b1a0",
+      "graph_position": 124,
+      "phase_wall_seconds": 3.281530041946098,
+      "first_observed_proof_elapsed": 14.048358500003815,
+      "first_observed_main_cpu": 7.61319744,
+      "graph_tests_active_at_first_observation": 7,
+      "undelivered_rows": 0,
+      "all_attempts_one": true
+    },
+    {
+      "ordinal": 4,
+      "node_id": "planner-successor-decision-d3e2fba7fd3478d-e54a45384e65b1a0",
+      "graph_position": 191,
+      "phase_wall_seconds": 6.7390287921298295,
+      "first_observed_proof_elapsed": 20.957819832954556,
+      "first_observed_main_cpu": 10.992460032,
+      "graph_tests_active_at_first_observation": 7,
+      "undelivered_rows": 0,
+      "all_attempts_one": true
+    },
+    {
+      "ordinal": 5,
+      "node_id": "worker-batch-decision-190de8dea5ae3a8-0430a2fa65b291bd",
+      "graph_position": 224,
+      "phase_wall_seconds": 3.981201833114028,
+      "first_observed_proof_elapsed": 24.83306683297269,
+      "first_observed_main_cpu": 12.633880832,
+      "graph_tests_active_at_first_observation": 7,
+      "undelivered_rows": 0,
+      "all_attempts_one": true
+    },
+    {
+      "ordinal": 6,
+      "node_id": "check-decision-190de8dea5ae3a8-0430a2fa65b291bd-1",
+      "graph_position": 236,
+      "phase_wall_seconds": 4.8737103750463575,
+      "first_observed_proof_elapsed": 29.872427916852757,
+      "first_observed_main_cpu": 13.022852608,
+      "graph_tests_active_at_first_observation": 7,
+      "undelivered_rows": 0,
+      "all_attempts_one": true
+    },
+    {
+      "ordinal": 7,
+      "node_id": "verifier-batch-decision-190de8dea5ae3a8-0430a2fa65b291bd",
+      "graph_position": 263,
+      "phase_wall_seconds": 7.598296208074316,
+      "first_observed_proof_elapsed": 38.013013291871175,
+      "first_observed_main_cpu": 15.29349504,
+      "graph_tests_active_at_first_observation": 7,
+      "undelivered_rows": 0,
+      "all_attempts_one": true
+    },
+    {
+      "ordinal": 8,
+      "node_id": "planner-gap-batch-decision-190de8dea5ae3a8-0430a2fa65b291bd",
+      "graph_position": 311,
+      "phase_wall_seconds": 35.22863787505776,
+      "first_observed_proof_elapsed": 73.39678033301607,
+      "first_observed_main_cpu": 20.776162816000003,
+      "graph_tests_active_at_first_observation": 7,
+      "undelivered_rows": 0,
+      "all_attempts_one": true
+    },
+    {
+      "ordinal": 9,
+      "node_id": "verifier-plan-amendment-decision-f12f9d01b4e4073-8faf8250fa953182",
+      "graph_position": 343,
+      "phase_wall_seconds": 16.885155958123505,
+      "first_observed_proof_elapsed": 90.2849635828752,
+      "first_observed_main_cpu": 23.222792192,
+      "graph_tests_active_at_first_observation": 7,
+      "undelivered_rows": 0,
+      "all_attempts_one": true
+    },
+    {
+      "ordinal": 10,
+      "node_id": "planner-successor-amendment-decision-f12f9d01b4e4073-8faf8250fa953182",
+      "graph_position": 430,
+      "phase_wall_seconds": 54.729759000008926,
+      "first_observed_proof_elapsed": 145.16871254192665,
+      "first_observed_main_cpu": 30.604454912,
+      "graph_tests_active_at_first_observation": 7,
+      "undelivered_rows": 0,
+      "all_attempts_one": true
+    },
+    {
+      "ordinal": 11,
+      "node_id": "worker-corrective-decision-4b64339172d1a83-e324854c6dec0cdf",
+      "graph_position": 465,
+      "phase_wall_seconds": 10.105717999860644,
+      "first_observed_proof_elapsed": 155.23577945795842,
+      "first_observed_main_cpu": 33.222874112,
+      "graph_tests_active_at_first_observation": 6,
+      "undelivered_rows": 0,
+      "all_attempts_one": true
+    },
+    {
+      "ordinal": 12,
+      "node_id": "check-corrective_work_region-2",
+      "graph_position": 479,
+      "phase_wall_seconds": 1.5912644581403583,
+      "first_observed_proof_elapsed": 157.18098699999973,
+      "first_observed_main_cpu": 33.800671232,
+      "graph_tests_active_at_first_observation": 6,
+      "undelivered_rows": 0,
+      "all_attempts_one": true
+    },
+    {
+      "ordinal": 13,
+      "node_id": "check-corrective_work_region-1",
+      "graph_position": 490,
+      "phase_wall_seconds": 8.576215707929805,
+      "first_observed_proof_elapsed": 165.6685994998552,
+      "first_observed_main_cpu": 34.316434432,
+      "graph_tests_active_at_first_observation": 6,
+      "undelivered_rows": 0,
+      "all_attempts_one": true
+    },
+    {
+      "ordinal": 14,
+      "node_id": "verifier-corrective-decision-4b64339172d1a83-e324854c6dec0cdf",
+      "graph_position": 521,
+      "phase_wall_seconds": 16.976421041879803,
+      "first_observed_proof_elapsed": 182.99662983301096,
+      "first_observed_main_cpu": 38.016439808,
+      "graph_tests_active_at_first_observation": 6,
+      "undelivered_rows": 0,
+      "all_attempts_one": true
+    },
+    {
+      "ordinal": 15,
+      "node_id": "check-final-acceptance-corrective-decision-4b64339172d1a83-e324854c6dec0cdf",
+      "graph_position": 535,
+      "phase_wall_seconds": 8.505320166936144,
+      "first_observed_proof_elapsed": 191.2676363750361,
+      "first_observed_main_cpu": 38.632213504,
+      "graph_tests_active_at_first_observation": 5,
+      "undelivered_rows": 0,
+      "all_attempts_one": true
+    },
+    {
+      "ordinal": 16,
+      "node_id": "verifier-final-audit-corrective-decision-4b64339172d1a83-e324854c6dec0cdf",
+      "graph_position": 564,
+      "phase_wall_seconds": 12.931086500175297,
+      "first_observed_proof_elapsed": 204.66369283292443,
+      "first_observed_main_cpu": 42.734322688,
+      "graph_tests_active_at_first_observation": 4,
+      "undelivered_rows": 0,
+      "all_attempts_one": true
+    },
+    {
+      "ordinal": 17,
+      "node_id": "final-gate-corrective-decision-4b64339172d1a83-e324854c6dec0cdf",
+      "graph_position": 573,
+      "phase_wall_seconds": 1.6216255829203874,
+      "first_observed_proof_elapsed": 206.91897854185663,
+      "first_observed_main_cpu": 43.520345088,
+      "graph_tests_active_at_first_observation": 4,
+      "undelivered_rows": 0,
+      "all_attempts_one": true
+    }
+  ]
+}

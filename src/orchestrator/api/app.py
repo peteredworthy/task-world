@@ -706,6 +706,10 @@ def _register_api_routers(app: FastAPI, require_auth: Any) -> None:
     from orchestrator.api.routers.envfiles import router as envfiles_router
     from orchestrator.api.routers.graph import router as graph_router
     from orchestrator.api.routers.model_profiles import router as model_profiles_router
+    from orchestrator.api.routers.model_evaluation import router as model_evaluation_router
+    from orchestrator.api.routers.model_evaluation_batch import (
+        router as model_evaluation_batch_router,
+    )
     from orchestrator.api.routers.repos import router as repos_router
     from orchestrator.api.routers.review import router as review_router
     from orchestrator.api.routers.routines import router as routines_router
@@ -725,6 +729,8 @@ def _register_api_routers(app: FastAPI, require_auth: Any) -> None:
     app.include_router(graph_router, dependencies=auth_deps)
     # This static route must precede the dynamic ``/api/runs/{run_id}`` routes.
     app.include_router(cost_rollup_router, dependencies=auth_deps)
+    app.include_router(model_evaluation_router, dependencies=auth_deps)
+    app.include_router(model_evaluation_batch_router, dependencies=auth_deps)
     app.include_router(runs_router, dependencies=auth_deps)
 
 

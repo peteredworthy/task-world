@@ -47,7 +47,9 @@ from orchestrator.graph.decision_contracts import (
     Finding,
     ImplementationPlan,
     ObligationAlias,
+    ScopeItemAlias,
     PlanAmendment,
+    ReplacePlanCorrectionDecision,
     ReliablePlanCheckDecision,
     RequirementAlias,
     VerificationDecision,
@@ -75,9 +77,12 @@ from orchestrator.graph.decision_contracts import (
     require_non_whitespace,
 )
 from orchestrator.graph.models import (
+    FileStateRecord,
+    RequirementRecord,
     StoredArtifactRef,
 )
 from orchestrator.graph.projections import GraphProjection
+from orchestrator.graph.projection_queries import output_record_payloads_view
 from orchestrator.graph.projection_collections import (
     FrozenJsonValue,
     FrozenMap,
@@ -85,6 +90,9 @@ from orchestrator.graph.projection_collections import (
     thaw_json,
 )
 from orchestrator.graph.decision_support import (
+    required_batch_commands_view,
+    validate_plan_required_commands,
+    validate_required_batch_checks,
     DecisionApplicability,
     DecisionBoundInput,
     DecisionCompilation,
@@ -179,6 +187,124 @@ def resolve_decision_context(
     raise DecisionContractResolutionError(
         f"decision family {applicability.family!r} is not activated"
     )
+
+
+def decision_answer_schema_for_node(
+    projection: GraphProjection,
+    node_id: str,
+) -> tuple[str, int, str, dict[str, Any]]:
+    """Resolve the exact advertised schema and identity from frozen node inputs."""
+    applicability = resolve_decision_applicability(projection, node_id)
+    if applicability is None or not is_decision_family_name(applicability.family):
+        raise DecisionContractResolutionError("node is not a decision-v1 target")
+    supplied_paths = None
+    correction_phase = None
+    correction_scope_aliases = None
+    if applicability.family == "discovery_brief":
+        supplied_paths = resolve_discovery_brief_context(projection, node_id).scope_choices
+    elif applicability.family == "correction_decision":
+        correction_context = resolve_correction_decision_context(projection, node_id)
+        correction_phase = correction_context.phase
+        correction_scope_aliases = correction_context.scope_item_aliases()
+    return decision_answer_schema(
+        applicability.family,
+        supplied_paths=supplied_paths,
+        correction_phase=correction_phase,
+        correction_scope_aliases=correction_scope_aliases,
+    )
+
+
+def decision_plan_requirement_catalogue_for_node(
+    projection: GraphProjection, node_id: str
+) -> list[dict[str, str]]:
+    """Exact frozen plan selectors for initial plans, replacements and amendments."""
+    context = resolve_decision_context(projection, node_id)
+    if isinstance(context, ResolvedImplementationPlanContext):
+        aliases, texts = context.requirement_alias_order, context.requirement_texts
+    elif isinstance(context, ResolvedCorrectionDecisionContext):
+        aliases, texts = context.plan_requirement_alias_order, context.plan_requirement_texts
+    elif isinstance(context, ResolvedBatchDecisionContext):
+        aliases = context.plan_requirement_alias_order
+        records = output_record_payloads_view(projection)
+        texts_list: list[str] = []
+        for record_id in context.ordered_plan_requirement_record_ids:
+            record = records.get(record_id)
+            if not isinstance(record, RequirementRecord):
+                raise DecisionContractResolutionError(
+                    "required plan requirement catalogue record is unavailable"
+                )
+            texts_list.append(record.value.text)
+        texts = tuple(texts_list)
+    else:
+        raise DecisionContractResolutionError("node does not author implementation plans")
+    if not aliases or len(aliases) != len(texts):
+        raise DecisionContractResolutionError("required plan requirement catalogue is incomplete")
+    return [{"alias": alias, "text": text} for alias, text in zip(aliases, texts, strict=True)]
+
+
+def decision_submission_schema_for_node(
+    projection: GraphProjection, node_id: str
+) -> dict[str, Any]:
+    """Contextual transport constraints; canonical schema identities remain unchanged."""
+    _schema_id, _version, _hash, schema = decision_answer_schema_for_node(projection, node_id)
+    applicability = resolve_decision_applicability(projection, node_id)
+    if applicability is not None and applicability.family in {
+        "implementation_plan",
+        "correction_decision",
+        "batch_decision",
+    }:
+        aliases = [
+            row["alias"]
+            for row in decision_plan_requirement_catalogue_for_node(projection, node_id)
+        ]
+        # All plan-bearing variants reference this same canonical Batch definition.
+        batch = schema.get("$defs", {}).get("Batch")
+        if batch is not None:
+            items = batch["properties"]["requirements"]["items"]
+            batch["properties"]["requirements"]["items"] = {"enum": aliases, **items}
+    return schema
+
+
+def validate_decision_requirement_aliases(
+    projection: GraphProjection, node_id: str, answer: Mapping[str, Any]
+) -> None:
+    """Validate supplied selectors before parsing without revalidating unrelated fields.
+
+    Canonical Pydantic parsing remains authoritative for the complete answer.
+    In particular, its exactly-one non-null command choice accepts canonical
+    serialized nulls that the author-facing tool schema does not advertise.
+    """
+    allowed = [
+        row["alias"] for row in decision_plan_requirement_catalogue_for_node(projection, node_id)
+    ]
+    applicability = resolve_decision_applicability(projection, node_id)
+    batches: object = None
+    if applicability is not None and applicability.family == "implementation_plan":
+        batches = answer.get("batches")
+    elif answer.get("disposition") == "replace_plan":
+        plan = answer.get("plan")
+        if isinstance(plan, Mapping):
+            batches = cast(Mapping[str, Any], plan).get("batches")
+    elif isinstance(answer.get("disposition"), str) and answer.get("disposition") in {
+        "revise_plan",
+        "plan_revision",
+    }:
+        amendment = answer.get("amendment")
+        if isinstance(amendment, Mapping):
+            batches = cast(Mapping[str, Any], amendment).get("additional_batches")
+    if not isinstance(batches, list):
+        return
+    for batch in cast(list[object], batches):
+        if not isinstance(batch, Mapping):
+            continue
+        requirements = cast(Mapping[str, Any], batch).get("requirements")
+        if not isinstance(requirements, list):
+            continue
+        unknown = [value for value in cast(list[object], requirements) if value not in allowed]
+        if unknown:
+            raise ValueError(
+                f"unknown requirement aliases: {unknown}; valid requirement aliases: {allowed}"
+            )
 
 
 def canonical_decision_answer(
@@ -330,6 +456,12 @@ class DecisionSubmissionEnvelope(_DecisionModel):
     answer_attempt_id: str = Field(min_length=1)
     answer: FrozenMap[str, FrozenJsonValue]
     answer_sha256: str
+    # Runtime-owned capture, sealed by the callback payload hash. It is not
+    # part of any authored answer/tool schema. Omit absent historical values
+    # so decoding old payloads preserves their exact serialized identity.
+    runtime_file_state: FileStateRecord | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @field_validator("answer", mode="before")
     @classmethod
@@ -346,6 +478,10 @@ class DecisionSubmissionEnvelope(_DecisionModel):
             raise ValueError("answer must be a JSON object")
         return thawed
 
+    @field_serializer("runtime_file_state")
+    def serialize_runtime_file_state(self, value: FileStateRecord | None) -> dict[str, Any] | None:
+        return value.model_dump(mode="json", by_alias=True) if value is not None else None
+
     @field_validator("answer_attempt_id")
     @classmethod
     def answer_attempt_identity_is_substantive(cls, value: str) -> str:
@@ -360,6 +496,16 @@ class DecisionSubmissionEnvelope(_DecisionModel):
     def answer_matches_hash(self) -> "DecisionSubmissionEnvelope":
         if canonical_decision_answer_hash(self.answer) != self.answer_sha256:
             raise ValueError("answer_sha256 does not match canonical answer")
+        if self.runtime_file_state is not None:
+            answer = thaw_json(self.answer)
+            decision = answer.get("decision") if isinstance(answer, dict) else None
+            if (
+                self.request.answer_schema_id != WORK_RESULT_SCHEMA_ID
+                or not isinstance(decision, dict)
+                or decision.get("status") != "ready"
+                or self.runtime_file_state.record_id != f"file-state-{self.request.execution_id}"
+            ):
+                raise ValueError("runtime file-state requires its ready work-result execution")
         return self
 
 
@@ -398,6 +544,9 @@ def decode_submission_payload(
 
 
 __all__ = [
+    "required_batch_commands_view",
+    "validate_plan_required_commands",
+    "validate_required_batch_checks",
     "BATCH_DECISION_SCHEMA_ID",
     "BATCH_DECISION_SCHEMA_VERSION",
     "CORRECTION_DECISION_SCHEMA_ID",
@@ -437,7 +586,9 @@ __all__ = [
     "LegacySubmissionPayload",
     "MandatoryCheckReceipt",
     "ObligationAlias",
+    "ScopeItemAlias",
     "PlanAmendment",
+    "ReplacePlanCorrectionDecision",
     "ReliablePlanCheckDecision",
     "ResolvedBatchDecisionContext",
     "ResolvedCorrectionDecisionContext",
@@ -463,6 +614,10 @@ __all__ = [
     "compile_implementation_plan",
     "compile_work_result",
     "decision_answer_schema",
+    "decision_answer_schema_for_node",
+    "decision_submission_schema_for_node",
+    "validate_decision_requirement_aliases",
+    "decision_plan_requirement_catalogue_for_node",
     "is_decision_family_name",
     "decision_recovery_uses_legacy_contract",
     "decision_plan_declaration",

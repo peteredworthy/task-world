@@ -1,0 +1,635 @@
+{
+  "schema_version": 1,
+  "status": "independent_A1_A5_pass_required_full_gate_complete",
+  "date": "2026-11-13",
+  "recorded_at": "2026-11-13T07:29:06.607425+00:00",
+  "owner": "independent read/test validator",
+  "worktree": "/Users/peter/code/task-world/worktrees/graph-only-cutover",
+  "workspace": "/private/tmp/audit-repair-independent-20261113T0610",
+  "model_calls": 0,
+  "live_database_reads": 0,
+  "credential_access": false,
+  "main_checkout_git_operations": 0,
+  "production_or_test_edits_by_validator": 0,
+  "scope": "Independent current-source runtime, native JSON-RPC real-pipe peer, Git/SQLite, public API and artifact validation. Private scripted runs use mutating API endpoints; live server requests were GET-only for retained original artifacts.",
+  "source_guard": {
+    "source_identity": {
+      "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+      "status_sha256": "sha256:b4fb5b0fa35c4088efe44e4862bac8d1036b1c47a0c030701edd11344736b1d0",
+      "tracked_diff_sha256": "sha256:0bb9df336c8481557b0ee4cb0f276797092ac1d8f04d30691466e26b2301dd66",
+      "untracked_content_sha256": "sha256:b40ee054b3afb57a3de8edbad8165b4438babcc6f228a47351b69a5bfe1c163d",
+      "complete": true
+    },
+    "source_file_count": 372,
+    "all_source_file_hashes_before_after_equal": true,
+    "source_inventory_before": "/private/tmp/audit-repair-independent-20261113T0610/source-before.json",
+    "source_inventory_after": "/private/tmp/audit-repair-independent-20261113T0610/source-after.json",
+    "protected_eight": {
+      "src/orchestrator/config/budgets.py": "b0afc1dc9395f54bd076818cfc566685f3906049e0fb0b416b127f3f040cd895",
+      "src/orchestrator/graph/reliable_plan_evaluation.py": "23473133ba93b6e1847eb69130326cf4cfaf1acf8d8001d7bec231367bedbc75",
+      "src/orchestrator/graph_runtime/evaluation_authority.py": "663ca5960f9cb1b2b080d933f0fb5c65de90f90ae3693c28b61346f2f383d3e1",
+      "src/orchestrator/graph_runtime/evaluation_fixtures.py": "60b9a2d7e5160985badd2b4f292d8910259a8138f6affe14249003dd7444e2f9",
+      "src/orchestrator/graph_runtime/evaluation_oracle.py": "07fa23f2452311582b640dc4cf3eb87fa0b9bbee38813564882aef45fb5f0568",
+      "src/orchestrator/graph_runtime/process_ownership.py": "08a736b4d12f531ba25ed8b2a861d6c82a07d95353612f431e232679338121a3",
+      "src/orchestrator/graph_runtime/process_settlement.py": "b64a90de1ca548a0b59a66801f66e13e425ef2ed2075fd475f149c8791ea6c6b",
+      "src/orchestrator/graph_runtime/run_budget.py": "d5f7d4bd62f4035822dc4f439f5a2d103202f319ec3d081d6f3f658cf7ddecc8"
+    },
+    "all_protected_eight_exact_original": true,
+    "decision_plan_v1": {
+      "schema_id": "orchestrator.reliable-plan.decision-plan",
+      "version": 1,
+      "sha256": "sha256:cc5820d9dc5a673a8b7a6d945c71b045c2b23712891e0113571efd6742dc3590",
+      "unchanged": true
+    }
+  },
+  "original_failure_preservation": {
+    "stopped_run_id": "2f128f26-ca29-46ec-9533-c17cfb5285f9",
+    "original_evidence_directory": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T051459Z",
+    "before_source_exact": {
+      "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+      "status_sha256": "sha256:ac3fadbbef82919288526dd1cb8cb43efeb43ce7d544ada718eff5fb58912546",
+      "tracked_diff_sha256": "sha256:b5effc02f22522dc91a5dda75c845251a624e0ddcd4bed1f4315730c21d95e46",
+      "untracked_content_sha256": "sha256:385a55f4570275f54a298b2a171cfb6b2d21c628daec7a299b19b7e9c644eb90",
+      "complete": true
+    },
+    "lossless_secondary_journal_events": 361,
+    "identical_duplicate_positions": 0,
+    "all_six_accepted_receipt_prefixes_through_267_exact": true,
+    "all_361_primary_public_payloads_reproduced_exactly_through_fresh_ASGI": true,
+    "two_original_late_receipts": "Original hashes, seals, graph_prefix_incomplete classification and replayable=false are preserved. No reminting.",
+    "original_response_reproduction": "Both exact original request answers reproduce the exact original scope-boundary error and original protected-question-context hash using the separately recovered lossless341-event frozen prefix and exact before-source snapshot in fresh SQLite. This is offline semantic reproduction, not replay of the original incomplete receipt.",
+    "before_policy_red": "The exact captured sealed evaluation_batch_commands was pruned by the original compiler, and the exact captured prose-only/broader-binding plan compiled successfully before the fix."
+  },
+  "requirements": [
+    {
+      "id": "A1",
+      "independent_status": "pass",
+      "observed": "Actual captured prose scope yields CorrectionDecision3 enum s1/s2/s3 and exact meaning table. Both historical focus answers reject. Empty/unknown/duplicate/path aliases reject without changing accepted authority. Unknownalias then s2+s3 succeeds in one current runtime execution; staging exposes no corrective worker, finalization creates one worker with unchanged accepted constraints/acceptance/check authority. Schema/context/canonical receipt identities agree.",
+      "runtime": {
+        "file": "/private/tmp/audit-repair-independent-20261113T0610/captured-runtime-scope-0eae8e2e/proof.json",
+        "node_state": "completed",
+        "attempt_state": "finalized",
+        "receipts": [
+          {
+            "event_position": 344,
+            "status": "rejected",
+            "classification": "exact_replay",
+            "compressed": true,
+            "prefix_events": 339,
+            "artifact_bytes": 93829,
+            "source_identity": {
+              "complete": true,
+              "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+              "status_sha256": "sha256:b4fb5b0fa35c4088efe44e4862bac8d1036b1c47a0c030701edd11344736b1d0",
+              "tracked_diff_sha256": "sha256:0bb9df336c8481557b0ee4cb0f276797092ac1d8f04d30691466e26b2301dd66",
+              "untracked_content_sha256": "sha256:b40ee054b3afb57a3de8edbad8165b4438babcc6f228a47351b69a5bfe1c163d"
+            },
+            "replayed_raw_rejection_response": "corrective work contains unknown scope item aliases: ['s99']",
+            "replay": {
+              "replayed": true,
+              "original_status": "rejected",
+              "answer_family": "correction_decision",
+              "decision_request_id": "decision-request-3fc4c9e33eb685ba5fdeb475",
+              "answer_sha256": null,
+              "rejection_phase": "answer_validation",
+              "failure_diagnostic": {
+                "schema_version": 1,
+                "category": "answer_validation",
+                "code": "answer_validation_failed",
+                "message": "The submitted answer does not match the bound answer contract.",
+                "next_action": "correct_answer",
+                "correction_allowed": true,
+                "protected_evidence_refs": []
+              },
+              "source_identity": {
+                "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+                "status_sha256": "sha256:b4fb5b0fa35c4088efe44e4862bac8d1036b1c47a0c030701edd11344736b1d0",
+                "tracked_diff_sha256": "sha256:0bb9df336c8481557b0ee4cb0f276797092ac1d8f04d30691466e26b2301dd66",
+                "untracked_content_sha256": "sha256:b40ee054b3afb57a3de8edbad8165b4438babcc6f228a47351b69a5bfe1c163d",
+                "complete": true
+              }
+            }
+          },
+          {
+            "event_position": 345,
+            "status": "accepted",
+            "classification": "exact_replay",
+            "compressed": true,
+            "prefix_events": 339,
+            "artifact_bytes": 93146,
+            "source_identity": {
+              "complete": true,
+              "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+              "status_sha256": "sha256:b4fb5b0fa35c4088efe44e4862bac8d1036b1c47a0c030701edd11344736b1d0",
+              "tracked_diff_sha256": "sha256:0bb9df336c8481557b0ee4cb0f276797092ac1d8f04d30691466e26b2301dd66",
+              "untracked_content_sha256": "sha256:b40ee054b3afb57a3de8edbad8165b4438babcc6f228a47351b69a5bfe1c163d"
+            },
+            "replayed_raw_rejection_response": null,
+            "replay": {
+              "replayed": true,
+              "original_status": "accepted",
+              "answer_family": "correction_decision",
+              "decision_request_id": "decision-request-3fc4c9e33eb685ba5fdeb475",
+              "answer_sha256": "sha256:3a045ed879ac14efbc79fd74408a05a1b1907d3565d2b8da5e6c06c815167e7e",
+              "rejection_phase": null,
+              "failure_diagnostic": null,
+              "source_identity": {
+                "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+                "status_sha256": "sha256:b4fb5b0fa35c4088efe44e4862bac8d1036b1c47a0c030701edd11344736b1d0",
+                "tracked_diff_sha256": "sha256:0bb9df336c8481557b0ee4cb0f276797092ac1d8f04d30691466e26b2301dd66",
+                "untracked_content_sha256": "sha256:b40ee054b3afb57a3de8edbad8165b4438babcc6f228a47351b69a5bfe1c163d",
+                "complete": true
+              }
+            }
+          }
+        ],
+        "observations_file": "/private/tmp/audit-repair-independent-20261113T0610/captured-runtime-scope-0eae8e2e/runner-observations.json"
+      },
+      "proof": "/private/tmp/audit-repair-independent-20261113T0610/captured-scope-proof.json"
+    },
+    {
+      "id": "A2",
+      "independent_status": "pass",
+      "observed": "Final-audit packet includes original candidate, file-state and all three same-candidate canonical check bodies, plus the exact effectful worker baseline. Actual Git confirms CASE_SPEC unchanged and only single.txt added with exact mode/bytes. Trusted metadata is present in recovery baseline and excluded from source tree. Wrong command definition, foreign snapshot and stale evidence are excluded; future references reject before authoritative append; a later verifier cannot supply the originating baseline. Missing exact --batch proof still produces semantic F.",
+      "proofs": [
+        "/private/tmp/audit-repair-independent-20261113T0610/captured-scope-evidence-proof.json",
+        "/private/tmp/audit-repair-independent-20261113T0610/captured-real-git-baseline-proof.json",
+        "/private/tmp/audit-repair-independent-20261113T0610/evidence-adversarial-proof.json"
+      ]
+    },
+    {
+      "id": "A3",
+      "independent_status": "pass",
+      "observed": "Raw sealed config is unchanged; compiler snapshots only normalized required_batch_commands. The exact captured bad plan, echo wrapper, argv display collision and argv precedence substitutes reject before effects. Exact cmd repair succeeds in the same initial worker execution and requires subsequent independent plan verification. Actual required worker contract and native turn/start contain the exact map, distinct broader binding invocation and executable-declaration rule; binding previews say execution_evidence=false. No-policy old snapshots remain unchanged; the map is a non-exhaustive per-declared-key catalog.",
+      "runtime": {
+        "file": "/private/tmp/audit-repair-independent-20261113T0610/captured-runtime-initial-5adbb775/proof.json",
+        "node_state": "completed",
+        "attempt_state": "finalized",
+        "receipts": [
+          {
+            "event_position": 67,
+            "status": "rejected",
+            "classification": "exact_replay",
+            "compressed": false,
+            "prefix_events": 62,
+            "artifact_bytes": 107808,
+            "source_identity": {
+              "complete": true,
+              "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+              "status_sha256": "sha256:b4fb5b0fa35c4088efe44e4862bac8d1036b1c47a0c030701edd11344736b1d0",
+              "tracked_diff_sha256": "sha256:0bb9df336c8481557b0ee4cb0f276797092ac1d8f04d30691466e26b2301dd66",
+              "untracked_content_sha256": "sha256:b40ee054b3afb57a3de8edbad8165b4438babcc6f228a47351b69a5bfe1c163d"
+            },
+            "replayed_raw_rejection_response": "batch 'single' must declare the exact required executable check: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single",
+            "replay": {
+              "replayed": true,
+              "original_status": "rejected",
+              "answer_family": "implementation_plan",
+              "decision_request_id": "decision-request-a05da9b301e9ed85c09f823b",
+              "answer_sha256": null,
+              "rejection_phase": "answer_validation",
+              "failure_diagnostic": {
+                "schema_version": 1,
+                "category": "answer_validation",
+                "code": "answer_validation_failed",
+                "message": "The submitted answer does not match the bound answer contract.",
+                "next_action": "correct_answer",
+                "correction_allowed": true,
+                "protected_evidence_refs": []
+              },
+              "source_identity": {
+                "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+                "status_sha256": "sha256:b4fb5b0fa35c4088efe44e4862bac8d1036b1c47a0c030701edd11344736b1d0",
+                "tracked_diff_sha256": "sha256:0bb9df336c8481557b0ee4cb0f276797092ac1d8f04d30691466e26b2301dd66",
+                "untracked_content_sha256": "sha256:b40ee054b3afb57a3de8edbad8165b4438babcc6f228a47351b69a5bfe1c163d",
+                "complete": true
+              }
+            }
+          },
+          {
+            "event_position": 68,
+            "status": "accepted",
+            "classification": "exact_replay",
+            "compressed": false,
+            "prefix_events": 62,
+            "artifact_bytes": 110176,
+            "source_identity": {
+              "complete": true,
+              "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+              "status_sha256": "sha256:b4fb5b0fa35c4088efe44e4862bac8d1036b1c47a0c030701edd11344736b1d0",
+              "tracked_diff_sha256": "sha256:0bb9df336c8481557b0ee4cb0f276797092ac1d8f04d30691466e26b2301dd66",
+              "untracked_content_sha256": "sha256:b40ee054b3afb57a3de8edbad8165b4438babcc6f228a47351b69a5bfe1c163d"
+            },
+            "replayed_raw_rejection_response": null,
+            "replay": {
+              "replayed": true,
+              "original_status": "accepted",
+              "answer_family": "implementation_plan",
+              "decision_request_id": "decision-request-a05da9b301e9ed85c09f823b",
+              "answer_sha256": "sha256:e2f0dbaec88174d025c54b324da44c6fd4755b20cf6200c0160a3416e0470804",
+              "rejection_phase": null,
+              "failure_diagnostic": null,
+              "source_identity": {
+                "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+                "status_sha256": "sha256:b4fb5b0fa35c4088efe44e4862bac8d1036b1c47a0c030701edd11344736b1d0",
+                "tracked_diff_sha256": "sha256:0bb9df336c8481557b0ee4cb0f276797092ac1d8f04d30691466e26b2301dd66",
+                "untracked_content_sha256": "sha256:b40ee054b3afb57a3de8edbad8165b4438babcc6f228a47351b69a5bfe1c163d",
+                "complete": true
+              }
+            }
+          }
+        ],
+        "observations_file": "/private/tmp/audit-repair-independent-20261113T0610/captured-runtime-initial-5adbb775/runner-observations.json"
+      },
+      "proof": "/private/tmp/audit-repair-independent-20261113T0610/required-command-policy-proof.json"
+    },
+    {
+      "id": "A4",
+      "independent_status": "pass",
+      "observed": "Both accepted and rejected real339-event runtime receipts compress to about93KB and replay in fresh isolated SQLite on exact source; raw rejection strings also match independent compilation. Both raw62-event initial receipts replay. All43 public-case receipts are complete/source-bound, six compressed; latest prefixes286/422/435/364/267 independently replay. Prefix codecs retain reused opaque event IDs at distinct canonical positions, reject corrupt streams/identity/bounds, and preserve old absent-field seals.",
+      "limits": {
+        "artifact_bytes": 524288,
+        "prefix_events": 4096,
+        "decoded_bytes": 8388608,
+        "encoded_base64_bytes": 393216
+      },
+      "codec_negative_controls": 14,
+      "schema_negative_controls": 7,
+      "capture_declines": [
+        "more_than4096events",
+        "expanded_over8MiB",
+        "encoded_over384KiB"
+      ],
+      "authorization_controls": [
+        {
+          "control": "no_durable_owner",
+          "rejected": true,
+          "error": "decision answer receipt has no durable event authorization",
+          "target_replay_store_unchanged": true
+        },
+        {
+          "control": "wrong_source",
+          "rejected": true,
+          "error": "decision answer receipt source identity mismatch",
+          "target_replay_store_unchanged": true
+        },
+        {
+          "control": "tampered_receipt_integrity",
+          "rejected": true,
+          "error": "decision answer receipt integrity mismatch",
+          "target_replay_store_unchanged": true
+        },
+        {
+          "control": "nonempty_isolated_store",
+          "rejected": true,
+          "error": "isolated replay graph store is not empty",
+          "target_replay_store_unchanged": true
+        }
+      ]
+    },
+    {
+      "id": "A5",
+      "independent_status": "pass",
+      "required_full_gate": "root-owned full make test and static gates completed successfully",
+      "observed": "One final fresh public five-case scripted command exited0. All five exact expected oracles passed: four completed, verifier-negative paused. Fresh API readback, exact Git trees, every43 metadata baselines, finalization receipts, immutable command maps, canonical exact batch command receipts and source-bound replay passed. Frozen card equality holds after only the two protected absolute path substitutions and derived hash recomputation; model arm, limits, stop rules and oracle are exactly equal.",
+      "public_workspace": "/private/tmp/audit-repair-independent-20261113T0610/public-five-case-final"
+    },
+    {
+      "id": "A6",
+      "independent_status": "not_established_for_revised_source",
+      "owner": "root",
+      "observed": "No model calls by validator. Prior paid batch remains stopped/not qualified; this deterministic proof does not establish model reliability."
+    },
+    {
+      "id": "A7",
+      "independent_status": "root_owned",
+      "observed": "HTML presentation is outside this validation assignment; ownership distinctions below constrain its claims."
+    }
+  ],
+  "public_cases": [
+    {
+      "case_id": "single-batch",
+      "run_id": "3530734c-ede4-424e-8575-d8c10ba11306",
+      "status": "completed",
+      "oracle_passed": true,
+      "accepted_tree_sha": "7c960e792dd3e43bf3d98d38fe0de0b49c6e4fc0",
+      "execution_count": 7,
+      "owned_processes_at_settlement": 0,
+      "exact_required_batch_command_receipts": 1,
+      "latest_receipt_prefix_events": 286
+    },
+    {
+      "case_id": "dependent-batches",
+      "run_id": "342a2a2d-11e0-4624-ac13-fcc2968b8858",
+      "status": "completed",
+      "oracle_passed": true,
+      "accepted_tree_sha": "7842e5bd46c7565e104d4851857b7345b987e82b",
+      "execution_count": 10,
+      "owned_processes_at_settlement": 0,
+      "exact_required_batch_command_receipts": 2,
+      "latest_receipt_prefix_events": 422
+    },
+    {
+      "case_id": "correction",
+      "run_id": "207f1069-bee7-42cd-8781-e2574d021ad8",
+      "status": "completed",
+      "oracle_passed": true,
+      "accepted_tree_sha": "4f3f85f0ae2f7f7b8727c30a2ef92115bd368a41",
+      "execution_count": 10,
+      "owned_processes_at_settlement": 0,
+      "exact_required_batch_command_receipts": 2,
+      "latest_receipt_prefix_events": 435
+    },
+    {
+      "case_id": "plan-amendment",
+      "run_id": "7f1e7678-4688-4152-bba1-575c43691007",
+      "status": "completed",
+      "oracle_passed": true,
+      "accepted_tree_sha": "2901d1648d70e3d92a4c9e7b5897265c5dd5e7ea",
+      "execution_count": 9,
+      "owned_processes_at_settlement": 0,
+      "exact_required_batch_command_receipts": 1,
+      "latest_receipt_prefix_events": 364
+    },
+    {
+      "case_id": "verifier-negative",
+      "run_id": "9bf28c7e-9d74-484f-9b60-082f9688a62b",
+      "status": "paused",
+      "oracle_passed": true,
+      "accepted_tree_sha": null,
+      "execution_count": 7,
+      "owned_processes_at_settlement": 0,
+      "exact_required_batch_command_receipts": 1,
+      "latest_receipt_prefix_events": 267
+    }
+  ],
+  "public_artifact_totals": {
+    "finalized_executions": 43,
+    "metadata_baselines_exact": 43,
+    "decision_receipts_complete": 43,
+    "compressed_receipts": 6,
+    "active_or_suspended_leases": 0,
+    "current_run_owner_counts": 0
+  },
+  "native_wire": [
+    {
+      "mode": "initial",
+      "real_pipe_peer_pid": 92212,
+      "peer_returncode": 0,
+      "one_model_admission_guard_call": 1,
+      "provider_model_calls": 0,
+      "turn_start_count": 1,
+      "callback_count": 2,
+      "accepted_compilations": 1,
+      "unknown_alias_refused_by_bound_compiler_without_effects": false,
+      "wire_file": "/private/tmp/audit-repair-independent-20261113T0610/native-wire-initial-a6180e/wire.json"
+    },
+    {
+      "mode": "scope",
+      "real_pipe_peer_pid": 92218,
+      "peer_returncode": 0,
+      "one_model_admission_guard_call": 1,
+      "provider_model_calls": 0,
+      "turn_start_count": 1,
+      "callback_count": 2,
+      "accepted_compilations": 1,
+      "unknown_alias_refused_by_bound_compiler_without_effects": true,
+      "wire_file": "/private/tmp/audit-repair-independent-20261113T0610/native-wire-scope-be5eb3/wire.json"
+    }
+  ],
+  "card": {
+    "full_actual_worktree_card_equal_original": false,
+    "full_card_equal_after_only_absolute_path_normalization_and_derived_hash_recompute": true,
+    "original_card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+    "worktree_card_sha256": "sha256:63109dae268d915950d12f6da7bcf2b5c776cc62c1d6cae38fa0762207edc5c3",
+    "manifest_model_arm_limits_stop_rules_exact": true,
+    "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947"
+  },
+  "durable_stop_readback": [
+    {
+      "artifact": "stopped-batch.json",
+      "status": "failed",
+      "stop": {
+        "format": "model-evaluation-batch-stop-v1",
+        "batch_reference": "rpe_batch_lE9IdtVIbeXV1qKFprMUL7xyUmJjtkuFJBr0NiYIIiM",
+        "case_reference": "rpe_case_4-nXn1KCR2knCHg4-4n49oJjvMgOumONSeW_PYdENAs",
+        "run_id": "fc61ec03-d1b2-4745-9d71-f638d608477c",
+        "verdict_sha256": "sha256:c2049e5888a40bae519ad3ba92b93743e23b1e265a2e3098cebc892f8857c696",
+        "reason": "missing failed-check/report to accepted corrective-work causal chain; failure report is not bound to one exact defective candidate Git tree",
+        "stopped_at": "2026-11-13T07:12:38.857212Z"
+      },
+      "runner_start_count": 24,
+      "runner_start_limit": 80,
+      "rejected_answer_count": 0,
+      "rejected_answer_limit": 160
+    },
+    {
+      "artifact": "cancelled-batch.json",
+      "status": "failed",
+      "stop": {
+        "format": "model-evaluation-batch-stop-v1",
+        "batch_reference": "rpe_batch_rTQCQlzHuWSVMZHUBngg4gnm_0gcME7gUW6p4zZSsVg",
+        "case_reference": "rpe_case_h0_QsDXzeIagViAQ3x489nve7hgVX4GgIjTlb3-b_aw",
+        "run_id": "c6ceeabd-b6a7-4f1f-ba3f-69e5de17535d",
+        "verdict_sha256": "sha256:973689071f2d49a9b004b0be5bb972e667cb0f0af2c0d8d1d77a92204cfaa673",
+        "reason": "required public status completed, observed cancelled; unrelated runner failure or recovery cannot qualify a fixture; runner executions lack finalized terminal ownership evidence; missing accepted-tree commit receipt; no exact Git tree is available for independent inspection",
+        "stopped_at": "2026-11-13T07:12:58.219711Z"
+      },
+      "runner_start_count": 5,
+      "runner_start_limit": 80,
+      "rejected_answer_count": 0,
+      "rejected_answer_limit": 160
+    }
+  ],
+  "cancelled_run_status": "cancelled",
+  "independent_findings_closed": [
+    {
+      "boundary": "receipt prefix validation",
+      "finding": "New receipt-only global event_id uniqueness rejected streams the authoritative store accepts. Real SQLite counterexample proved two distinct positions/effects with the same opaque ID. Root removed only that new restriction; position/run/count/hash authority remains strict."
+    },
+    {
+      "boundary": "typed final-audit report versus callback citation closure",
+      "finding": "First public command failed preflight. Retained correction case showed typed report5IDs versus callback6IDs, missing canonical normative requirement. Shared authority now preserves normative requirement IDs/read-set without treating them as proof aliases; focused joined correction then completed with zero ownership."
+    },
+    {
+      "boundary": "actual implementation worker prompt",
+      "finding": "Private implementation-plan decision packet tests did not exercise rendered kind=worker route. Actual required work_contract lacked the new command policy. One-line worker-route fix now delivers policy through actual runtime and native wire, with bounded required-section tests."
+    }
+  ],
+  "root_owned_regression_context": {
+    "reported_by_root": "134 focused runtime/store/prefix tests passed after preserving DecisionAnswer.schema_version and full VerificationReport.value/judgment link during narrow SQL rebuild. Shared-citation and actual-worker suites also passed. These counts are root/builder evidence; independent claims above use actual runtime/API/receipt artifacts."
+  },
+  "commands": {
+    "environment": "PATH=/private/tmp/task-world-qualification-venv/bin:$PATH UV_CACHE_DIR=/private/tmp/task-world-uv-cache uv run --no-sync",
+    "before_semantics": "PYTHONPATH=/private/tmp/audit-repair-source-before-20261113T054025Z/src uv run --no-sync python /private/tmp/audit-repair-independent-before-semantics.py",
+    "before_policy": "same PYTHONPATH; uv run --no-sync python /private/tmp/audit-repair-independent-before-policy.py",
+    "final_public_command": "uv run --no-sync python examples/evaluation/qualify_frozen_cases.py --workspace /private/tmp/audit-repair-independent-20261113T0610/public-five-case-final",
+    "final_public_exit_code": 0,
+    "focused_scripts": [
+      "/private/tmp/audit-repair-independent-auth-controls.py",
+      "/private/tmp/audit-repair-independent-before-policy.py",
+      "/private/tmp/audit-repair-independent-before-semantics.py",
+      "/private/tmp/audit-repair-independent-canonical-readback.py",
+      "/private/tmp/audit-repair-independent-captured-git.py",
+      "/private/tmp/audit-repair-independent-codec.py",
+      "/private/tmp/audit-repair-independent-fetch-retained.py",
+      "/private/tmp/audit-repair-independent-journal.py",
+      "/private/tmp/audit-repair-independent-native-wire.py",
+      "/private/tmp/audit-repair-independent-policy-evidence.py",
+      "/private/tmp/audit-repair-independent-primary-equivalence.py",
+      "/private/tmp/audit-repair-independent-public-readback.py",
+      "/private/tmp/audit-repair-independent-runtime.py",
+      "/private/tmp/audit-repair-independent-source-guard.py",
+      "/private/tmp/audit-repair-independent-targeted.py"
+    ],
+    "all_final_focused_exit_codes": 0,
+    "initial_public_preflight": "Failed on intermediate9ff source; exact requirement citation mismatch retained and corrected before the final command."
+  },
+  "ownership_for_presentation": {
+    "routine_definition_and_sealed_inputs": "Frozen CASE_SPEC, outputs/protocol and protected command catalog; the structured legacy map was issued in sealed Run.config, not a pre-existing typed YAML field.",
+    "llm_authored_plan": "Executable checks, logical scope text, implementation ordering, substantive findings and evidence citations.",
+    "orchestrator": "Preserve typed sealed inputs, render actual phase contracts, enforce exact declared governed checks and offered aliases before effects, retain canonical evidence/baseline/authority and bounded receipts, reconstruct typed read models faithfully.",
+    "test_harness": "Scripted answer selection, peer timing/parser expectations and test wait ownership are separate from routine semantics and engine correctness."
+  },
+  "limits_and_non_claims": [
+    "Scripted infrastructure and scripted native peers do not establish paid model reliability, token usage or pricing for revised source.",
+    "Original incomplete late receipts remain nonreplayable; separately recovered journal/source permits stronger offline semantic reproduction only.",
+    "The required command map governs declared keys and does not alone impose an exhaustive initial/final batch set or replace independent semantic verification.",
+    "Scope aliases select exact logical constraints; selecting a preservation statement does not authorize changing the files it protects.",
+    "Baseline dirty/status entries are not a full clean-file/mode inventory; different recovery/source tree hashes alone do not prove source deletion.",
+    "Compression applies to decision-v1 DecisionAnswerReceiptArtifact; older raw patch RejectionEvidenceArtifact retains its prior bounded raw-prefix behavior.",
+    "Worktree frozen-card literal equality differs by protected interpreter/module absolute paths. Any paid launch must satisfy full literal original card equality in its actual deployment.",
+    "Frozen fixture repositories have no pyproject.toml; opportunistic uv sync emitted nonfatal provisioning diagnostics. Required protected check invocations executed and all final expected oracles passed.",
+    "Required full make/static gates passed as reported by root; guarded delivery and paid qualification remain root-owned. No source or test edits were made by this validator."
+  ],
+  "artifacts": [
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/before-source-files-proof.json",
+      "sha256": "674398ffcc00119edab3c000f19e8e0eb7f850ec4ac425e6ee1b0d5f082a480d",
+      "bytes": 44334
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/before-source-policy-proof.json",
+      "sha256": "d18214030531adca3f76f4fb28942e38eadf049f5ad1de8eeddfe834a8fb3438",
+      "bytes": 592
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/before-source-semantic-proof.json",
+      "sha256": "81d7d05cc76cd24b2aa0985dfb8dbad1c9e7239ccae2b9fa55e01d7aeabe7f9c",
+      "bytes": 1492
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/original-lossless-journal-proof.json",
+      "sha256": "c9057af6e0b9a6856a7ffc8badd2757732cab72d01677c7aed58c04391297153",
+      "bytes": 1955
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/secondary-primary-equivalence-proof.json",
+      "sha256": "150ac78681fe31da2df676613f7169f20b963c40d143ac9c22d2946c47412477",
+      "bytes": 209
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/actual-worker-prompt-red-proof.json",
+      "sha256": "2367235fd477fd4755db9c0a2a11f37ee11ed195e3811335dd5d6f7f9089f47b",
+      "bytes": 1001
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/captured-scope-proof.json",
+      "sha256": "a5de418c73edad357c5af45260d337bc7c2ffcdcfd9677374c341ebbd8b77c08",
+      "bytes": 47995
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/captured-scope-evidence-proof.json",
+      "sha256": "d25a487d0498cf42862b0db7b8591bff9963eed4e1c3add421c3f9159ec899d7",
+      "bytes": 110243
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/captured-real-git-baseline-proof.json",
+      "sha256": "8cacc0396dada284e75c50eaa6df06ef72fca53eefda1c759bfff08f6a6ac65c",
+      "bytes": 902
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/required-command-policy-proof.json",
+      "sha256": "9d7f5c7591b42d5132118aab23939ce17ccebb801954dca7bcb42d22fddc26c1",
+      "bytes": 1907
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/evidence-adversarial-proof.json",
+      "sha256": "952c9d44d872ef3eb77899b31a02b8bc5e25cce3cbd57b1ff9c842bf1ef9270e",
+      "bytes": 2647
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/codec-controls-proof.json",
+      "sha256": "88f18902f906739f3daa37e9f192fcb202ff2d9de27b7373b62ca68ef61782da",
+      "bytes": 3661
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/receipt-auth-controls-proof.json",
+      "sha256": "116d4efd344368f48566bc3e4f200128724d0198d1f6f6e8c39e90d2c162a459",
+      "bytes": 877
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/native-wire-proof.json",
+      "sha256": "b148acf0478ff590d18ffcefc0d2c9d6df3025fc21f353964d30dff6853cc1bf",
+      "bytes": 848
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/decision-plan-schema-proof.json",
+      "sha256": "86a64e1ebfb3484bf21de08b01a8308038a8af04d59a32abaf8fd9a04531a15f",
+      "bytes": 186
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/public-five-case-final/case-results.json",
+      "sha256": "8ccdaf0ebca5ce0834da2b520492cccbe2c1737043052d95348f2e254af93331",
+      "bytes": 9104
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/public-five-case-final/prepared-bundle.json",
+      "sha256": "61ad0b9b2931e17e32d8247711118941f4324240a20fbb0db247c772f9c36746",
+      "bytes": 41830
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/public-five-case-final/stopped-batch.json",
+      "sha256": "ecde2d82427e5b0d68614773ae9dba267c5ab2e3992fa208b796bd9a75732576",
+      "bytes": 5724
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/public-five-case-final/cancelled-batch.json",
+      "sha256": "d077f0c2ec950d8d4aeb32d673337d81f7caa453a029a6d00f08fe73314d2f9a",
+      "bytes": 3297
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/public-five-case-final/independent-api-readback-proof.json",
+      "sha256": "911eb6b8f3d1902857a7d2295861168ffe454345dee069d7e8ed3fdd32d63c02",
+      "bytes": 9105
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/public-five-case-final/independent-tree-proof.json",
+      "sha256": "3bc6965d6fea5dd1d189bfb04b8409e14b54a2c14db2668e08bdb7c895be6f24",
+      "bytes": 3235
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/public-five-case-final/independent-metadata-finalization-proof.json",
+      "sha256": "90de3fd17e304ee93ba6331e054ec52cfb18143dca94cc39b76903170129836c",
+      "bytes": 48781
+    },
+    {
+      "path": "/private/tmp/audit-repair-independent-20261113T0610/public-five-case-final/independent-canonical-policy-receipt-proof.json",
+      "sha256": "5980dc8d585fa4b80e716565206667d08f5c8c0cd527fcf27a8cd5a633d5f8ab",
+      "bytes": 13553
+    }
+  ],
+  "hold": "All production source and tests held; validator writes only this report and private evidence.",
+  "required_full_gate": {
+    "owner": "root",
+    "reported_exit_code": 0,
+    "default_passed": 6652,
+    "default_skipped": 4,
+    "serial_graph_passed": 8,
+    "parallel_graph_passed": 352,
+    "ui_tests_passed": 516,
+    "static_checks": "all green",
+    "source_held_confirmed_by_root": true,
+    "attribution": "Root-reported full gate; independent product and source evidence remains in this report."
+  }
+}

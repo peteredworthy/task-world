@@ -1,0 +1,165 @@
+{
+  "status": "independent_product_infrastructure_proof_passed_full_gate_pending",
+  "requirements": [
+    "C1",
+    "C2",
+    "C3",
+    "C3a",
+    "C4"
+  ],
+  "source": {
+    "worktree": "/Users/peter/code/task-world/worktrees/graph-only-cutover",
+    "functional_files": 145,
+    "manifest_sha256": "a80da7160a3a2a034e984552b12ef889b785eec374ca6baf1cb368b9ed82645b",
+    "source_identity": {
+      "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+      "status_sha256": "sha256:ca083cd3e9167d79b7ca79c69b53a60767c065f5765dc61402f68e086cba8027",
+      "tracked_diff_sha256": "sha256:0e6dc1877be006c9287eead1d8847528048a83b729c0ffd75b10d40119ad97a6",
+      "untracked_content_sha256": "sha256:7558d0a0ff39968d40a0e6363e8f3cde25e062add45754c698ed2ecbb06dfb7f",
+      "complete": true
+    },
+    "before_after_unchanged": true
+  },
+  "native_initial_product_proof": {
+    "passed": true,
+    "actual_stopped_prefix_events": 64,
+    "method": "Fresh SQLite -> production dispatch assembly -> real CodexServerAgent turn/start -> consumer selects aliases only from offered catalogue -> generated thread/start submit schema validates -> unknown alias rejection then derived-valid original plan callback and compilation. Raw logical ID checked separately to preserve rejection budget. No model transport.",
+    "evidence": "/private/tmp/alias-independent-native-reheld-20261113/proof.json",
+    "wire": "/private/tmp/alias-independent-native-reheld-20261113/wire.json"
+  },
+  "family_native_wire_consistency": {
+    "passed": true,
+    "seeds": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "paths": [
+      "initial replacement",
+      "global two-alias amendment",
+      "rejected amendment repair"
+    ],
+    "checks": "Actual turn/start offered alias+text catalogue, selection/coverage policy and actual thread/start dynamic schema enums match exactly. Semantic acceptance is separately proved by runtime/API artifacts.",
+    "evidence": "/private/tmp/alias-independent-family-wire-reheld-crossseed.json"
+  },
+  "canonical_null_regression": {
+    "passed": true,
+    "exact_original_captured_prefix_events": 279,
+    "original_answer_and_receipt_unchanged": true,
+    "canonical_and_compiler_accept_original_null_choice": true,
+    "dual_non_null_commands_still_refuse": true,
+    "evidence": "/private/tmp/alias-independent-refinement-reheld-20261113/proof.json",
+    "earlier_full_gate_counterexample": "/private/tmp/alias-independent-precanonical-regression.json"
+  },
+  "historical_context_ordering": {
+    "passed": true,
+    "seeds": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "prefix_events": 297,
+    "positions": [
+      240,
+      285
+    ],
+    "new_context_sha256": "7d5cdb0efb0be3d67039adfcda76ecf91ffc71072e911504d13c784ca7306402",
+    "original_receipt_sha256": "4682990b17f9bdfba2ec79a483d303d4f362f3a49e55d6da701ebd48b2060fdc",
+    "original_sealed_context_equals_new": false,
+    "original_receipt_reminted": false,
+    "evidence": "/private/tmp/alias-independent-verifier-context-reheld-20261113/proof.json"
+  },
+  "new_receipt_replay_after_checkout_deletion": {
+    "passed": true,
+    "seeds": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "receipts": 5,
+    "replay_count": 20,
+    "two_check_receipts": 4,
+    "fresh_process_and_fresh_sqlite_each": true,
+    "original_receipts_unmodified": true,
+    "candidate_checkouts_deleted": true
+  },
+  "new_receipt_evidence": "/private/tmp/alias-independent-new-receipts-reheld-20261113",
+  "five_api_product_proof": {
+    "passed": true,
+    "kind": "scripted infrastructure only; no model reliability claim",
+    "statuses": {
+      "single-batch": "completed",
+      "dependent-batches": "completed",
+      "correction": "completed",
+      "plan-amendment": "completed",
+      "verifier-negative": "paused"
+    },
+    "all_five_oracles_passed": true,
+    "batch_complete_passed": true,
+    "stop_and_cancel_readback_preserved": true,
+    "model_arm_budgets_stop_rules_unchanged": true,
+    "public_api_evidence": "/private/tmp/alias-independent-api-readback-proof.json",
+    "git_evidence": "/private/tmp/alias-independent-tree-proof.json",
+    "metadata_and_provenance_evidence": "/private/tmp/alias-independent-new-receipts-reheld-20261113/metadata-envelope-receipt-proof.json",
+    "baseline_metadata_snapshots": 43,
+    "sealed_decision_receipts": 43,
+    "canonical_file_states": 7,
+    "sealed_work_result_envelopes": 7,
+    "all_runner_attempts_finalized": true,
+    "all_four_completed_HEAD_trees_exact_to_oracle_and_frozen_bytes": true,
+    "five_candidate_directories_deleted_only_after_saved_proof": true,
+    "database_CAS_source_repos_retained": true,
+    "usage_limit": "Scripted collaborators report no model token usage; this proof does not replace paid-run usage verification."
+  },
+  "regression": {
+    "independent_final_focused_tests": 11,
+    "result": "passed in 23.07 seconds",
+    "includes": [
+      "exact captured refinement through actual dispatcher",
+      "initial replacement contextual schema",
+      "native alias consumer",
+      "missing and overflow fail closed",
+      "2/4 aliases text pairing",
+      "canonical null selector boundary"
+    ]
+  },
+  "invariants": {
+    "protected_eight_unchanged": true,
+    "actual_six_oracle_sources_unchanged": true,
+    "full_card_equal_after_only_two_known_absolute_path_normalizations_and_derived_hashes": true,
+    "card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+    "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+    "DecisionPlan1_sha256": "sha256:cc5820d9dc5a673a8b7a6d945c71b045c2b23712891e0113571efd6742dc3590",
+    "evidence": "/private/tmp/alias-independent-final-guard.json"
+  },
+  "full_gate": {
+    "passed": false,
+    "current_observation": "6751 default passed, 4 skipped; 8 serial timing passed; 407 parallel graph passed, one ordinary 17-phase workflow timed out at 120 seconds during projection validation. Native wrapper of same helper passed. Harness investigation remains parent/builder owned; no semantic failure waived."
+  },
+  "remaining": [
+    "Required full gate must pass on final held source/harness.",
+    "Parent owns fresh authorized unchanged five-case real-model qualification, usage/process settlement verification and HTML delivery."
+  ],
+  "model_calls_by_validator": 0,
+  "live_database_direct_access": 0,
+  "main_git_commands": 0,
+  "source_edits_by_validator": 0,
+  "test_only_shared_harness_review": {
+    "status": "passed_readonly_review",
+    "evidence": "/private/tmp/alias-independent-shared-harness-review.json",
+    "three_saved_proofs_verified": [
+      "native-first grouped pair",
+      "ordinary alone",
+      "native alone"
+    ],
+    "each_complete_17_unique_phases_two_corrective_replays_after_deletion": true,
+    "recursively_frozen_proof_mutations_refused": true,
+    "original_named_tests_and_120_second_limits_retained": true,
+    "source_CodeIdentity_0e_unchanged": true,
+    "functional_test_manifest_will_be_refrozen_by_parent": true,
+    "ordinary_first_grouped_pending_full_gate": true
+  }
+}

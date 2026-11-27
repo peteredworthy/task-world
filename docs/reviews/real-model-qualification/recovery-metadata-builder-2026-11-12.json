@@ -1,0 +1,57 @@
+{
+  "requirement": "P3",
+  "status": "stable_ready_for_independent_validation",
+  "failure_run_id": "99201db3-3d08-4b50-9144-992e2118f857",
+  "retained_evidence": "/Users/peter/code/task-world/.orchestrator/evaluations/20261112T221905Z/graph-events-full.json",
+  "five_whys": [
+    {"why": "Why did immutable evaluation admission refuse after recovery?", "answer": "The prepared manifest and sandbox settings were absent. The checker correctly reported server-generated evaluation worktree metadata changed.", "evidence": "graph position 142 error_detail; parent independent filesystem inspection of r231"},
+    {"why": "Why were both server files absent?", "answer": "Production selective recovery intentionally removed .claude and .worktree-manifest.json as absent-from-baseline paths.", "evidence": "graph position 133 runner_recovery_completed: removed_paths contains both roots, restored_paths is empty"},
+    {"why": "Why were they absent from the durable baseline?", "answer": "The authority baseline excluded cache roots although they included the server metadata.", "evidence": "graph position 126 runner_baseline_recorded: ignored cache_status_evidence identifies both files, entries is empty, baseline_tree_sha 853ab7826fd1cd94da553fb682bdc9487ed84ef2"},
+    {"why": "Why did cache exclusion cover server metadata?", "answer": "WorktreeManager Git-ignores its generated files; frozen cache-authority-v1 treats .claude/** and .worktree-manifest.json as tool cache. _capture_runner_boundary applies those source/cache exclusions to the recovery baseline too.", "evidence": "git/worktree.py _write_manifest and _write_sandbox_settings; graph/cache_authority.py BUILTIN_TOOL_CACHE_PATTERNS; graph_runtime/dispatch.py _capture_runner_boundary"},
+    {"why": "Why did the owner not preserve metadata separately?", "answer": "The recovery authority snapshot reused the candidate-source capture policy without an exact inventory of trusted server-generated metadata. restore_paths correctly removes requested roots absent from that snapshot; the omission belongs to baseline capture, not the model or immutable binding checker.", "evidence": "git/snapshot.py prepare_snapshot and restore_paths; graph_runtime/runner_recovery.py RunnerRecoveryEffect.dispatch"}
+  ],
+  "observed_vs_inferred": {
+    "observed": "The canonical recovery receipt explicitly records server-side deletion. No model deletion assumption is necessary.",
+    "root_cause_inference": "Authority baselines need exact existing checkout metadata even though candidate source snapshots must omit tool caches."
+  },
+  "counterexample_before_fix": {
+    "test": "tests/integration/test_recovery_worktree_metadata.py::test_production_recovery_preserves_generated_metadata_and_cleans_runner_residue",
+    "command": "PATH=/private/tmp/task-world-qualification-venv/bin:$PATH UV_CACHE_DIR=/private/tmp/task-world-uv-cache uv run --no-sync pytest -n 0 tests/integration/test_recovery_worktree_metadata.py",
+    "result": "Failed with FileNotFoundError reading .worktree-manifest.json after actual runner_recovery completion; 1 failed in 2.51s (pytest-233).",
+    "dependencies": "real Git linked worktree from WorktreeManager, real disposable SQLite, production graph dispatch/close/recovery"
+  },
+  "fix": "Only authority baselines enable exact existing WorktreeManager metadata capture. Literal manifest/settings files bypass cache exclusion; parent directories, arbitrary .claude siblings and .orchestrator are never retained. Candidate/final source snapshots remain unchanged. Existing immutable authority is not reissued, and absent metadata is not invented.",
+  "regression_evidence": [
+    {"command": "uv run --no-sync pytest -n 0 tests/integration/test_recovery_worktree_metadata.py tests/unit/test_git_snapshot.py", "result": "35 passed, 1 skipped, 1 deselected in 14.25s before additional source-isolation/cancellation/API assertions"},
+    {"command": "uv run --no-sync pytest -n 0 tests/unit/test_git_snapshot.py -k 'recovery_baseline or recovery_metadata'", "result": "2 passed, 36 deselected in 1.18s"},
+    {"command": "uv run --no-sync pytest --run-slow -n 0 tests/unit/test_git_snapshot.py tests/integration/test_graph_runner_recovery_dispatch.py", "result": "57 passed, 1 skipped in 70.06s"},
+    {"command": "uv run --no-sync pytest --run-slow -n 0 tests/integration/test_recovery_worktree_metadata.py tests/integration/test_evaluation_worktree_preparation.py tests/integration/test_model_evaluation_authority.py", "result": "9 passed in 96.98s; fresh complete prepared API recovery/pause/authority/tamper/queued-resume proof and ordinary cancelled/full/selective restoration passed"},
+    {"command": "uv run --no-sync ruff check src/orchestrator/git/snapshot.py src/orchestrator/git/worktree.py tests/unit/test_git_snapshot.py tests/integration/test_recovery_worktree_metadata.py", "result": "All checks passed"}
+  ],
+  "product_evidence": {
+    "workspace": "/private/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/pytest-of-peter/pytest-248/test_prepared_evaluation_recov0",
+    "run_id": "8ebeb807-9ed4-4cc2-89cd-dd0e35aace5f",
+    "transport": "ASGI public API, real disposable SQLite, WorktreeManager linked Git checkout, production GraphRunDriver/SignalConsumer/rejected-answer recovery, joined no-model collaborator",
+    "observations": {
+      "preflight_status": 201,
+      "create_status": 201,
+      "start_status": 202,
+      "public_status_after_recovery": "paused",
+      "pause_reason": "graph_blocked",
+      "runner_baselines": 1,
+      "rejected_answers": 2,
+      "runner_recovery_completions": 1,
+      "original_metadata_bytes": "preserved exactly",
+      "manifest_tamper_resume": 422,
+      "sandbox_settings_tamper_resume": 422,
+      "frozen_task_tamper_resume": 422,
+      "extra_claude_input_resume": 422,
+      "original_bytes_queued_resume": 202
+    },
+    "interpretation": "Queued resume admission is not an applied lifecycle transition or a fresh execution. The consumer was stopped before resume checks. Per-execution and frozen card limits were never altered.",
+    "fixture_iterations": "The public proof fixture initially omitted a concrete tool preflight, then initially checked GraphRunDriver outcome before the pause consumer applied it, then requested 200 events beyond the API maximum 100. These fixture errors were corrected without production changes. An independent API continuation of the paused disposable run observed all tamper and queued-resume outcomes; the final fresh focused run also passed the entire public proof."
+  },
+  "additional_observation": "A test fixture that combined ignored .claude/settings.local.json with an untracked .claude/runner-residue file hit the existing duplicate cache-root source-kind refusal before recovery. The regression uses an explicitly ignored arbitrary sibling to isolate metadata cleanup. This separate observation is not claimed fixed.",
+  "changed_files": ["src/orchestrator/git/worktree.py", "src/orchestrator/git/snapshot.py", "src/orchestrator/graph_runtime/dispatch.py (_capture_runner_boundary only)", "tests/unit/test_git_snapshot.py", "tests/integration/test_recovery_worktree_metadata.py", "docs/reviews/real-model-qualification/recovery-metadata-builder-2026-11-12.json"],
+  "remaining": ["Independent root validation and full gates"]
+}

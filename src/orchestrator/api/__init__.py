@@ -22,6 +22,7 @@ from orchestrator.api.deps import (
     get_crash_barrier_status_reader,
 )
 from orchestrator.api.metrics import PRICING, CostEstimate, estimate_cost
+from orchestrator.api.routers.model_evaluation import get_evaluation_clock
 from orchestrator.api.presenters import (
     build_expired_lease_rows as _present_expired_lease_rows,
     build_graph_health_response as _present_graph_health_response,
@@ -61,6 +62,7 @@ from orchestrator.api.schemas.cost_rollup import (
     CostRollupRow,
 )
 from orchestrator.api.schemas.base import ApiModel
+from orchestrator.api.schemas.graph import RecordGraphDecisionRequest, SubmitGraphPatchRequest
 from orchestrator.api.schemas.envfiles import CopyBackRequest, RevertEnvFileRequest
 from orchestrator.api.schemas.model_profiles import AgentRunnerModelProfileDefaultsSchema
 from orchestrator.api.schemas.repos import AddRepoRequest
@@ -94,6 +96,8 @@ from orchestrator.api.schemas.tasks import (
 )
 
 __all__ = [
+    "RecordGraphDecisionRequest",
+    "SubmitGraphPatchRequest",
     "make_graph_runner",
     "run_graph_startup_recovery_once",
     "AddRepoRequest",
@@ -131,6 +135,7 @@ __all__ = [
     "SetGradeRequest",
     "UpdateChecklistRequest",
     "create_app",
+    "get_evaluation_clock",
     "advance_graph_archival_maintenance_once",
     "GraphArchivalMaintenanceCursor",
     "cleanup_startup_worktrees_once",

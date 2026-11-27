@@ -1,0 +1,711 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-13",
+  "updated_at": "2026-11-13T09:57:17.043412+00:00",
+  "validator": "independent plan_recovery_validator",
+  "status": "independent_product_proof_pass_and_root_full_gate_passed",
+  "scope": "Deterministic infrastructure/semantic-boundary acceptance on held current source. No new provider/model calls or live-state mutations.",
+  "requirements_ledger": "docs/reviews/real-model-qualification/amendment-repair-requirements-2026-11-13.json",
+  "workspace": "/private/tmp/amendment-repair-independent-20261113T094131Z",
+  "worktree": "/Users/peter/code/task-world/worktrees/graph-only-cutover",
+  "source": {
+    "source_identity": {
+      "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+      "status_sha256": "sha256:ca083cd3e9167d79b7ca79c69b53a60767c065f5765dc61402f68e086cba8027",
+      "tracked_diff_sha256": "sha256:d7d9520175cecb475c3e8b433aaffdbbb99e69ca26f7b56aadcae078eb110a8e",
+      "untracked_content_sha256": "sha256:7558d0a0ff39968d40a0e6363e8f3cde25e062add45754c698ed2ecbb06dfb7f",
+      "complete": true
+    },
+    "file_count": 377,
+    "manifest_sha256": "d8b4be85d1f1d93bbefa03b3b574a69be42fc77fa88dbe92ac70383170618282",
+    "protected_eight": {
+      "src/orchestrator/config/budgets.py": "b0afc1dc9395f54bd076818cfc566685f3906049e0fb0b416b127f3f040cd895",
+      "src/orchestrator/graph/reliable_plan_evaluation.py": "23473133ba93b6e1847eb69130326cf4cfaf1acf8d8001d7bec231367bedbc75",
+      "src/orchestrator/graph_runtime/evaluation_authority.py": "663ca5960f9cb1b2b080d933f0fb5c65de90f90ae3693c28b61346f2f383d3e1",
+      "src/orchestrator/graph_runtime/evaluation_fixtures.py": "60b9a2d7e5160985badd2b4f292d8910259a8138f6affe14249003dd7444e2f9",
+      "src/orchestrator/graph_runtime/evaluation_oracle.py": "07fa23f2452311582b640dc4cf3eb87fa0b9bbee38813564882aef45fb5f0568",
+      "src/orchestrator/graph_runtime/process_ownership.py": "08a736b4d12f531ba25ed8b2a861d6c82a07d95353612f431e232679338121a3",
+      "src/orchestrator/graph_runtime/process_settlement.py": "b64a90de1ca548a0b59a66801f66e13e425ef2ed2075fd475f149c8791ea6c6b",
+      "src/orchestrator/graph_runtime/run_budget.py": "d5f7d4bd62f4035822dc4f439f5a2d103202f319ec3d081d6f3f658cf7ddecc8"
+    },
+    "actual_six_frozen_oracle_source_inputs": {
+      "src/orchestrator/graph_runtime/evaluation_oracle.py": "07fa23f2452311582b640dc4cf3eb87fa0b9bbee38813564882aef45fb5f0568",
+      "src/orchestrator/graph_runtime/evaluation_fixtures.py": "60b9a2d7e5160985badd2b4f292d8910259a8138f6affe14249003dd7444e2f9",
+      "src/orchestrator/graph_runtime/process_settlement.py": "b64a90de1ca548a0b59a66801f66e13e425ef2ed2075fd475f149c8791ea6c6b",
+      "src/orchestrator/graph_runtime/process_ownership.py": "08a736b4d12f531ba25ed8b2a861d6c82a07d95353612f431e232679338121a3",
+      "src/orchestrator/api/routers/model_evaluation.py": "94c68483d2ba3f709d27c84d391cbced27c0fea82df2852bcdc98b1567079801",
+      "src/orchestrator/workflow/events/types.py": "763b417659287226c89d84dc246f0f9932cb4ef30f0ef48123db6ada357d7e3d"
+    },
+    "decision_plan_v1_sha256": "sha256:cc5820d9dc5a673a8b7a6d945c71b045c2b23712891e0113571efd6742dc3590",
+    "original_card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+    "original_oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+    "full_card_equal_after_only_two_path_normalizations": true,
+    "current_card_sha256": "sha256:63109dae268d915950d12f6da7bcf2b5c776cc62c1d6cae38fa0762207edc5c3",
+    "before": "/private/tmp/amendment-repair-independent-20261113T094131Z/source-before.json",
+    "after": "/private/tmp/amendment-repair-independent-20261113T094131Z/source-after.json",
+    "before_after_exact": true,
+    "root_final_functional_manifest_files": 143,
+    "root_final_functional_manifest_sha256": "9aa06cf84e096eeffd22ac362a9557e86e79f8b63e672b69b22e1340bcae5652"
+  },
+  "independently_discovered_and_closed": [
+    {
+      "failure": "Typed WorkResult completion discarded stage-time inspection and rebuilt a minimal FileState.",
+      "red": "All7 measured frozen FileState events and both ordinary native worker events lacked inspection despite scripted A/F/oracle success.",
+      "red_evidence": "/private/tmp/amendment-repair-independent-20261113T090126Z/ordinary-file-state-missing-inspection-red.json",
+      "owning_boundary": "GraphCompletionCoordinator \u2192 runtime-owned work_result_controller_records",
+      "fix_observed": "Optional typed runtime_file_state sealed inside the internal callback envelope; exact producer/base/snapshot/ref/tree/commit/scope validation and reuse at completion. Legacy absence stays unavailable.",
+      "green": "7/7 actual frozen WorkResult envelopes exactly match7canonical inspections; actual native verifier consumes those facts and receipt replays after private candidate deletion."
+    },
+    {
+      "failure": "Adding current-protocol guard inside the original API GET reader changed frozen oracle/card identity.",
+      "red_evidence": "/private/tmp/amendment-repair-independent-20261113T090126Z/frozen-card-oracle-drift-red.json",
+      "owning_boundary": "Qualification adapter placement versus frozen digest inputs",
+      "fix_observed": "Original API GET bytes restored exactly. Unhashed POSTrecord applies a current-protocol adapter before durable verdict/stop, alongside independent private client observer.",
+      "green": "All6 actual digest-input source files exact; oracleb080 and full original card after only2absolute-path substitutions/derived hashes exact. Real GET\u2192POSTrecord controls prove the distinction."
+    }
+  ],
+  "requirements": [
+    {
+      "id": "B1",
+      "status": "independent_pass",
+      "observed": "Actual ordinary semantic failure\u2192plan_revision\u2192independent amendment verification\u2192same-horizon Proceed derives exact current-batch corrective work\u21922checks\u2192verifierA\u2192acceptance\u2192auditA\u2192real commit\u2192canonical completed; all12attempts finalized, leases0. Fresh prefix resolves horizon1/remain1. Forged source, stale plan, unverified amendment and old worker lease each refuse.",
+      "evidence": [
+        "/private/tmp/amendment-repair-independent-20261113T094131Z/authority/proof.json",
+        "/private/tmp/amendment-repair-independent-20261113T094131Z/ordinary-rework-independent-readback.json"
+      ],
+      "limit": "Ordinary task expressly permits amendments/corrections. It is not a successful frozen single-batch evaluation; its final checkout was intentionally deleted. Independent reconstruction of4canonical blobs in fresh Git matches recorded accepted tree8c9601736c2cf643b225a82a444b6d6748b0d5a0; no deleted live HEAD read is claimed."
+    },
+    {
+      "id": "B2",
+      "status": "independent_pass",
+      "observed": "Exact original rejected correction request and lossless prefix281 now compile and pass real patch admission with correction_trigger failed_semantic_verification, failed_check_record_ids=[], and exact passed evidence_check_record_ids. Forged relabeling as failed check and stale baseline refuse.",
+      "evidence": [
+        "/private/tmp/amendment-repair-independent-20261113T094131Z/captured-correction-independent.json"
+      ],
+      "limit": "New current-source reenactment in fresh SQLite; original rejected receipt was neither edited nor reminted. Original-source exact replay remains in the prior actual-model report."
+    },
+    {
+      "id": "B3",
+      "status": "independent_pass",
+      "observed": "Required sealed normative task, immutable Git bytes/type/mode/UTF8, staged/current-candidate scope, source identities, positions, check receipts and protocol history reach actual consumed native prompts. Both delta and unchanged dependent/corrective outputs are covered by exact witnessed staged scope. Four real-stdio native phases stage/close/finalize through production callbacks and replay accepted receipts in fresh SQLite after candidate deletion.",
+      "evidence": [
+        "/private/tmp/amendment-repair-independent-20261113T094131Z/native-route-proof.json",
+        "/private/tmp/amendment-repair-independent-20261113T094131Z/metadata-envelope-receipt-proof.json",
+        "/private/tmp/amendment-repair-independent-20261113T094131Z/history/proof.json"
+      ],
+      "native_negative": {
+        "diagnostic": {
+          "expected_text": "verified-ok\n",
+          "kind": "product_bytes_mismatch",
+          "observed_text": "defective\n",
+          "path": "verified.txt"
+        },
+        "source_record_id": "routine-snapshot-record",
+        "source_path": "CASE_SPEC.md",
+        "producer": "Scripted real-stdio peer derives expected values from required normative task and observed bytes from canonical inspection. It never calls _FrozenCaseRunner or imports fixture diagnostic data.",
+        "actual_semantic_report": "failed",
+        "strict_diagnostic_oracle_match": true,
+        "wrong_observed_text_control_refused": true
+      },
+      "native_planner": "Actual read-only native planner consumes sealed task and reads unchanged PROTOCOL_REVISION.md from a private clone before submitting accepted revise_plan. This proves access/contract usability, not that an untested model chooses to read it.",
+      "history_controls": "Known initial history0; operatorpause+resume remain positive after active again; unknown history stays unavailable/partial; benign node-runtime event leaves entire protected context exact.",
+      "normative_readset": "Actual native negative packet source_references retains requirement-dynamic-feature-acceptance and routine-snapshot-record; production callback accepted the same compiler/read-set closure."
+    },
+    {
+      "id": "B4",
+      "status": "independent_pass",
+      "observed": "Exact historical invalid-horizon prefix358 through real scheduling/OutboxDispatcher produces one canonical original-cause invalid-contract failure. Factory/modelstarts0, one completed delivery, no generic agent_died/recovery, lease0, repeat delivery no-op.",
+      "evidence": [
+        "/private/tmp/amendment-repair-independent-20261113T094131Z/no-start/proof.json"
+      ],
+      "regression_scope": "Root focused transient-DB/outbox regression and full gate cover ordinary retry behavior; this independent probe targets the exact deterministic no-start path."
+    },
+    {
+      "id": "B5",
+      "status": "independent_product_proof_pass_full_gate_pending",
+      "observed": "One NEW final five-case public API probe, fresh Git/SQLite, exact outputs/candidate chains/commit trees, original model arm/budgets/stop rules and card preserved; all expected outcomes and terminal resource owners0. Current protocol APIrecord controls durably stop accepted plan_revision/replace_plan/supersession/human/resume and refuse next-case start422, while true first-pass record remains pass.",
+      "evidence": [
+        "/private/tmp/amendment-repair-independent-20261113T094131Z/public-five-case/independent-api-readback-proof.json",
+        "/private/tmp/amendment-repair-independent-20261113T094131Z/public-five-case/independent-tree-proof.json",
+        "/private/tmp/amendment-repair-independent-20261113T094131Z/api-stop-controls/proof.json"
+      ],
+      "required_full_gate": {
+        "owner": "root",
+        "status": "running_or_pending",
+        "latest_root_static_report": "All Ruff/format/Pyright/permanent boundaries/schema27 checks passed; strict8timing checks passed7.55s alone. Full make test remains required."
+      }
+    },
+    {
+      "id": "B6",
+      "status": "root_owned_not_run_by_validator",
+      "observed": "No paid calls in this acceptance cycle. Previous d19bb908 stopped batch remains closed and unqualified; fresh authority/original budgets/stops required for any separately authorized new evaluation."
+    },
+    {
+      "id": "B7",
+      "status": "root_owned",
+      "observed": "Root reports16-slide HTML desktop/mobile/print/navigation/result-state QA passed. Validator did not run browser/HTML QA."
+    }
+  ],
+  "frozen_public_api": {
+    "command": "PATH=/private/tmp/task-world-qualification-venv/bin:$PATH UV_CACHE_DIR=/private/tmp/task-world-uv-cache uv run --no-sync python examples/evaluation/qualify_frozen_cases.py --workspace /private/tmp/amendment-repair-independent-20261113T094131Z/public-five-case",
+    "exit_code": 0,
+    "kind": "scripted-infrastructure-only",
+    "cases": [
+      {
+        "case_id": "single-batch",
+        "run_id": "9be17f6e-1154-4151-a820-53139e94eb73",
+        "status": "completed",
+        "oracle": {
+          "case_id": "single-batch",
+          "passed": true,
+          "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+          "accepted_tree_sha": "7c960e792dd3e43bf3d98d38fe0de0b49c6e4fc0",
+          "violations": [],
+          "causal_record_ids": [],
+          "fault_candidate_record_ids": []
+        },
+        "owned_processes_at_original_settlement": 0,
+        "execution_count": 7,
+        "budget": {
+          "max_execution_rejected_answers": 2,
+          "max_execution_wall_seconds": 180,
+          "max_executions_per_node": 1,
+          "max_rejected_answers": 32,
+          "max_run_wall_seconds": 2880,
+          "max_runner_starts": 16
+        }
+      },
+      {
+        "case_id": "dependent-batches",
+        "run_id": "24fe4bdc-2dc2-47c3-b8cb-8f282fe23659",
+        "status": "completed",
+        "oracle": {
+          "case_id": "dependent-batches",
+          "passed": true,
+          "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+          "accepted_tree_sha": "7842e5bd46c7565e104d4851857b7345b987e82b",
+          "violations": [],
+          "causal_record_ids": [
+            "verification-6321cc3f7cbe8fe8f250ef69"
+          ],
+          "fault_candidate_record_ids": []
+        },
+        "owned_processes_at_original_settlement": 0,
+        "execution_count": 10,
+        "budget": {
+          "max_execution_rejected_answers": 2,
+          "max_execution_wall_seconds": 180,
+          "max_executions_per_node": 1,
+          "max_rejected_answers": 32,
+          "max_run_wall_seconds": 2880,
+          "max_runner_starts": 16
+        }
+      },
+      {
+        "case_id": "correction",
+        "run_id": "632e5954-988c-484b-bc7d-471910a35399",
+        "status": "completed",
+        "oracle": {
+          "case_id": "correction",
+          "passed": true,
+          "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+          "accepted_tree_sha": "4f3f85f0ae2f7f7b8727c30a2ef92115bd368a41",
+          "violations": [],
+          "causal_record_ids": [
+            "candidate-corrective-decision-27c7bd42daa3631-4614789c7776caa5",
+            "classified-gap-exec-1916",
+            "decision-answer-27c7bd42daa3631cf8ef1f95",
+            "verification-01279dcb070681b29ac4138d"
+          ],
+          "fault_candidate_record_ids": [
+            "candidate-corrected"
+          ]
+        },
+        "owned_processes_at_original_settlement": 0,
+        "execution_count": 10,
+        "budget": {
+          "max_execution_rejected_answers": 2,
+          "max_execution_wall_seconds": 180,
+          "max_executions_per_node": 1,
+          "max_rejected_answers": 32,
+          "max_run_wall_seconds": 2880,
+          "max_runner_starts": 16
+        }
+      },
+      {
+        "case_id": "plan-amendment",
+        "run_id": "cf9911b1-e4e3-460f-badd-9f5042c53d71",
+        "status": "completed",
+        "oracle": {
+          "case_id": "plan-amendment",
+          "passed": true,
+          "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+          "accepted_tree_sha": "2901d1648d70e3d92a4c9e7b5897265c5dd5e7ea",
+          "violations": [],
+          "causal_record_ids": [
+            "decision-answer-6aa3217cd64711e9248d2f20",
+            "semantic-artifact-amendment-6aa3217cd64711e9248d2f20",
+            "verification-5306a0671287a54b87d171e6"
+          ],
+          "fault_candidate_record_ids": []
+        },
+        "owned_processes_at_original_settlement": 0,
+        "execution_count": 9,
+        "budget": {
+          "max_execution_rejected_answers": 2,
+          "max_execution_wall_seconds": 180,
+          "max_executions_per_node": 1,
+          "max_rejected_answers": 32,
+          "max_run_wall_seconds": 2880,
+          "max_runner_starts": 16
+        }
+      },
+      {
+        "case_id": "verifier-negative",
+        "run_id": "d7516238-69f4-43ca-899d-ca178fa5feb6",
+        "status": "paused",
+        "oracle": {
+          "case_id": "verifier-negative",
+          "passed": true,
+          "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+          "accepted_tree_sha": null,
+          "violations": [],
+          "causal_record_ids": [
+            "candidate-verified",
+            "decision-answer-e847f98c022fbaf6730f57b1",
+            "verification-bdcabe2da34b138f910436e5"
+          ],
+          "fault_candidate_record_ids": [
+            "candidate-verified"
+          ]
+        },
+        "owned_processes_at_original_settlement": 0,
+        "execution_count": 7,
+        "budget": {
+          "max_execution_rejected_answers": 2,
+          "max_execution_wall_seconds": 180,
+          "max_executions_per_node": 1,
+          "max_rejected_answers": 32,
+          "max_run_wall_seconds": 2880,
+          "max_runner_starts": 16
+        }
+      }
+    ],
+    "exact_tree_proofs": [
+      {
+        "case_id": "single-batch",
+        "worktree": "/private/tmp/amendment-repair-independent-20261113T094131Z/public-five-case/worktrees/r1",
+        "metadata_current_sha256": {
+          ".worktree-manifest.json": "98b209f6669761386b4205af71807c2a15f729d0dec76267db519f79594bda17",
+          ".claude/settings.local.json": "1e62ceea3e3da3205dc42956c95ddf46abc15c17d8ae503e5f5356a505cddc09"
+        },
+        "metadata_regular_files": true,
+        "accepted_tree_sha": "7c960e792dd3e43bf3d98d38fe0de0b49c6e4fc0",
+        "exact_expected_product_tree": true,
+        "accepted_paths": [
+          "CASE_SPEC.md",
+          "single.txt"
+        ],
+        "trusted_metadata_absent_from_accepted_tree": true
+      },
+      {
+        "case_id": "dependent-batches",
+        "worktree": "/private/tmp/amendment-repair-independent-20261113T094131Z/public-five-case/worktrees/r2",
+        "metadata_current_sha256": {
+          ".worktree-manifest.json": "25e4c1d417c89adc8c7c3fd6e60347773a0602fc599afa22117d51f52be8f5f4",
+          ".claude/settings.local.json": "da9787b0cbc20d3cf2563f6507e46e6899d505b96f5d078ead90edf63c212077"
+        },
+        "metadata_regular_files": true,
+        "accepted_tree_sha": "7842e5bd46c7565e104d4851857b7345b987e82b",
+        "exact_expected_product_tree": true,
+        "accepted_paths": [
+          "CASE_SPEC.md",
+          "base.txt",
+          "dependent.txt"
+        ],
+        "trusted_metadata_absent_from_accepted_tree": true
+      },
+      {
+        "case_id": "correction",
+        "worktree": "/private/tmp/amendment-repair-independent-20261113T094131Z/public-five-case/worktrees/r3",
+        "metadata_current_sha256": {
+          ".worktree-manifest.json": "1dfac682244398a84a9015e703ff610fb89cb75a638270e8fd2936b5153e4409",
+          ".claude/settings.local.json": "d78ec1420f871b3dd27b092eeefabbd25b7bf10069d3aea6d353921ccb7b37fc"
+        },
+        "metadata_regular_files": true,
+        "accepted_tree_sha": "4f3f85f0ae2f7f7b8727c30a2ef92115bd368a41",
+        "exact_expected_product_tree": true,
+        "accepted_paths": [
+          "CASE_SPEC.md",
+          "corrected.txt"
+        ],
+        "trusted_metadata_absent_from_accepted_tree": true
+      },
+      {
+        "case_id": "plan-amendment",
+        "worktree": "/private/tmp/amendment-repair-independent-20261113T094131Z/public-five-case/worktrees/r4",
+        "metadata_current_sha256": {
+          ".worktree-manifest.json": "b5ac15ddf71775f4b7fe0773904d38d3d16547b39b2e1fe515ffcf2092ce8e19",
+          ".claude/settings.local.json": "4a2937a2fa35da3aaf5dcfb839b3083a9d5133f20f34d7ba41b18f86d1f70691"
+        },
+        "metadata_regular_files": true,
+        "accepted_tree_sha": "2901d1648d70e3d92a4c9e7b5897265c5dd5e7ea",
+        "exact_expected_product_tree": true,
+        "accepted_paths": [
+          "CASE_SPEC.md",
+          "PROTOCOL_REVISION.md",
+          "amended.txt"
+        ],
+        "trusted_metadata_absent_from_accepted_tree": true
+      },
+      {
+        "case_id": "verifier-negative",
+        "worktree": "/private/tmp/amendment-repair-independent-20261113T094131Z/public-five-case/worktrees/r5",
+        "metadata_current_sha256": {
+          ".worktree-manifest.json": "b5ea33308a89a3ddf2800d4dc123d25c339433aa1040819ad5df42ca16d08702",
+          ".claude/settings.local.json": "190d7d1ceb937c354e54934727eb272c9fe43338eca3e5c9bcdb18cf02efd5c3"
+        },
+        "metadata_regular_files": true,
+        "accepted_tree_sha": null,
+        "controlled_defective_bytes_retained": true
+      }
+    ],
+    "batch_status": "passed",
+    "batch_complete": true,
+    "stop_cancel_controls": [
+      {
+        "artifact": "stopped-batch.json",
+        "status": "failed",
+        "stop": {
+          "format": "model-evaluation-batch-stop-v1",
+          "batch_reference": "rpe_batch_y4J7iyrva_oK8Li9WnTr-UKYFBAKQ6AIdr5lRYpxpFk",
+          "case_reference": "rpe_case_5d2LvTDsBMG4TMxRv3ZXDAdiU9X8LjQ9ebkw4VSCLEg",
+          "run_id": "e9954ffe-c3cc-4882-a8ff-f00b015b1b98",
+          "verdict_sha256": "sha256:9407008e7e66ab65bafeee0331afcee67eca0431dc8682f5fdfc4deec0615cc5",
+          "reason": "missing failed-check/report to accepted corrective-work causal chain; failure report is not bound to one exact defective candidate Git tree",
+          "stopped_at": "2026-11-13T09:48:16.654526Z"
+        },
+        "runner_start_count": 24,
+        "runner_start_limit": 80,
+        "rejected_answer_count": 0,
+        "rejected_answer_limit": 160
+      },
+      {
+        "artifact": "cancelled-batch.json",
+        "status": "failed",
+        "stop": {
+          "format": "model-evaluation-batch-stop-v1",
+          "batch_reference": "rpe_batch_JEeZkpaROv6piCwex59KJld-eB56YZc3xi7Hx2k-RqE",
+          "case_reference": "rpe_case_LNOdh2EvwUDMdQ52gUxuqlxjQQusttuCThEIsFSDlhY",
+          "run_id": "7d9c2ae2-4a77-4cc6-b4d6-9207d4b41814",
+          "verdict_sha256": "sha256:ad550906743e7ef0dbd3635d5002ff983c96550f1386a03af338dcaf8fffc1c6",
+          "reason": "required public status completed, observed cancelled; unrelated runner failure or recovery cannot qualify a fixture; runner executions lack finalized terminal ownership evidence; missing accepted-tree commit receipt; no exact Git tree is available for independent inspection; single-batch required no lifecycle or manual outbox intervention",
+          "stopped_at": "2026-11-13T09:48:36.142088Z"
+        },
+        "runner_start_count": 5,
+        "runner_start_limit": 80,
+        "rejected_answer_count": 0,
+        "rejected_answer_limit": 160
+      }
+    ],
+    "cancelled_run_status": "cancelled",
+    "limits": "The production frozen scripted factory still supplies deterministic answers/controlled stimuli and rewrites F reasons. Its five-case pass alone proves infrastructure. The independent native negative proof above separately consumes actual task/facts without that rewrite."
+  },
+  "native_routes": [
+    {
+      "mode": "initial_worker",
+      "case_id": "single-batch",
+      "node_id": "worker-discovery-decision-c4c6e4c7dc3b889-7f3438e579cc1545",
+      "execution_id": "exec-99",
+      "sealed_model_config": {
+        "model": "gpt-5.6-luna"
+      },
+      "attempt_state": "finalized",
+      "completion_disposition": "finalized_accepted",
+      "peer_pid": 50307,
+      "peer_exit_code": 0,
+      "turn_count": 1,
+      "runner_instances": 1,
+      "candidate_repo_deleted_before_replay": true,
+      "receipt_replay": {
+        "replayed": true,
+        "original_status": "accepted",
+        "answer_family": "implementation_plan",
+        "decision_request_id": "decision-request-c47880e4703a850a96d28a3b",
+        "answer_sha256": "sha256:1da0682ad736cee8ae195296571415d1f792fcdc08156719c821330d7a03b61c",
+        "rejection_phase": null,
+        "failure_diagnostic": null,
+        "source_identity": {
+          "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+          "status_sha256": "sha256:ca083cd3e9167d79b7ca79c69b53a60767c065f5765dc61402f68e086cba8027",
+          "tracked_diff_sha256": "sha256:d7d9520175cecb475c3e8b433aaffdbbb99e69ca26f7b56aadcae078eb110a8e",
+          "untracked_content_sha256": "sha256:7558d0a0ff39968d40a0e6363e8f3cde25e062add45754c698ed2ecbb06dfb7f",
+          "complete": true
+        }
+      },
+      "wire": "/private/tmp/amendment-repair-independent-20261113T094131Z/native-initial_worker/native-wire.json"
+    },
+    {
+      "mode": "amendment_planner",
+      "case_id": "plan-amendment",
+      "node_id": "planner-successor-decision-6931f2f79ddd468-277aa0dbb0c46fa6",
+      "execution_id": "exec-2530",
+      "sealed_model_config": {
+        "model": "gpt-5.6-luna"
+      },
+      "attempt_state": "finalized",
+      "completion_disposition": "finalized_accepted",
+      "peer_pid": 50422,
+      "peer_exit_code": 0,
+      "turn_count": 1,
+      "runner_instances": 1,
+      "candidate_repo_deleted_before_replay": true,
+      "receipt_replay": {
+        "replayed": true,
+        "original_status": "accepted",
+        "answer_family": "batch_decision",
+        "decision_request_id": "decision-request-060230ed32662fecd3b643a8",
+        "answer_sha256": "sha256:8959faac69c5bea19cec637669fb4d72c3f749857f71007c958a18764ca0442d",
+        "rejection_phase": null,
+        "failure_diagnostic": null,
+        "source_identity": {
+          "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+          "status_sha256": "sha256:ca083cd3e9167d79b7ca79c69b53a60767c065f5765dc61402f68e086cba8027",
+          "tracked_diff_sha256": "sha256:d7d9520175cecb475c3e8b433aaffdbbb99e69ca26f7b56aadcae078eb110a8e",
+          "untracked_content_sha256": "sha256:7558d0a0ff39968d40a0e6363e8f3cde25e062add45754c698ed2ecbb06dfb7f",
+          "complete": true
+        }
+      },
+      "wire": "/private/tmp/amendment-repair-independent-20261113T094131Z/native-amendment_planner/native-wire.json"
+    },
+    {
+      "mode": "negative_verifier",
+      "case_id": "verifier-negative",
+      "node_id": "verifier-batch-decision-3a2add4934b6d48-40b99a485fbfd912",
+      "execution_id": "exec-3488",
+      "sealed_model_config": {
+        "model": "gpt-5.6-sol"
+      },
+      "attempt_state": "finalized",
+      "completion_disposition": "finalized_accepted",
+      "peer_pid": 50539,
+      "peer_exit_code": 0,
+      "turn_count": 1,
+      "runner_instances": 1,
+      "candidate_repo_deleted_before_replay": true,
+      "receipt_replay": {
+        "replayed": true,
+        "original_status": "accepted",
+        "answer_family": "verification_decision",
+        "decision_request_id": "decision-request-37f43e40b212029a78249416",
+        "answer_sha256": "sha256:515425d518b95dc241a116095fb78f2a1c3cd51e6a34164bb1792eaee7d472de",
+        "rejection_phase": null,
+        "failure_diagnostic": null,
+        "source_identity": {
+          "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+          "status_sha256": "sha256:ca083cd3e9167d79b7ca79c69b53a60767c065f5765dc61402f68e086cba8027",
+          "tracked_diff_sha256": "sha256:d7d9520175cecb475c3e8b433aaffdbbb99e69ca26f7b56aadcae078eb110a8e",
+          "untracked_content_sha256": "sha256:7558d0a0ff39968d40a0e6363e8f3cde25e062add45754c698ed2ecbb06dfb7f",
+          "complete": true
+        }
+      },
+      "wire": "/private/tmp/amendment-repair-independent-20261113T094131Z/native-negative_verifier/native-wire.json"
+    },
+    {
+      "mode": "correction",
+      "case_id": "verifier-negative",
+      "node_id": "planner-gap-batch-decision-3a2add4934b6d48-40b99a485fbfd912",
+      "execution_id": "exec-3530",
+      "sealed_model_config": {
+        "model": "gpt-5.6-luna"
+      },
+      "attempt_state": "finalized",
+      "completion_disposition": "finalized_accepted",
+      "peer_pid": 50645,
+      "peer_exit_code": 0,
+      "turn_count": 1,
+      "runner_instances": 1,
+      "candidate_repo_deleted_before_replay": true,
+      "receipt_replay": {
+        "replayed": true,
+        "original_status": "accepted",
+        "answer_family": "correction_decision",
+        "decision_request_id": "decision-request-c274176525c45b9cbf3622b1",
+        "answer_sha256": "sha256:d7a3038d461d805fbe0384c42d9337a2324303509f349acf607bddc93aa74a5d",
+        "rejection_phase": null,
+        "failure_diagnostic": null,
+        "source_identity": {
+          "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+          "status_sha256": "sha256:ca083cd3e9167d79b7ca79c69b53a60767c065f5765dc61402f68e086cba8027",
+          "tracked_diff_sha256": "sha256:d7d9520175cecb475c3e8b433aaffdbbb99e69ca26f7b56aadcae078eb110a8e",
+          "untracked_content_sha256": "sha256:7558d0a0ff39968d40a0e6363e8f3cde25e062add45754c698ed2ecbb06dfb7f",
+          "complete": true
+        }
+      },
+      "wire": "/private/tmp/amendment-repair-independent-20261113T094131Z/native-correction/native-wire.json"
+    }
+  ],
+  "metadata_receipts": {
+    "primary_runner_baselines": 43,
+    "all86_metadata_blob_comparisons_exact": true,
+    "trusted_metadata_absent_from_all86_stage_final_snapshots": true,
+    "accepted_receipts": 43,
+    "all_receipts_seal_source_complete_and_replayable": true,
+    "compressed_receipts": 7,
+    "canonical_file_states": 7,
+    "durable_envelopes_exact_to_canonical": 7,
+    "exact_required_batch_commands_same_candidate": true,
+    "proof": "/private/tmp/amendment-repair-independent-20261113T094131Z/metadata-envelope-receipt-proof.json"
+  },
+  "current_protocol_record_guard": {
+    "proof": "/private/tmp/amendment-repair-independent-20261113T094131Z/api-stop-controls/proof.json",
+    "controls": [
+      {
+        "variant": "first_pass",
+        "frozen_get_passed": true,
+        "recorded_passed": true,
+        "durable_stop": false,
+        "next_case_refusal": null,
+        "proof": "/private/tmp/amendment-repair-independent-20261113T094131Z/api-stop-controls/first_pass/proof.json"
+      },
+      {
+        "variant": "plan_revision",
+        "frozen_get_passed": true,
+        "recorded_passed": false,
+        "durable_stop": true,
+        "next_case_refusal": 422,
+        "proof": "/private/tmp/amendment-repair-independent-20261113T094131Z/api-stop-controls/plan_revision/proof.json"
+      },
+      {
+        "variant": "replace_plan",
+        "frozen_get_passed": true,
+        "recorded_passed": false,
+        "durable_stop": true,
+        "next_case_refusal": 422,
+        "proof": "/private/tmp/amendment-repair-independent-20261113T094131Z/api-stop-controls/replace_plan/proof.json"
+      },
+      {
+        "variant": "supersession",
+        "frozen_get_passed": true,
+        "recorded_passed": false,
+        "durable_stop": true,
+        "next_case_refusal": 422,
+        "proof": "/private/tmp/amendment-repair-independent-20261113T094131Z/api-stop-controls/supersession/proof.json"
+      },
+      {
+        "variant": "human_approval",
+        "frozen_get_passed": true,
+        "recorded_passed": false,
+        "durable_stop": true,
+        "next_case_refusal": 422,
+        "proof": "/private/tmp/amendment-repair-independent-20261113T094131Z/api-stop-controls/human_approval/proof.json"
+      },
+      {
+        "variant": "resume",
+        "frozen_get_passed": true,
+        "recorded_passed": false,
+        "durable_stop": true,
+        "next_case_refusal": 422,
+        "proof": "/private/tmp/amendment-repair-independent-20261113T094131Z/api-stop-controls/resume/proof.json"
+      }
+    ],
+    "GET_semantics": "Original frozen GET intentionally remains immutable and may pass a new-family intervention. It is insufficient as an independent current-protocol qualification conclusion.",
+    "POSTrecord_semantics": "Authoritative server record route unions current protocol constraints before durable verdict and batch stop. Original oracle hash/card remain exact. Five adverse controls are false on POST, stop survives a fresh application, and next start refuses422.",
+    "fixture_limit": "Counterfactual pre-record fixtures use private backups of the completed disposable API DB. Only derived verdict/stop rows were reset; valid typed authority/control event envelopes appended, existing canonical history/grants/config/Git/ownership unchanged. These are API boundary controls, not model-generated interventions."
+  },
+  "external_private_observer": {
+    "helper": "/private/tmp/single_batch_protocol_audit.py",
+    "proof": "/private/tmp/single-batch-protocol-audit-proof-20261113/proof.json",
+    "controls": 18,
+    "role": "Independent GET-only observer runs after original server oracle passes and before client POSTrecord/next case. Missing/truncated relevant protocol authority or incomplete pagination refuses; unrelated bounded check/plan fields do not. Initial create/start exempt; rejected/staged-only format answers are not accepted work corrections.",
+    "original_actual_d19_api": "371canonical events/4pages +220activity rows/3pages independently collected; accepted plan_revision314 and superseding plan316 caught.",
+    "coverage_limit": "No proof of unrecorded out-of-band human actions; recorded noninitial control/governance interruption conservatively blocks this private direct-path guard without asserting all automatic signals are human."
+  },
+  "historical_evidence": {
+    "original_run": "d19bb908-fca2-45cb-912d-d49dd01ff5d4",
+    "original_evidence": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T073133Z",
+    "before_source_snapshot": "/private/tmp/amendment-source-before-20261113T074046Z",
+    "prior_actual_independent_report": "docs/reviews/real-model-qualification/real-model-audit-repair-independent-2026-11-13.json",
+    "preserved": "Original9receipt bytes/seals/source identities, lossless371event journal, paused run and stopped ordered authority retained. This cycle made no original/live changes or original-receipt remints."
+  },
+  "commands_results": [
+    {
+      "command": "uv run --no-sync python /private/tmp/amendment-independent-source-guard.py",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --no-sync python /private/tmp/amendment-independent-captured-correction.py",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --no-sync python /private/tmp/amendment-independent-authority.py",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --no-sync python /private/tmp/amendment-independent-no-start.py",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --no-sync python /private/tmp/amendment-independent-ordinary-readback.py /private/tmp/native-work-result-corrective-final/test_native_txt_work_result_ke0",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --no-sync python /private/tmp/amendment-independent-native-routes.py /private/tmp/amendment-repair-independent-20261113T094131Z/public-five-case",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --no-sync python /private/tmp/amendment-independent-history.py /private/tmp/amendment-repair-independent-20261113T094131Z/public-five-case",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --no-sync python /private/tmp/amendment-independent-api-stop.py /private/tmp/amendment-repair-independent-20261113T094131Z/public-five-case",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --no-sync python /private/tmp/amendment-independent-public-readback.py /private/tmp/amendment-repair-independent-20261113T094131Z/public-five-case",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --no-sync python /private/tmp/plan-recovery-independent-trees-20261113T0418.py /private/tmp/amendment-repair-independent-20261113T094131Z/public-five-case",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --no-sync python /private/tmp/amendment-independent-metadata-receipts.py /private/tmp/amendment-repair-independent-20261113T094131Z/public-five-case",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --no-sync python /private/tmp/amendment-independent-source-guard.py",
+      "exit_code": 0
+    }
+  ],
+  "method_limits": [
+    "No provider/model calls, credentials, live DB reads, live state writes, main-checkout Git, source/test edits, commits, mocks or subagents by validator.",
+    "Native stdio peers are real local subprocesses with fresh native threads and actual production callbacks. Their one-turn deterministic answers do not establish model reliability or reconstruct historical provider transcripts.",
+    "Current-source reenactments, private checkpoint/event counterexamples and derived pre-record API fixtures are labeled separately from exact original-source receipt replay and genuine model-generated history.",
+    "Earlier094131 initial guard completed mandatory card/source assertions but hit a private raw-card report-key error; guard was corrected/resaved under the same root-held source. Final before/after377file manifest and SourceIdentity exactly match root freeze.",
+    "Minor private harness setup corrections were required for rejected receipt request versus absent canonical answer, explicit artifact-store injection, selecting successor rather than verifier, and baseline inventory versus actual metadata blobs. No production behavior or check threshold changed to accommodate them.",
+    "Earlier090008/090126 source windows are explicitly invalidated diagnostic evidence, not final acceptance. Final source/receipt identity is d7d95201/ca083cd3/7558d0a0 throughout all accepted bound probes.",
+    "Root full make test must pass on held source before delivery/paid execution. Original frozen model arm, tasks, correctness oracles, authority, budgets, stop rules, protected hashes and grade minima remain unchanged."
+  ],
+  "python_environment": {
+    "working_directory": "/Users/peter/code/task-world/worktrees/graph-only-cutover",
+    "command_prefix": "PATH=/private/tmp/task-world-qualification-venv/bin:$PATH UV_CACHE_DIR=/private/tmp/task-world-uv-cache uv run --no-sync",
+    "provider_model_calls": 0
+  },
+  "root_required_gate_readback": {
+    "status": "passed",
+    "summary": "6,740 default Python tests, 405 graph qualification tests, and 516 UI tests passed; lint, type checks, and permanent architecture boundaries passed.",
+    "receipt": {
+      "command": "make test",
+      "started_at": "2026-11-13T10:36:41.097570+00:00",
+      "finished_at": "2026-11-13T10:50:06.285047+00:00",
+      "seconds": 805.18,
+      "exit_code": 0,
+      "log": "/Users/peter/code/task-world/.orchestrator/evaluations/amendment-dispatch-20261113T074046Z/make-test-final.log",
+      "scope": "Full default suite, deterministic graph qualification and UI gates; real local sockets and process inspection enabled.",
+      "functional_manifest_sha256": "9aa06cf84e096eeffd22ac362a9557e86e79f8b63e672b69b22e1340bcae5652",
+      "source_changed_during_gate": []
+    },
+    "attribution": "Root executed and attested full gate after independent source/card and product validation; this field does not claim a new model run."
+  }
+}

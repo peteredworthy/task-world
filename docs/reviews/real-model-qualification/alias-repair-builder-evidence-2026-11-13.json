@@ -1,0 +1,64 @@
+{
+  "scope": "Generic native implementation-plan requirement alias producer and consumer contract; no model calls.",
+  "five_whys": [
+    "The dependent plan was rejected because it invented r2/r3/r4, then selected an internal logical ID instead of a requirement alias.",
+    "The worker had no exact offered alias catalogue: actual native work_contract carried raw bound_requirements, stage policy and checks but omitted protected requirements.",
+    "The complete implementation-plan decision packet existed in an alternate rendering path; actual discovery nodes use the worker rendering route.",
+    "The transport schema constrained alias syntax but not resolved membership, and runtime canonical parsing could report only a regex failure before presenting valid choices.",
+    "Existing tests inspected protected resolver state and schema shape rather than deriving selectors from consumed native turn/start input and exercising repair through the tool boundary."
+  ],
+  "red": {
+    "test": "test_native_plan_worker_can_select_only_the_offered_requirement_catalogue",
+    "result": "1 failed, 18 deselected: native worker omitted requirement catalogue; observed catalogue=None before production edits"
+  },
+  "changes": [
+    "Exact protected requirements, canonical plan contract and explicit alias selection/coverage rules are mandatory in actual native worker work_contract; oversized catalogues fail closed.",
+    "Shared graph catalogue hydrates full frozen plan aliases for initial plans, replacement plans and conservative amendments, including aliases outside selected batches.",
+    "Shared contextual transport schema restricts Batch.requirements to resolved aliases without changing canonical schema identity/hash.",
+    "Plan-bearing runtime submissions validate only exact requirement-selector membership before canonical parsing; canonical Pydantic still owns full answer and command semantics. Other families retain prior handling.",
+    "Compiler unknown-alias diagnostics enumerate valid aliases; unknown IDs remain rejected and coverage/check validation remains authoritative."
+  ],
+  "proof": {
+    "native": "No-model reactive injected transport runs real CodexServerAgent.execute, parses offered work_contract from actual turn/start, validates generated dynamic submit schema from thread/start, sends invalid then derived-valid plan, and compiles only accepted valid plan. Invalid feedback contains concrete offered aliases.",
+    "qualification": "239 focused unit tests passed across seven planning/correction/schema files, plus 16/16 cross-hashseed catalogue cases.",
+    "integration": "test_graph_decision_runtime.py: 13 passed; two loopback tests initially blocked by sandbox bind permission, then both passed with escalation; 9 slow deselected.",
+    "static": "Targeted ruff passed; targeted pyright passed (0 errors).",
+    "negative_controls": "Invented aliases, raw logical IDs, missing source requirement records and mandatory catalogue overflow reject; global two-alias successor catalogue uses both aliases despite selected-batch-only requirements.",
+    "canonical_decision_plan_schema_sha256": "sha256:cc5820d9dc5a673a8b7a6d945c71b045c2b23712891e0113571efd6742dc3590"
+  },
+  "source_sha256": {
+    "src/orchestrator/graph/__init__.py": "12f69432eb631eeb5df8f4ee15b48fefe3787c4b0641f430ecdd5a6f1ded3ff9",
+    "src/orchestrator/graph/decisions.py": "bd4afcdf23409736aeadad053617db8b95e5a9c099641e08768d93df08947aa2",
+    "src/orchestrator/graph/decision_support.py": "1317fb162c67a383cd5e6b13ada1c51f566d715d229e7e619c603f7fba0d86f5",
+    "src/orchestrator/graph_runtime/prompts.py": "7ca3b960521d6fea7a3e9f34045f666f339a71fdcb5618f15442470bf12b88a7",
+    "src/orchestrator/graph_runtime/dispatch.py": "93fa461b4c4b3c6359e079f1955b32f663dee4407bcf4f665b05739272a5a2cd",
+    "src/orchestrator/graph_runtime/decision_submission.py": "ea33d9d6c0b2f2c665f9f7cc29ce601528983eef108122241540ad4a3c4b507b",
+    "tests/unit/test_initial_planning_decision.py": "9fb7d55a68dee6ac2e154bfb9ee9bc023e0012992219251c547de652f660141d",
+    "tests/unit/test_successor_amendment_decision.py": "f12da7e511b1244a5a44f0d42360021c0df7a0d1952d18ce85fa2b81395a0c02",
+    "tests/unit/test_decision_schema_consumers.py": "3083ee9c0fecd6119f7927010edf4a2a69a5efad734967c1eacf986ef4cadbaf",
+    "src/orchestrator/graph/implementation_plan.py": "301c7053ad4dbcfca437464bab7cebddb75c29eb507463aeb0875d4db1cb070b",
+    "tests/unit/test_plan_stage_contract.py": "3b49dc421b3a6cfe460ce323efd4705b4a3b347bc944fa977eb329ca8ed6048a"
+  },
+  "not_claimed": [
+    "Independent genuine stopped-prefix proof remains validator-owned.",
+    "Full source gates and fresh paid five-case qualification remain parent-owned.",
+    "Historical receipt context-order defect is a separate concurrently assigned fix."
+  ],
+  "protected_actual_frozen_inputs_unchanged": true,
+  "canonical_catalogue_order_closure": {
+    "red": "2/4 aliases protected_question_context paired wrong text when FrozenMap traversal disagreed explicit order; both failed before implementation edit.",
+    "fix": "ResolvedImplementationPlanContext.protected_question_context zips requirement_alias_order with requirement_texts. No physical map ordering or schema changes.",
+    "tests": "Four combinations (2/4 aliases; fixed explicit order/adversarial reverse hash-map order), all four passed independently under PYTHONHASHSEED 0,1,2,3.",
+    "analogous_inspection": "Discovery and correction protected requirement arrays already use explicit alias-order tuples. Batch protected aliases are JSON objects, while shared prompt catalogue uses full plan alias order and corresponding ordered record IDs.",
+    "static": "Targeted ruff and pyright passed."
+  },
+  "full_gate_regression_closure": {
+    "failed_full_gate": "2 failed, 6748 passed, 4 skipped; neither failure accepted as an exception.",
+    "exact_diagnosis": "Disposable captured.db read through public GraphEventStore: decision_answer_rejected event284, submission_format_rejected. Retained plan_revision refinement CheckChoice command_binding:null + command_definition object is canonical-valid; whole transport JSON Schema rejects null/presence-oneOf before canonical parsing.",
+    "counterexample": "Existing unchanged test_captured_refinement_dispatches_rework_and_honestly_fails_wrong_checkout_assumption failed before fix; original retained additive refinement answer stays byte-for-byte unchanged.",
+    "fix": "Replace whole transport validation with shared validate_decision_requirement_aliases restricted to initial batches[].requirements, replacement plan.batches[].requirements, and amendment.additional_batches[].requirements. No JSON key walk, command conversion, ID mapping, receipt rewriting or canonical schema changes.",
+    "test_update": "Initial replacement packet schema test now asserts exact contextual enum and contract agreement separately from unchanged canonical schema and receipt identity.",
+    "negative_controls": "Mixed explicit-null/valid alias accepted; invented and raw logical selectors refused with concrete valid choices; dual non-null commands still refused by canonical model; native reactive callback uses same selector helper.",
+    "verification": "128 related unit tests passed; final focused four (both fullgate failures, scoped-selector regression, actual native consumer) passed23.08s. Global ruff check . and pyright both passed."
+  }
+}

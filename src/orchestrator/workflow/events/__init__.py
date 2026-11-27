@@ -18,6 +18,8 @@ from orchestrator.workflow.events.types import (
     GraphLifecycleObligationResolved,
     GraphRunnerCloseDeliveryObserved,
     GraphRunnerRuntimeObserved,
+    GraphRunnerResourceSettlement,
+    GraphRunnerSettledProcess,
     GraphSubmissionGateAudited,
     PruneApplied,
     RunCreated,
@@ -102,6 +104,8 @@ def _normalize_historical_runner_types(value: Any) -> Any:
 
 
 __all__ = [
+    "GraphRunnerResourceSettlement",
+    "GraphRunnerSettledProcess",
     "AgentChangedEvent",
     "AgentErrorEvent",
     "AgentOutputEvent",

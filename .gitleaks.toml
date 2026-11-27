@@ -1,6 +1,78 @@
 [extend]
 useDefault = true
 
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "Architecture recovery source checksums"
+condition = "AND"
+regexTarget = "line"
+paths = [
+  '''^docs/reviews/architecture-recovery-2026-11-25/observations\.json$''',
+]
+regexes = [
+  '''^\s*"tests/integration/test_frozen_model_evaluation_api_probe\.py":\s*"c3ae93de22080fc773424f38db8a9a2fa730799fddfbe33b2530b75986bbd598",?\s*$''',
+  '''^\s*"tests/integration/test_graph_decisions_api\.py":\s*"5a08d1bdde690a8b657c994d730bc29d6d6820beb088eb2e705c7f31aef824f1",?\s*$''',
+  '''^\s*"ui/src/hooks/useApi\.ts":\s*"4ef343c9b0b57408f10ca1a437fd8db3b4cd3ae7603abed495c0501ce19bf425",?\s*$''',
+]
+
+[[rules.allowlists]]
+description = "Evaluation probe source checksum recorded in both packet reviews"
+condition = "AND"
+regexTarget = "line"
+paths = [
+  '''^docs/reviews/real-model-qualification/packet-independent-2026-11-13\.json$''',
+  '''^docs/reviews/real-model-qualification/packet-repair-builder-2026-11-13\.json$''',
+]
+regexes = [
+  '''^\s*"tests/integration/test_frozen_model_evaluation_api_probe\.py":\s*"08e0660906e69a625643d8f5af1a9506d3b0f8a8088ffa318f2747c4831a1e32",?\s*$''',
+]
+
+[[rules.allowlists]]
+description = "Recorded final gate API evidence checksum"
+condition = "AND"
+regexTarget = "line"
+paths = [
+  '''^docs/reviews/real-model-qualification/plan-recovery-independent-2026-11-12\.json$''',
+]
+regexes = [
+  '''^\s*"independent-final-gate-api-proof\.json":\s*"8ef1ac86dd6fa5441eddb22609ee06649ea5a70cea593a8e930a356525ecb67d",?\s*$''',
+]
+
+[[rules.allowlists]]
+description = "Recorded public API readback checksum"
+condition = "AND"
+regexTarget = "line"
+paths = [
+  '''^docs/reviews/real-model-qualification/real-model-plan-recovery-independent-2026-11-13\.json$''',
+]
+regexes = [
+  '''^\s*"/private/tmp/real-model-plan-recovery-independent-20261113/public-api-readback\.json":\s*"dc36bab7a93658c72ae5ed708266b78d8947ba90cd81e768269bd46071c8e4f6",?\s*$''',
+]
+
+[[rules.allowlists]]
+description = "Evaluation probe source manifest checksum"
+condition = "AND"
+regexTarget = "line"
+paths = [
+  '''^docs/reviews/real-model-qualification/source-manifest\.json$''',
+]
+regexes = [
+  '''^\s*"tests/integration/test_frozen_model_evaluation_api_probe\.py":\s*"5b7c91505399a4d886d4747d6d9de69a4777601424ef66740034fc0edb61abbd",?\s*$''',
+]
+
+[[rules.allowlists]]
+description = "Codex token capture test source checksum"
+condition = "AND"
+regexTarget = "line"
+paths = [
+  '''^docs/reviews/real-model-qualification/usage-telemetry-builder-2026-11-12\.json$''',
+]
+regexes = [
+  '''^\s*"tests/unit/test_codex_server_token_capture\.py":\s*"1a501433ecd40a803bcff24f93f59f4310cc69cf042ef43dd04aff7ce2995315",?\s*$''',
+]
+
 [allowlist]
 description = "Canonical identifiers and verified source checksums"
 regexTarget = "line"

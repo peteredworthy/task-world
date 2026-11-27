@@ -21,6 +21,7 @@ from orchestrator.graph.decision_contracts import (
     ImplementationPlan,
     NoGapCorrectionDecision,
     PlanRevisionCorrectionDecision,
+    ReplacePlanCorrectionDecision,
     correction_decision_schema_sha256,
 )
 from orchestrator.graph.decision_support import (
@@ -32,8 +33,14 @@ from orchestrator.graph.decision_support import (
     bound_input as _bound_input,
     canonical_decision_answer_hash,
     plan_requirement_authority as _plan_requirement_authority,
+    plan_amendment_policy,
+    required_batch_commands_view,
+    previous_horizon_report_for_failed_batch,
     resolve_decision_applicability,
     verification_report_directly_binds_candidate,
+    validate_plan_bounds,
+    validate_plan_required_commands,
+    validate_required_batch_checks,
 )
 from orchestrator.graph.models import (
     CheckResultRecord,
@@ -49,13 +56,17 @@ from orchestrator.graph.models import (
 from orchestrator.graph.projection_collections import FrozenMap, thaw_json
 from orchestrator.graph.projection_queries import (
     input_bindings_view,
+    input_bindings_for_node_view,
     leases_view,
+    node_kinds_view,
     node_payload_view,
+    output_record_payload_view,
     output_record_payloads_view,
     routine_snapshot_dynamic_feature_view,
 )
 from orchestrator.graph.projections import GraphProjection
 from orchestrator.graph.semantic_artifacts import semantic_artifact_content
+from orchestrator.graph.task_evidence import frozen_feature_specification
 from orchestrator.graph.semantic_applicability import accepted_implementation_plan_records
 
 
@@ -70,11 +81,15 @@ class ResolvedCorrectionDecisionContext(_DecisionModel):
     preserved_plan_verification_record_id: str | None = None
     horizon_verification_record_id: str | None = None
     authority_record_ids: tuple[str, ...] = ()
+    initial_discovery_acceptance: tuple[str, ...] = ()
+    initial_discovery_rubric: tuple[str, ...] = ()
     node_id: str
     routine_snapshot_record_id: str
     plan_record_id: str
     plan_verification_record_id: str | None
     failed_verification_record_id: str
+    failure_report: VerificationReportRecord
+    failure_judgment: SemanticArtifactRecord | None = None
     failed_check_record_ids: tuple[str, ...]
     task_region_id: str
     plan: ImplementationPlan
@@ -87,17 +102,26 @@ class ResolvedCorrectionDecisionContext(_DecisionModel):
     plan_requirement_record_ids: FrozenMap[str, str]
     plan_requirement_alias_order: tuple[str, ...]
     ordered_plan_requirement_record_ids: tuple[str, ...]
+    plan_requirement_texts: tuple[str, ...]
     requirement_aliases: FrozenMap[str, str]
     requirement_record_ids: tuple[str, ...]
     evidence_aliases: FrozenMap[str, str]
     bound_inputs: tuple[DecisionBoundInput, ...]
     hidden_oracle_available: bool = False
+    feature_specification: FrozenMap[str, Any] = Field(
+        default_factory=lambda: FrozenMap[str, Any]()
+    )
+    hidden_oracle_command: str | None = None
+    required_batch_commands: FrozenMap[str, str] = Field(
+        default_factory=lambda: FrozenMap[str, str]()
+    )
 
     @field_validator(
         "plan_requirement_aliases",
         "plan_requirement_record_ids",
         "requirement_aliases",
         "evidence_aliases",
+        "required_batch_commands",
         mode="before",
     )
     @classmethod
@@ -111,8 +135,11 @@ class ResolvedCorrectionDecisionContext(_DecisionModel):
     @field_validator(
         "failed_check_record_ids",
         "authority_record_ids",
+        "initial_discovery_acceptance",
+        "initial_discovery_rubric",
         "plan_requirement_alias_order",
         "ordered_plan_requirement_record_ids",
+        "plan_requirement_texts",
         "requirement_record_ids",
         "bound_inputs",
         mode="before",
@@ -121,21 +148,85 @@ class ResolvedCorrectionDecisionContext(_DecisionModel):
     def freeze_correction_sequences(cls, value: object) -> object:
         return tuple(cast(list[object], value)) if isinstance(value, list) else value
 
+    def scope_item_choices(self) -> list[dict[str, str]]:
+        """Assign bounded selectors without reinterpreting accepted semantic scope."""
+        return [
+            {"alias": f"s{index}", "scope_item": item}
+            for index, item in enumerate(
+                self.selected_batch.scope if self.selected_batch else [], 1
+            )
+        ]
+
+    def scope_item_aliases(self) -> tuple[str, ...]:
+        return tuple(choice["alias"] for choice in self.scope_item_choices())
+
     def protected_question_context(self) -> dict[str, Any]:
         return {
             "question": (
-                "Does the bounded failed candidate need no action, corrective work, "
+                "What full corrected initial implementation plan should be independently "
+                "verified, or is human escalation required?"
+                if self.phase == "initial_plan"
+                else "Does the bounded failed candidate need no action, corrective work, "
                 "a conservative plan revision, or human escalation?"
             ),
             "answer_family": "correction_decision",
+            "feature_specification": dict(self.feature_specification.object_items()),
             "correction_phase": self.phase,
             "plan": self.plan.model_dump(mode="json"),
+            "revision_policy": (
+                {
+                    "operation": "full_initial_replacement",
+                    "accepted_plan_exists": False,
+                    "rejected_proposal_is_not_accepted_authority": True,
+                    "all_frozen_requirement_aliases_required": list(self.plan_requirement_aliases),
+                    "maximum_batches": self.maximum_batches,
+                    "independent_plan_verification_required": True,
+                    "effectful_work_allowed": False,
+                }
+                if self.phase == "initial_plan"
+                else plan_amendment_policy(self, self.plan)
+            ),
+            "selected_discovery_obligations": {
+                "acceptance": list(self.initial_discovery_acceptance),
+                "rubric": list(self.initial_discovery_rubric),
+            },
+            "failure_evidence": {
+                "verification_report": self.failure_report.model_dump(
+                    mode="json", exclude_none=True
+                ),
+                "verification_judgment": (
+                    self.failure_judgment.model_dump(mode="json", exclude_none=True)
+                    if self.failure_judgment
+                    else None
+                ),
+            },
             "scope": self.scope,
+            "scope_item_choices": self.scope_item_choices(),
+            "scope_selection_policy": {
+                "selection_field": "scope_items_to_repair",
+                "selection_rule": (
+                    "Select only supplied scope-item aliases. Describe the diagnosis "
+                    "and remedy in their separate fields; do not rephrase scope text "
+                    "or supply paths as selectors."
+                ),
+                "preservation_rule": (
+                    "Selecting a semantic scope item preserves its exact meaning and "
+                    "constraints; a preservation requirement does not authorize modifying "
+                    "the protected files it names."
+                ),
+                "accepted_batch_scope_requirements_and_checks_are_unchanged": True,
+            },
             "task_region_id": self.task_region_id,
             "selected_batch": self.selected_batch.model_dump(mode="json")
             if self.selected_batch
             else None,
             "requirement_aliases": dict(self.requirement_aliases.object_items()),
+            "requirements": [
+                {"alias": alias, "text": text}
+                for alias, text in zip(
+                    self.plan_requirement_alias_order, self.plan_requirement_texts, strict=True
+                )
+            ],
             "evidence_aliases": dict(self.evidence_aliases.object_items()),
             "accepted_baseline": {
                 "plan_record_id": (
@@ -153,6 +244,8 @@ class ResolvedCorrectionDecisionContext(_DecisionModel):
             "available_dispositions": (
                 ["no_gap", "corrective_work", "plan_revision", "escalate"]
                 if self.phase == "batch"
+                else ["replace_plan", "escalate"]
+                if self.phase == "initial_plan"
                 else ["plan_revision", "escalate"]
             ),
             "check_policy": {
@@ -164,6 +257,7 @@ class ResolvedCorrectionDecisionContext(_DecisionModel):
                     for check in batch.checks
                 ],
                 "hidden_oracle_available": self.hidden_oracle_available,
+                "required_batch_commands": dict(self.required_batch_commands.object_items()),
                 "final_dynamic_acceptance_is_runtime_owned": True,
             },
         }
@@ -178,7 +272,7 @@ def resolve_correction_decision_context(
     if applicability is None or applicability.family != "correction_decision":
         raise DecisionContractResolutionError("node is not a decision-v1 gap planner")
     node = node_payload_view(projection, node_id) or {}
-    bindings = input_bindings_view(projection).get(node_id, {})
+    bindings = input_bindings_for_node_view(projection, node_id)
     records = output_record_payloads_view(projection)
     snapshot_id = applicability.routine_snapshot_record_id
     snapshot = records.get(snapshot_id)
@@ -325,6 +419,9 @@ def resolve_correction_decision_context(
             "correction baseline lacks declared plan selection authority"
         )
     plan_verifier = plan_verifiers[0]
+    previous_horizon = previous_horizon_report_for_failed_batch(
+        projection, anchor_report, plan, horizon
+    )
     plan_aliases, plan_requirement_records = _plan_requirement_authority(plan_record, records)
     selected_aliases = {alias: plan_aliases[alias] for alias in selected.requirements}
     dynamic = routine_snapshot_dynamic_feature_view(projection) or {}
@@ -344,9 +441,16 @@ def resolve_correction_decision_context(
     return ResolvedCorrectionDecisionContext(
         node_id=node_id,
         routine_snapshot_record_id=snapshot_id,
+        feature_specification=FrozenMap(frozen_feature_specification(projection, snapshot_id)),
         plan_record_id=plan_record.record_id,
         plan_verification_record_id=plan_verifier.record_id,
+        horizon_verification_record_id=previous_horizon.record_id
+        if previous_horizon is not None
+        else None,
+        authority_record_ids=(previous_horizon.record_id,) if previous_horizon is not None else (),
         failed_verification_record_id=anchor_report.record_id,
+        failure_report=anchor_report,
+        failure_judgment=_failure_judgment(records, anchor_report),
         failed_check_record_ids=tuple(record.record_id for record in failed_checks),
         task_region_id=str(node.get("task_region_id") or node_id),
         plan=plan,
@@ -359,6 +463,10 @@ def resolve_correction_decision_context(
         plan_requirement_record_ids=FrozenMap(plan_requirement_records),
         plan_requirement_alias_order=tuple(plan_aliases),
         ordered_plan_requirement_record_ids=tuple(plan_requirement_records.values()),
+        plan_requirement_texts=tuple(
+            cast(RequirementRecord, records[record_id]).value.text
+            for record_id in plan_requirement_records.values()
+        ),
         requirement_aliases=FrozenMap(selected_aliases),
         requirement_record_ids=tuple(
             plan_requirement_records[alias] for alias in selected.requirements
@@ -366,7 +474,85 @@ def resolve_correction_decision_context(
         evidence_aliases=FrozenMap(evidence_aliases),
         bound_inputs=tuple(actual_bound),
         hidden_oracle_available=bool(dynamic.get("hidden_oracle_command")),
+        hidden_oracle_command=(
+            value
+            if isinstance(value := dynamic.get("hidden_oracle_command"), str) and value
+            else None
+        ),
+        required_batch_commands=required_batch_commands_view(projection),
     )
+
+
+def _failure_judgment(
+    records: Mapping[str, Any], report: VerificationReportRecord
+) -> SemanticArtifactRecord | None:
+    record = records.get(report.value.judgment_artifact_record_id or "")
+    if (
+        isinstance(record, SemanticArtifactRecord)
+        and record.producer_node_id == report.producer_node_id
+        and record.value.semantic_role == "verification_judgment"
+    ):
+        return record
+    return None
+
+
+def _require_unaccepted_initial_plan(projection: GraphProjection) -> None:
+    """A full proposal replacement has no authority after acceptance or write work."""
+    records = output_record_payloads_view(projection)
+    for report in records.values():
+        if not isinstance(report, VerificationReportRecord) or report.outcome != "passed":
+            continue
+        candidate = records.get(report.candidate_id)
+        verifier = node_payload_view(projection, report.producer_node_id) or {}
+        if (
+            isinstance(candidate, SemanticArtifactRecord)
+            and candidate.value.semantic_role == "implementation_plan"
+            and verifier.get("semantic_stage") == "plan_verification"
+            and verification_report_directly_binds_candidate(
+                projection, report, candidate.record_id
+            )
+        ):
+            raise DecisionContractResolutionError(
+                "initial plan replacement requires no independently accepted plan"
+            )
+    for node_id, kind in node_kinds_view(projection).items():
+        node = node_payload_view(projection, node_id) or {}
+        if kind == "worker" and (
+            node.get("access_mode") == "write"
+            or node.get("semantic_stage") in {"effectful_batch", "corrective_work"}
+        ):
+            raise DecisionContractResolutionError(
+                "initial plan replacement is unavailable after effectful work is authorized"
+            )
+
+
+def _validate_preserved_lineage(
+    lineage: list[tuple[ImplementationPlan, ImplementationPlan]], horizon: int
+) -> None:
+    """Validate every rejected amendment against its independently verified ancestor."""
+    for current_plan, prior_plan in lineage:
+        if len(current_plan.batches) < len(prior_plan.batches):
+            raise DecisionContractResolutionError("plan repair cannot drop prior batches")
+        for index, prior_batch in enumerate(prior_plan.batches):
+            current_batch = current_plan.batches[index]
+            if index < horizon - 1 and current_batch != prior_batch:
+                raise DecisionContractResolutionError(
+                    "plan repair cannot change the accepted prefix"
+                )
+            if (
+                current_batch.key != prior_batch.key
+                or current_batch.requirements != prior_batch.requirements
+                or not set(current_batch.scope).issubset(prior_batch.scope)
+                or any(item not in current_batch.acceptance for item in prior_batch.acceptance)
+                or any(item not in current_batch.checks for item in prior_batch.checks)
+                or any(
+                    item not in current_batch.review_points for item in prior_batch.review_points
+                )
+                or any(item not in current_batch.depends_on for item in prior_batch.depends_on)
+            ):
+                raise DecisionContractResolutionError(
+                    "plan repair lineage weakens preserved obligations"
+                )
 
 
 def _resolve_plan_repair_context(
@@ -434,6 +620,7 @@ def _resolve_plan_repair_context(
     preserved_id: str | None = None
     preserved_verification_id: str | None = None
     current_record, current_plan = rejected_record, rejected_plan
+    plan_lineage: list[tuple[ImplementationPlan, ImplementationPlan]] = []
     while True:
         if current_record.record_id in lineage_ids:
             raise DecisionContractResolutionError("plan repair supersession lineage is cyclic")
@@ -472,32 +659,57 @@ def _resolve_plan_repair_context(
             raise DecisionContractResolutionError(
                 "plan repair cannot change frozen requirement authority"
             )
-        if len(current_plan.batches) < len(prior_plan.batches):
-            raise DecisionContractResolutionError("plan repair cannot drop prior batches")
-        for index, prior_batch in enumerate(prior_plan.batches):
-            current_batch = current_plan.batches[index]
-            if index < horizon - 1 and current_batch != prior_batch:
-                raise DecisionContractResolutionError(
-                    "plan repair cannot change the accepted prefix"
-                )
-            if (
-                current_batch.key != prior_batch.key
-                or current_batch.requirements != prior_batch.requirements
-                or not set(current_batch.scope).issubset(prior_batch.scope)
-                or any(item not in current_batch.acceptance for item in prior_batch.acceptance)
-                or any(item not in current_batch.checks for item in prior_batch.checks)
-                or any(
-                    item not in current_batch.review_points for item in prior_batch.review_points
-                )
-                or any(item not in current_batch.depends_on for item in prior_batch.depends_on)
-            ):
-                raise DecisionContractResolutionError(
-                    "plan repair lineage weakens preserved obligations"
-                )
+        plan_lineage.append((current_plan, prior_plan))
         authority_ids.append(prior_id)
         current_record, current_plan = prior_record, prior_plan
     if horizon > 1 and preserved_id is None:
         raise DecisionContractResolutionError("later plan repair requires a verified baseline")
+    if preserved_id is not None:
+        _validate_preserved_lineage(plan_lineage, horizon)
+    else:
+        _require_unaccepted_initial_plan(projection)
+    initial_acceptance: tuple[str, ...] = ()
+    initial_rubric: tuple[str, ...] = ()
+    if preserved_id is None:
+        initial_reports = [
+            report
+            for report in records.values()
+            if isinstance(report, VerificationReportRecord)
+            and report.outcome == "failed"
+            and current_record.record_id in report.evaluated_record_ids
+            and verification_report_directly_binds_candidate(
+                projection, report, current_record.record_id
+            )
+            and (node_payload_view(projection, report.producer_node_id) or {}).get("semantic_stage")
+            == "plan_verification"
+        ]
+        if len(initial_reports) != 1:
+            raise DecisionContractResolutionError(
+                "initial plan repair requires exact original discovery verification authority"
+            )
+        initial_report = initial_reports[0]
+        initial_verifier = node_payload_view(projection, initial_report.producer_node_id) or {}
+        raw_acceptance = initial_verifier.get("acceptance")
+        raw_rubric = initial_verifier.get("rubric")
+        if (
+            not isinstance(raw_acceptance, list)
+            or not raw_acceptance
+            or any(
+                not isinstance(item, str) or not item.strip()
+                for item in cast(list[Any], raw_acceptance)
+            )
+            or not isinstance(raw_rubric, list)
+            or any(
+                not isinstance(item, str) or not item.strip()
+                for item in cast(list[Any], raw_rubric)
+            )
+        ):
+            raise DecisionContractResolutionError(
+                "initial plan repair is missing original discovery obligations"
+            )
+        initial_acceptance = tuple(cast(list[str], raw_acceptance))
+        initial_rubric = tuple(cast(list[str], raw_rubric))
+        authority_ids.append(initial_report.record_id)
     horizon_verification_id: str | None = None
     if horizon > 1:
         prior_batch_key = rejected_plan.batches[horizon - 2].key
@@ -541,11 +753,16 @@ def _resolve_plan_repair_context(
         preserved_plan_verification_record_id=preserved_verification_id,
         horizon_verification_record_id=horizon_verification_id,
         authority_record_ids=tuple(dict.fromkeys(authority_ids)),
+        initial_discovery_acceptance=initial_acceptance,
+        initial_discovery_rubric=initial_rubric,
         node_id=node_id,
         routine_snapshot_record_id=snapshot_id,
+        feature_specification=FrozenMap(frozen_feature_specification(projection, snapshot_id)),
         plan_record_id=rejected_id,
         plan_verification_record_id=None,
         failed_verification_record_id=anchor_report.record_id,
+        failure_report=anchor_report,
+        failure_judgment=_failure_judgment(records, anchor_report),
         failed_check_record_ids=(),
         task_region_id=str(node.get("task_region_id") or node_id),
         plan=rejected_plan,
@@ -558,6 +775,10 @@ def _resolve_plan_repair_context(
         plan_requirement_record_ids=FrozenMap(requirement_records),
         plan_requirement_alias_order=tuple(aliases),
         ordered_plan_requirement_record_ids=tuple(requirement_records.values()),
+        plan_requirement_texts=tuple(
+            cast(RequirementRecord, records[record_id]).value.text
+            for record_id in requirement_records.values()
+        ),
         requirement_aliases=FrozenMap(aliases),
         requirement_record_ids=tuple(requirement_records.values()),
         evidence_aliases=FrozenMap(
@@ -565,6 +786,12 @@ def _resolve_plan_repair_context(
         ),
         bound_inputs=tuple(actual_bound),
         hidden_oracle_available=bool(dynamic.get("hidden_oracle_command")),
+        hidden_oracle_command=(
+            value
+            if isinstance(value := dynamic.get("hidden_oracle_command"), str) and value
+            else None
+        ),
+        required_batch_commands=required_batch_commands_view(projection),
     )
 
 
@@ -654,10 +881,16 @@ def compile_correction_decision(
         CorrectionDecision,
         TypeAdapter(CorrectionDecision).validate_python(dict(answer)),
     )
-    if resolved.phase != "batch" and isinstance(
-        parsed, (NoGapCorrectionDecision, CorrectiveWorkDecision)
+    if resolved.phase == "initial_plan" and not isinstance(
+        parsed, (ReplacePlanCorrectionDecision, EscalateCorrectionDecision)
+    ):
+        raise ValueError("initial plan correction permits only replace_plan or escalate")
+    if resolved.phase == "plan_amendment" and not isinstance(
+        parsed, (PlanRevisionCorrectionDecision, EscalateCorrectionDecision)
     ):
         raise ValueError("rejected plan correction permits only plan_revision or escalate")
+    if resolved.phase != "initial_plan" and isinstance(parsed, ReplacePlanCorrectionDecision):
+        raise ValueError("replace_plan is unavailable after independent plan acceptance")
     canonical_answer = parsed.model_dump(mode="json")
     answer_hash = canonical_decision_answer_hash(canonical_answer)
     digest = hashlib.sha256(
@@ -666,13 +899,14 @@ def compile_correction_decision(
     patch_id = f"decision-patch-{digest[:24]}"
     operation_key = f"decision-{digest[:24]}"
     evidence = cast(dict[str, str], dict(resolved.evidence_aliases.object_items()))
+    selected_scope_items: tuple[str, ...] = ()
     semantic_records: tuple[SemanticArtifactRecord, ...] = ()
     if isinstance(parsed, NoGapCorrectionDecision):
         unknown = sorted(set(parsed.evidence) - set(evidence))
         if unknown:
             raise ValueError(f"no_gap contains unknown evidence alias: {unknown}")
         if resolved.failed_check_record_ids or (
-            output_record_payloads_view(projection).get(resolved.failed_verification_record_id)
+            output_record_payload_view(projection, resolved.failed_verification_record_id)
             and cast(
                 VerificationReportRecord,
                 output_record_payloads_view(projection)[resolved.failed_verification_record_id],
@@ -690,13 +924,22 @@ def compile_correction_decision(
             raise ValueError(f"corrective work contains unknown evidence alias: {unknown}")
         if resolved.selected_batch is None:
             raise ValueError("corrective work requires an accepted batch")
-        if not set(parsed.focus).issubset(set(resolved.selected_batch.scope)):
-            raise ValueError("corrective work focus exceeds the failed batch scope")
+        scope_items = {
+            choice["alias"]: choice["scope_item"] for choice in resolved.scope_item_choices()
+        }
+        unknown_scope_items = sorted(set(parsed.scope_items_to_repair) - set(scope_items))
+        if unknown_scope_items:
+            raise ValueError(
+                f"corrective work contains unknown scope item aliases: {unknown_scope_items}"
+            )
+        selected_scope_items = tuple(scope_items[alias] for alias in parsed.scope_items_to_repair)
+        if not set(selected_scope_items).issubset(resolved.selected_batch.scope):
+            raise ValueError("corrective work scope selection exceeds the failed batch scope")
         classification = "corrective_work_required"
         ops = []
         completion_state = "completed"
         failure_reason = None
-    elif isinstance(parsed, PlanRevisionCorrectionDecision):
+    elif isinstance(parsed, (PlanRevisionCorrectionDecision, ReplacePlanCorrectionDecision)):
         classification = "graph_mutation_required"
         ops = []
         completion_state = "completed"
@@ -735,6 +978,12 @@ def compile_correction_decision(
         batch = resolved.selected_batch
         if batch is None:
             raise ValueError("corrective work requires an accepted batch")
+        validate_required_batch_checks(
+            batch.key,
+            batch.checks,
+            required_batch_commands=resolved.required_batch_commands,
+            hidden_oracle_command=resolved.hidden_oracle_command,
+        )
         aliases = cast(dict[str, str], dict(resolved.requirement_aliases.object_items()))
         ops = compile_reliable_plan_correction_ops(
             projection=projection,
@@ -744,7 +993,7 @@ def compile_correction_decision(
             scope=resolved.scope,
             objective=(
                 f"{batch.objective} Diagnosis: {parsed.diagnosis} "
-                f"Remedy: {parsed.remedy} Focus: {', '.join(parsed.focus)}"
+                f"Remedy: {parsed.remedy} Selected scope items: {', '.join(selected_scope_items)}"
             ),
             acceptance=list(batch.acceptance),
             checks=[check.model_dump(mode="json", exclude_none=True) for check in batch.checks],
@@ -777,11 +1026,28 @@ def compile_correction_decision(
             ),
             classification_record_id=gap_record_id,
         )
-    elif isinstance(parsed, PlanRevisionCorrectionDecision):
-        prospective = apply_plan_amendment(
-            resolved,
-            parsed.amendment,
-            original=resolved.plan,
+    elif isinstance(parsed, (PlanRevisionCorrectionDecision, ReplacePlanCorrectionDecision)):
+        if isinstance(parsed, ReplacePlanCorrectionDecision):
+            _require_unaccepted_initial_plan(projection)
+            prospective = parsed.plan
+            validate_plan_bounds(
+                prospective,
+                requirement_aliases=set(resolved.plan_requirement_aliases),
+                maximum_batches=resolved.maximum_batches,
+                hidden_oracle_available=resolved.hidden_oracle_available,
+            )
+            if prospective == resolved.plan:
+                raise ValueError("initial plan replacement must correct the rejected proposal")
+        else:
+            prospective = apply_plan_amendment(
+                resolved,
+                parsed.amendment,
+                original=resolved.plan,
+            )
+        validate_plan_required_commands(
+            prospective,
+            required_batch_commands=resolved.required_batch_commands,
+            hidden_oracle_command=resolved.hidden_oracle_command,
         )
         amendment_record_id = f"semantic-artifact-amendment-{digest[:24]}"
         plan_aliases = cast(dict[str, str], dict(resolved.plan_requirement_aliases.object_items()))
@@ -863,6 +1129,12 @@ def compile_correction_decision(
                     ],
                 ).producer_node_id
             ),
+            preserves_verified_plan=resolved.phase != "initial_plan",
+            failed_batch_verification_record_id=(
+                resolved.failed_verification_record_id if resolved.phase == "batch" else None
+            ),
+            initial_discovery_acceptance=list(resolved.initial_discovery_acceptance),
+            initial_discovery_rubric=list(resolved.initial_discovery_rubric),
         )
         semantic_records = (semantic_record,)
     elif isinstance(parsed, EscalateCorrectionDecision):
@@ -891,7 +1163,9 @@ def compile_correction_decision(
             decision_request_id=decision_request_id,
             answer_schema_id=CORRECTION_DECISION_SCHEMA_ID,
             answer_schema_version=CORRECTION_DECISION_SCHEMA_VERSION,
-            answer_schema_sha256=correction_decision_schema_sha256(),
+            answer_schema_sha256=correction_decision_schema_sha256(
+                resolved.phase, scope_item_aliases=resolved.scope_item_aliases()
+            ),
             compiler_contract_version=DECISION_COMPILER_CONTRACT_VERSION,
             answer_sha256=answer_hash,
             answer=canonical_answer,

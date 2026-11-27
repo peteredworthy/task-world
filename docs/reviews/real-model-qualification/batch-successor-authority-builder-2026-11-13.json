@@ -1,0 +1,165 @@
+{
+  "actual6": {
+    "src/orchestrator/api/routers/model_evaluation.py": {
+      "expected": "94c68483d2ba3f709d27c84d391cbced27c0fea82df2852bcdc98b1567079801",
+      "observed": "94c68483d2ba3f709d27c84d391cbced27c0fea82df2852bcdc98b1567079801"
+    },
+    "src/orchestrator/graph_runtime/evaluation_fixtures.py": {
+      "expected": "60b9a2d7e5160985badd2b4f292d8910259a8138f6affe14249003dd7444e2f9",
+      "observed": "60b9a2d7e5160985badd2b4f292d8910259a8138f6affe14249003dd7444e2f9"
+    },
+    "src/orchestrator/graph_runtime/evaluation_oracle.py": {
+      "expected": "07fa23f2452311582b640dc4cf3eb87fa0b9bbee38813564882aef45fb5f0568",
+      "observed": "07fa23f2452311582b640dc4cf3eb87fa0b9bbee38813564882aef45fb5f0568"
+    },
+    "src/orchestrator/graph_runtime/process_ownership.py": {
+      "expected": "08a736b4d12f531ba25ed8b2a861d6c82a07d95353612f431e232679338121a3",
+      "observed": "08a736b4d12f531ba25ed8b2a861d6c82a07d95353612f431e232679338121a3"
+    },
+    "src/orchestrator/graph_runtime/process_settlement.py": {
+      "expected": "b64a90de1ca548a0b59a66801f66e13e425ef2ed2075fd475f149c8791ea6c6b",
+      "observed": "b64a90de1ca548a0b59a66801f66e13e425ef2ed2075fd475f149c8791ea6c6b"
+    },
+    "src/orchestrator/workflow/events/types.py": {
+      "expected": "763b417659287226c89d84dc246f0f9932cb4ef30f0ef48123db6ada357d7e3d",
+      "observed": "763b417659287226c89d84dc246f0f9932cb4ef30f0ef48123db6ada357d7e3d"
+    }
+  },
+  "artifact_sha256": {
+    "corrective-successor-adversarial.txt": "e419d5bec5df870d8986e80a0ac571d30cb55d62f2012211731f72dcc76af9f4",
+    "corrective-successor-all-focused.txt": "cf72296e2bf876e064ee8deb5dacb29e8793c300e6107a77ed7d3b613a3f9f6b",
+    "corrective-successor-broader.txt": "27f3b95f894060787ba07a17100c6427cb227ac0b1b922ab7d3f7a02ade26536",
+    "corrective-successor-negative-unit.txt": "0fac96897dd18e6801586aba1848385f6e2db00bfb02f53f6ea74443d3e2f190",
+    "corrective-successor-ordinary-terminal.txt": "a4d09c01eb6c88e935ba89612a584dba39d2c04fed9fe271c9198ab52a5ff327",
+    "corrective-successor-product-proof.json": "577e90b867790f5f0d7f8f48973a9bed6bff4a89bd0ba893370158d8c8226d80",
+    "corrective-successor-pyright.txt": "6d88a1b220adb7a3d62092b6e38431f0b3fe8babe9864fab90e5849766260332",
+    "corrective-successor-red.txt": "ebb9a2b734188f95299ae10470bf21d4b3939de0eb3d12f0ac853ccc02823854"
+  },
+  "claim_scope": "No new model success or complete dependent-run result is claimed. Product proof covers real public Controller acceptance, exact next-horizon resolution and production native packet consumption over captured records with deterministic scripted corrective report. Original paid batch stays stopped1pass1fail3unstarted.",
+  "evidence_directory": "/Users/peter/code/task-world/.orchestrator/evaluations/batch-boundary-repair-20261113T145846Z/secondary-successor-builder",
+  "five_whys": "/Users/peter/code/task-world/worktrees/graph-only-cutover/docs/reviews/real-model-qualification/dependent-batches-five-whys-2026-11-13.json",
+  "live_orchestrator_state_mutations": 0,
+  "models_invoked": 0,
+  "no_further_source_edits_until_independent_gap": true,
+  "post_hold_changes": [
+    "Only unit-test formatting after final format-check finding; no production behavior/source changes after HOLD."
+  ],
+  "protected8": {
+    "src/orchestrator/config/budgets.py": {
+      "expected": "b0afc1dc9395f54bd076818cfc566685f3906049e0fb0b416b127f3f040cd895",
+      "observed": "b0afc1dc9395f54bd076818cfc566685f3906049e0fb0b416b127f3f040cd895"
+    },
+    "src/orchestrator/graph/reliable_plan_evaluation.py": {
+      "expected": "23473133ba93b6e1847eb69130326cf4cfaf1acf8d8001d7bec231367bedbc75",
+      "observed": "23473133ba93b6e1847eb69130326cf4cfaf1acf8d8001d7bec231367bedbc75"
+    },
+    "src/orchestrator/graph_runtime/evaluation_authority.py": {
+      "expected": "663ca5960f9cb1b2b080d933f0fb5c65de90f90ae3693c28b61346f2f383d3e1",
+      "observed": "663ca5960f9cb1b2b080d933f0fb5c65de90f90ae3693c28b61346f2f383d3e1"
+    },
+    "src/orchestrator/graph_runtime/evaluation_fixtures.py": {
+      "expected": "60b9a2d7e5160985badd2b4f292d8910259a8138f6affe14249003dd7444e2f9",
+      "observed": "60b9a2d7e5160985badd2b4f292d8910259a8138f6affe14249003dd7444e2f9"
+    },
+    "src/orchestrator/graph_runtime/evaluation_oracle.py": {
+      "expected": "07fa23f2452311582b640dc4cf3eb87fa0b9bbee38813564882aef45fb5f0568",
+      "observed": "07fa23f2452311582b640dc4cf3eb87fa0b9bbee38813564882aef45fb5f0568"
+    },
+    "src/orchestrator/graph_runtime/process_ownership.py": {
+      "expected": "08a736b4d12f531ba25ed8b2a861d6c82a07d95353612f431e232679338121a3",
+      "observed": "08a736b4d12f531ba25ed8b2a861d6c82a07d95353612f431e232679338121a3"
+    },
+    "src/orchestrator/graph_runtime/process_settlement.py": {
+      "expected": "b64a90de1ca548a0b59a66801f66e13e425ef2ed2075fd475f149c8791ea6c6b",
+      "observed": "b64a90de1ca548a0b59a66801f66e13e425ef2ed2075fd475f149c8791ea6c6b"
+    },
+    "src/orchestrator/graph_runtime/run_budget.py": {
+      "expected": "d5f7d4bd62f4035822dc4f439f5a2d103202f319ec3d081d6f3f658cf7ddecc8",
+      "observed": "d5f7d4bd62f4035822dc4f439f5a2d103202f319ec3d081d6f3f658cf7ddecc8"
+    }
+  },
+  "red_evidence": [
+    {
+      "failure": "scope base != dependent",
+      "path": "/Users/peter/code/task-world/.orchestrator/evaluations/batch-boundary-repair-20261113T145846Z/secondary-successor-builder/corrective-successor-red.txt",
+      "test": "test_captured_amendment_rework_builds_exact_next_batch_authority"
+    },
+    {
+      "failure": "Public submit_patch incorrectly returned graph_patch_accepted with original superseded plan edge",
+      "path": "/Users/peter/code/task-world/.orchestrator/evaluations/batch-boundary-repair-20261113T145846Z/secondary-successor-builder/corrective-successor-adversarial.txt",
+      "test": "test_corrective_successor_patch_rejects_stale_plan"
+    }
+  ],
+  "requirements": [
+    {
+      "behavior": "Corrective rework hands off exact selected amendment and independent plan verifier to next scope/horizon",
+      "id": "S1",
+      "proof": "Actual351 captured prefix loaded in fresh GraphController; compiled actual proceed patch accepted; corrected451 candidate/check evidence plus production report compiler resolves horizon2 dependent. Native packet rendered and saved.",
+      "status": "green"
+    },
+    {
+      "behavior": "Next batch retains its own exact requirement aliases/records",
+      "id": "S2",
+      "proof": "Scripted distinct-r2 variant of captured prefix proves current worker uses r1 and successor uses r2, including targeted binding after common constructor stamping.",
+      "status": "green"
+    },
+    {
+      "behavior": "Untrusted submission cannot substitute stale/foreign/extra authority",
+      "id": "S3",
+      "proof": "Public GraphController stale original-plan edge was accepted before admission fix and is rejected after. Pure public apply_command controls cover foreign verifier, wrong scope and extra authority edge; valid parallel plan lineage retains causal original plan.",
+      "status": "green"
+    },
+    {
+      "behavior": "Existing ordinary one-batch17-phase terminal flow preserved",
+      "id": "S4",
+      "proof": "Explicit --run-slow ordinary native task proof passed1 in56.72s:17 phases, completed run, exact single.txt/proof.txt output, every delivery exactly once, audit and40-character commit SHA.",
+      "status": "green"
+    }
+  ],
+  "role": "secondary root-cause builder",
+  "source_hold": true,
+  "source_manifest": {
+    "src/orchestrator/graph/reliable_plan_amendment.py": {
+      "after_sha256": "23858cd4676e6cb4845c5d7a81c9ba229ad657a171e54f779e6c74db422c346a",
+      "before_sha256": "d33db8a170d47cc7aa649ed4fe0082fe0df9c08e9698699769397252cee1fd78"
+    },
+    "src/orchestrator/graph/reliable_plan_horizon.py": {
+      "after_sha256": "72969dd740d4f9d63fc35cf56177e2db9872f051dd29a8daf934976444dac87f",
+      "before_sha256": "12a1b2a84de1268185f5cfe901590e18d22f23ea5b6412d1ed35e07a4911dbf1"
+    },
+    "src/orchestrator/graph/reliable_plan_policy.py": {
+      "after_sha256": "65c9a986760a594bea6c9ddedfe3f698d278ed1b69bc941d6003c3f50a85a8cd",
+      "before_sha256": "9c242b4f562ede3837f810c712a8af0b6688c7c353bda629a28dfac149df4317"
+    },
+    "src/orchestrator/graph/reliable_plan_successor.py": {
+      "after_sha256": "129059bc8ce1ed2f47e949bccc63747ecd922f147c9b523b0f52678a38008c53",
+      "before_sha256": null
+    },
+    "tests/fixtures/graph/corrective_successor_ebe949d5.json": {
+      "after_sha256": "eb190794f92d71cfcb909563bc13325a45801deb03a6e9a6a0771d618bb4c0e6",
+      "before_sha256": null
+    },
+    "tests/integration/test_corrective_successor_authority.py": {
+      "after_sha256": "6d573c728c587eb9ae93dc50434173c8929feb6c31028920ed97906bfc79cdb9",
+      "before_sha256": null
+    },
+    "tests/unit/test_decision_successor_authority.py": {
+      "after_sha256": "b510fc10d16996152884ef928b96a1d5ce47f627c3c1a3903a7d5147e8155926",
+      "before_sha256": null
+    }
+  },
+  "verification": {
+    "broader": "219 passed in6.28s",
+    "focused": "63 passed in12.41s",
+    "format": "6 files already formatted",
+    "native_consumed_context": "/Users/peter/code/task-world/.orchestrator/evaluations/batch-boundary-repair-20261113T145846Z/secondary-successor-builder/corrective-successor-product-proof.json",
+    "ordinary_terminal": "1 passed in56.72s (--run-slow);17 phases completed",
+    "permanent_boundaries": [
+      "graph-projection passed",
+      "graph-lifecycle passed",
+      "transition-ownership passed"
+    ],
+    "pyright": "0 errors,0warnings final held sources/tests",
+    "ruff": "All checks passed after final formatter-only unit-test wrapping"
+  }
+}

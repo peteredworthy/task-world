@@ -1,0 +1,50 @@
+{
+  "status": "independent_API_product_proof_passed_awaiting_full_gate",
+  "owner": "qualification record boundary and separate independent observer",
+  "five_whys": [
+    "The frozen no-intervention predicate enumerated three older decision spellings and omitted newer plan_revision/replace_plan decisions.",
+    "Scripted first-pass single cases never exercised a successful intervention path, so existing positives did not detect that omission.",
+    "The current API record owner must conjoin current decision-family and lifecycle/governance checks with the unchanged frozen product verdict.",
+    "Changing the frozen GET evaluator would alter the original oracle digest, which also hashes that API source and workflow event types.",
+    "Independent public observation is needed alongside the server adapter so the same implementation does not grade its own new protocol facts."
+  ],
+  "original_counterexample": {
+    "source_run": "d19bb908-fca2-45cb-912d-d49dd01ff5d4",
+    "accepted_plan_revision_position": 314,
+    "superseding_plan_position": 316,
+    "red": "Original protected evaluator at this exact prefix did not identify the no-intervention violation; it still reported the separate live-lease violation. No claim is made that the stopped paid run falsely qualified.",
+    "log": "/Users/peter/code/task-world/.orchestrator/evaluations/amendment-dispatch-20261113T074046Z/current-protocol-oracle-red.log"
+  },
+  "fix": {
+    "frozen_GET": "Restored byte-exact original model_evaluation.py. It remains the frozen base oracle.",
+    "authoritative_POST_record": "model_evaluation_batch.py applies enforce_current_evaluation_protocol before atomic durable verdict/stop.",
+    "current_authority": "Allfive accepted intervention dispositions plus superseding implementation plans; observed resume/operatorpause/cancel/manualoutbox history; human or unattributed governance input; unknown historical coverage refuses.",
+    "normal_start": "Normal initial accept/start authorization is not an intervention.",
+    "independent_observer": "Separate GET-only fully paginated canonical event/activity audit before client verdict-recording or advancing.18retained/adversarial controls pass.",
+    "no_hash_override": true
+  },
+  "frozen_sources": {
+    "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+    "actual_hash_bound_sources": 6,
+    "protected_sources": 8,
+    "evidence": "/Users/peter/code/task-world/.orchestrator/evaluations/amendment-dispatch-20261113T074046Z/frozen-oracle-source-inputs.json"
+  },
+  "regression": {
+    "captured_SQL_and_pure_history_controls": {
+      "passed": 5,
+      "seconds": 1.08
+    },
+    "private_independent_observer_controls": 18,
+    "Ruff": "passed",
+    "Pyright": "passed",
+    "API_GET_POST_stop_proof": {
+      "passed": 6,
+      "boundary": "Real ASGI frozen GET and stricter POST; durable stops survive fresh application; next case admission returns 422.",
+      "report": "amendment-repair-independent-2026-11-13.json"
+    }
+  },
+  "limitations": [
+    "The unchanged frozen GET predicate alone does not cover newer decision families; recorded qualification uses the strict current-protocol conjunction and independent observer.",
+    "Positive scripted or native-transport proof does not establish model reliability."
+  ]
+}

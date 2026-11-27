@@ -388,12 +388,16 @@ class GeneralSubmissionOrchestrator:
                 report=report.model_dump(mode="json"),
             )
         submitted.append(
-            file_state_output_record(
+            await self.runtime.run_worktree_boundary(
+                file_state_output_record,
                 boundary,
                 staged.snapshot,
                 node_id=context.node_id,
                 execution_id=context.execution_id,
                 base_snapshot_id=context.base_snapshot_id,
+                worktree_path=context.worktree_path,
+                inspection_boundary_entries=staged.entries,
+                lock_held=True,
             )
         )
         payload_bytes = canonical_callback_payload_bytes(payload)

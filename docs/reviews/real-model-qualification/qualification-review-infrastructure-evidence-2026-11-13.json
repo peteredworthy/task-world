@@ -1,0 +1,1821 @@
+{
+  "snapshot_at": "2026-11-13T21:05:32.651117+00:00",
+  "source_report": "schema-preparation-independent-2026-11-13.json",
+  "report": {
+    "at": "2026-11-13T20:51:41.618103+00:00",
+    "role": "independent mind-the-gap validator",
+    "status": "Behavioral equivalence, scoped work reduction and fresh current-source product route validated; root parallel full gate and freshfive/replay pending",
+    "source_identity": {
+      "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+      "status_sha256": "sha256:44d5c7cd06be3b7b9b17244e813d4dd53745e53f3accac1e79e4495ac0c96329",
+      "tracked_diff_sha256": "sha256:c21823073f9d1e0acfb911abc7c0f5ab94fa4325fce06535167739056a135dc6",
+      "untracked_content_sha256": "sha256:8b2b89dfae0f69341789ce0d68da51cb772538a8e39a80aa145126657f423701",
+      "complete": true
+    },
+    "functional_manifest_sha256": "4cd4d5bdff759f969f6d224b900880321eebdbb42df5ba89884466c2de523d6e",
+    "functional_files": 179,
+    "core_manifest_sha256": "bdaec0d52d87e197da1c65d3f45c8d2aa1c8cc89db5820746e1d123ce170ece0",
+    "core_files": 379,
+    "five_whys_static_review": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/independent-schema-performance-static-review.json",
+    "measured_profile": {
+      "before_root": "/private/tmp/lineage-schema-before-3yrst6g7",
+      "after_root": "/private/tmp/lineage-schema-after-0loe0zxi",
+      "meta_schema_checks": {
+        "before": 1484,
+        "after": 208,
+        "reduction_count": 1276,
+        "reduction_percent": 85.98382749326146,
+        "cumulative_seconds_before": 25.766593107000002,
+        "cumulative_seconds_after": 4.00772255
+      },
+      "authority_lookups": {
+        "before": 265,
+        "after": 188,
+        "reduction_count": 77,
+        "reduction_percent": 29.056603773584907,
+        "cumulative_seconds_before": 29.266746455000003,
+        "cumulative_seconds_after": 7.2910452900000005
+      },
+      "profile_wall_seconds": {
+        "before": 134.81204341701232,
+        "after": 139.09771816711873,
+        "delta_after_minus_before": 4.285674750106409
+      },
+      "end_to_end_speedup_demonstrated": false,
+      "cumulative_rows_overlap_do_not_add": true,
+      "unprofiled_builder_regression": "79.86s under unchanged pytest180 deadline, including full native lifecycle/API restart/committed Git checks",
+      "claim_limit": "Operation-work and hotspot reductions are measured; profile wall134.812\u2192139.098s does not demonstrate overall speedup. Root parallel full gate remains operational acceptance."
+    },
+    "implementation_boundary_review": {
+      "prepared_schema": "Private detached checked schema; immutable materialized issue facts; invalid calls raise fresh message-only exceptions, without retained schema/error aliases.",
+      "semantic_artifact_validation": "One operation deeply snapshots declarations, lazily checks the requested family including ALL versions, and checks every artifact content/role/exact reference binding with original error priority.",
+      "verification_authority": "A lazy local closure reuses accepted-plan authority only within one immutable projection verification request; eligibility and exact edge/lineage selection preserved.",
+      "no_global_cache_or_validation_bypass": true
+    },
+    "independent_equivalence": {
+      "semantic_cases": 58,
+      "native_views": 98,
+      "native_retained_receipt_variants": 91,
+      "additional_exact_prefixes": [
+        434,
+        464,
+        516,
+        542,
+        407,
+        437,
+        458
+      ],
+      "all_semantic_errors_and_valid_outcomes_exact": true,
+      "all_complete_protected_contexts_exact": true,
+      "all_decoded_native_facts_and_normative_array_order_and_text_exact": true,
+      "all_non_json_prompt_instruction_text_exact": true,
+      "raw_prompt_byte_equal_views": 66,
+      "raw_prompt_metadata_permutation_views": 32,
+      "metadata_permutations": [
+        {
+          "label": "frozen-5",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-6",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            0,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids",
+            "verification_report_record_ids"
+          ],
+          "after": [
+            "verification_report_record_ids",
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-6",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "evidence_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-6",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-6",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            2,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-12",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-15",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-16",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            0,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids",
+            "verification_report_record_ids"
+          ],
+          "after": [
+            "verification_report_record_ids",
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-16",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "evidence_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-16",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-16",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            2,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-22",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-23",
+          "path": [
+            "bound_evidence",
+            "failure_evidence",
+            "verification_report",
+            "envelope",
+            "display_mirrors",
+            "evidence_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-23",
+          "path": [
+            "bound_evidence",
+            "failure_evidence",
+            "verification_report",
+            "envelope",
+            "display_mirrors",
+            "provenance_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-25",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-26",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            0,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids",
+            "verification_report_record_ids"
+          ],
+          "after": [
+            "verification_report_record_ids",
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-26",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "evidence_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-26",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-26",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            2,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-34",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-35",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            0,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids",
+            "verification_report_record_ids"
+          ],
+          "after": [
+            "verification_report_record_ids",
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-35",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "evidence_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-35",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-35",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            2,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-41",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-42",
+          "path": [
+            "bound_evidence",
+            "failure_evidence",
+            "verification_report",
+            "envelope",
+            "display_mirrors",
+            "evidence_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "frozen-42",
+          "path": [
+            "bound_evidence",
+            "failure_evidence",
+            "verification_report",
+            "envelope",
+            "display_mirrors",
+            "provenance_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "ordinary-5",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "ordinary-6",
+          "path": [
+            "bound_evidence",
+            "failure_evidence",
+            "verification_report",
+            "envelope",
+            "display_mirrors",
+            "evidence_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "ordinary-6",
+          "path": [
+            "bound_evidence",
+            "failure_evidence",
+            "verification_report",
+            "envelope",
+            "display_mirrors",
+            "provenance_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "ordinary-10",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "ordinary-10",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            2,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "ordinary-11",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            0,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids",
+            "verification_report_record_ids"
+          ],
+          "after": [
+            "verification_report_record_ids",
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "ordinary-11",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "evidence_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "ordinary-11",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "ordinary-11",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            2,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "ordinary-11",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            5,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d8-6",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d8-6",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            2,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d8-7",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            0,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids",
+            "verification_report_record_ids"
+          ],
+          "after": [
+            "verification_report_record_ids",
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d8-7",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "evidence_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d8-7",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d8-7",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            2,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d8-7",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            5,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d8-13",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d8-16",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d8-16",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            2,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d9-5",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d9-6",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            0,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids",
+            "verification_report_record_ids"
+          ],
+          "after": [
+            "verification_report_record_ids",
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d9-6",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "evidence_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d9-6",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d9-6",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            2,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d9-12",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d9-15",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d9-16",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            0,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids",
+            "verification_report_record_ids"
+          ],
+          "after": [
+            "verification_report_record_ids",
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d9-16",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "evidence_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d9-16",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d9-16",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            2,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d9-17",
+          "path": [
+            "bound_evidence",
+            "failure_evidence",
+            "verification_report",
+            "envelope",
+            "display_mirrors",
+            "evidence_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "d9-17",
+          "path": [
+            "bound_evidence",
+            "failure_evidence",
+            "verification_report",
+            "envelope",
+            "display_mirrors",
+            "provenance_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "final_receipt_lineage-434",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            0,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids",
+            "verification_report_record_ids"
+          ],
+          "after": [
+            "verification_report_record_ids",
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "final_receipt_lineage-434",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "evidence_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "final_receipt_lineage-434",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "final_receipt_lineage-434",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            2,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "final_receipt_lineage-464",
+          "path": [
+            "bound_evidence",
+            "failure_evidence",
+            "verification_report",
+            "envelope",
+            "display_mirrors",
+            "evidence_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "final_receipt_lineage-464",
+          "path": [
+            "bound_evidence",
+            "failure_evidence",
+            "verification_report",
+            "envelope",
+            "display_mirrors",
+            "provenance_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "packet_repair-407",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "packet_repair-407",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            2,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "packet_repair-437",
+          "path": [
+            "bound_evidence",
+            "failure_evidence",
+            "verification_report",
+            "envelope",
+            "display_mirrors",
+            "evidence_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "packet_repair-437",
+          "path": [
+            "bound_evidence",
+            "failure_evidence",
+            "verification_report",
+            "envelope",
+            "display_mirrors",
+            "provenance_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "packet_repair-458",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            0,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids",
+            "verification_report_record_ids"
+          ],
+          "after": [
+            "verification_report_record_ids",
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "packet_repair-458",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "evidence_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "packet_repair-458",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            1,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_record"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "packet_repair-458",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            2,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        },
+        {
+          "label": "packet_repair-458",
+          "path": [
+            "bound_evidence",
+            "canonical_evidence",
+            5,
+            "record_payload",
+            "display_mirrors",
+            "provenance_from_value"
+          ],
+          "before": [
+            "file_state_record_ids",
+            "evaluated_record_ids",
+            "candidate_record_ids"
+          ],
+          "after": [
+            "candidate_record_ids",
+            "evaluated_record_ids",
+            "file_state_record_ids"
+          ]
+        }
+      ],
+      "allowed_difference_only": "Unordered unique field-name lists in generated canonical display_mirrors copy instructions; every permutation exhaustively verified, with no normative array sorted or canonical content changed. Separate interpreters used uncontrolled default PYTHONHASHSEED. Existing display-only key enumeration limitation retained; no source change requested.",
+      "before_source_import": "/private/tmp/lineage-exact-before-source/src/orchestrator/__init__.py",
+      "after_source_import": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/__init__.py",
+      "before_file_sha256": "9974fc0cfa2f46a67e6a795195be3b79f28e2f4617bc26ed2fbe5fbd02928353",
+      "after_file_sha256": "9569a1ed9a8a74a40d2bac9dc3a05e1c4e1d47b67b0adb763b9bfe10f9922ec7",
+      "source_provenance": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/independent-before-source-reconstruction.json",
+      "old_receipts_reminted": false,
+      "models_invoked": 0,
+      "live_mutations": 0,
+      "claim_limit": "Production pure store projection/context/prompt reconstruction in separate old/current-source Python interpreters. No old receipt replay under changed source identity; no provider/model calls; raw prompt bytes differ solely in enumerated copy-key metadata order."
+    },
+    "independent_mutation_and_source_guards": {
+      "source_identity": {
+        "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+        "status_sha256": "sha256:44d5c7cd06be3b7b9b17244e813d4dd53745e53f3accac1e79e4495ac0c96329",
+        "tracked_diff_sha256": "sha256:c21823073f9d1e0acfb911abc7c0f5ab94fa4325fce06535167739056a135dc6",
+        "untracked_content_sha256": "sha256:8b2b89dfae0f69341789ce0d68da51cb772538a8e39a80aa145126657f423701",
+        "complete": true
+      },
+      "functional_manifest_sha256": "4cd4d5bdff759f969f6d224b900880321eebdbb42df5ba89884466c2de523d6e",
+      "functional_files": 179,
+      "core_manifest_sha256": "bdaec0d52d87e197da1c65d3f45c8d2aa1c8cc89db5820746e1d123ce170ece0",
+      "core_files": 379,
+      "all_held_file_bytes_exact": true,
+      "protected_eight_exact": true,
+      "actual_six_frozen_inputs_exact": true,
+      "full_original_card_equal_after_only_two_path_normalizations": true,
+      "decision_plan_schema_exact": true,
+      "original_card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+      "original_oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+      "independent_mutation_controls": [
+        {
+          "draft": "http://json-schema.org/draft-04/schema#",
+          "detached_schema_and_frozen_issues": true
+        },
+        {
+          "draft": "http://json-schema.org/draft-07/schema#",
+          "detached_schema_and_frozen_issues": true
+        },
+        {
+          "draft": "https://json-schema.org/draft/2020-12/schema",
+          "detached_schema_and_frozen_issues": true
+        }
+      ],
+      "fresh_invalid_exceptions_do_not_poison_prepared_schema": true,
+      "same_id_new_operation_observes_schema_mutation_and_restore": true,
+      "models_invoked": 0,
+      "live_mutations": 0,
+      "source_edits": 0
+    },
+    "independent_fresh_product_route": {
+      "source_identity": {
+        "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+        "status_sha256": "sha256:44d5c7cd06be3b7b9b17244e813d4dd53745e53f3accac1e79e4495ac0c96329",
+        "tracked_diff_sha256": "sha256:c21823073f9d1e0acfb911abc7c0f5ab94fa4325fce06535167739056a135dc6",
+        "untracked_content_sha256": "sha256:8b2b89dfae0f69341789ce0d68da51cb772538a8e39a80aa145126657f423701",
+        "complete": true
+      },
+      "source_before_after_equal": true,
+      "workspace": "/private/tmp/final-lineage-independent-ordinary-mmcwt_n_",
+      "run_id": "ordinary-two-batch-final-audit-lineage",
+      "api_status": "completed",
+      "canonical_events": 763,
+      "native_model_phase_starts": 16,
+      "all_execution_attempts": 16,
+      "budget_scope": "ordinary task without frozen qualification budget; not a frozen qualification result",
+      "full_flow": [
+        "native two-batch plan",
+        "base worker/check/verifier PASS",
+        "dependent worker/check/verifier PASS",
+        "final audit F",
+        "bounded dependent amendment",
+        "independent plan verifier PASS",
+        "successor proceed",
+        "corrective worker/two exact checks/verifier PASS",
+        "final check/audit PASS",
+        "finalization receipt and public API completed"
+      ],
+      "base_reexecutions": 0,
+      "base_mode_blob_unchanged": {
+        "file_type": "file",
+        "mode": "100644",
+        "blob_oid": "ef9f22d873533d4da1caadd8b3859e0239fb49d5"
+      },
+      "historical_predecessor_plan_id": "semantic-artifact-exec-89-semantic_artifact",
+      "active_plan_id": "semantic-artifact-amendment-64ecb6d1da5c3d8f9a257de2",
+      "exact_lineage_evidence": [
+        "semantic-artifact-amendment-64ecb6d1da5c3d8f9a257de2",
+        "verification-0e45c3499a4527dd7beec405",
+        "decision-answer-64ecb6d1da5c3d8f9a257de2",
+        "semantic-artifact-exec-89-semantic_artifact",
+        "verification-3dd8d014e0cfc59832909bad"
+      ],
+      "historical_receipt_candidate_id": "candidate-base",
+      "current_candidate_ids": [
+        "candidate-corrective-decision-9aaa62c277a55fb-d17bf283a0cc4f7b"
+      ],
+      "current_final_check_candidates": [
+        "candidate-corrective-decision-9aaa62c277a55fb-d17bf283a0cc4f7b"
+      ],
+      "candidate_count": 3,
+      "passed_check_count": 6,
+      "all_leases_settled": true,
+      "committed_output_modes_and_bytes_exact": true,
+      "all_committed_inputs_preserved": true,
+      "strict_api_lifespan_reopen": true,
+      "models_invoked": 0,
+      "live_mutations": 0,
+      "source_edits": 0,
+      "method": "Independent fresh execution of the builder integration scenario via real native CodexServerAgent scripted transport, production outbox/executor/compiler/controller/check subprocesses/finalizer, followed by own canonical inspection and public API reads."
+    },
+    "regression_evidence_from_builder": {
+      "core_adversarial": "87 passed in4.20s",
+      "schema_native_callbacks_amendment": "31 passed in8.66s",
+      "normal_ordinary": "1 passed in79.86s under unchanged @pytest.mark.timeout(180), including strict API restart and exact committed Git output/input facts.",
+      "corpus": "/Users/peter/code/task-world/.orchestrator/evaluations/final-lineage-repair-20261113T191109Z/builder-schema-preparation-native-corpus.json",
+      "static": [
+        "ruff PASS",
+        "pyright zero errors",
+        "graph projection boundary PASS",
+        "module import boundary PASS"
+      ]
+    },
+    "historical_failed_gate": {
+      "default": {
+        "passed": 6825,
+        "skipped": 4
+      },
+      "serial_projection_passed": 8,
+      "parallel_graph_passed": 471,
+      "parallel_graph_failed": 1,
+      "parallel_graph_seconds": 612.34,
+      "failure": "Ordinary final lineage exceeded unchanged180s at repeated local schema meta-validation; UI not reached."
+    },
+    "current_root_gate": {
+      "status": "running",
+      "started_at": "2026-11-13T20:49:17.936223Z",
+      "functional_manifest_sha256": "4cd4d5bdff759f969f6d224b900880321eebdbb42df5ba89884466c2de523d6e",
+      "claim": "No pass claimed before terminal output."
+    },
+    "remaining_acceptance": [
+      "Root final static/default/serial graph/parallel graph/UI gates on held source with unchanged180s and frozen budgets.",
+      "Fresh full-gate five-case API/Git/metadata proof and five new source-bound receipts replayed in20 fresh SQL databases across seeds0,1,2,3 after deleting only root-authorized new disposable candidate checkouts."
+    ],
+    "real_model_qualification_claimed": false,
+    "models_invoked_by_validator": 0,
+    "live_mutations_by_validator": 0,
+    "production_or_test_edits_by_validator": 0,
+    "old_sealed_receipts_reminted": false
+  }
+}

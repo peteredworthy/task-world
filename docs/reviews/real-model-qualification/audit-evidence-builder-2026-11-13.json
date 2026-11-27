@@ -1,0 +1,77 @@
+{
+  "status": "source_stable_ready_for_independent_validation",
+  "stopped_run": "2f128f26-ca29-46ec-9533-c17cfb5285f9",
+  "retained_evidence": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T051459Z",
+  "source_before": "/private/tmp/audit-repair-source-before-20261113T054025Z",
+  "five_whys": [
+    {"why": "Why did the final audit fail despite the correct output bytes?", "answer": "Its authored obligations required a before baseline, repository comparison and exact batch-command execution. Its typed decision packet offered only final-acceptance and batch-report aliases, with no bodies/aliases for the candidate, prior checks, file state or originating worker baseline.", "evidence": "graph position315 running final-audit prompt_summary; judgment at326; verification-stage-outcomes.json"},
+    {"why": "Why was exact batch-command execution missing?", "answer": "The accepted plan mentioned the exact command in prose but declared only a substantive file check plus a broad hidden-oracle binding. Actual canonical check receipts249/259/302 show the substantive check and two broad invocations; none establishes the distinct required batch invocation. A worker's summary is not a canonical execution receipt.", "evidence": "accepted plan86; check receipts249/259/302; worker/result provenance228"},
+    {"why": "Why could the plan omit an executable required command?", "answer": "The routine already provided a structured, sealed evaluation_batch_commands map. graph.compiler._dynamic_feature_inputs dropped it from the immutable routine snapshot. The model-facing check policy also advertised the broad binding name without showing its resolved invocation, and did not distinguish prose obligations from scheduled checks.", "evidence": "evaluation_fixtures.py evaluation_case_config; compiler.py _dynamic_feature_inputs allowlist; implementation_plan.py check_policy"},
+    {"why": "Why did the batch verifier nevertheless give A grades for unproven protocol properties?", "answer": "It inferred baseline/history and exact other-command coverage from broad oracle success. The verifier contract lacked an explicit receipt-scope rule. The runtime already validates mandatory receipt identities and grade thresholds, but cannot infer an arbitrary predicate's semantics from an exit code.", "evidence": "verification-stage-outcomes.json effectful_batch findings o4/o5/o7/o9; verification_decision.py protected judgment policy"},
+    {"why": "Why did the final audit not independently inspect the already-recorded facts?", "answer": "The generic evidence closure already retains the candidate/check/file-state citations, and the originating execution attempt retains its durable baseline. Typed verifier packet assembly used direct-bound evidence only, bypassing the older transitive hydration path. Required authority was not represented as bounded canonical evidence in the decision contract.", "evidence": "report326 evaluated_record_ids; worker baseline214; file_state226; prompts.py _decision_packet versus _verifier_packet; verification_decision.py direct-only aliases"}
+  ],
+  "ownership": {
+    "routine": "The frozen routine/config authored the exact batch commands, baseline/preservation obligations and strict grades. Those instructions remain unchanged.",
+    "orchestrator": "Retain typed required-check authority at compilation; enforce its exact invocation coverage; expose resolved binding semantics and bounded canonical verification evidence. Do not replace semantic judgment with exit-code inference.",
+    "this_builder": "implementation_plan.py check-policy text; verification_decision.py bounded same-candidate evidence/baseline context and receipt-scope policy; prompts.py packet hydration/protection and exact binding invocation display; owned tests.",
+    "plan_contract_builder": "Typed required_batch_commands normalization/enforcement, compiler and shared decision-support boundaries; CorrectionDecision3 scope selectors and identities."
+  },
+  "red_counterexamples": {
+    "command": "uv run --no-sync pytest -n 0 tests/unit/test_verification_evidence_context.py",
+    "result": "4 failed in0.56s before source changes: transitive candidate/check/file-state aliases absent; baseline availability absent; resolved binding invocation absent; required canonical evidence absent under packet bounding."
+  },
+  "initial_green": {"command": "uv run --no-sync pytest -n 0 tests/unit/test_verification_evidence_context.py tests/unit/test_graph_decisions.py tests/unit/test_initial_planning_decision.py", "result": "148 passed in5.73s"},
+  "final_owned_regression": {
+    "command": "uv run --no-sync pytest -n 0 tests/unit/test_verification_evidence_context.py tests/unit/test_graph_decisions.py tests/unit/test_initial_planning_decision.py tests/integration/test_verifier_execution_evidence.py",
+    "result": "154 passed in11.44s",
+    "additional_cases": "Same-candidate transitive records are hydrated/citable. Foreign candidate, foreign snapshot, stale and future check receipts are excluded from offered evidence and current report evaluated IDs. Existing F findings and mandatory-check grade gates remain strict. Missing baseline is explicitly unavailable. Generic required command in prose plus broad binding is rejected by initial compilation; explicit exact command passes."
+  },
+  "product_observation": {
+    "path": "Production GraphDispatchExecutor creates a real Git candidate and runtime check receipt in disposable SQLite; a restarted GraphController dispatches a verifier and the test inspects the exact ExecutionContext.prompt consumed by that runner.",
+    "model_calls": 0,
+    "originating_baseline": "Available and matched to the exact accepted worker execution/node/lease/staged snapshot, distinct from the later verifier baseline.",
+    "preexisting_source_state": "Two baseline dirty/status entries: pre-existing README.md tracked changes and preexisting-note.txt untracked bytes. They remain unchanged and are excluded from the candidate's accepted source delta, whose counts are all zero.",
+    "runtime_metadata": "Baseline/candidate Git tree hashes differ because exact runtime metadata is retained only in recovery authority. The packet explicitly says different snapshot hashes alone do not establish source deletion; no metadata deletion is fabricated in accepted source deltas.",
+    "exact_command_receipt": "Runtime-owned canonical argv [sh,-c,printf runtime-check-ran; exit 0], exit0/passed, stdout runtime-check-ran, and exact candidate snapshot identity reach the verifier. Display text alone is not used to reconstruct argv boundaries.",
+    "foreign_provenance_control": "A new unrelated candidate claiming the later verifier execution cannot replace the actual bound candidate's originating worker baseline."
+  },
+  "static_checks": ["Scoped ruff check passed", "Scoped pyright: 0 errors, 0 warnings, 0 informations"],
+  "shared_regression_observation": {
+    "command": "uv run --no-sync pytest -n 0 tests/unit/test_graph_verifier_prompt.py tests/integration/test_graph_agent_prompt_dispatch.py tests/integration/test_graph_decision_runtime.py tests/unit/test_plan_stage_contract.py tests/unit/test_graph_decision_request_schema.py",
+    "result": "44 passed, 7 failed, 9 deselected in42.57s",
+    "causes": "Two tests require loopback socket bind permissions denied in the sandbox. Other replay/witness failures expose a new receipt-only event_id-uniqueness restriction. Root/independent validator established canonical identity is run_id/position and owns aligning that codec, preserving duplicate-position/envelope refusal. No seed-ID changes or hook bypass were applied by this builder.",
+    "status": "Resolved: root codec correction restored canonical position-based semantics;59broader tests passed and both localhost transport tests passed separately with loopback permission."
+  },
+  "owned_files": [
+    "src/orchestrator/graph/implementation_plan.py",
+    "src/orchestrator/graph/verification_decision.py",
+    "src/orchestrator/graph_runtime/prompts.py",
+    "tests/unit/test_verification_evidence_context.py",
+    "tests/integration/test_verifier_execution_evidence.py",
+    "tests/unit/test_graph_decisions.py (one expected supporting file-state alias)",
+    "tests/integration/test_graph_decision_runtime.py (optional real-packet observer/preparation and returned real evidence)",
+    "docs/reviews/real-model-qualification/audit-evidence-builder-2026-11-13.json"
+  ],
+  "bounds": {"maximum_offered_evidence_records":64,"displayed_boundary_status_entries_per_snapshot":16,"displayed_check_output_tail_chars":512,"omission_policy":"Explicit counts/unavailability; required packet core survives optional truncation or fails closed at the existing packet limit."},
+  "independent_followup_requirement_readset": {
+    "finding": "Independent joined preflight exposed my initial proof-alias filtering also dropping a canonical transitive RequirementRecord. The record is normative read-set authority even when not offered as model proof.",
+    "retained_case": "joined-correction-ce4dc14ab4",
+    "retained_case_directory": "/private/tmp/audit-repair-independent-20261113T0610/joined-correction-triage/correction-cda3d946",
+    "red": ["New focused transitive-requirement unit failed in0.46s before correction", "Read-only recompilation from the retained disposable store reproduced exact5vs6ID mismatch: requirement-dynamic-feature-acceptance missing"],
+    "fix": "Resolved verifier context retains canonical requirement IDs separately from proof aliases. Shared verification_decision_citations supplies identical compiler and typed-callback authority, including canonical normative requirements and excluding unsupported proof records. The compiler read_set retains each requirement's record ID, logical ID, version and producer identity.",
+    "green": ["137 focused tests passed in12.18s", "Retained case read-only recompilation exactly matches all6canonical closure IDs, preserving normative domains without inventing a proof alias", "59 broader prompt/runtime/request tests passed in52.72s", "Both localhost MCP transport/process tests passed in4.34s with required loopback permissions", "Scoped pyright and ruff passed"],
+    "proof_artifact": "docs/reviews/real-model-qualification/audit-requirement-readset-proof-2026-11-13.json",
+    "additional_owned_files": ["src/orchestrator/graph/commands/callbacks.py", "docs/reviews/real-model-qualification/audit-requirement-readset-proof-2026-11-13.json"],
+    "source_status": "held for independent rerun"
+  },
+  "constraints": [
+    "No protected oracle/fixture/card/model-arm/budget changes or paid calls.",
+    "No prose or evaluation-case-name parsing to determine required checks.",
+    "DecisionPlan1 schema/hash remains unchanged.",
+    "A binding preview is explicitly not execution evidence.",
+    "A runtime baseline is matched to the candidate's exact producer execution, node, lease generation and accepted snapshot; latest audit/discovery/gap baselines cannot substitute.",
+    "Dirty/status inventories are distinguished from complete clean-file/mode listings. Missing or omitted facts remain unavailable; no automatic excusing of F grades.",
+    "Runtime metadata may exist in recovery baseline trees and be excluded from candidate source trees. Hash inequality alone does not claim protected-source deletions."
+  ],
+  "remaining": ["Root full gates", "Independent validation"]
+}

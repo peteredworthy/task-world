@@ -39,6 +39,7 @@ from orchestrator.envfiles.resolution import resolve_env_specs
 from orchestrator.git import BranchStatus, dirty_paths, get_head_tree
 from orchestrator.git import TestRunner
 from orchestrator.api.schemas.activity import ActivityEvent, ActivityResponse
+from orchestrator.api.routers.model_evaluation import get_evaluation_clock
 from orchestrator.api.schemas.runs import (
     BackMergeResponse,
     BranchStatusResponse,
@@ -103,6 +104,10 @@ from orchestrator.graph_runtime import (
     has_caller_supplied_reliable_plan_authorization,
     issue_reliable_plan_qualification,
     sealed_reliable_plan_run_authorization,
+    EVALUATION_AUTHORIZATION_KEY,
+    EvaluationAdmissionError,
+    consume_evaluation_case,
+    validate_bound_evaluation_run,
 )
 from orchestrator.db import ReliablePlanQualificationReferenceError
 from orchestrator.graph_runtime import GraphResumeConfirmationRequiredError
@@ -752,9 +757,13 @@ async def create_run(
     routine_dirs: Annotated[list[tuple[Path, RoutineSource]], Depends(get_routine_dirs)],
     config: Annotated[GlobalConfig, Depends(get_global_config)],
     codex_models_fn: Annotated[Callable[[], list[str]], Depends(get_codex_models_fn)],
+    evaluation_clock: Annotated[Callable[[], datetime], Depends(get_evaluation_clock)],
 ) -> RunResponse:
     """Create a new run from a routine (by ID or embedded inline)."""
-    if has_caller_supplied_reliable_plan_authorization(request.config):
+    if (
+        has_caller_supplied_reliable_plan_authorization(request.config)
+        or EVALUATION_AUTHORIZATION_KEY in request.config
+    ):
         raise HTTPException(
             status_code=422,
             detail="reliable-plan authorization is server-owned",
@@ -823,6 +832,31 @@ async def create_run(
             status_code=422,
             detail="qualification reference requires a reliable-plan skeleton",
         )
+
+    if request.reliable_plan_evaluation_reference is not None:
+        try:
+            binding = await consume_evaluation_case(
+                session,
+                reference=request.reliable_plan_evaluation_reference,
+                run_id=run.id,
+                repo_name=run.repo_name,
+                branch=run.source_branch,
+                routine=run.routine_embedded,
+                config=run.config,
+                runner_type=run.agent_runner_type.value if run.agent_runner_type else None,
+                now=evaluation_clock(),
+            )
+        except (
+            EvaluationAdmissionError,
+            ReliablePlanQualificationReferenceError,
+            ValidationError,
+        ) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if run.agent_runner_config or run.env_file_specs or not run.worktree_enabled:
+            raise HTTPException(
+                status_code=422, detail="evaluation runner and environment are frozen"
+            )
+        run.config = {**run.config, EVALUATION_AUTHORIZATION_KEY: binding}
 
     # Validate Codex model selection before persisting the run.
     if run.agent_runner_type is not None and run.agent_runner_config:
@@ -1203,6 +1237,8 @@ async def get_run_evidence_digest(
 async def start_run(
     run_id: str,
     graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    evaluation_clock: Annotated[Callable[[], datetime], Depends(get_evaluation_clock)],
 ) -> RunResponse:
     """Start a run (DRAFT -> ACTIVE).
 
@@ -1210,6 +1246,10 @@ async def start_run(
     The signal consumer will apply the DRAFT→ACTIVE transition asynchronously.
     """
     logger.info(f"API: Enqueueing RUN_START for run {run_id}")
+    try:
+        await validate_bound_evaluation_run(session, run_id=run_id, now=evaluation_clock())
+    except EvaluationAdmissionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     run = await graph_service.start_run(run_id)
     return await _graph_run_to_response(run, graph_service)
 
@@ -1255,6 +1295,7 @@ async def resume_run(
     graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
     session: Annotated[AsyncSession, Depends(get_session)],
     session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
+    evaluation_clock: Annotated[Callable[[], datetime], Depends(get_evaluation_clock)],
     request: ResumeRunRequest | None = None,
 ) -> RunResponse:
     """Resume a run (PAUSED -> ACTIVE), optionally changing the agent.
@@ -1264,6 +1305,10 @@ async def resume_run(
     """
     if await GraphConflictResolutionJobs(session_factory).has_active(run_id):
         raise HTTPException(status_code=409, detail="Conflict-resolution agent owns this worktree")
+    try:
+        await validate_bound_evaluation_run(session, run_id=run_id, now=evaluation_clock())
+    except EvaluationAdmissionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     agent_runner_type = request.agent_runner_type if request else None
     agent_runner_config = request.agent_runner_config if request else None

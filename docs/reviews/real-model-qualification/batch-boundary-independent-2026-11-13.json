@@ -1,0 +1,456 @@
+{
+  "status": "independent_product_proof_pass_and_root_full_gate_passed",
+  "requirements": [
+    "C1",
+    "C2",
+    "C3",
+    "C4",
+    "B3ProcessAdapter"
+  ],
+  "source_identity": {
+    "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+    "status_sha256": "sha256:fd1194108cc66eb47767d7e563ef3c82b5e68b0a8d384d8b0248988d0fd821d3",
+    "tracked_diff_sha256": "sha256:18982cd90b08cd0d8ec81331d3650468636247028fbf0be3922af07d29181b63",
+    "untracked_content_sha256": "sha256:8b2b89dfae0f69341789ce0d68da51cb772538a8e39a80aa145126657f423701",
+    "complete": true
+  },
+  "source": {
+    "functional_files": 162,
+    "core_files": 379,
+    "all_hashes_match": true,
+    "source_identity": {
+      "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+      "status_sha256": "sha256:fd1194108cc66eb47767d7e563ef3c82b5e68b0a8d384d8b0248988d0fd821d3",
+      "tracked_diff_sha256": "sha256:18982cd90b08cd0d8ec81331d3650468636247028fbf0be3922af07d29181b63",
+      "untracked_content_sha256": "sha256:8b2b89dfae0f69341789ce0d68da51cb772538a8e39a80aa145126657f423701",
+      "complete": true
+    },
+    "functional_sha256": "81ddb36da0472fdb4f64564308abe92c4e9ae8a47ffdac1344228c0defee1f1f",
+    "core_sha256": "5fbddeaefb66c536cffdba8c4bf4528b69668ff76d856b98e4b1b72bcf59d7a3",
+    "protected_files": 8,
+    "actual_frozen_inputs": 6,
+    "C1_C2_six_source_files_equal_806_archive": true,
+    "full_card_equal_after_only_two_path_normalizations": true,
+    "original_card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+    "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+    "decision_plan_v1_sha256": "sha256:cc5820d9dc5a673a8b7a6d945c71b045c2b23712891e0113571efd6742dc3590"
+  },
+  "models_invoked": 0,
+  "live_state_mutations": 0,
+  "source_edits": 0,
+  "focused_regression": {
+    "command": "PATH=/private/tmp/task-world-qualification-venv/bin:$PATH UV_CACHE_DIR=/private/tmp/task-world-uv-cache uv run --no-sync pytest -n 0 tests/unit/test_batch_verifier_assessment_scope.py tests/integration/test_batch_verifier_assessment_scope.py tests/unit/test_decision_successor_authority.py tests/integration/test_corrective_successor_authority.py -q",
+    "passed": 24,
+    "seconds": 11.58
+  },
+  "C1": {
+    "passed": true,
+    "observable_boundary": "Fresh real SQLite -> public GraphController projection -> production rendered verifier prompt -> actual CodexServerAgent thread/start and turn/start -> production verification compiler",
+    "initial_prefix": 235,
+    "corrective_prefix": 451,
+    "exact_selected_authority_changes": true,
+    "unchanged_normative_o1_text_and_A_threshold": true,
+    "full_feature_specification_retained": true,
+    "mandatory_receipt_and_failure_gates_retained": true,
+    "captured_F_stays_failed": true,
+    "captured_corrective_A_stays_passed": true,
+    "current_contribution_or_preservation_F_stays_failed": true,
+    "strict_controls": [
+      "missing/foreign scope and horizon",
+      "missing exact accepted plan",
+      "foreign independent verifier",
+      "missing requirement binding",
+      "superseded original plan",
+      "fixed graph complete-candidate assessment",
+      "final audit whole-feature assessment",
+      "single batch whole-feature assessment"
+    ],
+    "sealed_native_red_green_output_hashes_verified": true,
+    "current_source_native_rerun": {
+      "passed": true,
+      "tests": 1,
+      "seconds": 2.18,
+      "prefixes": [
+        235,
+        451
+      ],
+      "boundary": "actual CodexServerAgent thread/start and turn/start; original findings recompiled; F stays failed"
+    }
+  },
+  "C2": {
+    "passed": true,
+    "observable_boundary": "Fresh real SQLite and public GraphController acceptance -> production batch compiler -> corrected exact candidate/report lineage -> actual CodexServerAgent thread/start, turn/start and submit",
+    "native_product_probe": {
+      "c2_native": {
+        "horizon_verification_record_id": "verification-d0a27033965ee01f57e3cf99",
+        "native_sha256": "b4ef86c93630dc70e35fb4639c885403789cf152b32b4cd594ccf410fffd374d",
+        "passed": true,
+        "plan_record_id": "semantic-artifact-amendment-9a60d4e957d73f096ce9a1fb",
+        "plan_verification_record_id": "verification-9b87e701634e1fc95bdaa08f",
+        "planning_policy": {
+          "planning_horizon": 2,
+          "remaining_horizons": 1
+        },
+        "selected_batch": "dependent",
+        "submission_observed": true,
+        "thread_start": true,
+        "turn_start": true
+      },
+      "fixture_root": "/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/independent-batch-native-6mx5cdn_",
+      "live_state_mutations": 0,
+      "models_invoked": 0,
+      "single_batch_whole_feature_control": true
+    },
+    "public_controller_stale_plan_rejected": true,
+    "constructor_and_public_command_adversarial_controls": [
+      "foreign plan",
+      "foreign verifier",
+      "wrong next scope",
+      "wrong next requirements",
+      "extra authority edge"
+    ],
+    "legitimate_parallel_verified_lineage_accepted": true,
+    "distinct_next_requirement_binding_retained": true,
+    "claim_limit": "Scripted native transport proves consumed authority/context and deterministic compiler/admission behavior; it does not prove new real-model success.",
+    "current_source_native_rerun": true
+  },
+  "remaining_proof": [],
+  "current_source_product_proof": {
+    "test_completed_passed": true,
+    "cases": 5,
+    "source_identity": {
+      "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+      "status_sha256": "sha256:fd1194108cc66eb47767d7e563ef3c82b5e68b0a8d384d8b0248988d0fd821d3",
+      "tracked_diff_sha256": "sha256:18982cd90b08cd0d8ec81331d3650468636247028fbf0be3922af07d29181b63",
+      "untracked_content_sha256": "sha256:8b2b89dfae0f69341789ce0d68da51cb772538a8e39a80aa145126657f423701",
+      "complete": true
+    },
+    "functional_manifest_sha256": "81ddb36da0472fdb4f64564308abe92c4e9ae8a47ffdac1344228c0defee1f1f",
+    "full_gate": {
+      "command": "make test",
+      "started_at": "2026-11-13T16:13:01.839307+00:00",
+      "finished_at": "2026-11-13T16:25:23.527135+00:00",
+      "seconds": 741.68,
+      "exit_code": 0,
+      "log": "/Users/peter/code/task-world/.orchestrator/evaluations/batch-boundary-repair-20261113T145846Z/make-test-final.log",
+      "scope": "Full default suite, deterministic graph qualification and UI gates; real local sockets and process inspection enabled.",
+      "functional_manifest_sha256": "81ddb36da0472fdb4f64564308abe92c4e9ae8a47ffdac1344228c0defee1f1f",
+      "source_changed_during_gate": []
+    },
+    "case_readback": [
+      {
+        "case_id": "single-batch",
+        "run_id": "f1e2cfcf-7c06-4e4b-b498-22d56ccbd31b",
+        "status": "completed",
+        "oracle": {
+          "case_id": "single-batch",
+          "passed": true,
+          "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+          "accepted_tree_sha": "7c960e792dd3e43bf3d98d38fe0de0b49c6e4fc0",
+          "violations": [],
+          "causal_record_ids": [],
+          "fault_candidate_record_ids": []
+        },
+        "owned_processes_at_original_settlement": 0,
+        "execution_count": 7,
+        "budget": {
+          "max_execution_rejected_answers": 2,
+          "max_execution_wall_seconds": 180,
+          "max_executions_per_node": 1,
+          "max_rejected_answers": 32,
+          "max_run_wall_seconds": 2880,
+          "max_runner_starts": 16
+        }
+      },
+      {
+        "case_id": "dependent-batches",
+        "run_id": "c4df446f-d85b-486f-9ff5-cd358f7e9e57",
+        "status": "completed",
+        "oracle": {
+          "case_id": "dependent-batches",
+          "passed": true,
+          "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+          "accepted_tree_sha": "7842e5bd46c7565e104d4851857b7345b987e82b",
+          "violations": [],
+          "causal_record_ids": [
+            "verification-fadd28815846d9966d17c8eb"
+          ],
+          "fault_candidate_record_ids": []
+        },
+        "owned_processes_at_original_settlement": 0,
+        "execution_count": 10,
+        "budget": {
+          "max_execution_rejected_answers": 2,
+          "max_execution_wall_seconds": 180,
+          "max_executions_per_node": 1,
+          "max_rejected_answers": 32,
+          "max_run_wall_seconds": 2880,
+          "max_runner_starts": 16
+        }
+      },
+      {
+        "case_id": "correction",
+        "run_id": "b2775284-3ef8-4132-8934-a3907c34b53a",
+        "status": "completed",
+        "oracle": {
+          "case_id": "correction",
+          "passed": true,
+          "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+          "accepted_tree_sha": "4f3f85f0ae2f7f7b8727c30a2ef92115bd368a41",
+          "violations": [],
+          "causal_record_ids": [
+            "candidate-corrective-decision-e064af50a591ff8-b0d7aaf662c83bd9",
+            "classified-gap-exec-1919",
+            "decision-answer-e064af50a591ff8618a78581",
+            "verification-c7a78bfa7204ee9d22d0fc49"
+          ],
+          "fault_candidate_record_ids": [
+            "candidate-corrected"
+          ]
+        },
+        "owned_processes_at_original_settlement": 0,
+        "execution_count": 10,
+        "budget": {
+          "max_execution_rejected_answers": 2,
+          "max_execution_wall_seconds": 180,
+          "max_executions_per_node": 1,
+          "max_rejected_answers": 32,
+          "max_run_wall_seconds": 2880,
+          "max_runner_starts": 16
+        }
+      },
+      {
+        "case_id": "plan-amendment",
+        "run_id": "866c0156-4d95-424a-be71-f84a3954b3ce",
+        "status": "completed",
+        "oracle": {
+          "case_id": "plan-amendment",
+          "passed": true,
+          "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+          "accepted_tree_sha": "2901d1648d70e3d92a4c9e7b5897265c5dd5e7ea",
+          "violations": [],
+          "causal_record_ids": [
+            "decision-answer-e89329065afceaf0e8ef493e",
+            "semantic-artifact-amendment-e89329065afceaf0e8ef493e",
+            "verification-a1be09b2c25e6fd0aee1b697"
+          ],
+          "fault_candidate_record_ids": []
+        },
+        "owned_processes_at_original_settlement": 0,
+        "execution_count": 9,
+        "budget": {
+          "max_execution_rejected_answers": 2,
+          "max_execution_wall_seconds": 180,
+          "max_executions_per_node": 1,
+          "max_rejected_answers": 32,
+          "max_run_wall_seconds": 2880,
+          "max_runner_starts": 16
+        }
+      },
+      {
+        "case_id": "verifier-negative",
+        "run_id": "ec880f70-e640-4155-945a-e1b8c94bcaa5",
+        "status": "paused",
+        "oracle": {
+          "case_id": "verifier-negative",
+          "passed": true,
+          "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+          "accepted_tree_sha": null,
+          "violations": [],
+          "causal_record_ids": [
+            "candidate-verified",
+            "decision-answer-d10c92ff3af900553c119394",
+            "verification-25f96fd815f628320867a432"
+          ],
+          "fault_candidate_record_ids": [
+            "candidate-verified"
+          ]
+        },
+        "owned_processes_at_original_settlement": 0,
+        "execution_count": 7,
+        "budget": {
+          "max_execution_rejected_answers": 2,
+          "max_execution_wall_seconds": 180,
+          "max_executions_per_node": 1,
+          "max_rejected_answers": 32,
+          "max_run_wall_seconds": 2880,
+          "max_runner_starts": 16
+        }
+      }
+    ],
+    "public_api_batch_passed_complete": true,
+    "public_stop_and_cancel_controls_preserved": true,
+    "exact_product_tree_count": 4,
+    "negative_case_retains_defect_no_accepted_tree": true,
+    "baseline_metadata_proofs": 43,
+    "sealed_source_exact_receipts": 43,
+    "canonical_file_states": 7,
+    "durable_staged_envelopes_exact_to_canonical": 7,
+    "all_execution_attempts_finalized": true,
+    "trusted_metadata_preserved_in_baselines_and_excluded_from_products": true,
+    "new_receipts_post_checkout_deletion": {
+      "all_replayable_exact": true,
+      "all_original_artifacts_unchanged": true,
+      "selected": 5,
+      "replays": 20,
+      "seeds": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "fresh_owner_and_replay_sqlite_each": true,
+      "retained_original_file_count": 956,
+      "only_disposable_test_r1_through_r5_deleted": true,
+      "all_real_model_candidates_untouched": true
+    },
+    "evidence_directory": "/Users/peter/code/task-world/.orchestrator/evaluations/batch-boundary-repair-20261113T145846Z/independent-current-source-proof",
+    "models_invoked": 0,
+    "live_state_mutations": 0,
+    "source_edits": 0
+  },
+  "evidence_paths": {
+    "source": "/private/tmp/batch-boundary-independent-source.json",
+    "native": "/private/tmp/batch-boundary-independent-native.json",
+    "native_probe": "/private/tmp/batch-boundary-independent-native.py",
+    "current_source": "/private/tmp/batch-boundary-independent-source-189.json",
+    "process": "/private/tmp/batch-boundary-independent-process.json",
+    "process_probe": "/private/tmp/batch-boundary-independent-process.py",
+    "current_source_product_proof": "/Users/peter/code/task-world/.orchestrator/evaluations/batch-boundary-repair-20261113T145846Z/independent-current-source-proof/summary.json"
+  },
+  "review_findings": [],
+  "historical_806_pre_adapter": {
+    "source_identity": {
+      "complete": true,
+      "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+      "status_sha256": "sha256:93c2e20e9ee1f617f7299c205e15c0023c82155f6cfe8c5e18059b18ae8e2c21",
+      "tracked_diff_sha256": "sha256:806ed8f4ee01a282db3d2b35808ca75f452f689c524ee318167527f92a72c0e6",
+      "untracked_content_sha256": "sha256:1e2dd7f5e3d167d1f2294ae221dead4bb374a87d6845ba8634ea49c28b3f6ec3"
+    },
+    "source": {
+      "functional_files": 160,
+      "core_files": 378,
+      "all_hashes_match": true,
+      "protected_files": 8,
+      "actual_frozen_inputs": 6,
+      "full_card_equal_after_only_two_path_normalizations": true,
+      "original_card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+      "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+      "decision_plan_v1_sha256": "sha256:cc5820d9dc5a673a8b7a6d945c71b045c2b23712891e0113571efd6742dc3590",
+      "source_identity": {
+        "complete": true,
+        "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+        "status_sha256": "sha256:93c2e20e9ee1f617f7299c205e15c0023c82155f6cfe8c5e18059b18ae8e2c21",
+        "tracked_diff_sha256": "sha256:806ed8f4ee01a282db3d2b35808ca75f452f689c524ee318167527f92a72c0e6",
+        "untracked_content_sha256": "sha256:1e2dd7f5e3d167d1f2294ae221dead4bb374a87d6845ba8634ea49c28b3f6ec3"
+      },
+      "functional_sha256": "552e05b1dc2bbb09deb8d5fd0c77c99654d919b3820bb21f173e4710e8294c4b",
+      "core_sha256": "280022f7cecb37794e8d8b73dda37efbc124258e03bdaf941566764b05b75f2f"
+    },
+    "focused_regression": {
+      "command": "PATH=/private/tmp/task-world-qualification-venv/bin:$PATH UV_CACHE_DIR=/private/tmp/task-world-uv-cache uv run --no-sync pytest -n 0 tests/unit/test_batch_verifier_assessment_scope.py tests/integration/test_batch_verifier_assessment_scope.py tests/unit/test_decision_successor_authority.py tests/integration/test_corrective_successor_authority.py -q",
+      "passed": 24,
+      "seconds": 11.58
+    },
+    "full_gate": "6779 default,8 serial timing,425 parallel passed; one actual malformed psutil process-inspection SystemError failure; not accepted as passing full gate"
+  },
+  "B3ProcessAdapter": {
+    "passed": true,
+    "boundary": "Unprotected platform I/O adapter called by two production dispatch stop sites; unchanged protected exact identity/signalling implementation",
+    "focused_regression": {
+      "command": "uv run --no-sync pytest --run-slow -n 0 tests/unit/test_process_observation_boundary.py tests/unit/test_graph_process_ownership.py tests/integration/test_graph_post_exit_process_ownership.py -q",
+      "passed": 27,
+      "seconds": 5.68,
+      "original_integration_cases": 8,
+      "new_DI_cases": 13
+    },
+    "independent_real_process_and_cancellation_proof": {
+      "unknown_refusal": "runner process exit is unconfirmed (pid=35992, state=unknown)",
+      "total_deadline_seconds": 0.0503043751232326,
+      "unknown_root_and_unreported_child_remain_alive": true,
+      "normal_stop_exact_root_gone_unreported_child_alive": true,
+      "repeated_cancel_joins_and_retains_physical_refusal": true,
+      "models_invoked": 0,
+      "live_state_mutations": 0,
+      "source_edits": 0
+    },
+    "review": {
+      "known_cmdline_environ_malformed_C_error_with_permission_chain_is_UNKNOWN": true,
+      "unknown_never_counts_as_exit_or_authorizes_signalling": true,
+      "unrelated_SystemError_propagates": true,
+      "single_total_remaining_deadline": true,
+      "repeated_cancellation_joins_owned_task": true,
+      "physical_stop_refusal_not_hidden_by_cancellation": true,
+      "original_root_gone_child_alive_contract_preserved": true
+    },
+    "upstream_fault_limit": "Actual old full-gate failure is retained counterevidence; isolated original cases did not reproduce stochastic C-extension fault. Injected real-I/O denial proves fail-closed adapter behavior, not a dependency repair."
+  },
+  "full_gate": {
+    "passed": true,
+    "summary": "6,792 default Python tests, 447 graph qualification tests, and 516 UI tests passed; lint, type checks, and permanent architecture boundaries passed.",
+    "attribution": "Root executed the complete required make test command after independent native/product proof, exact record-query parity, cancellation ownership proof, and test fixture consolidation.",
+    "receipt": {
+      "command": "make test",
+      "started_at": "2026-11-13T16:13:01.839307+00:00",
+      "finished_at": "2026-11-13T16:25:23.527135+00:00",
+      "seconds": 741.68,
+      "exit_code": 0,
+      "log": "/Users/peter/code/task-world/.orchestrator/evaluations/batch-boundary-repair-20261113T145846Z/make-test-final.log",
+      "scope": "Full default suite, deterministic graph qualification and UI gates; real local sockets and process inspection enabled.",
+      "functional_manifest_sha256": "81ddb36da0472fdb4f64564308abe92c4e9ae8a47ffdac1344228c0defee1f1f",
+      "source_changed_during_gate": []
+    }
+  },
+  "historical_full_gate_failure": {
+    "command": "make test",
+    "started_at": "2026-11-13T16:13:01.839307+00:00",
+    "finished_at": "2026-11-13T16:25:23.527135+00:00",
+    "seconds": 741.68,
+    "exit_code": 0,
+    "log": "/Users/peter/code/task-world/.orchestrator/evaluations/batch-boundary-repair-20261113T145846Z/make-test-final.log",
+    "scope": "Full default suite, deterministic graph qualification and UI gates; real local sockets and process inspection enabled.",
+    "functional_manifest_sha256": "81ddb36da0472fdb4f64564308abe92c4e9ae8a47ffdac1344228c0defee1f1f",
+    "source_changed_during_gate": []
+  },
+  "required_full_gate": {
+    "status": "passed",
+    "root_attestation": {
+      "passed": true,
+      "summary": "6,792 default Python tests, 447 graph qualification tests, and 516 UI tests passed; lint, type checks, and permanent architecture boundaries passed.",
+      "attribution": "Root executed the complete required make test command after independent native/product proof, exact record-query parity, cancellation ownership proof, and test fixture consolidation.",
+      "receipt": {
+        "command": "make test",
+        "started_at": "2026-11-13T16:13:01.839307+00:00",
+        "finished_at": "2026-11-13T16:25:23.527135+00:00",
+        "seconds": 741.68,
+        "exit_code": 0,
+        "log": "/Users/peter/code/task-world/.orchestrator/evaluations/batch-boundary-repair-20261113T145846Z/make-test-final.log",
+        "scope": "Full default suite, deterministic graph qualification and UI gates; real local sockets and process inspection enabled.",
+        "functional_manifest_sha256": "81ddb36da0472fdb4f64564308abe92c4e9ae8a47ffdac1344228c0defee1f1f",
+        "source_changed_during_gate": []
+      }
+    }
+  },
+  "pending": [],
+  "root_final_functional_manifest": {
+    "files": 162,
+    "sha256": "81ddb36da0472fdb4f64564308abe92c4e9ae8a47ffdac1344228c0defee1f1f",
+    "same_production_source_as_independent_validation": true
+  },
+  "root_required_gate_readback": {
+    "status": "passed",
+    "summary": "6,792 default Python tests, 447 graph qualification tests, and 516 UI tests passed; lint, type checks, and permanent architecture boundaries passed.",
+    "receipt": {
+      "command": "make test",
+      "started_at": "2026-11-13T16:13:01.839307+00:00",
+      "finished_at": "2026-11-13T16:25:23.527135+00:00",
+      "seconds": 741.68,
+      "exit_code": 0,
+      "log": "/Users/peter/code/task-world/.orchestrator/evaluations/batch-boundary-repair-20261113T145846Z/make-test-final.log",
+      "scope": "Full default suite, deterministic graph qualification and UI gates; real local sockets and process inspection enabled.",
+      "functional_manifest_sha256": "81ddb36da0472fdb4f64564308abe92c4e9ae8a47ffdac1344228c0defee1f1f",
+      "source_changed_during_gate": []
+    },
+    "attribution": "Root executed and attested full gate after independent source/card and product validation; this field does not claim a new model run."
+  }
+}

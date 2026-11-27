@@ -1,0 +1,64 @@
+{
+  "requirement": "C3a",
+  "status": "implemented-awaiting-independent-validation",
+  "behavior": "Fresh frozen verifier contexts enumerate same-candidate, same-snapshot check observations by canonical accepted graph position and record identity, independently of hash seed.",
+  "root_cause": "FrozenMap output record iteration was converted directly into the sealed check_receipt_positions sequence, exposing process hash order as canonical question context.",
+  "change": "Only the matching typed CheckResultRecord sequence is sorted. Present positions sort before unavailable positions, with record ID as the deterministic tie breaker. Unavailable positions remain null. Candidate and snapshot filters and original fields are unchanged.",
+  "red_proof": {
+    "test": "tests/unit/test_verifier_context_ordering.py::test_frozen_audit_context_matches_across_fresh_hash_seed_processes",
+    "before_fix": "Failed on final audit observations [final@18,batch@16] versus required [batch@16,final@18].",
+    "historical_counterexample": "/private/tmp/real-model-amendment-repair-independent-20261113T105139Z/receipt-context-hash-seed-controls.json"
+  },
+  "actual_prefix_proof": {
+    "helper": "/private/tmp/fixed-verifier-context-seeds.py",
+    "evidence": "/private/tmp/fixed-verifier-context-seed-proof/proof.json",
+    "method": "Four fresh hash-seed processes import current worktree source, decode the original sealed late prefix, append its 297 events through GraphEventStore to four fresh SQLite stores, reconstruct via GraphController, and resolve new protected contexts.",
+    "seeds": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "new_context_sha256": "7d5cdb0efb0be3d67039adfcda76ecf91ffc71072e911504d13c784ca7306402",
+    "positions": [
+      240,
+      285
+    ],
+    "original_receipt_sha256_unchanged": "4682990b17f9bdfba2ec79a483d303d4f362f3a49e55d6da701ebd48b2060fdc",
+    "historical_sealed_context_equals_new_context": false,
+    "original_receipt_reminted": false,
+    "model_calls": 0,
+    "live_database_reads": 0,
+    "limitation": "This demonstrates fresh reconstruction of new canonical contexts, not retroactive repair of the original sealed receipt or a new paid decision. Original receipt replay parity must continue to fail honestly where its historical hash-dependent ordering differs. Independent new receipt production and replay remains the root validator's acceptance gate."
+  },
+  "regression": {
+    "result": "153 passed in 93.03 seconds",
+    "files": [
+      "tests/unit/test_verifier_context_ordering.py",
+      "tests/unit/test_verification_evidence_context.py",
+      "tests/unit/test_verifier_protocol_history.py",
+      "tests/unit/test_graph_decisions.py",
+      "tests/integration/test_verifier_candidate_inspection.py",
+      "tests/integration/test_native_work_result_inspection.py"
+    ],
+    "ruff_check": "passed",
+    "ruff_format_check": "passed",
+    "focused_pyright": "passed: 0 errors, 0 warnings, 0 informations"
+  },
+  "adjacent_ordering_audit": {
+    "verification_decision": "Bound inputs and direct evidence IDs are sorted; mandatory receipt ports follow explicit declaration order; exactly one candidate is required; witnessed staged attempt matches an exact file-state execution ID.",
+    "verification_protocol": "Output arrays and source-facts arrays are sorted before slicing/digesting. Potential separate ceiling-edge hazard: superseded-candidate lineage traversal extends from unordered record values, which could affect partial retained lineage at the 512-record/256-node limit. No counterexample established in this pass; unchanged and reported to owner."
+  },
+  "owned_file_sha256": {
+    "src/orchestrator/graph/verification_decision.py": "3b67c065f8af6e336acd9803b4e62b782c99287cc10c09d7e55b2ebc45ab5eac",
+    "tests/unit/test_verifier_context_ordering.py": "bf11bfe1400c542f15ae12cc89b20a834560df1edbeb296bb36e9f4143364cb5"
+  },
+  "hold": true,
+  "five_whys": [
+    "Why did exact late-prefix replay fail? Reconstructed protected question context ordered two check observations differently from the original sealed context.",
+    "Why did observation order differ with all fields retained? The check_receipt_positions list inherited iteration order from output_record_payloads_view values.",
+    "Why was that iteration order unstable? The immutable FrozenMap index has hash-dependent traversal across fresh processes.",
+    "Why did this become a replay contract difference? A derived observation list was sealed as ordered canonical JSON without an explicit canonical event-position ordering.",
+    "Why did existing proof miss it? The earlier acceptance coverage did not combine a final audit observing two same-candidate checks with fresh-process hash seeds and fresh SQLite reconstruction. The new regression and exact late-prefix proof cover that combination."
+  ]
+}

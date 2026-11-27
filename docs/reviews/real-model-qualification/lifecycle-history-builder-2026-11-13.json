@@ -1,0 +1,47 @@
+{
+  "status": "focused_green_source_held",
+  "owner": "root / pure canonical projection lifecycle history",
+  "source_failure": "d19bb908-fca2-45cb-912d-d49dd01ff5d4",
+  "observed_grades": "Batch verification o6/o11 B: attempt1 alone could not establish absence of amendment or operator intervention.",
+  "five_whys": [
+    "The verifier could not give the required A for no intervention because no canonical complete history observation was offered.",
+    "Current active lifecycle state and candidate attempt1 do not reveal whether a run previously paused or resumed.",
+    "The projection retained only current run_state; approval/clarification maps could not recover lifecycle transitions.",
+    "A live SQL-only ephemeral summary would not survive pure frozen receipt replay, while labeling missing old checkpoint fields zero would invent evidence.",
+    "The acceptance test needed a resumed-to-active counterexample plus fresh SQL/codec parity, not a current-state flag."
+  ],
+  "fix": {
+    "storage": "Optional immutable LifecycleInterventionHistory in grouped LifecycleProjection.",
+    "fresh_initial_authority": "Only initial_projection explicitly initializes complete empty history.",
+    "legacy_missing_history": "None means unavailable and remains unknown through later events.",
+    "counts": "Accepted lifecycle/resume/operator-pause/cancellation transitions and manual outbox requeues, not inferred user-request counts.",
+    "position": "Last relevant observed event position, not a fabricated global projection head.",
+    "normal_start": "Create/start authorization does not increment intervention counters.",
+    "governance": "Public immutable view exposes retained by-ID clarification/approval/authority/oversight facts to the protocol summary.",
+    "SQL": "pause_kind retained in compact projection reads; keyset rebuild reproduces exact counts.",
+    "checkpoint": "Deliberate disposable projection schema bump26\u219227 with semantic fingerprint gate; DB format1 and journal format1 unchanged, no migration framework."
+  },
+  "red": {
+    "passed": 1,
+    "failed": 1,
+    "seconds": 0.34,
+    "failure": "Accepted resume history must survive returning to active; old projection provided no history."
+  },
+  "green": {
+    "root_focused_history_SQL": {
+      "passed": 4,
+      "seconds": 0.7
+    },
+    "required_ten_pure_projection_files_plus_history_and_SQL": {
+      "passed": 1028,
+      "seconds": 11.24,
+      "log": "/Users/peter/code/task-world/.orchestrator/evaluations/amendment-dispatch-20261113T074046Z/lifecycle-projection-regression-final.log"
+    },
+    "projection_boundary_gate": "passed",
+    "scoped_ruff": "passed"
+  },
+  "remaining": [
+    "Independent actual native protocol-history controls and fresh receipt replay after full source freeze.",
+    "Required full gate and real five-case model qualification."
+  ]
+}

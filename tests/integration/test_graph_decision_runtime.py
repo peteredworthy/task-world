@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 from urllib.parse import urlsplit
 
 import uvicorn
@@ -45,6 +45,7 @@ from orchestrator.db import (
 )
 from orchestrator.graph import (
     DecisionSubmissionEnvelope,
+    GraphProjection,
     FakeClock,
     SequentialIdGenerator,
     execution_attempts_view,
@@ -55,6 +56,7 @@ from orchestrator.graph import (
     node_payload_view,
     node_states_view,
     output_record_payloads_view,
+    resolve_correction_decision_context,
 )
 from orchestrator.graph_runtime import (
     GraphController,
@@ -144,9 +146,14 @@ async def _exercise_runtime_check_verifier(
     expected_outcome: str | None,
     mutate_after_answer: bool = False,
     revision: str | None = None,
-) -> None:
+    prepare_worktree: Callable[[Path], None] | None = None,
+    worker_work: Callable[[Path], None] | None = None,
+    observe_verifier: Callable[[ExecutionContext], None] | None = None,
+) -> tuple[list[Any], GraphProjection]:
     worktree = tmp_path / "runtime-check-worktree"
     _init_repo(worktree)
+    if prepare_worktree is not None:
+        prepare_worktree(worktree)
     engine = create_engine(tmp_path / "runtime-check.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
@@ -171,6 +178,25 @@ async def _exercise_runtime_check_verifier(
             AgentRunnerType.CODEX_SERVER,
         )
     ]
+    if worker_work is not None:
+        for index, seeded_event in enumerate(seed_events):
+            if (
+                seeded_event.event_type == "node_created"
+                and seeded_event.payload.get("node_id") == "worker-core"
+            ):
+                claims = [{"mode": "write", "scope": "repo", "paths": ["."]}]
+                seed_events[index] = seeded_event.model_copy(
+                    update={
+                        "payload": {
+                            **seeded_event.payload,
+                            "authority": {
+                                "allowed_actions": ["submit_records"],
+                                "resource_claims": claims,
+                            },
+                            "resource_claims": claims,
+                        }
+                    }
+                )
     seeded = await controller.handle_command(
         run_id,
         0,
@@ -198,7 +224,7 @@ async def _exercise_runtime_check_verifier(
         if item.kind == "agent_dispatch" and item.payload.get("node_id") == "worker-core"
     )
     artifacts = FilesystemArtifactStore(tmp_path / "runtime-check-artifacts")
-    worker_runner = _LegacyWorkerRunner()
+    worker_runner = _LegacyWorkerRunner(before_submit=worker_work)
 
     def build_worker_runner(
         _runner_type: AgentRunnerType,
@@ -257,6 +283,8 @@ async def _exercise_runtime_check_verifier(
     registry = GraphMcpExecutionRegistry()
 
     def verifier_answer(context: ExecutionContext) -> dict[str, Any]:
+        if observe_verifier is not None:
+            observe_verifier(context)
         aliases = list(dict.fromkeys(re.findall(r'"alias"\s*:\s*"(o[1-9][0-9]*)"', context.prompt)))
         assert len(aliases) >= 2
         return {
@@ -458,6 +486,7 @@ async def _exercise_runtime_check_verifier(
         == 1
     )
     await engine.dispose()
+    return final_events, final
 
 
 @pytest.mark.asyncio
@@ -1665,7 +1694,7 @@ async def test_initial_discovery_rejects_bound_requirement_revision(
                 "decision": {
                     "questions": ["Which parser seam should own the feature?"],
                     "rationale": "Repository ownership requires inspection.",
-                    "focus": ["docs/spec.md"],
+                    "paths_to_inspect": ["docs/spec.md"],
                 }
             }
         },
@@ -1689,7 +1718,7 @@ async def test_initial_discovery_accepts_unrelated_requirement_revision(
                 "decision": {
                     "questions": ["Which parser seam should own the feature?"],
                     "rationale": "Repository ownership requires inspection.",
-                    "focus": ["docs/spec.md"],
+                    "paths_to_inspect": ["docs/spec.md"],
                 }
             }
         },
@@ -1714,7 +1743,7 @@ async def test_correction_rejects_bound_requirement_revision(
                     "disposition": "corrective_work",
                     "diagnosis": "The accepted batch failed its required check.",
                     "remedy": "Repair only the failed batch implementation.",
-                    "focus": ["src/core.py"],
+                    "scope_items_to_repair": ["s1"],
                     "evidence": ["e1", "e2"],
                 }
             }
@@ -1740,7 +1769,7 @@ async def test_correction_accepts_unrelated_requirement_revision(
                     "disposition": "corrective_work",
                     "diagnosis": "The accepted batch failed its required check.",
                     "remedy": "Repair only the failed batch implementation.",
-                    "focus": ["src/core.py"],
+                    "scope_items_to_repair": ["s1"],
                     "evidence": ["e1", "e2"],
                 }
             }
@@ -2233,7 +2262,7 @@ class _DecisionRunner:
                 cast(dict[str, Any], arguments["outputs"])["decision"],
             )
             disposition = original_decision.get("disposition")
-            if disposition in {"revise_plan", "plan_revision"}:
+            if disposition in {"revise_plan", "plan_revision", "replace_plan"}:
                 conflicting_decision = {
                     **original_decision,
                     "reason": "A different valid amendment cannot replace staging.",
@@ -2451,7 +2480,8 @@ class _PlanVerifierRunner:
 class _LegacyWorkerRunner:
     """Produce a real captured candidate through the established worker boundary."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, before_submit: Callable[[Path], None] | None = None) -> None:
+        self._before_submit = before_submit
         self._active_execution_id: str | None = None
         self._close_request_id: str | None = None
 
@@ -2487,6 +2517,8 @@ class _LegacyWorkerRunner:
     ) -> ExecutionResult:
         del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
         self._active_execution_id = context.execution_id
+        if self._before_submit is not None:
+            self._before_submit(Path(context.working_dir))
         acknowledgement = await on_submit()
         assert acknowledgement.disposition == "durably_staged"
         return ExecutionResult(
@@ -2694,6 +2726,32 @@ class _WorkResultRunner:
             await self._codex.cancel()
 
 
+async def _wait_for_decision_node_state(
+    executor: GraphDispatchExecutor,
+    controller: GraphController,
+    *,
+    run_id: str,
+    node_id: str,
+    execution_id: str,
+    expected_attempt_state: Literal["finalized", "recovery_requested"] = "finalized",
+) -> None:
+    """Await owned drain and the caller's exact durable outcome within the test deadline."""
+    # The executor's optional timeout is a liveness poll: pending tasks remain
+    # owned after it returns. These acceptance paths require actual completion.
+    await executor.wait_for_all()
+    projection = await controller.read_projection(run_id)
+    attempt = execution_attempts_view(projection).get(execution_id)
+    assert attempt is not None, f"No execution attempt for {execution_id} on {node_id}"
+    assert attempt.state == expected_attempt_state, (
+        f"{execution_id} on {node_id} expected {expected_attempt_state}, ended in {attempt.state}: "
+        f"{attempt.recovery_reason}; {attempt.recovery_error_detail}"
+    )
+    if expected_attempt_state == "finalized":
+        assert node_states_view(projection).get(node_id) == "completed", (
+            f"{execution_id} finalized without completing {node_id}"
+        )
+
+
 async def _dispatch_named_decision_node(
     *,
     controller: GraphController,
@@ -2704,6 +2762,7 @@ async def _dispatch_named_decision_node(
     artifacts: FilesystemArtifactStore,
     registry: GraphMcpExecutionRegistry,
     runner_builder: Callable[[str], Any],
+    expected_attempt_state: Literal["finalized", "recovery_requested"] = "finalized",
 ) -> Any:
     """Dispatch one already-planned node through the production executor."""
     async with sessions() as session:
@@ -2751,7 +2810,14 @@ async def _dispatch_named_decision_node(
         base_url="http://localhost:8000",
     )
     await executor.dispatch(dispatch_item)
-    await executor.wait_for_all(timeout_seconds=10)
+    await _wait_for_decision_node_state(
+        executor,
+        controller,
+        run_id=run_id,
+        node_id=node_id,
+        execution_id=lease.execution_id,
+        expected_attempt_state=expected_attempt_state,
+    )
     return runner
 
 
@@ -2775,6 +2841,10 @@ async def _complete_rejected_initial_plan_scenario(
             and node_states_view(projection).get(node_id) == "planned"
         )
         review_point = f"Repair review point {repair_number}."
+        correction_context = resolve_correction_decision_context(projection, correction_id)
+        corrected_plan = correction_context.plan.model_dump(mode="json", exclude_none=True)
+        corrected_plan["batches"][0].setdefault("review_points", []).append(review_point)
+        corrected_plan["batches"][0]["key"] = f"parser-repair-{repair_number}"
 
         def correction_runner(execution_id: str) -> _DecisionRunner:
             return _DecisionRunner(
@@ -2787,16 +2857,9 @@ async def _complete_rejected_initial_plan_scenario(
                 arguments={
                     "outputs": {
                         "decision": {
-                            "disposition": "plan_revision",
+                            "disposition": "replace_plan",
                             "reason": f"Repair rejected plan attempt {repair_number}.",
-                            "amendment": {
-                                "refinements": [
-                                    {
-                                        "batch": "parser",
-                                        "review_points": [review_point],
-                                    }
-                                ]
-                            },
+                            "plan": corrected_plan,
                         }
                     }
                 },
@@ -2829,6 +2892,17 @@ async def _complete_rejected_initial_plan_scenario(
                 "accepted_plan_amendment_record_id"
             )
             == final_plan_id
+        )
+        replacement_verifier = node_payload_view(repaired, verifier_id)
+        assert replacement_verifier is not None
+        assert correction_context.initial_discovery_acceptance
+        assert all(
+            obligation in replacement_verifier["acceptance"]
+            for obligation in correction_context.initial_discovery_acceptance
+        )
+        assert all(
+            obligation in replacement_verifier["rubric"]
+            for obligation in correction_context.initial_discovery_rubric
         )
         await _dispatch_named_decision_node(
             controller=controller,
@@ -2889,6 +2963,7 @@ async def _exercise_initial_discovery_brief(
     tmp_path: Path,
     *,
     verifier_grade: str,
+    discovery_questions: tuple[str, ...] = ("Which parser seam should own the feature?",),
 ) -> None:
     worktree = tmp_path / "initial-worktree"
     _init_repo(worktree)
@@ -2953,9 +3028,14 @@ async def _exercise_initial_discovery_brief(
         arguments={
             "outputs": {
                 "decision": {
-                    "questions": ["Which parser seam should own the feature?"],
-                    "rationale": "Repository ownership requires inspection.",
-                    "focus": ["docs/spec.md"],
+                    "questions": list(discovery_questions),
+                    "rationale": (
+                        "Repository ownership requires inspection."
+                        if discovery_questions
+                        else "The supplied specification fully determines this bounded plan; "
+                        "no unanswered fact blocks planning."
+                    ),
+                    "paths_to_inspect": ["docs/spec.md"],
                 }
             }
         },
@@ -2984,7 +3064,9 @@ async def _exercise_initial_discovery_brief(
         base_url="http://localhost:8000",
     )
     await executor.dispatch(dispatch_item)
-    await executor.wait_for_all(timeout_seconds=10)
+    await _wait_for_decision_node_state(
+        executor, controller, run_id=run_id, node_id="planner-plan", execution_id=lease.execution_id
+    )
     assert runner.execution_context is not None
 
     restarted = GraphController(
@@ -3118,7 +3200,13 @@ async def _exercise_initial_discovery_brief(
         base_url="http://localhost:8000",
     )
     await plan_executor.dispatch(discovery_item)
-    await plan_executor.wait_for_all(timeout_seconds=10)
+    await _wait_for_decision_node_state(
+        plan_executor,
+        controller,
+        run_id=run_id,
+        node_id=discovery_id,
+        execution_id=discovery_lease.execution_id,
+    )
     assert plan_runner.execution_context is not None
     plan_projection = await controller.read_projection(run_id)
     async with sessions() as session:
@@ -3206,7 +3294,13 @@ async def _exercise_initial_discovery_brief(
         base_url="http://localhost:8000",
     )
     await verifier_executor.dispatch(verifier_item)
-    await verifier_executor.wait_for_all(timeout_seconds=10)
+    await _wait_for_decision_node_state(
+        verifier_executor,
+        controller,
+        run_id=run_id,
+        node_id=verifier_id,
+        execution_id=verifier_lease.execution_id,
+    )
     assert verifier_runner.execution_context is not None
     verified = await controller.read_projection(run_id)
     reports = [
@@ -3303,7 +3397,13 @@ async def _exercise_initial_discovery_brief(
         base_url="http://localhost:8000",
     )
     await successor_executor.dispatch(successor_item)
-    await successor_executor.wait_for_all(timeout_seconds=10)
+    await _wait_for_decision_node_state(
+        successor_executor,
+        controller,
+        run_id=run_id,
+        node_id=successor_id,
+        execution_id=successor_lease.execution_id,
+    )
     assert successor_runner.execution_context is not None
     joined = await controller.read_projection(run_id)
 
@@ -3340,8 +3440,21 @@ async def test_initial_discovery_brief_runs_through_production_dispatch_and_fina
     )
 
 
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_fully_specified_initial_brief_reaches_independently_verified_successor(
+    tmp_path: Path,
+) -> None:
+    await _exercise_initial_discovery_brief(
+        tmp_path,
+        verifier_grade="A",
+        discovery_questions=(),
+    )
+
+
 @pytest.mark.asyncio
 @pytest.mark.slow
+@pytest.mark.graph_qualification
 @pytest.mark.timeout(120)
 async def test_initial_discovery_failed_verifier_recovers_through_verified_second_repair(
     tmp_path: Path,
@@ -3444,8 +3557,19 @@ async def test_claude_cli_decision_dispatch_uses_a_live_per_execution_graph_mcp_
             graph_mcp_registry=registry,
             base_url=base_url,
         )
-        await executor.dispatch(dispatch_item)
-        await executor.wait_for_all(timeout_seconds=10)
+        try:
+            await executor.dispatch(dispatch_item)
+            # A bounded wait is only a poll. Keep the live MCP listener until
+            # the runner owning its client session has actually settled.
+            await executor.wait_for_all()
+            assert not executor.is_running(lease.execution_id)
+        finally:
+            if executor.is_running(lease.execution_id):
+                executor.cancel_all()
+                try:
+                    await executor.wait_for_all()
+                except asyncio.CancelledError:
+                    pass
 
     final = await controller.read_projection(run_id)
     answers = [
@@ -3530,7 +3654,7 @@ async def test_rejected_batch_dispatches_a_bounded_correction_decision(
                     "disposition": "corrective_work",
                     "diagnosis": "The accepted batch failed its required check.",
                     "remedy": "Repair only the failed batch implementation.",
-                    "focus": ["src/core.py"],
+                    "scope_items_to_repair": ["s1"],
                     "evidence": ["e1", "e2"],
                 }
             }

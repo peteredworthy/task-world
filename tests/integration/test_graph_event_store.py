@@ -29,6 +29,7 @@ from orchestrator.graph import (
     ProjectionReplayConflictError,
     SequentialIdGenerator,
     initial_projection,
+    lifecycle_intervention_history_view,
     build_projection,
     projection_from_checkpoint,
     projection_to_checkpoint,
@@ -2401,6 +2402,71 @@ async def test_read_run_light_preserves_projection_fields_without_heavy_payloads
 
 @pytest.mark.graph_qualification
 @pytest.mark.asyncio
+async def test_sql_projection_rebuild_preserves_verification_judgment_reference(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    run_id = "store-verification-judgment-reference"
+    report_value = {
+        "outcome": "failed",
+        "grades": [],
+        "reason": "Typed judgment requires correction.",
+        "judgment_artifact_record_id": "judgment-1",
+    }
+    events = [
+        _event("verifier", run_id, "node_created", {"node_id": "verifier-1", "kind": "verifier"}),
+        _event(
+            "judgment",
+            run_id,
+            "output_record_accepted",
+            {
+                "record_id": "judgment-1",
+                "record_kind": "graph_record",
+                "record_type": "semantic_artifact",
+                "producer_node_id": "verifier-1",
+                "port": "semantic_artifact",
+                "schema": "SemanticArtifact",
+                "value": {
+                    "semantic_role": "verification_judgment",
+                    "schema_id": "orchestrator.reliable-plan.verification-judgment",
+                    "schema_version": 1,
+                    "content": {"findings": [], "outcome": "failed"},
+                    "authority_status": "accepted",
+                },
+            },
+        ),
+        _event(
+            "report",
+            run_id,
+            "output_record_accepted",
+            {
+                "record_id": "verification-1",
+                "record_kind": "verification",
+                "record_type": "verification_report",
+                "producer_node_id": "verifier-1",
+                "port": "verification_report",
+                "schema": "VerificationReport",
+                "candidate_id": "candidate-1",
+                "outcome": "failed",
+                "value": report_value,
+            },
+        ),
+    ]
+    async with session_factory() as session:
+        store = GraphEventStore(session)
+        await store.append_events(run_id, 0, events)
+        await session.commit()
+        original, _, _ = await store.load_projection_with_tail(run_id)
+        narrow = await store.read_run_projection(run_id)
+        assert narrow[-1].payload["value"] == report_value
+        await store.rebuild_read_models(run_id)
+        await session.commit()
+        rebuilt = await store.read_projection_checkpoint(run_id)
+        assert rebuilt is not None
+        assert rebuilt.projection == original
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
 async def test_sql_replay_retains_git_identity_for_duplicate_file_state_audit_events(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
@@ -2460,3 +2526,58 @@ async def test_sql_replay_retains_git_identity_for_duplicate_file_state_audit_ev
             await GraphEventStore(session).append_events(run_id, 3, [conflicting])
     async with session_factory() as session:
         assert await GraphEventStore(session).current_position(run_id) == 3
+
+
+@pytest.mark.graph_qualification
+async def test_sql_projection_rebuild_preserves_operator_intervention_history(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    run_id = "sql-operator-history"
+    transitions = [
+        {
+            "command_type": "accept_run",
+            "from_state": "draft",
+            "to_state": "queued",
+            "trigger": "accept_run",
+        },
+        {"command_type": "start", "from_state": "queued", "to_state": "active", "trigger": "start"},
+        {
+            "command_type": "pause",
+            "from_state": "active",
+            "to_state": "paused",
+            "trigger": "operator",
+            "pause_kind": "operator",
+        },
+        {
+            "command_type": "resume",
+            "from_state": "paused",
+            "to_state": "active",
+            "trigger": "resume",
+        },
+    ]
+    async with session_factory() as session:
+        store = GraphEventStore(session)
+        await store.append_events(
+            run_id,
+            0,
+            [
+                _event(f"history-{index}", run_id, "run_lifecycle_changed", payload)
+                for index, payload in enumerate(transitions)
+            ],
+        )
+        await session.commit()
+        full = _rebuild_projection(await store.read_run(run_id))
+        retained = _rebuild_projection(await store.read_run_projection(run_id))
+        expected = lifecycle_intervention_history_view(full)
+        assert expected is not None
+        assert expected.resume_transitions == 1
+        assert expected.operator_pause_transitions == 1
+        assert lifecycle_intervention_history_view(retained) == expected
+        await store.rebuild_read_models(run_id, batch_size=2)
+        await session.commit()
+    controller = GraphController(
+        session_factory, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
+    )
+    rebuilt = await controller.read_projection(run_id)
+    assert lifecycle_intervention_history_view(rebuilt) == expected
+    assert projection_from_checkpoint(projection_to_checkpoint(rebuilt)) == rebuilt

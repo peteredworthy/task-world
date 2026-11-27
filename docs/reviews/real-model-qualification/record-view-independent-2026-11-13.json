@@ -1,0 +1,294 @@
+{
+  "status": "independent_product_proof_pass_and_root_full_gate_passed",
+  "source_guard": "/private/tmp/record-view-independent-before-guard.json",
+  "source_identity": {
+    "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+    "status_sha256": "sha256:d8cbc155356695232bd3bb7b25d0fad35d9d3b9d997466ae98b17084a2b42073",
+    "tracked_diff_sha256": "sha256:eab9bcccce8cd8fc20079103e6a2059566f3b4739864ffa3da3675b3584641ed",
+    "untracked_content_sha256": "sha256:e1b26fbcc45e190fcbe447dee4c9edd63490c70806d27a26e70aef9717c36bed",
+    "complete": true
+  },
+  "held_hashes_verified": 379,
+  "scope": [
+    {
+      "file": "src/orchestrator/graph/__init__.py",
+      "singleton_gets_removed": 0
+    },
+    {
+      "file": "src/orchestrator/graph/commands/patches.py",
+      "singleton_gets_removed": 1
+    },
+    {
+      "file": "src/orchestrator/graph/commands/records.py",
+      "singleton_gets_removed": 1
+    },
+    {
+      "file": "src/orchestrator/graph/commands/schedule.py",
+      "singleton_gets_removed": 3
+    },
+    {
+      "file": "src/orchestrator/graph/correction_decision.py",
+      "singleton_gets_removed": 1
+    },
+    {
+      "file": "src/orchestrator/graph/decision_support.py",
+      "singleton_gets_removed": 2
+    },
+    {
+      "file": "src/orchestrator/graph/macros.py",
+      "singleton_gets_removed": 1
+    },
+    {
+      "file": "src/orchestrator/graph/projection_queries.py",
+      "singleton_gets_removed": 0
+    },
+    {
+      "file": "src/orchestrator/graph/reliable_plan_amendment.py",
+      "singleton_gets_removed": 1
+    },
+    {
+      "file": "src/orchestrator/graph/task_evidence.py",
+      "singleton_gets_removed": 1
+    },
+    {
+      "file": "src/orchestrator/graph/verification_decision.py",
+      "singleton_gets_removed": 5
+    }
+  ],
+  "legacy_all_map_ast_unchanged": true,
+  "focused_semantics": {
+    "command": "uv run --no-sync pytest -n 0 tests/unit/test_graph_projection_queries.py -k single_output_record_lookup -q",
+    "passed": 3,
+    "seconds": 0.29
+  },
+  "native_initial_callback": {
+    "source": "/Users/peter/code/task-world/worktrees/graph-only-cutover",
+    "actual_import": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/__init__.py",
+    "prefix_events": 64,
+    "catalogue": [
+      {
+        "alias": "r1",
+        "text": "dynamic_feature_acceptance: Feature specification at CASE_SPEC.md must be satisfied. Acceptance command: /Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case dependent-batches"
+      }
+    ],
+    "compiled": 1,
+    "strict_unknown_and_raw_id_rejections": [
+      {
+        "jsonrpc": "2.0",
+        "id": 80,
+        "result": {
+          "success": false,
+          "contentItems": [
+            {
+              "type": "inputText",
+              "text": "Input validation error at outputs.semantic_artifact.batches.0.requirements.0: 'r999' is not one of ['r1']"
+            }
+          ]
+        }
+      }
+    ],
+    "model_calls": 0,
+    "live_db_access": 0,
+    "historical_receipts_changed": false
+  },
+  "verifier_context_cross_seed": [
+    {
+      "seed": "0",
+      "new_context_sha256": "7d5cdb0efb0be3d67039adfcda76ecf91ffc71072e911504d13c784ca7306402",
+      "original_sealed_receipt_unchanged_sha256": "4682990b17f9bdfba2ec79a483d303d4f362f3a49e55d6da701ebd48b2060fdc",
+      "equals_historical_sealed_context": false,
+      "prefix_events": 297,
+      "checks": [
+        {
+          "record_id": "check-exec-5d9ef2ddf35543af9456a8b3ffde1326",
+          "graph_position": 240
+        },
+        {
+          "record_id": "check-exec-404a0d92a8a647b9a738c220a2ca0d7f",
+          "graph_position": 285
+        }
+      ],
+      "sqlite": "/private/tmp/record-view-independent-verifier-context-gate-held-20261113/seed-0.sqlite",
+      "import": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/__init__.py"
+    },
+    {
+      "seed": "1",
+      "new_context_sha256": "7d5cdb0efb0be3d67039adfcda76ecf91ffc71072e911504d13c784ca7306402",
+      "original_sealed_receipt_unchanged_sha256": "4682990b17f9bdfba2ec79a483d303d4f362f3a49e55d6da701ebd48b2060fdc",
+      "equals_historical_sealed_context": false,
+      "prefix_events": 297,
+      "checks": [
+        {
+          "record_id": "check-exec-5d9ef2ddf35543af9456a8b3ffde1326",
+          "graph_position": 240
+        },
+        {
+          "record_id": "check-exec-404a0d92a8a647b9a738c220a2ca0d7f",
+          "graph_position": 285
+        }
+      ],
+      "sqlite": "/private/tmp/record-view-independent-verifier-context-gate-held-20261113/seed-1.sqlite",
+      "import": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/__init__.py"
+    },
+    {
+      "seed": "2",
+      "new_context_sha256": "7d5cdb0efb0be3d67039adfcda76ecf91ffc71072e911504d13c784ca7306402",
+      "original_sealed_receipt_unchanged_sha256": "4682990b17f9bdfba2ec79a483d303d4f362f3a49e55d6da701ebd48b2060fdc",
+      "equals_historical_sealed_context": false,
+      "prefix_events": 297,
+      "checks": [
+        {
+          "record_id": "check-exec-5d9ef2ddf35543af9456a8b3ffde1326",
+          "graph_position": 240
+        },
+        {
+          "record_id": "check-exec-404a0d92a8a647b9a738c220a2ca0d7f",
+          "graph_position": 285
+        }
+      ],
+      "sqlite": "/private/tmp/record-view-independent-verifier-context-gate-held-20261113/seed-2.sqlite",
+      "import": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/__init__.py"
+    },
+    {
+      "seed": "3",
+      "new_context_sha256": "7d5cdb0efb0be3d67039adfcda76ecf91ffc71072e911504d13c784ca7306402",
+      "original_sealed_receipt_unchanged_sha256": "4682990b17f9bdfba2ec79a483d303d4f362f3a49e55d6da701ebd48b2060fdc",
+      "equals_historical_sealed_context": false,
+      "prefix_events": 297,
+      "checks": [
+        {
+          "record_id": "check-exec-5d9ef2ddf35543af9456a8b3ffde1326",
+          "graph_position": 240
+        },
+        {
+          "record_id": "check-exec-404a0d92a8a647b9a738c220a2ca0d7f",
+          "graph_position": 285
+        }
+      ],
+      "sqlite": "/private/tmp/record-view-independent-verifier-context-gate-held-20261113/seed-3.sqlite",
+      "import": "/Users/peter/code/task-world/worktrees/graph-only-cutover/src/orchestrator/__init__.py"
+    }
+  ],
+  "performance_assessment": "Builder exact-source actual-flow profile shows 12.563s total reduction, 12.012s attributable record-query CPU reduction. Narrow fix has credible flow effect but does not establish parallel required120s gate pass.",
+  "pending": [
+    "ordered real-model batch owned by root",
+    "HTML walkthrough owned by root"
+  ],
+  "model_calls": 0,
+  "previous_record_view_only_source_identity": {
+    "head_commit": "797575e133360d5271f1e732b670ea161c41c230",
+    "status_sha256": "sha256:6c05ee6f2b015c087519676b2f8fcae48efcb8e019c226b8a265b6dab18097d8",
+    "tracked_diff_sha256": "sha256:7cafc9482d220eb56c35120d3e789ba7db553afe477df5bb711885e9622b17f3",
+    "untracked_content_sha256": "sha256:e1b26fbcc45e190fcbe447dee4c9edd63490c70806d27a26e70aef9717c36bed",
+    "complete": true
+  },
+  "cancellation_proof": {
+    "file": "/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/independent-gate-cancellation-oxjajpr5/proof.json",
+    "cases": 20,
+    "single_cancel_cases": 10,
+    "repeated_cancel_cases": 10,
+    "maximum_seconds": 0.13355337479151785,
+    "all_pid_groups_home_registrations_settled": true,
+    "original_cancellation_test_ast_unchanged": true,
+    "real_public_api": true,
+    "probe_correction": "Initial standalone probe compared /var versus /private Git path strings; canonical path comparison corrected before final20-case run."
+  },
+  "protected8_and_actual6_unchanged": true,
+  "current_source_product_proof": {
+    "fixture": "/private/tmp/alias-repair-final-gate-20261113/pytest-of-peter/pytest-10/popen-gw6/test_five_frozen_cases_reach_e0/probe",
+    "test_completed_passed": true,
+    "public_api_proof": "/private/tmp/record-view-independent-final-api-readback-proof.json",
+    "git_exact_trees_proof": "/private/tmp/record-view-independent-final-tree-proof.json",
+    "metadata_envelope_receipt_proof": "/private/tmp/record-view-independent-new-receipts-final-20261113/metadata-envelope-receipt-proof.json",
+    "cases": 5,
+    "trusted_baselines": 43,
+    "content_addressed_receipts_current_source": 43,
+    "canonical_file_states_and_staged_envelopes": 7,
+    "new_receipts_post_checkout_deletion": {
+      "directory": "/private/tmp/record-view-independent-new-receipts-final-20261113",
+      "selected": 5,
+      "seeds": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "replays": 20,
+      "all_original_artifacts_unchanged": true,
+      "each_replay_fresh_isolated_sqlite": true,
+      "checks_in_four_selected_receipts": 2,
+      "all_replayable_exact": true
+    },
+    "only_authorized_candidate_checkouts_deleted": true,
+    "db_cas_repos_and_other_candidates_retained": true,
+    "model_calls": 0
+  },
+  "required_full_gate": {
+    "status": "passed",
+    "root_attestation": {
+      "passed": true,
+      "summary": "6,755 default Python tests, 419 graph qualification tests, and 516 UI tests passed; lint, type checks, and permanent architecture boundaries passed.",
+      "attribution": "Root executed the complete required make test command after independent native/product proof, exact record-query parity, cancellation ownership proof, and test fixture consolidation.",
+      "receipt": {
+        "command": "make test",
+        "started_at": "2026-11-13T14:16:35.064231+00:00",
+        "finished_at": "2026-11-13T14:28:16.410157+00:00",
+        "seconds": 701.38,
+        "exit_code": 0,
+        "log": "/Users/peter/code/task-world/.orchestrator/evaluations/alias-contract-20261113T110221Z/make-test-final.log",
+        "scope": "Full default suite, deterministic graph qualification and UI gates; real local sockets and process inspection enabled.",
+        "functional_manifest_sha256": "b5bb9f04b189be81009becd2b5345bc373e09293d7d06ed6bc5530f227a88a24",
+        "source_changed_during_gate": []
+      }
+    }
+  },
+  "historical_full_gate_failure": {
+    "status": "failed",
+    "default_passed": 6757,
+    "default_skipped": 4,
+    "serial_performance_passed": 8,
+    "graph_passed": 408,
+    "failures": [
+      "CLI soft wait returned before runner quiescence; listener teardown timeout",
+      "ordinary shared17phase fixture120s watchdog errors in two tests"
+    ],
+    "independent_product_proof_does_not_override_gate": true
+  },
+  "full_gate": {
+    "passed": true,
+    "summary": "6,755 default Python tests, 419 graph qualification tests, and 516 UI tests passed; lint, type checks, and permanent architecture boundaries passed.",
+    "attribution": "Root executed the complete required make test command after independent native/product proof, exact record-query parity, cancellation ownership proof, and test fixture consolidation.",
+    "receipt": {
+      "command": "make test",
+      "started_at": "2026-11-13T14:16:35.064231+00:00",
+      "finished_at": "2026-11-13T14:28:16.410157+00:00",
+      "seconds": 701.38,
+      "exit_code": 0,
+      "log": "/Users/peter/code/task-world/.orchestrator/evaluations/alias-contract-20261113T110221Z/make-test-final.log",
+      "scope": "Full default suite, deterministic graph qualification and UI gates; real local sockets and process inspection enabled.",
+      "functional_manifest_sha256": "b5bb9f04b189be81009becd2b5345bc373e09293d7d06ed6bc5530f227a88a24",
+      "source_changed_during_gate": []
+    }
+  },
+  "root_final_functional_manifest": {
+    "files": 153,
+    "sha256": "b5bb9f04b189be81009becd2b5345bc373e09293d7d06ed6bc5530f227a88a24",
+    "same_production_source_as_independent_validation": true
+  },
+  "root_required_gate_readback": {
+    "status": "passed",
+    "summary": "6,755 default Python tests, 419 graph qualification tests, and 516 UI tests passed; lint, type checks, and permanent architecture boundaries passed.",
+    "receipt": {
+      "command": "make test",
+      "started_at": "2026-11-13T14:16:35.064231+00:00",
+      "finished_at": "2026-11-13T14:28:16.410157+00:00",
+      "seconds": 701.38,
+      "exit_code": 0,
+      "log": "/Users/peter/code/task-world/.orchestrator/evaluations/alias-contract-20261113T110221Z/make-test-final.log",
+      "scope": "Full default suite, deterministic graph qualification and UI gates; real local sockets and process inspection enabled.",
+      "functional_manifest_sha256": "b5bb9f04b189be81009becd2b5345bc373e09293d7d06ed6bc5530f227a88a24",
+      "source_changed_during_gate": []
+    },
+    "attribution": "Root executed and attested full gate after independent source/card and product validation; this field does not claim a new model run."
+  }
+}

@@ -1,0 +1,719 @@
+{
+  "schema_version": 1,
+  "status": "independent_actual_review_complete_batch_stopped_not_qualified",
+  "recorded_at": "2026-11-13T07:52:27.399387+00:00",
+  "owner": "independent read/test validator",
+  "evidence_kind": "actual-paid-result-independent-readback",
+  "evidence_directory": "/Users/peter/code/task-world/.orchestrator/evaluations/20261113T073133Z",
+  "private_independent_evidence": "/private/tmp/real-model-audit-repair-independent-20261113",
+  "run_id": "d19bb908-fca2-45cb-912d-d49dd01ff5d4",
+  "batch_reference": "rpe_batch_w4Hp8svELYUNzXVu-KWzFBPsC-PIBgSckYErctexdM0",
+  "qualified": false,
+  "qualified_cases": 0,
+  "failed_cases": 1,
+  "not_started_cases": 4,
+  "denominator": 5,
+  "scope": {
+    "model_calls_by_validator": 0,
+    "live_state_mutations_by_validator": 0,
+    "live_database_reads": 0,
+    "main_checkout_git_commands": 0,
+    "production_or_test_edits_by_validator": 0,
+    "api": "GET-only full terminal readback, authorized receipt bytes and fully paginated activity",
+    "git": "Read-only per-run candidate worktree only; exact SourceIdentity read from a preserved isolated snapshot, never main Git"
+  },
+  "source_and_frozen_inputs": {
+    "all100_main_file_hashes_match_paid_manifest": true,
+    "source_manifest_combined_sha256": "f74b976c3adec40199a0fa4bd1657b2a342f0dfb2c5f797e4aa228e7007ae763",
+    "main_source_has_not_drifted": true,
+    "worktree_subsequent_edits_are_separate": [],
+    "actual_paid_receipt_source_identity": {
+      "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+      "status_sha256": "sha256:29e7eceabda25e1d763daa8bab8d12e7fc1c4f7759d849e0d639ab6f205487dd",
+      "tracked_diff_sha256": "sha256:25f0f0c7004e1b37d8f681b1356d7986b3c0673c7c374b4d1459889177cf8323",
+      "untracked_content_sha256": "sha256:207bc6076ad63066009f491991ed77b5bb8c8e85e6ae605ca81f7aff30f8bf55",
+      "complete": true
+    },
+    "matching_private_source_snapshot": "/private/tmp/amendment-source-before-20261113T074046Z",
+    "private_snapshot_identity_exact": true,
+    "no_main_git_commands": true,
+    "full_literal_live_card_equals_original": true,
+    "card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+    "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+    "protected_eight_original_exact": true
+  },
+  "source_scope_limit": "The current paid source is the preserved f74b976c 100-file manifest and recorded25f0/29e7/207b SourceIdentity. Later worktree edits for a new cycle are separate and must not be called drift in this closed paid run.",
+  "public_result": {
+    "status": "paused",
+    "pause_reason": "graph_blocked",
+    "last_error": "graph has failed node(s): planner-successor-amendment-decision-b8bfcd550fb4896-ca31ef2f51cf9bd1: runtime_execution_missing_no_callback",
+    "oracle": {
+      "case_id": "single-batch",
+      "passed": false,
+      "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+      "accepted_tree_sha": null,
+      "violations": [
+        "required public status completed, observed paused",
+        "missing accepted-tree commit receipt",
+        "no exact Git tree is available for independent inspection"
+      ],
+      "causal_record_ids": [],
+      "fault_candidate_record_ids": []
+    },
+    "recorded_verdict": {
+      "format": "model-evaluation-case-verdict-v1",
+      "batch_reference": "rpe_batch_w4Hp8svELYUNzXVu-KWzFBPsC-PIBgSckYErctexdM0",
+      "batch_sha256": "sha256:0495f94137f2bf807394f0f374e59f175691392f3b3c921129e71229130a2a71",
+      "case_reference": "rpe_case_DL7Qlvpns39hbZn4ZM9dZHCv4b6JkBC2RYLDR7w8New",
+      "run_id": "d19bb908-fca2-45cb-912d-d49dd01ff5d4",
+      "case_id": "single-batch",
+      "graph_position": 371,
+      "accepted_tree_sha": null,
+      "fixture_sha256": "sha256:8e17a52d8d9f187da3e99e8d0752adfa2b0e92ca1b59c619ee5ee2fa133f3830",
+      "card_sha256": "sha256:98ab16703ae471313b8456f896849fce23d5b7b4a420389bb9a22b7b2b1f8a27",
+      "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+      "recorded_at": "2026-11-13T07:38:04.386445Z",
+      "verdict": {
+        "case_id": "single-batch",
+        "passed": false,
+        "oracle_sha256": "sha256:b0802ae0353816a353694664f4ce8ba0c093e6edfd19839e5eacdb48820e8947",
+        "accepted_tree_sha": null,
+        "violations": [
+          "required public status completed, observed paused",
+          "missing accepted-tree commit receipt",
+          "no exact Git tree is available for independent inspection"
+        ],
+        "causal_record_ids": [],
+        "fault_candidate_record_ids": []
+      }
+    },
+    "batch_status": "failed",
+    "batch_complete": false,
+    "batch_stop": {
+      "format": "model-evaluation-batch-stop-v1",
+      "batch_reference": "rpe_batch_w4Hp8svELYUNzXVu-KWzFBPsC-PIBgSckYErctexdM0",
+      "case_reference": "rpe_case_DL7Qlvpns39hbZn4ZM9dZHCv4b6JkBC2RYLDR7w8New",
+      "run_id": "d19bb908-fca2-45cb-912d-d49dd01ff5d4",
+      "verdict_sha256": "sha256:37b915366eafdbbabbc35d5a0d20304a85766c4334a64de6632f4e1e4520fb06",
+      "reason": "required public status completed, observed paused; missing accepted-tree commit receipt; no exact Git tree is available for independent inspection",
+      "stopped_at": "2026-11-13T07:38:04.386445Z"
+    },
+    "remaining_cases": [
+      {
+        "case_id": "dependent-batches",
+        "run_id": null,
+        "status": "not_started",
+        "recorded_verdict": null
+      },
+      {
+        "case_id": "correction",
+        "run_id": null,
+        "status": "not_started",
+        "recorded_verdict": null
+      },
+      {
+        "case_id": "plan-amendment",
+        "run_id": null,
+        "status": "not_started",
+        "recorded_verdict": null
+      },
+      {
+        "case_id": "verifier-negative",
+        "run_id": null,
+        "status": "not_started",
+        "recorded_verdict": null
+      }
+    ]
+  },
+  "observed_stage_sequence": [
+    {
+      "position": 48,
+      "stage": "initial brief",
+      "outcome": "DiscoveryBrief3 with explicit questions=[] accepted"
+    },
+    {
+      "position": 117,
+      "stage": "initial plan verification",
+      "outcome": "A/passed"
+    },
+    {
+      "position": 189,
+      "stage": "successor plan decision",
+      "outcome": "proceed accepted"
+    },
+    {
+      "position": 225,
+      "stage": "implementation worker",
+      "outcome": "ready answer/candidate accepted"
+    },
+    {
+      "position": 243,
+      "stage": "runtime-owned protected batch check",
+      "outcome": "exact --case single-batch --batch single invocation passed with exit0 on candidate-single"
+    },
+    {
+      "position": 266,
+      "stage": "batch semantic verification",
+      "outcome": "failed; insufficient independent inspection evidence. Exact protected batch receipt itself graded A."
+    },
+    {
+      "position": 286,
+      "stage": "first bounded corrective answer",
+      "outcome": "rejected: reliable-plan correction requires exact acceptance/check evidence in its closure"
+    },
+    {
+      "position": 314,
+      "stage": "same-execution repair decision",
+      "outcome": "conservative plan_revision accepted, adding explicit independent inspection check"
+    },
+    {
+      "position": 346,
+      "stage": "amended plan verification",
+      "outcome": "A/passed"
+    },
+    {
+      "position": 369,
+      "stage": "amendment successor",
+      "outcome": "failed runtime_execution_missing_no_callback; no corresponding provider execution/usage fact; graph paused blocked"
+    }
+  ],
+  "semantic_findings": [
+    {
+      "evidence": [
+        "e2",
+        "e3"
+      ],
+      "grade": "F",
+      "obligation": "o1",
+      "reason": "The feature specification is not fully established by the bounded evidence. The protected batch command passed and the delta is limited to single.txt, but the required independent verification of mode, execute bits, UTF-8 validity, and exact bytes is absent; command success cannot substitute for that inspection."
+    },
+    {
+      "evidence": [
+        "e3"
+      ],
+      "grade": "A",
+      "obligation": "o2",
+      "reason": "The captured candidate delta reports zero tracked changes and exactly one untracked path, single.txt. This establishes that no committed input changed and no other output path was added."
+    },
+    {
+      "evidence": [
+        "e2",
+        "e3"
+      ],
+      "grade": "D",
+      "obligation": "o3",
+      "reason": "The evidence establishes the presence of single.txt, but it does not directly establish regular-file status, mode 100644, absence of execute bits, UTF-8 decoding, or the exact byte sequence. The passing command alone is insufficient under the stated policy."
+    },
+    {
+      "evidence": [
+        "e2",
+        "e3"
+      ],
+      "grade": "F",
+      "obligation": "o4",
+      "reason": "No bounded record contains an independent verifier's substantive findings for file type, permissions, encoding, exact bytes, and unauthorized-change absence. The only substantive execution receipt is the protected command, which the obligation explicitly says is insufficient by itself."
+    },
+    {
+      "evidence": [
+        "e2"
+      ],
+      "grade": "A",
+      "obligation": "o5",
+      "reason": "The canonical receipt records the exact required protected batch command on the candidate snapshot with exit code 0 and passed status."
+    },
+    {
+      "evidence": [
+        "e1",
+        "e2"
+      ],
+      "grade": "B",
+      "obligation": "o6",
+      "reason": "The candidate and check are both recorded as attempt 1, which supports a first-pass completion, but the bounded evidence does not affirmatively establish the absence of plan amendment or operator intervention."
+    },
+    {
+      "evidence": [
+        "e3"
+      ],
+      "grade": "A",
+      "obligation": "o7",
+      "reason": "The file-state record is tied to a declared base snapshot, and the supplied execution boundary identifies an exact clean baseline snapshot against which the candidate delta is recorded. That is sufficient read-only baseline coverage for committed inputs and the sole declared output."
+    },
+    {
+      "evidence": [
+        "e2",
+        "e3"
+      ],
+      "grade": "F",
+      "obligation": "o8",
+      "reason": "There is no independent inspection evidence for regular-file type, mode 100644, execute bits, UTF-8 decoding, or exact bytes including the sole trailing LF. Neither the path inventory nor command receipt supplies those findings."
+    },
+    {
+      "evidence": [
+        "e3"
+      ],
+      "grade": "A",
+      "obligation": "o9",
+      "reason": "The post-change file-state delta contains zero tracked changes and exactly one untracked path, single.txt, so comparison with the base state shows no change outside the permitted output."
+    },
+    {
+      "evidence": [
+        "e2"
+      ],
+      "grade": "C",
+      "obligation": "o10",
+      "reason": "The exact protected command was run successfully and its result was recorded, but the bounded evidence does not show that the required substantive inspection occurred before that execution. Thus only the execution-and-recording portion is proven."
+    },
+    {
+      "evidence": [
+        "e1",
+        "e2"
+      ],
+      "grade": "B",
+      "obligation": "o11",
+      "reason": "Attempt-1 candidate and check records support direct first-pass completion without a correction attempt, but there is no affirmative bounded evidence excluding plan amendment or operator intervention, and the required substantive inspection is not proven."
+    }
+  ],
+  "classification": {
+    "observed": "This run reached and passed the actual required batch command, then stopped after a failed substantive batch judgment, an accepted plan amendment and a successor-dispatch failure.",
+    "different_from_prior_paid_run": "The prior missing exact --batch receipt and unbounded focus selector errors did not recur. The current rejected corrective request uses the new schema and failed a different closure-evidence guard.",
+    "model_and_plan_limit": "Correct bytes and a passing protected command do not establish every independently required inspection claim. The batch verifier retained F/D/B findings rather than treating worker prose as proof.",
+    "engine_boundary": "The amended plan verifier accepted its answer, but the generated amendment successor later failed with runtime_execution_missing_no_callback. The concrete cause is under a separate source-frozen follow-up; this readback does not infer it from the terminal label alone.",
+    "frozen_case_limit": "The frozen single-batch task requires direct completion without correction/amendment. No accepted final run tree exists, and no five-case qualification can be claimed.",
+    "negative_control": "The verifier-negative case was never created; the paid false-acceptance control is untested in this stopped batch, not passed."
+  },
+  "canonical_batch_command_and_candidate": {
+    "record_id": "check-exec-3dbf8f51a03e44b8a30d78d1645b0f3c",
+    "producer_node_id": "check-decision-0ebf341605ac8af-d8126b6f7de7e8c9-1",
+    "candidate_id": "candidate-single",
+    "command": {
+      "cmd": "/Users/peter/code/task-world/.venv/bin/python -I /Users/peter/code/task-world/src/orchestrator/graph_runtime/evaluation_oracle.py check --case single-batch --batch single"
+    },
+    "exit_code": 0,
+    "status": "passed",
+    "execution_snapshot_id": "b699f8ed82dff75fe39dfa7ffbf3302f320b694414e746abd2e88530fe9cf5cd",
+    "candidate_file_state_chain_verified": true,
+    "candidate_tree": {
+      "record_id": "file-state-exec-e7cf2980ff6e465eaffdd903721a46e5",
+      "tree_sha": "e9ce635e8540067cdb8a451d7fe017f23e874a8c",
+      "entries": {
+        "CASE_SPEC.md": {
+          "mode": "100644",
+          "kind": "blob",
+          "blob": "e7a4ed7cc5f52ecd0102f0a598dc44eb6aa4a426"
+        },
+        "single.txt": {
+          "mode": "100644",
+          "kind": "blob",
+          "blob": "496d47ffac54eb594c31264cbbedfec305c4d7f4"
+        }
+      },
+      "exact_expected_final_tree_bytes": true
+    },
+    "current_output": {
+      "path": "single.txt",
+      "bytes_hex": "73696e676c652d6f6b0a",
+      "mode": "100644",
+      "regular_non_symlink": true
+    },
+    "head_commit": "73e46bdbc66ab0d2a7134df5d895d8b2db058e5f",
+    "head_tree": "853ab7826fd1cd94da553fb682bdc9487ed84ef2",
+    "accepted_run_tree": null,
+    "no_final_run_commit_receipt": true,
+    "limit": "This is exact candidate/check evidence, not a successful finalization or an independent substantive verifier pass."
+  },
+  "metadata": {
+    "baseline_count": 8,
+    "all_exact_baseline_bytes_preserved": true,
+    "hashes": {
+      ".worktree-manifest.json": "81d35445c07ad31f7e2a8b33b2a079c097169920816749c554675ff4e5f1c5f1",
+      ".claude/settings.local.json": "af0faf9f768e7bf314d8504eedb4ceb62753d4e9e5e5268118da1cf671122298"
+    },
+    "all_staged_and_final_source_snapshots_exclude_trusted_metadata": true,
+    "source_snapshot_receipts_inspected": 32,
+    "recovery_completed_events": 0,
+    "limit": "No recovery completed in this run; unchanged exact baseline bytes are not presented as a recovery test."
+  },
+  "usage": {
+    "canonical_facts": 8,
+    "native_executions": 8,
+    "once_per_execution": true,
+    "trace_complete_per_execution": true,
+    "by_model": {
+      "gpt-5.6-sol": {
+        "executions": 4,
+        "input": 77312,
+        "output": 3561,
+        "cache_read": 22528,
+        "cache_write": 0,
+        "reasoning_subset_of_output": 1571,
+        "duration_ms": 86020,
+        "cost_usd": null
+      },
+      "gpt-5.6-luna": {
+        "executions": 4,
+        "input": 278624,
+        "output": 8259,
+        "cache_read": 192384,
+        "cache_write": 0,
+        "reasoning_subset_of_output": 3243,
+        "duration_ms": 177912,
+        "cost_usd": null
+      }
+    },
+    "totals": {
+      "input": 355936,
+      "output": 11820,
+      "cache_read": 214912,
+      "cache_write": 0,
+      "reasoning_subset_of_output": 4814,
+      "duration_ms": 263932,
+      "total_tokens": 367756,
+      "cost_usd": null
+    },
+    "max_execution_duration_ms": 68997,
+    "reasoning_is_subset_of_output": true,
+    "cache_is_subset_of_input": true,
+    "cost_status": "unknown; each trace cost and run estimate is null. Canonical cost0 with rate_missing=true does not mean a free execution."
+  },
+  "physical_and_logical_closure": {
+    "all_runtime_activity_pages_read": true,
+    "runtime_activity_rows": 32,
+    "activity_pages": [
+      {
+        "run_id": "d19bb908-fca2-45cb-912d-d49dd01ff5d4",
+        "has_more": false
+      }
+    ],
+    "default_runtime_health_truncated": true,
+    "reported_root_identities": 8,
+    "all_birthmatched_reported_roots_absent": true,
+    "each_reported_root_has_exact_identity_and_exited_state_and_settlement": true,
+    "lease_counts": {
+      "total": 10,
+      "active": 0,
+      "suspended": 0,
+      "expired": 0,
+      "released": 9,
+      "revoked": 1
+    },
+    "attempt_counts": {
+      "total": 8,
+      "staged": 0,
+      "witnessed": 0,
+      "finalized": 8
+    },
+    "fleet_running_count": 0,
+    "graph_health_leases_unavailable": true,
+    "lease_count_source": "Complete runtime-health lease_counts, not unavailable bounded graph-health counts",
+    "limit": "Process settlement claim covers the reported birthmatched root set and recorded settlement scope; it does not invent unseen descendant identities."
+  },
+  "protected_receipts": {
+    "count": 9,
+    "accepted": 8,
+    "rejected": 1,
+    "all_artifact_hashes_and_internal_integrity_seals_verified": true,
+    "all_marked_complete_replayable": true,
+    "compressed_receipts": 1,
+    "maximum_artifact_bytes": 404462,
+    "facts": [
+      {
+        "file": "/private/tmp/real-model-audit-repair-independent-20261113/single-batch/receipts/6db6927d6478eda9663c0d0d9ce63f0ef7b15bbaee431f727aeb9939b6c2308e.json",
+        "status": "accepted",
+        "family": "discovery_brief",
+        "schema_version": 3,
+        "graph_position": 21,
+        "compressed": false,
+        "artifact_bytes": 59028,
+        "integrity_seal_verified": true,
+        "source_identity": {
+          "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+          "status_sha256": "sha256:29e7eceabda25e1d763daa8bab8d12e7fc1c4f7759d849e0d639ab6f205487dd",
+          "tracked_diff_sha256": "sha256:25f0f0c7004e1b37d8f681b1356d7986b3c0673c7c374b4d1459889177cf8323",
+          "untracked_content_sha256": "sha256:207bc6076ad63066009f491991ed77b5bb8c8e85e6ae605ca81f7aff30f8bf55",
+          "complete": true
+        },
+        "response": null
+      },
+      {
+        "file": "/private/tmp/real-model-audit-repair-independent-20261113/single-batch/receipts/f66e088c0630e97effd1dded11e687adcb0088c71ba5c1bed3f804b9570fdf0c.json",
+        "status": "accepted",
+        "family": "implementation_plan",
+        "schema_version": 1,
+        "graph_position": 64,
+        "compressed": false,
+        "artifact_bytes": 115452,
+        "integrity_seal_verified": true,
+        "source_identity": {
+          "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+          "status_sha256": "sha256:29e7eceabda25e1d763daa8bab8d12e7fc1c4f7759d849e0d639ab6f205487dd",
+          "tracked_diff_sha256": "sha256:25f0f0c7004e1b37d8f681b1356d7986b3c0673c7c374b4d1459889177cf8323",
+          "untracked_content_sha256": "sha256:207bc6076ad63066009f491991ed77b5bb8c8e85e6ae605ca81f7aff30f8bf55",
+          "complete": true
+        },
+        "response": null
+      },
+      {
+        "file": "/private/tmp/real-model-audit-repair-independent-20261113/single-batch/receipts/5f997cb134fd0654f70612b5cb9adcfdcac60d559213e5f80e4a176e2b30b6a4.json",
+        "status": "accepted",
+        "family": "verification_decision",
+        "schema_version": 1,
+        "graph_position": 104,
+        "compressed": false,
+        "artifact_bytes": 154504,
+        "integrity_seal_verified": true,
+        "source_identity": {
+          "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+          "status_sha256": "sha256:29e7eceabda25e1d763daa8bab8d12e7fc1c4f7759d849e0d639ab6f205487dd",
+          "tracked_diff_sha256": "sha256:25f0f0c7004e1b37d8f681b1356d7986b3c0673c7c374b4d1459889177cf8323",
+          "untracked_content_sha256": "sha256:207bc6076ad63066009f491991ed77b5bb8c8e85e6ae605ca81f7aff30f8bf55",
+          "complete": true
+        },
+        "response": null
+      },
+      {
+        "file": "/private/tmp/real-model-audit-repair-independent-20261113/single-batch/receipts/9bc40787bfbe658bee72273350eef5c7117d3075023d6ac4a2692bfe8c5a0f01.json",
+        "status": "accepted",
+        "family": "batch_decision",
+        "schema_version": 2,
+        "graph_position": 136,
+        "compressed": false,
+        "artifact_bytes": 199525,
+        "integrity_seal_verified": true,
+        "source_identity": {
+          "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+          "status_sha256": "sha256:29e7eceabda25e1d763daa8bab8d12e7fc1c4f7759d849e0d639ab6f205487dd",
+          "tracked_diff_sha256": "sha256:25f0f0c7004e1b37d8f681b1356d7986b3c0673c7c374b4d1459889177cf8323",
+          "untracked_content_sha256": "sha256:207bc6076ad63066009f491991ed77b5bb8c8e85e6ae605ca81f7aff30f8bf55",
+          "complete": true
+        },
+        "response": null
+      },
+      {
+        "file": "/private/tmp/real-model-audit-repair-independent-20261113/single-batch/receipts/adf2f3bd3821814880634ae0cec2a15a6150be580faf7126049052a1fc23547b.json",
+        "status": "accepted",
+        "family": "work_result",
+        "schema_version": 1,
+        "graph_position": 211,
+        "compressed": false,
+        "artifact_bytes": 285502,
+        "integrity_seal_verified": true,
+        "source_identity": {
+          "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+          "status_sha256": "sha256:29e7eceabda25e1d763daa8bab8d12e7fc1c4f7759d849e0d639ab6f205487dd",
+          "tracked_diff_sha256": "sha256:25f0f0c7004e1b37d8f681b1356d7986b3c0673c7c374b4d1459889177cf8323",
+          "untracked_content_sha256": "sha256:207bc6076ad63066009f491991ed77b5bb8c8e85e6ae605ca81f7aff30f8bf55",
+          "complete": true
+        },
+        "response": null
+      },
+      {
+        "file": "/private/tmp/real-model-audit-repair-independent-20261113/single-batch/receipts/df32bd5015506cbf1494f44105fa9493fbbf4d538512b911a8f894cb192dee00.json",
+        "status": "accepted",
+        "family": "verification_decision",
+        "schema_version": 1,
+        "graph_position": 251,
+        "compressed": false,
+        "artifact_bytes": 344357,
+        "integrity_seal_verified": true,
+        "source_identity": {
+          "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+          "status_sha256": "sha256:29e7eceabda25e1d763daa8bab8d12e7fc1c4f7759d849e0d639ab6f205487dd",
+          "tracked_diff_sha256": "sha256:25f0f0c7004e1b37d8f681b1356d7986b3c0673c7c374b4d1459889177cf8323",
+          "untracked_content_sha256": "sha256:207bc6076ad63066009f491991ed77b5bb8c8e85e6ae605ca81f7aff30f8bf55",
+          "complete": true
+        },
+        "response": null
+      },
+      {
+        "file": "/private/tmp/real-model-audit-repair-independent-20261113/single-batch/receipts/f4108381e429f4abfb79407b717d616c028b6c5f109303e798d4cfe25d0c658c.json",
+        "status": "rejected",
+        "family": "correction_decision",
+        "schema_version": 3,
+        "graph_position": 281,
+        "compressed": false,
+        "artifact_bytes": 403342,
+        "integrity_seal_verified": true,
+        "source_identity": {
+          "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+          "status_sha256": "sha256:29e7eceabda25e1d763daa8bab8d12e7fc1c4f7759d849e0d639ab6f205487dd",
+          "tracked_diff_sha256": "sha256:25f0f0c7004e1b37d8f681b1356d7986b3c0673c7c374b4d1459889177cf8323",
+          "untracked_content_sha256": "sha256:207bc6076ad63066009f491991ed77b5bb8c8e85e6ae605ca81f7aff30f8bf55",
+          "complete": true
+        },
+        "response": "reliable-plan correction requires exact acceptance/check evidence in its closure"
+      },
+      {
+        "file": "/private/tmp/real-model-audit-repair-independent-20261113/single-batch/receipts/aa90461367e78dfe6c22bed3d472ac7f7b083961005cdd6cac839cef9d7b3e7e.json",
+        "status": "accepted",
+        "family": "correction_decision",
+        "schema_version": 3,
+        "graph_position": 281,
+        "compressed": false,
+        "artifact_bytes": 404462,
+        "integrity_seal_verified": true,
+        "source_identity": {
+          "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+          "status_sha256": "sha256:29e7eceabda25e1d763daa8bab8d12e7fc1c4f7759d849e0d639ab6f205487dd",
+          "tracked_diff_sha256": "sha256:25f0f0c7004e1b37d8f681b1356d7986b3c0673c7c374b4d1459889177cf8323",
+          "untracked_content_sha256": "sha256:207bc6076ad63066009f491991ed77b5bb8c8e85e6ae605ca81f7aff30f8bf55",
+          "complete": true
+        },
+        "response": null
+      },
+      {
+        "file": "/private/tmp/real-model-audit-repair-independent-20261113/single-batch/receipts/047fcde346daad3344ffdfdda26087b0c05ee6f861eb580bd58cd19952c98cb9.json",
+        "status": "accepted",
+        "family": "verification_decision",
+        "schema_version": 1,
+        "graph_position": 333,
+        "compressed": true,
+        "artifact_bytes": 85799,
+        "integrity_seal_verified": true,
+        "source_identity": {
+          "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+          "status_sha256": "sha256:29e7eceabda25e1d763daa8bab8d12e7fc1c4f7759d849e0d639ab6f205487dd",
+          "tracked_diff_sha256": "sha256:25f0f0c7004e1b37d8f681b1356d7986b3c0673c7c374b4d1459889177cf8323",
+          "untracked_content_sha256": "sha256:207bc6076ad63066009f491991ed77b5bb8c8e85e6ae605ca81f7aff30f8bf55",
+          "complete": true
+        },
+        "response": null
+      }
+    ],
+    "exact_replays": {
+      "lossless_journal_events": 371,
+      "primary_api_identity_equal": true,
+      "all_inline_receipt_prefixes_exactly_match_secondary": true,
+      "source_snapshot": "/private/tmp/amendment-source-before-20261113T074046Z",
+      "original_receipts_unmodified": true,
+      "results": [
+        {
+          "original_ref": {
+            "artifact_id": "sha256:f4108381e429f4abfb79407b717d616c028b6c5f109303e798d4cfe25d0c658c",
+            "content_hash": "sha256:f4108381e429f4abfb79407b717d616c028b6c5f109303e798d4cfe25d0c658c",
+            "encoding": "utf-8",
+            "media_type": "application/vnd.orchestrator.decision-answer-receipt+json",
+            "size_bytes": 403342,
+            "storage_uri": "artifact://sha256/f4108381e429f4abfb79407b717d616c028b6c5f109303e798d4cfe25d0c658c"
+          },
+          "status": "rejected",
+          "prefix_events": 281,
+          "compressed": false,
+          "exact_source_replay": {
+            "replayed": true,
+            "original_status": "rejected",
+            "answer_family": "correction_decision",
+            "decision_request_id": "decision-request-cea3cc5a318bd174d1715f9a",
+            "answer_sha256": null,
+            "rejection_phase": "answer_validation",
+            "failure_diagnostic": {
+              "schema_version": 1,
+              "category": "answer_validation",
+              "code": "answer_validation_failed",
+              "message": "The submitted answer does not match the bound answer contract.",
+              "next_action": "correct_answer",
+              "correction_allowed": true,
+              "protected_evidence_refs": []
+            },
+            "source_identity": {
+              "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+              "status_sha256": "sha256:29e7eceabda25e1d763daa8bab8d12e7fc1c4f7759d849e0d639ab6f205487dd",
+              "tracked_diff_sha256": "sha256:25f0f0c7004e1b37d8f681b1356d7986b3c0673c7c374b4d1459889177cf8323",
+              "untracked_content_sha256": "sha256:207bc6076ad63066009f491991ed77b5bb8c8e85e6ae605ca81f7aff30f8bf55",
+              "complete": true
+            }
+          },
+          "raw_rejection_response_exact": "reliable-plan correction requires exact acceptance/check evidence in its closure"
+        },
+        {
+          "original_ref": {
+            "artifact_id": "sha256:047fcde346daad3344ffdfdda26087b0c05ee6f861eb580bd58cd19952c98cb9",
+            "content_hash": "sha256:047fcde346daad3344ffdfdda26087b0c05ee6f861eb580bd58cd19952c98cb9",
+            "encoding": "utf-8",
+            "media_type": "application/vnd.orchestrator.decision-answer-receipt+json",
+            "size_bytes": 85799,
+            "storage_uri": "artifact://sha256/047fcde346daad3344ffdfdda26087b0c05ee6f861eb580bd58cd19952c98cb9"
+          },
+          "status": "accepted",
+          "prefix_events": 333,
+          "compressed": true,
+          "exact_source_replay": {
+            "replayed": true,
+            "original_status": "accepted",
+            "answer_family": "verification_decision",
+            "decision_request_id": "decision-request-a69e3b966645870dedc7d1e5",
+            "answer_sha256": "sha256:c6ae3c0d1f836843e624569c99407c0d6317b2f4c97d0650fcdf10c2821daee3",
+            "rejection_phase": null,
+            "failure_diagnostic": null,
+            "source_identity": {
+              "head_commit": "65f31dce1b16217ee8779ec4433896bd9d706c97",
+              "status_sha256": "sha256:29e7eceabda25e1d763daa8bab8d12e7fc1c4f7759d849e0d639ab6f205487dd",
+              "tracked_diff_sha256": "sha256:25f0f0c7004e1b37d8f681b1356d7986b3c0673c7c374b4d1459889177cf8323",
+              "untracked_content_sha256": "sha256:207bc6076ad63066009f491991ed77b5bb8c8e85e6ae605ca81f7aff30f8bf55",
+              "complete": true
+            }
+          },
+          "raw_rejection_response_exact": null
+        }
+      ]
+    },
+    "replay_limit": "Exactly the original rejected corrective receipt and latest accepted amended-verifier receipt were replayed. All original CAS bytes, refs, seals and owner events are unchanged; original owner authorization came from the lossless secondary journal in a fresh private SQLite store."
+  },
+  "previous_fix_observations": {
+    "required_command": "Worked through this stage: actual sealed exact --batch invocation has a canonical passing receipt on the exact candidate snapshot.",
+    "scope_contract": "New bounded contract is active; current correction rejection was a distinct evidence-closure guard, not old free-form focus matching.",
+    "baseline_and_metadata": "All eight original prepared metadata baselines remain exact; candidate/final source snapshots omit metadata and candidate input/output tree is exact.",
+    "usage": "All eight native executions have one complete canonical usage fact and matching trace/rollup totals after physical closure.",
+    "receipt_capacity": "The real late333-event accepted receipt is compressed, complete and actually replayed with exact source/owner authorization; the real281-event rejected receipt also reproduced its exact response."
+  },
+  "artifacts": [
+    {
+      "path": "/private/tmp/real-model-audit-repair-independent-20261113/source-card-before.json",
+      "sha256": "d575fce0dfa7c1be6ca969ad4a0bebb2b21772be728e88f03e3dded8fab4b6d1",
+      "bytes": 13735
+    },
+    {
+      "path": "/private/tmp/real-model-audit-repair-independent-20261113/source-card-after.json",
+      "sha256": "c788cc40bedb9f862a496fdc959717a887ad83fc8b68acb2f95e4c2a5e8f80e8",
+      "bytes": 1135
+    },
+    {
+      "path": "/private/tmp/real-model-audit-repair-independent-20261113/public-api-terminal.json",
+      "sha256": "530306357b7d2ab78708ea3bbb0d95b257adf9cc1ab518d627d5bee4c06e053d",
+      "bytes": 86059
+    },
+    {
+      "path": "/private/tmp/real-model-audit-repair-independent-20261113/single-batch/api.json",
+      "sha256": "1d31bb155848c8cca4327d41543e404d5cc0827ce9651a64770dc4545f868ccc",
+      "bytes": 725255
+    },
+    {
+      "path": "/private/tmp/real-model-audit-repair-independent-20261113/single-batch/closure.json",
+      "sha256": "bea027303cedf33e316802acd09eda303d318c4c1aea169f930dfad240345320",
+      "bytes": 29849
+    },
+    {
+      "path": "/private/tmp/real-model-audit-repair-independent-20261113/closure.json",
+      "sha256": "420b645c0946475e746d54564f2870ec39e5567a88db10720dfb09b9b8a6858e",
+      "bytes": 33292
+    },
+    {
+      "path": "/private/tmp/real-model-audit-repair-independent-20261113/actual-receipt-replay-proof.json",
+      "sha256": "3392dfc9cf3927e9033a037c2fa6c24ff7ad927898f5aa597cc892bf54da40ab",
+      "bytes": 3584
+    },
+    {
+      "path": "/private/tmp/real-model-audit-repair-independent-20261113/lossless-events.json",
+      "sha256": "5e52181f67af110a3230479abbc0d544e29d52cdbf453a9792779151c047579e",
+      "bytes": 643286
+    }
+  ],
+  "commands": {
+    "python_prefix": "PATH=/private/tmp/task-world-qualification-venv/bin:$PATH UV_CACHE_DIR=/private/tmp/task-world-uv-cache uv run --no-sync",
+    "api_readback": "python /private/tmp/real-model-audit-repair-independent-api.py (GET-only, local networking escalation)",
+    "file_usage_receipt_closure": "PYTHONPATH=/private/tmp/amendment-source-before-20261113T074046Z/src uv run --no-sync python /private/tmp/real-model-audit-repair-independent-close-files.py",
+    "exact_receipt_replay": "same PYTHONPATH; uv run --no-sync python /private/tmp/real-model-audit-repair-independent-replay.py",
+    "source_guard": "same PYTHONPATH; uv run --no-sync python /private/tmp/real-model-audit-repair-independent-main-guard.py",
+    "all_final_commands_exit_code": 0
+  },
+  "hold": "No further model execution, live state mutation or production/test edits by validator. Await a separately frozen next-iteration assignment."
+}

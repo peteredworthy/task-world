@@ -3,6 +3,10 @@
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from orchestrator.graph_runtime.evaluation_probe import (
+        FrozenEvaluationProbeResult,
+        run_frozen_evaluation_api_probe,
+    )
     from orchestrator.graph_runtime.reliable_plan_scenarios import (
         ReliablePlanJoinedCaseRun,
         ReliablePlanProductPathRunner,
@@ -15,6 +19,14 @@ if TYPE_CHECKING:
 
 
 from orchestrator.graph_runtime.controller import GraphCommandResult, GraphController
+from orchestrator.graph_runtime.rejection_prefix import (
+    MAX_DECISION_PREFIX_ENCODED_BYTES,
+    MAX_DECISION_PREFIX_EVENTS,
+    MAX_DECISION_PREFIX_EXPANDED_BYTES,
+    CompressedDecisionPrefix,
+    decode_decision_prefix,
+    encode_decision_prefix,
+)
 from orchestrator.graph_runtime.execution_history import (
     GraphExecutionHistoryEntry,
     GraphExecutionHistoryPage,
@@ -107,9 +119,16 @@ from orchestrator.graph_runtime.completion import (
     CompletionReason,
     GraphCompletionCoordinator,
 )
+from orchestrator.graph_runtime.process_observation import (
+    observe_reported_runner_process,
+    stop_reported_runner_process,
+)
 from orchestrator.graph_runtime.process_ownership import (
     GraphProcessRegistry,
     RunnerOwnedProcessRegistry,
+    RunnerProcessIdentity,
+    RunnerProcessState,
+    stop_exact_runner_process,
 )
 from orchestrator.graph_runtime.graph_mcp_tools import build_graph_mcp_server
 from orchestrator.graph_runtime.graph_mcp_registry import GraphMcpExecutionRegistry
@@ -117,6 +136,7 @@ from orchestrator.graph_runtime.errors import (
     CacheScanBudgetExceededError,
     CompromisedFileStateError,
     DecisionAnswerBudgetExhaustedError,
+    GraphExecutionBudgetExhaustedError,
     DecisionAnswerDeliveryConflictError,
     DecisionBindingConflictError,
     GraphRuntimeError,
@@ -202,8 +222,13 @@ from orchestrator.graph_runtime.rejection_evidence import (
 )
 from orchestrator.graph_runtime.run_budget import (
     GraphExecutionBudget,
+    read_execution_budget_state,
     RepeatedRunFailure,
     RunEffortAccounting,
+)
+from orchestrator.graph_runtime.process_settlement import (
+    inspect_execution_resource_settlement,
+    inspect_execution_settlement_limits,
 )
 from orchestrator.graph_runtime.seeding import SeedRunResult, seed_run
 from orchestrator.graph_runtime.submission_gate import (
@@ -277,6 +302,11 @@ from orchestrator.graph_runtime.runner_recovery import (
 )
 
 __all__ = [
+    "observe_reported_runner_process",
+    "stop_reported_runner_process",
+    "RunnerProcessIdentity",
+    "RunnerProcessState",
+    "stop_exact_runner_process",
     "GraphExecutionHistoryEntry",
     "GraphExecutionHistoryPage",
     "read_graph_execution_history",
@@ -331,6 +361,12 @@ __all__ = [
     "execute_check_workspace",
     "GraphAgentFactory",
     "GraphController",
+    "MAX_DECISION_PREFIX_ENCODED_BYTES",
+    "MAX_DECISION_PREFIX_EVENTS",
+    "MAX_DECISION_PREFIX_EXPANDED_BYTES",
+    "CompressedDecisionPrefix",
+    "decode_decision_prefix",
+    "encode_decision_prefix",
     "GraphLifecycleAcceptanceError",
     "GraphLifecycleObligation",
     "GraphLifecycleSignalAcceptor",
@@ -382,6 +418,7 @@ __all__ = [
     "CompromisedFileStateError",
     "CacheScanBudgetExceededError",
     "DecisionAnswerBudgetExhaustedError",
+    "GraphExecutionBudgetExhaustedError",
     "DecisionAnswerDeliveryConflictError",
     "DecisionBindingConflictError",
     "CleanupApplication",
@@ -398,6 +435,9 @@ __all__ = [
     "RecoveryRestoreError",
     "RepeatedRunFailure",
     "GraphExecutionBudget",
+    "read_execution_budget_state",
+    "inspect_execution_resource_settlement",
+    "inspect_execution_settlement_limits",
     "RunEffortAccounting",
     "OutboxDispatcher",
     "OutboxDeliveryDeferred",
@@ -493,8 +533,76 @@ __all__ = [
 ]
 
 
+from orchestrator.graph_runtime.evaluation_authority import (
+    EvaluationAdmissionError,
+    EvaluationBatchAuthority,
+    EvaluationCaseSource,
+    EvaluationRunAdmission,
+    EvaluationRecordedVerdict,
+    EVALUATION_AUTHORIZATION_KEY,
+    consume_evaluation_case,
+    issue_evaluation_batch,
+    inspect_frozen_evaluation_source,
+    prepare_frozen_evaluation_repository,
+    read_bound_evaluation_run,
+    record_bound_evaluation_preparation,
+    record_evaluation_case_verdict,
+    read_evaluation_batch_results,
+    validate_bound_evaluation_run,
+    validate_bound_evaluation_worktree,
+)
+from orchestrator.graph_runtime.evaluation_fixtures import (
+    EvaluationCaseId,
+    evaluation_case_config,
+    evaluation_hash,
+    frozen_evaluation_card,
+    frozen_evaluation_fixture,
+)
+from orchestrator.graph_runtime.evaluation_protocol import enforce_current_evaluation_protocol
+from orchestrator.graph_runtime.evaluation_oracle import (
+    EvaluationOracleVerdict,
+    evaluate_evaluation_records,
+    inspect_evaluation_tree_async,
+    verification_finding_matches_fixture,
+)
+
+__all__ += [
+    "EvaluationAdmissionError",
+    "EvaluationBatchAuthority",
+    "EvaluationCaseSource",
+    "EvaluationRunAdmission",
+    "EVALUATION_AUTHORIZATION_KEY",
+    "consume_evaluation_case",
+    "issue_evaluation_batch",
+    "prepare_frozen_evaluation_repository",
+    "inspect_frozen_evaluation_source",
+    "read_bound_evaluation_run",
+    "record_bound_evaluation_preparation",
+    "EvaluationRecordedVerdict",
+    "record_evaluation_case_verdict",
+    "read_evaluation_batch_results",
+    "validate_bound_evaluation_run",
+    "validate_bound_evaluation_worktree",
+    "EvaluationCaseId",
+    "evaluation_case_config",
+    "evaluation_hash",
+    "frozen_evaluation_card",
+    "frozen_evaluation_fixture",
+    "EvaluationOracleVerdict",
+    "verification_finding_matches_fixture",
+    "evaluate_evaluation_records",
+    "inspect_evaluation_tree_async",
+    "FrozenEvaluationProbeResult",
+    "run_frozen_evaluation_api_probe",
+]
+
+
 def __getattr__(name: str) -> object:
     """Load qualification helpers only when the public entry point is requested."""
+    if name in {"FrozenEvaluationProbeResult", "run_frozen_evaluation_api_probe"}:
+        from orchestrator.graph_runtime import evaluation_probe
+
+        return getattr(evaluation_probe, name)
     if name in {
         "qualify_reliable_plan_joined_run",
         "ReliablePlanJoinedCaseRun",
@@ -508,3 +616,6 @@ def __getattr__(name: str) -> object:
 
         return getattr(reliable_plan_scenarios, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+__all__ += ["enforce_current_evaluation_protocol"]

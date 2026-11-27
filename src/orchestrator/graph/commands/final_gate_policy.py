@@ -16,6 +16,7 @@ from orchestrator.graph.projection_queries import (
     effective_active_node_ids_view,
     file_state_records_view,
     input_bindings_view,
+    input_bindings_for_node_view,
     node_payload_view,
     output_record_payloads_view,
 )
@@ -329,7 +330,7 @@ def _runtime_batch_report_topology_valid(
     }
     if not check_sources:
         return False
-    verifier_bindings = input_bindings_view(projection).get(verifier_id, {})
+    verifier_bindings = input_bindings_for_node_view(projection, verifier_id)
     bound_check_ids = {
         record_id
         for port, binding in verifier_bindings.items()
@@ -355,7 +356,7 @@ def _runtime_audit_topology_valid(
     records: dict[str, Any],
     edges: list[dict[str, Any]],
 ) -> bool:
-    audit_bindings = input_bindings_view(projection).get(audit_node_id, {})
+    audit_bindings = input_bindings_for_node_view(projection, audit_node_id)
     bound_ids = {
         record_id for binding in audit_bindings.values() for record_id in binding.record_ids
     }

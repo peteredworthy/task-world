@@ -814,6 +814,46 @@ class CodexServerAgent:
         transport: JsonRpcTransport | None = self._transport
         spawned = False
         tmp_codex_home: Path | None = None
+        output_lines: list[str] = []
+        parser = CodexStreamParser()
+        num_actions = 0
+        turn_usage: dict[str, int] = {}
+        finish_reasons: list[str] = []
+        model = self._model
+        result: ExecutionResult | None = None
+
+        def build_final_result() -> ExecutionResult:
+            duration_ms = int(time.monotonic() * 1000) - start_ms
+            observed = build_execution_result(
+                output_lines,
+                duration_ms,
+                gen_ai_usage_input_tokens=turn_usage.get("gen_ai_usage_input_tokens", 0),
+                gen_ai_usage_output_tokens=turn_usage.get("gen_ai_usage_output_tokens", 0),
+                gen_ai_usage_cache_read_input_tokens=turn_usage.get(
+                    "gen_ai_usage_cache_read_input_tokens", 0
+                ),
+                num_actions=num_actions,
+                agent_model=model,
+                gen_ai_response_finish_reasons=finish_reasons,
+                gen_ai_usage_reasoning_output_tokens=turn_usage.get(
+                    "gen_ai_usage_reasoning_output_tokens", 0
+                ),
+            )
+            observed.usage_reported = bool(turn_usage)
+            action_log = parser.finalize()
+            action_log.agent_model = model
+            action_log.input_tokens_include_cache = True
+            action_log.total_duration_ms = duration_ms
+            action_log.gen_ai_usage_input_tokens = turn_usage.get("gen_ai_usage_input_tokens", 0)
+            action_log.gen_ai_usage_output_tokens = turn_usage.get("gen_ai_usage_output_tokens", 0)
+            action_log.gen_ai_usage_cache_read_input_tokens = turn_usage.get(
+                "gen_ai_usage_cache_read_input_tokens", 0
+            )
+            action_log.gen_ai_usage_cache_creation_input_tokens = turn_usage.get(
+                "gen_ai_usage_cache_creation_input_tokens", 0
+            )
+            observed.action_log = action_log
+            return observed
 
         try:
             if transport is None:
@@ -823,9 +863,7 @@ class CodexServerAgent:
 
             self._active_transport = transport
 
-            output_lines: list[str] = []
             notification_buffer: list[dict[str, Any]] = []
-            parser = CodexStreamParser()
             next_id = 1
 
             async def _send_and_wait(method: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -935,6 +973,9 @@ class CodexServerAgent:
                     "thread/start failed",
                 )
 
+            resolved_model = thread_resp.get("result", {}).get("model")
+            if isinstance(resolved_model, str) and resolved_model:
+                model = resolved_model
             thread_id: str = thread_resp["result"]["thread"]["id"]
             self._active_thread_id = thread_id
             logger.info(
@@ -955,6 +996,8 @@ class CodexServerAgent:
             if model:
                 turn_params["model"] = model
 
+            if context.before_model_start is not None:
+                await context.before_model_start()
             turn_resp = await _send_and_wait("turn/start", turn_params)
             if "error" in turn_resp:
                 raise AgentExecutionError(
@@ -980,14 +1023,12 @@ class CodexServerAgent:
 
             # --- Step 4: Process notification stream ---
             done = False
-            num_actions = 0
             submit_rejection_causes: list[str] = []
-            turn_usage: dict[str, int] = {}
-            finish_reasons: list[str] = []
+            accepted_submit = False
 
             async def _dispatch_tool_call(tool_msg: dict[str, Any]) -> None:
                 """Respond to an ``item/tool/call`` server request and fire callbacks."""
-                nonlocal num_actions
+                nonlocal num_actions, accepted_submit
                 tool_result = extract_dynamic_tool_call(tool_msg)
                 if tool_result is None:
                     return
@@ -1094,6 +1135,8 @@ class CodexServerAgent:
                         on_request_clarification=context.clarification_callback,
                         agent_label="CodexServerAgent",
                     )
+                    if tool_name == "submit":
+                        accepted_submit = True
                     parser.record_dynamic_tool_result(str(req_id), success=True)
                     await _send_dynamic_tool_response(
                         success=True,
@@ -1112,13 +1155,24 @@ class CodexServerAgent:
                         parser.record_dynamic_tool_result(
                             str(req_id), success=False, output=str(exc)
                         )
-                        await _send_dynamic_tool_response(success=False, output=str(exc))
-                        if isinstance(
+                        stop_required = isinstance(
                             exc, SubmissionRejectedError
-                        ) and submission_rejection_requires_stop(exc.acknowledgement):
-                            raise
+                        ) and submission_rejection_requires_stop(exc.acknowledgement)
                         rejection_budget = 2 if decision_submission else 3
-                        if len(submit_rejection_causes) >= rejection_budget:
+                        repair_exhausted = len(submit_rejection_causes) >= rejection_budget
+                        feedback = str(exc)
+                        if decision_submission:
+                            feedback += (
+                                "\nStop: further submission repair is not authorized."
+                                if stop_required or repair_exhausted
+                                else "\nCorrect the rejected answer using the schema and feedback, "
+                                "then call submit again in this same execution. "
+                                "Finish after acceptance; obey any runtime stop or limit."
+                            )
+                        await _send_dynamic_tool_response(success=False, output=feedback)
+                        if stop_required:
+                            raise
+                        if repair_exhausted:
                             raise SubmissionRepairExhaustedError(
                                 AgentRunnerType.CODEX_SERVER.value,
                                 submit_rejection_causes[0],
@@ -1195,6 +1249,22 @@ class CodexServerAgent:
             async def _process_msg(msg: dict[str, Any]) -> bool:
                 """Process one message; return True if it is a terminal notification."""
                 nonlocal num_actions, turn_usage, finish_reasons
+                params_raw = msg.get("params", {})
+                owner = cast(dict[str, Any], params_raw) if isinstance(params_raw, dict) else {}
+                if owner.get("threadId", thread_id) != thread_id:
+                    return False
+                if owner.get("turnId", turn_id) != turn_id:
+                    return False
+                terminal_raw = owner.get("turn")
+                if (
+                    msg.get("method") == "turn/completed"
+                    and isinstance(terminal_raw, dict)
+                    and cast(dict[str, Any], terminal_raw).get("id", turn_id) != turn_id
+                ):
+                    raise AgentExecutionError(
+                        AgentRunnerType.CODEX_SERVER.value,
+                        "terminal notification does not match the active turn",
+                    )
                 # Dynamic tool call request from the server (has id AND method).
                 if msg.get("method") == "item/tool/call" and "id" in msg:
                     if isinstance(transport, RealStdioTransport):
@@ -1246,6 +1316,10 @@ class CodexServerAgent:
                     else {}
                 )
                 belongs_to_active_turn = terminal_turn.get("id") == turn_id
+                finish_reasons.extend(extract_turn_finish_reasons(msg))
+                if terminal:
+                    for key, value in extract_turn_usage(msg).items():
+                        turn_usage[key] = max(value, turn_usage.get(key, 0))
                 if (
                     terminal
                     and self._terminal_answer_requested
@@ -1257,9 +1331,6 @@ class CodexServerAgent:
                 ):
                     self._terminal_answer_completed_observed = True
                     parser.parse_jsonrpc_message(msg)
-                    usage = extract_turn_usage(msg)
-                    if usage:
-                        turn_usage.update(usage)
                     return True
                 parser.parse_jsonrpc_message(msg)
                 terminal, usage = await self._handle_notification(
@@ -1275,7 +1346,6 @@ class CodexServerAgent:
                     context.clarification_callback,
                     decision_submission=is_decision_submission(context.submission_contract),
                 )
-                finish_reasons.extend(extract_turn_finish_reasons(msg))
                 # Accumulate usage: cumulative wins (last value overwrites), or sum per-turn.
                 # thread/tokenUsage/updated sends cumulative total_token_usage, so we keep
                 # the latest. turn/completed usage is used only if no token updates were seen.
@@ -1405,41 +1475,87 @@ class CodexServerAgent:
                     )
                     await transport.close()
             finally:
-                self._active_transport = None
-                self._active_thread_id = None
-                self._active_turn_id = None
-                # Clean up the isolated CODEX_HOME temp directory.
-                if tmp_codex_home is not None:
-                    shutil.rmtree(tmp_codex_home, ignore_errors=True)
 
-        duration_ms = int(time.monotonic() * 1000) - start_ms
-        result = build_execution_result(
-            output_lines,
-            duration_ms,
-            gen_ai_usage_input_tokens=turn_usage.get("gen_ai_usage_input_tokens", 0),
-            gen_ai_usage_output_tokens=turn_usage.get("gen_ai_usage_output_tokens", 0),
-            gen_ai_usage_cache_read_input_tokens=turn_usage.get(
-                "gen_ai_usage_cache_read_input_tokens", 0
-            ),
-            num_actions=num_actions,
-            agent_model=model,
-            gen_ai_response_finish_reasons=finish_reasons,
-            gen_ai_usage_reasoning_output_tokens=turn_usage.get(
-                "gen_ai_usage_reasoning_output_tokens", 0
-            ),
-        )
+                async def finalize_usage() -> None:
+                    nonlocal result
+                    if spawned and isinstance(transport, RealStdioTransport):
+                        # The joined root may have left complete telemetry frames
+                        # in stdout. Consume that owned pipe tail without routing
+                        # tools or waiting indefinitely for inherited descriptors.
+                        drain_deadline = time.monotonic() + 1.0
+                        while time.monotonic() < drain_deadline:
+                            try:
+                                message = await asyncio.wait_for(transport.recv(), timeout=0.1)
+                            except (EOFError, OSError, TimeoutError):
+                                break
+                            params_raw = message.get("params", {})
+                            owner = (
+                                cast(dict[str, Any], params_raw)
+                                if isinstance(params_raw, dict)
+                                else {}
+                            )
+                            if (
+                                owner.get("threadId", self._active_thread_id)
+                                != self._active_thread_id
+                            ):
+                                continue
+                            if owner.get("turnId", self._active_turn_id) != self._active_turn_id:
+                                continue
+                            terminal_raw = owner.get("turn", {})
+                            if (
+                                message.get("method") == "turn/completed"
+                                and isinstance(terminal_raw, dict)
+                                and cast(dict[str, Any], terminal_raw).get(
+                                    "id", self._active_turn_id
+                                )
+                                != self._active_turn_id
+                            ):
+                                continue
+                            usage = extract_token_usage_update(message)
+                            if usage is None:
+                                usage = extract_turn_usage(message)
+                            for key, value in usage.items():
+                                turn_usage[key] = max(value, turn_usage.get(key, 0))
+                            for reason in extract_turn_finish_reasons(message):
+                                if reason not in finish_reasons:
+                                    finish_reasons.append(reason)
+                    self._active_transport = None
+                    self._active_thread_id = None
+                    self._active_turn_id = None
+                    # Clean up the isolated CODEX_HOME temp directory.
+                    if tmp_codex_home is not None:
+                        shutil.rmtree(tmp_codex_home, ignore_errors=True)
+                    result = build_final_result()
+                    if context.on_usage_finalized is not None:
+                        await context.on_usage_finalized(result)
+
+                # Cancellation joins both the remaining pipe read and the
+                # single durable publication before releasing execution ownership.
+                finalization = asyncio.create_task(finalize_usage())
+                cancelled = False
+                while not finalization.done():
+                    try:
+                        await asyncio.shield(finalization)
+                    except asyncio.CancelledError:
+                        cancelled = True
+                finalization.result()
+                if cancelled:
+                    raise asyncio.CancelledError
+
+        assert result is not None
+        if (
+            is_decision_submission(context.submission_contract)
+            and submit_rejection_causes
+            and not accepted_submit
+        ):
+            result.success = False
+            result.error = (
+                "Decision turn completed without an accepted submission: "
+                + submit_rejection_causes[-1]
+            )
         if self._terminal_answer_completed_observed:
             result.completion_cause = "terminal_answer_completed"
             result.completion_close_request_id = self._close_request_id
-        action_log = parser.finalize()
-        action_log.agent_model = model
-        action_log.total_duration_ms = duration_ms
-        action_log.gen_ai_usage_input_tokens = turn_usage.get("gen_ai_usage_input_tokens", 0)
-        action_log.gen_ai_usage_output_tokens = turn_usage.get("gen_ai_usage_output_tokens", 0)
-        action_log.gen_ai_usage_cache_read_input_tokens = turn_usage.get(
-            "gen_ai_usage_cache_read_input_tokens", 0
-        )
-        result.action_log = action_log
         return result
 
     async def cancel(self) -> None:

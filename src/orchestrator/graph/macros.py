@@ -31,9 +31,10 @@ from orchestrator.graph.models import (
 from orchestrator.graph.projection_models import GraphProjection
 from orchestrator.graph.projection_queries import (
     effective_active_node_ids_view,
-    input_bindings_view,
+    input_bindings_for_node_view,
     node_kinds_view,
     node_payload_view,
+    output_record_payload_view,
     output_record_payloads_view,
     semantic_schema_declarations_view,
 )
@@ -217,6 +218,8 @@ class CreateWorkRegionArgs(MacroArgs):
     failed_check_source_node_ids: list[str] | None = None
     failed_verification_record_id: str | None = None
     failed_check_record_ids: list[str] | None = None
+    evidence_check_source_node_ids: list[str] | None = None
+    evidence_check_record_ids: list[str] | None = None
     classified_gap_record_id: str | None = None
     declared_batch_id: str | None = None
     planning_horizon: int | None = Field(default=None, gt=0)
@@ -232,14 +235,18 @@ class CreateCorrectiveRegionArgs(CreateWorkRegionArgs):
     def exact_failure_evidence_is_required(self) -> "CreateCorrectiveRegionArgs":
         if self.failed_verification_source_node_id is None:
             raise ValueError("corrective region requires failed_verification_source_node_id")
-        if not self.failed_check_source_node_ids:
-            raise ValueError("corrective region requires failed_check_source_node_ids")
+        check_sources = self.evidence_check_source_node_ids or self.failed_check_source_node_ids
+        check_records = self.evidence_check_record_ids or self.failed_check_record_ids
+        if not check_sources:
+            raise ValueError("corrective region requires exact check evidence sources")
         if self.failed_verification_record_id is None:
             raise ValueError("corrective region requires failed_verification_record_id")
-        if not self.failed_check_record_ids:
-            raise ValueError("corrective region requires failed_check_record_ids")
-        if len(self.failed_check_record_ids) != len(self.failed_check_source_node_ids):
-            raise ValueError("corrective region requires one record ID per failed check source")
+        if not check_records:
+            raise ValueError("corrective region requires exact check evidence record IDs")
+        if len(check_records) != len(check_sources):
+            raise ValueError("corrective region requires one record ID per check evidence source")
+        if not set(self.failed_check_record_ids or []).issubset(check_records):
+            raise ValueError("failed check IDs must belong to exact check evidence")
         if self.classified_gap_record_id is None:
             raise ValueError("corrective region requires classified_gap_record_id")
         if self.base_snapshot_selection not in {"accepted_region", "rejected_candidate"}:
@@ -735,7 +742,12 @@ def _create_work_region(
                 "semantic_stage": "corrective_work",
                 "failed_candidate_id": args.get("base_snapshot_candidate_id"),
                 "failed_verification_record_id": args["failed_verification_record_id"],
-                "failed_check_record_ids": list(args["failed_check_record_ids"]),
+                "failed_check_record_ids": list(args.get("failed_check_record_ids") or []),
+                "evidence_check_record_ids": list(
+                    args.get("evidence_check_record_ids")
+                    or args.get("failed_check_record_ids")
+                    or []
+                ),
                 "classified_gap_record_id": args["classified_gap_record_id"],
                 "base_snapshot_region_id": args.get("base_snapshot_region_id"),
                 "base_snapshot_candidate_id": args.get("base_snapshot_candidate_id"),
@@ -795,8 +807,16 @@ def _create_work_region(
                     prompt_hydration_policy="structured_json",
                 ),
             )
-        check_sources = cast(list[str], args.get("failed_check_source_node_ids") or [])
-        check_record_ids = cast(list[str], args.get("failed_check_record_ids") or [])
+        check_sources = cast(
+            list[str],
+            args.get("evidence_check_source_node_ids")
+            or args.get("failed_check_source_node_ids")
+            or [],
+        )
+        check_record_ids = cast(
+            list[str],
+            args.get("evidence_check_record_ids") or args.get("failed_check_record_ids") or [],
+        )
         for index, (check_source, check_record_id) in enumerate(
             zip(check_sources, check_record_ids, strict=True), start=1
         ):
@@ -1325,17 +1345,17 @@ def _bind_decision_successors(
     proposed_by_node_id: str,
 ) -> list[dict[str, Any]]:
     """Carry exact frozen authority to decision-v1 discovery and successors."""
-    if "routine_snapshot" not in input_bindings_view(projection).get(proposed_by_node_id, {}):
+    if "routine_snapshot" not in input_bindings_for_node_view(projection, proposed_by_node_id):
         return ops
     if resolve_decision_applicability(projection, proposed_by_node_id) is None:
         return ops
-    snapshot_binding = (
-        input_bindings_view(projection).get(proposed_by_node_id, {}).get("routine_snapshot")
+    snapshot_binding = input_bindings_for_node_view(projection, proposed_by_node_id).get(
+        "routine_snapshot"
     )
     if snapshot_binding is None or len(snapshot_binding.record_ids) != 1:
         raise ValueError("decision successor requires one bound routine snapshot")
     snapshot_id = snapshot_binding.record_ids[0]
-    snapshot = output_record_payloads_view(projection).get(snapshot_id)
+    snapshot = output_record_payload_view(projection, snapshot_id)
     if not isinstance(snapshot, RoutineSnapshotRecord):
         raise ValueError("decision successor routine snapshot is unavailable")
     output = [dict(operation) for operation in ops]
@@ -1699,6 +1719,10 @@ def compile_reliable_plan_amendment_ops(
     successor_requirement_ids: list[str],
     trusted_successor_requirement_record_ids: tuple[str, ...],
     horizon_verification_source_node_id: str,
+    preserves_verified_plan: bool = True,
+    initial_discovery_acceptance: list[str] | None = None,
+    initial_discovery_rubric: list[str] | None = None,
+    failed_batch_verification_record_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Compatibility facade for the controller-owned amendment constructor."""
     return _compile_reliable_plan_amendment_ops(
@@ -1716,6 +1740,10 @@ def compile_reliable_plan_amendment_ops(
         successor_requirement_ids=successor_requirement_ids,
         trusted_successor_requirement_record_ids=trusted_successor_requirement_record_ids,
         horizon_verification_source_node_id=horizon_verification_source_node_id,
+        preserves_verified_plan=preserves_verified_plan,
+        initial_discovery_acceptance=initial_discovery_acceptance,
+        initial_discovery_rubric=initial_discovery_rubric,
+        failed_batch_verification_record_id=failed_batch_verification_record_id,
         primitives=_reliable_plan_amendment_primitives(),
     )
 
@@ -2075,7 +2103,7 @@ def _accepted_plan_and_verifier(
     records = output_record_payloads_view(projection)
     plans_by_id = accepted_implementation_plan_records(projection)
     if bound_node_id is not None:
-        ports = input_bindings_view(projection).get(bound_node_id, {})
+        ports = input_bindings_for_node_view(projection, bound_node_id)
         binding = ports.get("semantic_artifact")
         if binding is not None:
             if len(binding.record_ids) != 1:

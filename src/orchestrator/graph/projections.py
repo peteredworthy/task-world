@@ -47,6 +47,7 @@ from orchestrator.graph.models import (
     FileStateRecord,
     FailureRecord,
     GapClassificationRecord,
+    VerificationReportRecord,
     freeze_canonical_record,
     GatekeeperCostRecordedPayload,
     GatekeeperVerdictRecordedPayload,
@@ -77,6 +78,7 @@ from orchestrator.graph.models import (
     OversightDecisionRecordedPayload,
     OutputRecordAcceptedPayload,
     OutputRecord,
+    OutboxRequeuedPayload,
     PlannerSessionStateChangedPayload,
     RequirementRevisionPayload,
     RunLifecycleChangedPayload,
@@ -113,6 +115,8 @@ from orchestrator.graph.projection_models import (
     InputBindingValue,
     LatestRoutineSnapshotProjection,
     LeaseValue,
+    LifecycleInterventionHistory,
+    LifecycleProjection,
     NodeProjection,
     NodeRuntimeProjection,
     NodeSchedulingProjection,
@@ -497,7 +501,9 @@ class GraphPatchAttemptView(TypedDict):
 
 
 def initial_projection() -> GraphProjection:
-    return GraphProjection()
+    return GraphProjection(
+        lifecycle=LifecycleProjection(intervention_history=LifecycleInterventionHistory())
+    )
 
 
 class ProjectionReplayConflictError(ValueError):
@@ -1207,10 +1213,41 @@ def merge_node_created(
 
 
 def _reduce_slice_a(state: GraphProjection, event: EventEnvelope) -> GraphProjection | None:
+    if event.event_type == "outbox_requeued":
+        OutboxRequeuedPayload.model_validate(event.payload)
+        history = state.lifecycle.intervention_history
+        if history is None:
+            return state
+        history = history.model_copy(
+            update={
+                "manual_outbox_requeues": history.manual_outbox_requeues + 1,
+                "last_observed_position": event.position,
+            }
+        )
+        return _replace_projection_groups(
+            state, lifecycle=state.lifecycle.model_copy(update={"intervention_history": history})
+        )
     if event.event_type == "run_lifecycle_changed":
         payload = RunLifecycleChangedPayload.model_validate(event.payload)
+        history = state.lifecycle.intervention_history
+        if history is not None:
+            history = history.model_copy(
+                update={
+                    "lifecycle_transitions": history.lifecycle_transitions + 1,
+                    "resume_transitions": history.resume_transitions
+                    + int(payload.command_type == "resume"),
+                    "operator_pause_transitions": history.operator_pause_transitions
+                    + int(payload.pause_kind == "operator"),
+                    "cancellation_transitions": history.cancellation_transitions
+                    + int(payload.command_type == "cancel"),
+                    "last_observed_position": event.position,
+                }
+            )
         return _replace_projection_groups(
-            state, lifecycle=state.lifecycle.model_copy(update={"run_state": payload.to_state})
+            state,
+            lifecycle=state.lifecycle.model_copy(
+                update={"run_state": payload.to_state, "intervention_history": history}
+            ),
         )
     if event.event_type == "node_created":
         payload = NodeCreatedPayload.model_validate(event.payload)
@@ -6657,12 +6694,42 @@ def _apply_accepted_corrective_recovery_regions(
         ):
             continue
         gap_planner = state.nodes.get(gap_record.producer_node_id)
-        if (
-            gap_planner is None
-            or gap_planner.runtime.state != "completed"
-            or gap_planner.spec.role != "gap_planner"
-        ):
+        if gap_planner is None or gap_planner.runtime.state != "completed":
             continue
+        if gap_planner.spec.role != "gap_planner":
+            planner_payload = gap_planner.spec.dispatch_payload
+            worker_payload = worker.spec.dispatch_payload
+            provenance = gap_record.provenance or {}
+            amendment_id = planner_payload.get("accepted_plan_amendment_record_id")
+            failure_id = worker_payload.get("failed_verification_record_id")
+            failed = state.records.by_id.get(failure_id) if isinstance(failure_id, str) else None
+            failed_candidate = (
+                state.records.by_id.get(failed.candidate_id)
+                if isinstance(failed, VerificationReportRecord)
+                else None
+            )
+            failed_worker = (
+                state.nodes.get(failed_candidate.producer_node_id)
+                if isinstance(failed_candidate, CandidateRecord)
+                else None
+            )
+            if (
+                gap_planner.spec.role != "planner"
+                or planner_payload.get("semantic_stage") != "successor_planning"
+                or gap_record.value.source != "controller_verified_amendment_rework"
+                or provenance.get("source") != "controller_verified_amendment_rework"
+                or not isinstance(amendment_id, str)
+                or not isinstance(failure_id, str)
+                or not isinstance(failed, VerificationReportRecord)
+                or failed.outcome != "failed"
+                or failed_worker is None
+                or worker_payload.get("failed_candidate_id") != failed.candidate_id
+                or failed_worker.spec.task_region_id not in candidate.supersedes_task_region_ids
+                or planner_payload.get("recovery_of_record_id") != failure_id
+                or failure_id not in provenance.get("evaluated_record_ids", ())
+                or amendment_id not in provenance.get("evaluated_record_ids", ())
+            ):
+                continue
         recovery_region_id = gap_planner.spec.task_region_id
         if (
             recovery_region_id is not None
