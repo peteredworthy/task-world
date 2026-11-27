@@ -90,7 +90,9 @@ def event(event_type: str, payload: dict[str, object], position: int) -> EventEn
         position=position,
         event_type=event_type,
         schema_version=1,
-        actor=Actor(kind=ActorKind.CONTROLLER),
+        actor=Actor(
+            kind=ActorKind.HUMAN if event_type == "outbox_requeued" else ActorKind.CONTROLLER
+        ),
         timestamp=event_timestamp,
         payload=canonical,
     )

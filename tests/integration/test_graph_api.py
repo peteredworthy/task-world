@@ -526,6 +526,7 @@ async def test_graph_destructive_controls_ignore_stale_completed_workflow_row(
     assert recover.status_code == 404
 
 
+@pytest.mark.graph_qualification
 async def test_graph_pending_clarification_uses_canonical_graph_lifecycle(
     _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
 ) -> None:
@@ -565,6 +566,19 @@ async def test_graph_pending_clarification_uses_canonical_graph_lifecycle(
         )
         await session.commit()
 
+    # A paused worker may release its old lease without replacing its execution.
+    async with app.state.session_factory() as session:
+        store = GraphEventStore(session)
+        await store.append_events(
+            run_id,
+            await store.current_position(run_id),
+            [
+                _event("run_lifecycle_changed", {"to_state": "paused"}),
+                _event("lease_released", {"lease_id": asking_lease.lease_id}),
+            ],
+        )
+        await session.commit()
+
     actions = await client.get(f"/api/runs/{run_id}/pending-actions")
     assert actions.status_code == 200
     assert [action["task_id"] for action in actions.json()] == [task_id]
@@ -577,10 +591,262 @@ async def test_graph_pending_clarification_uses_canonical_graph_lifecycle(
     assert detail.status_code == 200
     assert detail.json()["pending_action_count"] == 1
     assert detail.json()["pending_action_task_id"] == task_id
+    fleet = await client.get("/api/runs/fleet", params={"search": run_id, "needs_input": "true"})
+    assert fleet.json()["runs"][0]["pending_action_type"] == "clarification"
+    digest = (await client.get(f"/api/runs/{run_id}/evidence-digest")).json()
+    assert digest["pending_action_count"] == 1
+    assert digest["pending_actions"][0]["clarification_request_id"] == "graph-pending-clarification"
+    assert "pending_action:clarification" in digest["blockers"]
+    answered = await client.post(
+        f"/api/runs/{run_id}/tasks/{task_id}/clarifications/graph-pending-clarification/respond",
+        json={"answers": [{"question_id": "question-1", "free_text": "A"}]},
+    )
+    assert answered.status_code == 200, answered.text
+    assert (await client.get(f"/api/runs/{run_id}/pending-actions")).json() == []
+    digest = (await client.get(f"/api/runs/{run_id}/evidence-digest")).json()
+    assert digest["pending_action_count"] == 0
+    assert "pending_action:clarification" not in digest["blockers"]
     listed = await client.get("/api/runs")
     assert listed.status_code == 200
     listed_run = next(run for run in listed.json()["runs"] if run["id"] == run_id)
-    assert listed_run["pending_action_count"] == 1
+    assert listed_run["pending_action_count"] == 0
+
+
+@pytest.mark.graph_qualification
+async def test_cancelled_run_does_not_request_unanswered_clarification(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = "graph-cancelled-unanswered-clarification"
+    await _seed_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        task_id = "task-1"
+        run = await session.get(RunModel, run_id)
+        assert run is not None
+        run.status = RunStatus.CANCELLED.value
+        projection, _, _ = await GraphEventStore(session).load_projection_with_tail(run_id)
+        asking_lease = next(
+            lease
+            for lease in leases_view(projection).values()
+            if lease.node_id == "worker-step-1-task-1"
+        )
+        await request_graph_clarification(
+            session,
+            SignalQueue(EventSignalTransport(create_wired_event_store_v2(session))),
+            run_id=run_id,
+            node_id="worker-step-1-task-1",
+            task_id=task_id,
+            step_id="step-1",
+            execution_id=asking_lease.execution_id,
+            attempt_num=1,
+            request_id="graph-pending-clarification",
+            questions=[
+                ClarificationQuestion(
+                    id="question-1",
+                    question="Which path should the run take?",
+                    context="Select a direction for the worker.",
+                    options=["A", "B"],
+                )
+            ],
+            requested_at=FakeClock().now(),
+        )
+        await session.commit()
+
+    async with app.state.session_factory() as session:
+        store = GraphEventStore(session)
+        position = await store.current_position(run_id)
+        await store.append_events(
+            run_id, position, [_event("run_lifecycle_changed", {"to_state": "cancelled"})]
+        )
+        await session.commit()
+    fleet = (
+        await client.get("/api/runs/fleet", params={"search": run_id, "needs_input": "true"})
+    ).json()
+    assert fleet["total_count"] == 0
+    assert (await client.get(f"/api/runs/{run_id}/pending-actions")).json() == []
+    digest = (await client.get(f"/api/runs/{run_id}/evidence-digest")).json()
+    assert digest["pending_action_count"] == 0
+    assert digest["pending_actions"] == []
+
+    answered = await client.post(
+        f"/api/runs/{run_id}/tasks/{task_id}/clarifications/graph-pending-clarification/respond",
+        json={"answers": [{"question_id": "question-1", "free_text": "A"}]},
+    )
+    assert answered.status_code == 409
+
+
+@pytest.mark.graph_qualification
+async def test_superseded_execution_does_not_request_unanswered_clarification(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = "graph-superseded-unanswered-clarification"
+    await _seed_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        task_id = "task-1"
+        run = await session.get(RunModel, run_id)
+        assert run is not None
+        run.status = RunStatus.CANCELLED.value
+        projection, _, _ = await GraphEventStore(session).load_projection_with_tail(run_id)
+        asking_lease = next(
+            lease
+            for lease in leases_view(projection).values()
+            if lease.node_id == "worker-step-1-task-1"
+        )
+        await request_graph_clarification(
+            session,
+            SignalQueue(EventSignalTransport(create_wired_event_store_v2(session))),
+            run_id=run_id,
+            node_id="worker-step-1-task-1",
+            task_id=task_id,
+            step_id="step-1",
+            execution_id=asking_lease.execution_id,
+            attempt_num=1,
+            request_id="graph-pending-clarification",
+            questions=[
+                ClarificationQuestion(
+                    id="question-1",
+                    question="Which path should the run take?",
+                    context="Select a direction for the worker.",
+                    options=["A", "B"],
+                )
+            ],
+            requested_at=FakeClock().now(),
+        )
+        await session.commit()
+
+    async with app.state.session_factory() as session:
+        store = GraphEventStore(session)
+        position = await store.current_position(run_id)
+        await store.append_events(
+            run_id,
+            position,
+            [
+                _event("lease_released", {"lease_id": asking_lease.lease_id}),
+                _event(
+                    "lease_granted",
+                    {
+                        "lease_id": "replacement-lease",
+                        "node_id": "worker-step-1-task-1",
+                        "generation": asking_lease.generation + 1,
+                        "execution_id": "replacement-execution",
+                    },
+                ),
+            ],
+        )
+        await session.commit()
+    assert (await client.get(f"/api/runs/{run_id}/pending-actions")).json() == []
+    async with app.state.session_factory() as session:
+        store = GraphEventStore(session)
+        await store.append_events(
+            run_id,
+            await store.current_position(run_id),
+            [_event("lease_released", {"lease_id": "replacement-lease"})],
+        )
+        await session.commit()
+    fleet = (
+        await client.get("/api/runs/fleet", params={"search": run_id, "needs_input": "true"})
+    ).json()
+    assert fleet["total_count"] == 0
+    assert (await client.get(f"/api/runs/{run_id}/pending-actions")).json() == []
+    digest = (await client.get(f"/api/runs/{run_id}/evidence-digest")).json()
+    assert digest["pending_action_count"] == 0
+    assert digest["pending_actions"] == []
+    detail = (await client.get(f"/api/runs/{run_id}")).json()
+    assert detail["pending_action_count"] == 0
+    assert (await client.get(f"/api/runs/{run_id}/pending-actions")).json() == []
+    answered = await client.post(
+        f"/api/runs/{run_id}/tasks/{task_id}/clarifications/graph-pending-clarification/respond",
+        json={"answers": [{"question_id": "question-1", "free_text": "A"}]},
+    )
+    assert answered.status_code == 409
+
+
+@pytest.mark.graph_qualification
+async def test_pending_clarifications_match_replacements_by_node_and_execution(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    from orchestrator.graph_runtime.clarifications import read_pending_graph_clarifications
+
+    _, _drain, _, _, app = _shared_app_fixture
+    run_id = "graph-multiple-clarification-ownership"
+    await _seed_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        store = GraphEventStore(session)
+        projection, _, _ = await store.load_projection_with_tail(run_id)
+        lease = next(
+            lease
+            for lease in leases_view(projection).values()
+            if lease.node_id == "worker-step-1-task-1"
+        )
+        questions = [ClarificationQuestion(id="q", question="Which path?", options=["A", "B"])]
+        await request_graph_clarification(
+            session,
+            SignalQueue(EventSignalTransport(create_wired_event_store_v2(session))),
+            run_id=run_id,
+            node_id=lease.node_id,
+            task_id="task-1",
+            step_id="step-1",
+            execution_id=lease.execution_id,
+            attempt_num=1,
+            request_id="request-old",
+            questions=questions,
+            requested_at=FakeClock().now(),
+        )
+        await store.append_events(
+            run_id,
+            await store.current_position(run_id),
+            [
+                _event(
+                    "node_created",
+                    {
+                        "node_id": "other-node",
+                        "kind": "worker",
+                        "role": "builder",
+                        "state": "running",
+                        "task_region_id": task_region_id("step-1", "task-2"),
+                        "step_id": "step-1",
+                        "task_id": "task-2",
+                    },
+                ),
+                _event(
+                    "lease_granted",
+                    {
+                        "lease_id": "other-lease",
+                        "node_id": "other-node",
+                        "generation": 1,
+                        "execution_id": "other-execution",
+                    },
+                ),
+                _event(
+                    "clarification_requested",
+                    {
+                        "request_id": "request-other",
+                        "node_id": "other-node",
+                        "task_id": "task-2",
+                        "step_id": "step-1",
+                        "execution_id": "other-execution",
+                        "attempt_num": 1,
+                        "questions": [question.model_dump(mode="json") for question in questions],
+                    },
+                ),
+                _event("lease_released", {"lease_id": lease.lease_id}),
+                _event(
+                    "lease_granted",
+                    {
+                        "lease_id": "replacement",
+                        "node_id": lease.node_id,
+                        "generation": lease.generation + 1,
+                        "execution_id": "replacement-execution",
+                    },
+                ),
+                _event("lease_released", {"lease_id": "replacement"}),
+                _event("lease_released", {"lease_id": "other-lease"}),
+            ],
+        )
+        await session.commit()
+        pending = await read_pending_graph_clarifications(session, run_id)
+        assert [item.request_id for item in pending] == ["request-other"]
 
 
 async def _seed_control_topology_graph_run(app: Any, run_id: str) -> None:

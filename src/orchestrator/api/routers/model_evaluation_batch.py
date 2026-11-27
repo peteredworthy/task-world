@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from orchestrator.api.deps import get_session
 from orchestrator.api.routers.model_evaluation import (
     get_evaluation_clock,
-    read_model_evaluation_result,
+    compute_model_evaluation_result,
 )
 from orchestrator.db import commit_with_event_outbox
 from orchestrator.graph_runtime import (
@@ -20,8 +20,8 @@ from orchestrator.graph_runtime import (
     EvaluationRecordedVerdict,
     enforce_current_evaluation_protocol,
     GraphEventStore,
-    inspect_execution_resource_settlement,
     read_evaluation_batch_results,
+    read_recorded_evaluation_verdict,
     read_graph_lifecycle_view,
     record_evaluation_case_verdict,
 )
@@ -47,27 +47,23 @@ async def record_model_evaluation_result(
     # one SQLite write transaction. Immutable Git objects are read by the
     # protected evaluator while concurrent graph writers wait.
     await session.execute(text("BEGIN IMMEDIATE"))
+    try:
+        existing = await read_recorded_evaluation_verdict(
+            session, run_id=run_id, check_evidence=True
+        )
+    except EvaluationAdmissionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if existing is not None:
+        return existing
     lifecycle = await read_graph_lifecycle_view(session, run_id)
     if lifecycle.status not in {"completed", "paused", "failed", "cancelled"}:
         raise HTTPException(
             status_code=409, detail="evaluation case is not settled; no verdict recorded"
         )
     projection, _, _ = await GraphEventStore(session).load_projection_with_tail(run_id)
-    resource_violations = await inspect_execution_resource_settlement(
-        session,
-        run_id=run_id,
-        projection=projection,
-    )
     try:
-        verdict = await read_model_evaluation_result(run_id, session, clock)
+        verdict = await compute_model_evaluation_result(run_id, session, clock)
         verdict = enforce_current_evaluation_protocol(verdict, projection)
-        if resource_violations:
-            verdict = verdict.model_copy(
-                update={
-                    "passed": False,
-                    "violations": tuple(dict.fromkeys((*verdict.violations, *resource_violations))),
-                }
-            )
         receipt = await record_evaluation_case_verdict(
             session,
             run_id=run_id,

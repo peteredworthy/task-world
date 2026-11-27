@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from httpx import AsyncClient
 from sqlalchemy import select, text as sql_text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -1787,21 +1788,23 @@ async def test_driver_rejects_unsupported_graph_runner_before_seeding(
 
 
 @pytest.mark.asyncio
-async def test_driver_rejects_codex_cli_graph_configuration_before_seeding(
-    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+@pytest.mark.graph_qualification
+async def test_digest_and_driver_reject_codex_mcp_list_before_dispatch(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
     tmp_path: Path,
 ) -> None:
-    _, session_factory = file_db
-    repo = tmp_path / "repo-unsupported-codex-cli"
+    client, _drain, _, _, app = _shared_app_fixture
+    session_factory = app.state.session_factory
+    repo = tmp_path / "repo-non-exec-codex"
     _init_repo(repo)
-    run_id = "graph-driver-unsupported-codex-cli"
+    run_id = "graph-driver-digest-non-exec-codex"
     await _create_graph_run(
         session_factory,
         _routine(),
         run_id=run_id,
         repo=repo,
         agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
-        agent_runner_config={"command": "codex"},
+        agent_runner_config={"command": "codex", "args": ["mcp", "list"]},
     )
     dispatch_order: list[str] = []
     driver = _driver(
@@ -1811,11 +1814,11 @@ async def test_driver_rejects_codex_cli_graph_configuration_before_seeding(
         dispatch_order=dispatch_order,
     )
 
+    digest = await client.get(f"/api/runs/{run_id}/evidence-digest")
+    digest.raise_for_status()
+    assert digest.json()["runner_capability_status"] == "unsupported"
     outcome = await driver.run(run_id)
-
-    assert outcome.completed is False
-    assert outcome.blocked_reason is not None
-    assert "command 'codex'" in outcome.blocked_reason
+    assert outcome.blocked_reason and "command 'codex'" in outcome.blocked_reason
     assert await _events(session_factory, run_id) == []
     assert dispatch_order == []
     assert await _run_status(session_factory, run_id) == RunStatus.DRAFT

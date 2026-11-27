@@ -1324,12 +1324,20 @@ class CallbackCapturingGraphMcpAgent(GraphMcpUrlCapturingAgent):
 
 
 class CancellingGraphMcpAgent(OutputAgent):
-    def __init__(self, registry: GraphMcpExecutionRegistry, started: asyncio.Event) -> None:
+    def __init__(
+        self, registry: GraphMcpExecutionRegistry, started: asyncio.Event, command: str
+    ) -> None:
         super().__init__([])
         self._registry = registry
         self._started = started
+        self._command = command
         self.submit_callback: SubmitCallback | None = None
         self.token: str | None = None
+        self.endpoint: str | None = None
+
+    @property
+    def info(self) -> AgentRunnerInfo:
+        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CLI_SUBPROCESS, name=self._command)
 
     async def execute(
         self,
@@ -1342,9 +1350,9 @@ class CancellingGraphMcpAgent(OutputAgent):
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
         assert context.graph_mcp_url is not None
-        token = context.graph_mcp_url.removeprefix("http://test-base:9000/mcp-graph/").removesuffix(
-            "/sse"
-        )
+        token, self.endpoint = context.graph_mcp_url.removeprefix(
+            "http://test-base:9000/mcp-graph/"
+        ).split("/")
         assert self._registry.get(token) is not None
         self.token = token
         self.submit_callback = on_submit
@@ -1570,11 +1578,14 @@ async def test_late_callbacks_are_rejected_and_mcp_is_cleaned_after_normal_exit(
 
 
 @pytest.mark.asyncio
-async def test_late_callbacks_are_rejected_and_mcp_is_cleaned_after_cancellation() -> None:
+@pytest.mark.parametrize(("command", "endpoint"), [("claude", "sse"), ("/opt/bin/codex", "mcp")])
+async def test_late_callbacks_are_rejected_and_mcp_is_cleaned_after_cancellation(
+    command: str, endpoint: str
+) -> None:
     registry = GraphMcpExecutionRegistry()
     executor = RecordingExecutorWithGraphMcp(registry)
     started = asyncio.Event()
-    agent = CancellingGraphMcpAgent(registry, started)
+    agent = CancellingGraphMcpAgent(registry, started, command)
     context = _context(node_id="planner-cancel", node_kind="planner", node_role="planner")
 
     task = asyncio.create_task(executor._run_agent(context, agent))
@@ -1583,6 +1594,7 @@ async def test_late_callbacks_are_rejected_and_mcp_is_cleaned_after_cancellation
     with pytest.raises(asyncio.CancelledError):
         await task
 
+    assert agent.endpoint == endpoint
     assert agent.submit_callback is not None
     with pytest.raises(ValueError, match="execution callback rejected"):
         await agent.submit_callback()
@@ -1626,10 +1638,17 @@ class GraphMcpRaisingAgent(OutputAgent):
     per-execution graph MCP route is live, to prove the route is unmounted
     even when runner.execute() fails."""
 
-    def __init__(self, registry: GraphMcpExecutionRegistry, captured_tokens: list[str]) -> None:
+    def __init__(
+        self, registry: GraphMcpExecutionRegistry, captured_tokens: list[str], command: str
+    ) -> None:
         super().__init__([])
         self._registry = registry
         self._captured_tokens = captured_tokens
+        self._command = command
+
+    @property
+    def info(self) -> AgentRunnerInfo:
+        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CLI_SUBPROCESS, name=self._command)
 
     async def execute(
         self,
@@ -1642,9 +1661,7 @@ class GraphMcpRaisingAgent(OutputAgent):
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
         assert context.graph_mcp_url is not None
-        token = context.graph_mcp_url.removeprefix("http://test-base:9000/mcp-graph/").removesuffix(
-            "/sse"
-        )
+        token = context.graph_mcp_url.removeprefix("http://test-base:9000/mcp-graph/").split("/")[0]
         self._captured_tokens.append(token)
         assert self._registry.get(token) is not None, "route must be mounted during execute()"
         self.submit_callback = on_submit
@@ -1652,11 +1669,12 @@ class GraphMcpRaisingAgent(OutputAgent):
 
 
 @pytest.mark.asyncio
-async def test_graph_mcp_route_unmounted_when_runner_execute_raises() -> None:
+@pytest.mark.parametrize("command", ["claude", "codex"])
+async def test_graph_mcp_route_unmounted_when_runner_execute_raises(command: str) -> None:
     registry = GraphMcpExecutionRegistry()
     context = _context(node_id="verifier-1", node_kind="verifier", node_role="verifier")
     captured_tokens: list[str] = []
-    agent = GraphMcpRaisingAgent(registry, captured_tokens)
+    agent = GraphMcpRaisingAgent(registry, captured_tokens, command)
     executor = RecordingExecutorWithGraphMcp(registry)
 
     await executor._run_agent(context, agent)
@@ -3133,12 +3151,12 @@ async def test_reliable_plan_dispatch_rejects_malformed_schema_before_runner_cre
 
 
 @pytest.mark.asyncio
-async def test_reliable_plan_codex_cli_rejected_before_runner_creation() -> None:
+async def test_reliable_plan_unwired_cli_rejected_before_runner_creation() -> None:
     class RecordingStaticFactory(StaticGraphAgentFactory):
         def __init__(self) -> None:
             super().__init__(
                 AgentRunnerType.CLI_SUBPROCESS,
-                {"command": "codex"},
+                {"command": "other-cli"},
             )
             self.create_calls = 0
 
@@ -3168,7 +3186,7 @@ async def test_reliable_plan_codex_cli_rejected_before_runner_creation() -> None
     await executor.dispatch(cast(Any, SimpleNamespace(kind="agent_dispatch")))
 
     assert len(executor.failures) == 1
-    assert "command 'codex' cannot attach" in executor.failures[0]
+    assert "command 'other-cli' cannot attach" in executor.failures[0]
     assert factory.create_calls == 0
     assert executor._running == {}
 

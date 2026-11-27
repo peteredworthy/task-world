@@ -2,7 +2,7 @@
 
 **November 25, 2026 · current working files in `task-world`**
 
-A startup retry changed the verdict on completed work. In a disposable copy of a passing evaluation, Orchestrator successfully redelivered a snapshot cleanup. The event named the system as its actor. The graph counted one manual intervention. Reading the result returned a pass, and recording that same result returned a failure. The work product and its Git tree stayed the same throughout the comparison. [Recorded observations](observations.json) · [Reproduction](probe_evaluation.py)
+A startup retry changed the verdict on completed work. In a disposable copy of a passing evaluation, Orchestrator successfully redelivered a snapshot cleanup. The event named the system as its actor. The graph counted one manual intervention. Reading the result returned a pass, and recording that same result returned a failure. The work product and its Git tree stayed the same throughout the comparison. [Recorded observations](observations.json) · [Current regression probe](probe_evaluation.py)
 
 This explains one way a small change can break an apparently unrelated feature. The cleanup producer already carried an actor. A later consumer assigned a new meaning to the event type without checking that actor. Similar changes in meaning occur at the operator interface and when old routines are rediscovered. The frequency of customer incidents and the role of AI-assisted authorship remain unknown.
 
@@ -14,7 +14,7 @@ This explains one way a small change can break an apparently unrelated feature. 
 | Two recent runs, one matching repo, `limit=1` | General run list returned both | Fleet returned the one match |
 | The same routine files in a configured directory and on a project branch | The routine library returned 21 | Project discovery returned 23, including two variants archived in Git history |
 
-The first four findings identify current stabilization blockers. The report also records a filter inconsistency, a documented regression, working safeguards, and two paths that resemble the retired engine. The [evidence guide](evidence-guide.md) contains the reachability model, identity map, state transitions, object-use counts, test classifications, and lineage. The [compressed structural index](structural-index.json.gz) binds those observations to the files actually examined.
+The first four findings were the stabilization blockers at the time of the review. Their implementation and verification are recorded in [cleanup, verdict and actionable input](stability-blockers.md) and [Codex CLI graph execution](codex-cli-graph.md). The report also records a filter inconsistency, a documented regression, working safeguards, and two paths that resemble the retired engine. The [evidence guide](evidence-guide.md) contains the reachability model, identity map, state transitions, object-use counts, test classifications, and lineage. The [compressed structural index](structural-index.json.gz) binds those observations to the files actually examined.
 
 ## The architecture in use
 
@@ -100,6 +100,8 @@ A follow-up exercised the installed Codex CLI 0.172.0 through the subprocess ada
 **Why this creates regressions** Adding an executable or transport to one family changes the choices a user can make. A family-only readout can keep reporting support after dispatch has acquired a more specific requirement. **Affected live paths** Selection and configuration, evidence digest and graph execution. **Competing or ghost paths** `codex_server` has its own adapter. The CLI command named `codex` and the historical `retired` marker have different execution contracts. [Factory](../../../src/orchestrator/runners/agent_factory.py#L70) · [Recorded comparison](observations.json)
 
 **Resolution gap** CONTRACT GAP. The type and concrete command are already available. **Minimal human question** When the digest says “supported,” should that mean the run can start with the command currently selected?
+
+**Implementation follow-up, November 25.** Codex CLI now submits through the execution’s graph tools, and the digest uses driver admission’s configuration check. The original findings above describe the checkout before the fix. [Installed CLI proof and regression coverage](codex-cli-graph.md)
 
 ### 5. Combining run filters can return another repository’s run
 

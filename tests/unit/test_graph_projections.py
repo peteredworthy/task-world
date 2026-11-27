@@ -544,7 +544,7 @@ def test_outbox_requeue_updates_only_exact_lifecycle_intervention_history() -> N
             "graph_position": 2,
         },
         1,
-    )
+    ).model_copy(update={"actor": Actor(kind=ActorKind.HUMAN)})
 
     updated = reduce_event(projection, audit_event)
     assert updated is not projection

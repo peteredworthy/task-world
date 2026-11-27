@@ -344,13 +344,14 @@ export const api = {
 
   getRunEvidenceDigest(
     runId: string,
-    params?: { max_nodes?: number; include_node_evidence?: boolean },
+    params?: { max_nodes?: number; include_node_evidence?: boolean; pending_actions_offset?: number },
   ): Promise<RunEvidenceDigestResponse> {
     const sp = new URLSearchParams();
     if (params?.max_nodes != null) sp.set('max_nodes', String(params.max_nodes));
     if (params?.include_node_evidence != null) {
       sp.set('include_node_evidence', String(params.include_node_evidence));
     }
+    if (params?.pending_actions_offset != null) sp.set('pending_actions_offset', String(params.pending_actions_offset));
     const qs = sp.toString();
     return fetchApi('/api/runs/' + runId + '/evidence-digest' + (qs ? '?' + qs : ''));
   },

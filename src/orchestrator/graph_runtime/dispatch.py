@@ -6,8 +6,10 @@ import asyncio
 import hashlib
 import inspect
 import json
+import secrets
 import tempfile
 import logging
+from contextlib import AsyncExitStack
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from collections.abc import Awaitable, Callable, Mapping
@@ -235,6 +237,7 @@ from orchestrator.runners import (
     ReliablePlanToolPreflightError,
     build_dynamic_tool_specs,
     create_agent_runner,
+    is_graph_capable_configuration,
     is_decision_submission,
     is_reliable_plan_planner,
     resolve_dispatch_tools,
@@ -1261,8 +1264,8 @@ class _AgentExecutionSession:
     planner_rejection_limit_exhausted: bool = False
     clarification_requested: asyncio.Event = field(default_factory=asyncio.Event)
     file_state_rejected: bool = False
-    graph_mcp_token: str | None = None
-    graph_mcp_registry: GraphMcpExecutionRegistry | None = None
+    graph_mcp_session_id: str | None = None
+    transport_channel: str = "in_process"
     _direct_submission_sequence: int = 0
     _closed: bool = False
 
@@ -1272,12 +1275,8 @@ class _AgentExecutionSession:
             raise ValueError("execution callback rejected after execution closed")
 
     def close(self) -> None:
-        """Unmount the exact per-execution MCP route and close callbacks."""
-        if self._closed:
-            return
+        """Reject any later callback, including calls already in transport."""
         self._closed = True
-        if self.graph_mcp_token is not None and self.graph_mcp_registry is not None:
-            self.graph_mcp_registry.unregister(self.graph_mcp_token)
 
     def next_submission_invocation(self, arguments: dict[str, Any] | None) -> SubmissionInvocation:
         """Build a fallback identity when direct ingress has no trusted request ID.
@@ -1298,7 +1297,7 @@ class _AgentExecutionSession:
         request_id = hashlib.sha256(
             payload_bytes + b"\x00" + str(self._direct_submission_sequence).encode("ascii")
         ).hexdigest()
-        transport_session_id = self.graph_mcp_token or (
+        transport_session_id = self.graph_mcp_session_id or (
             f"{self.context.run_id}:{self.context.execution_id}"
         )
         attempt_id = (
@@ -1316,7 +1315,7 @@ class _AgentExecutionSession:
         return SubmissionInvocation(
             execution_id=self.context.execution_id,
             answer_attempt_id=attempt_id,
-            transport_channel=("claude_graph_mcp" if self.graph_mcp_token else "in_process"),
+            transport_channel=self.transport_channel,
             transport_session_id=transport_session_id,
             transport_request_id=request_id,
             arguments=arguments,
@@ -1464,15 +1463,15 @@ class SelectedRunnerGraphToolCatalog:
 
         if self._runner_type == AgentRunnerType.CLI_SUBPROCESS:
             command = str(self._runner_config.get("command", "claude"))
-            if Path(command).name != "claude":
+            if not is_graph_capable_configuration(self._runner_type, self._runner_config):
                 self._reject_delivery(
                     "CLI subprocess command "
                     f"{command!r} cannot attach the per-execution graph MCP server; "
-                    "select codex_server or the Claude CLI for reliable-plan execution"
+                    "select a graph-capable runner configuration for reliable-plan execution"
                 )
             if not graph_mcp_available:
                 self._reject_delivery(
-                    "the per-execution graph MCP registry is unavailable for the Claude CLI"
+                    f"the per-execution graph MCP registry is unavailable for CLI command {command!r}"
                 )
 
             # Build the actual FastMCP server used by the scheduled execution.
@@ -3508,7 +3507,6 @@ class GraphDispatchExecutor(SideEffectExecutor):
 
             session.submit_handler = submit_handler
 
-            graph_mcp_url: str | None = None
             can_submit_patch = _can_submit_graph_patch(context)
             is_verifier = context.node_kind == "verifier"
             execution_context = self._execution_context(
@@ -3553,38 +3551,49 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 execution_context.submission_contract is not None
                 and execution_context.submission_contract.requires_arguments
             )
-            if self._graph_mcp_registry is not None and (
-                can_submit_patch
-                or is_verifier
-                or needs_typed_submit
-                or execution_context.clarification_callback is not None
-            ):
-                import secrets
+            async with AsyncExitStack() as lifetime:
+                if self._graph_mcp_registry is not None and (
+                    can_submit_patch
+                    or is_verifier
+                    or needs_typed_submit
+                    or execution_context.clarification_callback is not None
+                ):
+                    from orchestrator.graph_runtime.graph_mcp_tools import build_graph_mcp_server
 
-                from orchestrator.graph_runtime.graph_mcp_tools import build_graph_mcp_server
-
-                session.graph_mcp_token = secrets.token_urlsafe(24)
-                session.graph_mcp_registry = self._graph_mcp_registry
-
-                graph_mcp_server = build_graph_mcp_server(
-                    session.on_submit_graph_patch,
-                    session.on_grade if is_verifier else None,
-                    allowed_tools=execution_context.available_tools,
-                    required_tools=execution_context.required_tools,
-                    on_submit=session.on_submit,
-                    submission_contract=execution_context.submission_contract,
-                    submission_invocation_factory=(
-                        session.next_submission_invocation if managed else None
-                    ),
-                    on_request_clarification=execution_context.clarification_callback,
-                )
-                self._graph_mcp_registry.register(
-                    session.graph_mcp_token, graph_mcp_server.sse_app(mount_path="/")
-                )
-                graph_mcp_url = f"{self._base_url}/mcp-graph/{session.graph_mcp_token}/sse"
-                execution_context.graph_mcp_url = graph_mcp_url
-
-            try:
+                    info = runner.info
+                    codex_cli = (
+                        info.agent_runner_type == AgentRunnerType.CLI_SUBPROCESS
+                        and Path(info.name).name == "codex"
+                    )
+                    token = secrets.token_urlsafe(24)
+                    graph_mcp_server = build_graph_mcp_server(
+                        session.on_submit_graph_patch,
+                        session.on_grade if is_verifier else None,
+                        allowed_tools=execution_context.available_tools or (),
+                        required_tools=execution_context.required_tools,
+                        on_submit=session.on_submit,
+                        submission_contract=execution_context.submission_contract,
+                        submission_invocation_factory=(
+                            session.next_submission_invocation if managed else None
+                        ),
+                        on_request_clarification=execution_context.clarification_callback,
+                    )
+                    path, bearer = await lifetime.enter_async_context(
+                        self._graph_mcp_registry.serve(
+                            token, graph_mcp_server, streamable_http=codex_cli
+                        )
+                    )
+                    execution_context.graph_mcp_url = f"{self._base_url}{path}"
+                    if codex_cli:
+                        execution_context.auth_token = bearer
+                        session.transport_channel = "codex_cli_graph_mcp"
+                        session.graph_mcp_session_id = hashlib.sha256(
+                            token.encode("ascii")
+                        ).hexdigest()
+                    else:
+                        session.transport_channel = "claude_graph_mcp"
+                        session.graph_mcp_session_id = token
+                lifetime.callback(session.close)
                 started = self._monotonic()
                 usage_recorded = False
 
@@ -3616,8 +3625,6 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     self._active_runner_calls.discard(context.execution_id)
                     if cancellation is not None:
                         cancellation.runner_call_active = False
-            finally:
-                session.close()
             if session.file_state_rejected:
                 await self._completion.request_runner_recovery(
                     context,

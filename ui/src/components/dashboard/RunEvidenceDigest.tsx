@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Spinner } from '../Spinner';
 import { formatDuration, formatTokens } from '../../lib/format';
 import { ApiError } from '../../api/client';
@@ -62,9 +63,13 @@ interface RunEvidenceDigestProps {
 }
 
 export function RunEvidenceDigest({ runId, enabled = true }: RunEvidenceDigestProps) {
+  const [pagination, setPagination] = useState<{ runId: string | undefined; offsets: number[] }>({ runId, offsets: [0] });
+  const offsets = pagination.runId === runId ? pagination.offsets : [0];
+  const offset = offsets[offsets.length - 1];
   const { data, isLoading, error } = useRunEvidenceDigest(runId, {
     enabled,
     include_node_evidence: false,
+    pending_actions_offset: offset,
   });
 
   if (!enabled || !runId) {
@@ -100,7 +105,8 @@ export function RunEvidenceDigest({ runId, enabled = true }: RunEvidenceDigestPr
 
   const factsUnavailable = data.graph_facts_status === 'unavailable' && data.status !== 'draft';
   const graphLabel = data.is_graph_backed ? 'Graph-backed' : data.status === 'draft' ? 'Graph not started' : 'Graph evidence unavailable';
-  const blockerPreview = data.blockers.slice(0, 4);
+  const otherBlockers = data.blockers.filter((blocker) => !blocker.startsWith('pending_action:'));
+  const blockerPreview = otherBlockers.slice(0, 4);
   const hiddenEvidence = data.representative_nodes.some((node) => node.evidence_summary === null);
 
   return (
@@ -125,7 +131,7 @@ export function RunEvidenceDigest({ runId, enabled = true }: RunEvidenceDigestPr
       </div>
 
       <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Blockers" value={factsUnavailable ? 'Unavailable' : data.blockers.length.toString()} />
+        <Stat label="Other blockers" value={factsUnavailable ? 'Unavailable' : otherBlockers.length.toString()} />
         <Stat label="Scheduler" value={factsUnavailable ? 'Unavailable' : `${data.scheduler.blocked_count} blocked / ${data.scheduler.ready_count} ready`} />
         <Stat label="Nodes" value={factsUnavailable ? 'Unavailable' : data.representative_nodes.length.toString()} />
         <Stat label="Runtime" value={formatDuration(data.metrics.total_duration_ms)} />
@@ -138,13 +144,45 @@ export function RunEvidenceDigest({ runId, enabled = true }: RunEvidenceDigestPr
         <Stat label="Cost" value={formatCost(data.metrics.estimated_cost_usd)} />
       </div>
 
+      <div className="mt-4" aria-label="Needs Input">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-text-muted">Needs Input</h3>
+        {data.pending_action_count == null || data.pending_actions == null ? (
+          <p className="mt-2 text-sm text-text-muted italic">Pending action information is unavailable.</p>
+        ) : data.pending_action_count === 0 ? (
+          <p className="mt-2 text-sm text-text-muted italic">No actions require input.</p>
+        ) : (
+          <>
+            <p className="mt-2 text-sm text-text-secondary">{data.pending_action_count} action{data.pending_action_count === 1 ? ' requires' : 's require'} input</p>
+            <ul className="mt-2 space-y-1" aria-label="Pending actions">
+              {data.pending_actions.map((action, index) => (
+                <li key={`${offset}-${index}`} className="rounded border border-border bg-bg-elevated/50 px-3 py-2 text-xs text-text-secondary">
+                  <div className="font-medium text-text-primary">{action.action_type === 'approval' ? 'Approval' : action.action_type === 'clarification' ? 'Clarification' : action.action_type}</div>
+                  <dl className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                    {action.task_id && <div><dt className="inline">Task: </dt><dd className="inline font-mono break-all">{action.task_id}</dd></div>}
+                    {action.step_id && <div><dt className="inline">Step: </dt><dd className="inline font-mono break-all">{action.step_id}</dd></div>}
+                    {action.clarification_request_id && <div><dt className="inline">Request: </dt><dd className="inline font-mono break-all">{action.clarification_request_id}</dd></div>}
+                  </dl>
+                </li>
+              ))}
+            </ul>
+            {(offsets.length > 1 || data.pending_actions_next_offset != null) && (
+              <nav aria-label="Pending action pages" className="mt-2 flex items-center gap-3 text-xs">
+                <button type="button" disabled={offsets.length === 1} onClick={() => setPagination({ runId, offsets: offsets.slice(0, -1) })} className="text-accent-purple disabled:opacity-50">Previous pending actions</button>
+                <span aria-live="polite">Page {offsets.length}</span>
+                <button type="button" disabled={data.pending_actions_next_offset == null} onClick={() => { if (data.pending_actions_next_offset != null) setPagination({ runId, offsets: [...offsets, data.pending_actions_next_offset] }); }} className="text-accent-purple disabled:opacity-50">Next pending actions</button>
+              </nav>
+            )}
+          </>
+        )}
+      </div>
+
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <div>
           <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-text-muted">
-            Blockers
+            Other blockers
           </div>
-          {data.blockers.length === 0 ? (
-            <p className="text-sm text-text-muted italic">{factsUnavailable ? 'Blocker information is unavailable.' : 'No blockers reported.'}</p>
+          {otherBlockers.length === 0 ? (
+            <p className="text-sm text-text-muted italic">{factsUnavailable || data.pending_action_count == null || data.pending_actions == null ? 'Blocker information is unavailable.' : data.pending_action_count > 0 ? 'No other blockers reported.' : 'No blockers reported.'}</p>
           ) : (
             <ul className="space-y-1">
               {blockerPreview.map((blocker) => (
@@ -152,9 +190,9 @@ export function RunEvidenceDigest({ runId, enabled = true }: RunEvidenceDigestPr
                   {blocker}
                 </li>
               ))}
-              {data.blockers.length > blockerPreview.length && (
+              {otherBlockers.length > blockerPreview.length && (
                 <li className="px-3 py-1 text-xs text-text-muted">
-                  and {data.blockers.length - blockerPreview.length} more
+                  and {otherBlockers.length - blockerPreview.length} more
                 </li>
               )}
             </ul>

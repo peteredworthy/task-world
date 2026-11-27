@@ -54,9 +54,12 @@ def open_process_lock_file(path: Path, *, create_parent: bool) -> int:
         else _open_canonical_directory(path.parent)
     )
     try:
-        descriptor = os.open(
-            path.name, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600, dir_fd=directory
-        )
+        flags = os.O_RDWR | os.O_NOFOLLOW
+        # Elect one creator. Concurrent first opens must all lock the inode it published.
+        try:
+            descriptor = os.open(path.name, flags | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
+        except FileExistsError:
+            descriptor = os.open(path.name, flags, dir_fd=directory)
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):
             os.close(descriptor)
             raise OSError("coordination lock is not a regular file")

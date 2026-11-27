@@ -471,6 +471,8 @@ class GraphRunLifecycleService:
         store = GraphEventStore(self._session)
         try:
             view = await self.lifecycle_view(run_id)
+            if view.run_state in {"completed", "failed", "cancelled"}:
+                return []
             snapshot = await store.read_current_projection_snapshot(run_id)
             if snapshot is None:
                 return [] if view.status == "draft" else None

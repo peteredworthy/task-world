@@ -112,8 +112,15 @@ def is_graph_capable_configuration(
     if not _GRAPH_CAPABLE.get(agent_runner_type, False):
         return False
     if agent_runner_type == AgentRunnerType.CLI_SUBPROCESS:
-        command = str(agent_runner_config.get("command", "claude"))
-        return Path(command).name == "claude"
+        command = Path(str(agent_runner_config.get("command", "claude"))).name
+        if command == "codex":
+            # The CLI package registers itself with this factory on import.
+            from orchestrator.runners.agents.claude_cli import (
+                codex_cli_graph_configuration_supported,
+            )
+
+            return codex_cli_graph_configuration_supported(agent_runner_config)
+        return command == "claude"
     return True
 
 

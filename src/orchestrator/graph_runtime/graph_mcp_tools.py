@@ -1,6 +1,6 @@
 """Builds a per-execution FastMCP tool server for a graph-dispatched node.
 
-Each graph-dispatched claude_cli execution gets a fresh instance of this
+Each graph-dispatched MCP execution gets a fresh instance of this
 server (see ``GraphDispatchExecutor._run_agent``), with every tool handler
 closing directly over that execution's ``on_submit_graph_patch``/``on_grade``
 callables — the same closures codex_server's in-process JSON-RPC session
@@ -93,7 +93,9 @@ class _CatalogFastMCP(FastMCP):
         self._catalog_tools: dict[
             str, tuple[GraphToolSpec, Callable[[dict[str, Any]], Awaitable[str]]]
         ] = {}
-        super().__init__(name=name, instructions=instructions)
+        super().__init__(
+            name=name, instructions=instructions, stateless_http=True, json_response=True
+        )
 
     def register_catalog_tool(
         self,
@@ -293,7 +295,6 @@ def build_graph_mcp_server(
             on_grade=on_grade,
             on_request_clarification=on_request_clarification,
             allowlist=_GRAPH_MCP_ALLOWLIST | {GRADE_TOOL.name},
-            agent_label="claude_cli-graph-exec",
         )
 
     if submission_contract is not None and submission_contract.requires_arguments:

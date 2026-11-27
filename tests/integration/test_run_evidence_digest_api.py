@@ -1,9 +1,10 @@
 """Integration tests for GET /api/runs/{run_id}/evidence-digest."""
 
-from typing import Any
+from typing import Annotated, Any
 from uuid import uuid4
 
 import pytest
+from fastapi import Depends
 from httpx import AsyncClient
 from sqlalchemy import delete, event, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -11,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from orchestrator.config.enums import TaskStatus
 from orchestrator.config.models import RoutineConfig
 from orchestrator.api import build_run_evidence_digest_response
+from orchestrator.api.deps import get_graph_run_lifecycle_service, get_session
 from orchestrator.db import (
     GraphNodeDetailSummaryModel,
     GraphProjectionSnapshotModel,
@@ -24,7 +26,11 @@ from orchestrator.graph import (
     FakeClock,
     project_lease_view,
 )
-from orchestrator.graph_runtime import GraphEventEnvelopeTooLargeError, GraphEventStore
+from orchestrator.graph_runtime import (
+    GraphEventEnvelopeTooLargeError,
+    GraphEventStore,
+    GraphRunLifecycleService,
+)
 from orchestrator.graph_runtime.store import GRAPH_EVENT_PAYLOAD_BYTES
 from orchestrator.state import Attempt, ModelTokenUsage
 from orchestrator.state.factory import create_run_from_routine
@@ -776,3 +782,46 @@ async def test_bounded_evidence_lease_identity_cap_marks_lease_unavailable(
     )
     assert digest.representative_nodes[0].evidence_status == "partial"
     assert "lease=unavailable" in (digest.representative_nodes[0].evidence_summary or "")
+
+
+@pytest.mark.graph_qualification
+async def test_digest_paginates_more_than_one_hundred_action_identities(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = f"digest-actions-page-{uuid4().hex}"
+    await _save_run(app.state.session_factory, run_id)
+
+    class ScriptedActionsService(GraphRunLifecycleService):
+        async def read_actionable_actions(self, run_id: str) -> list[dict[str, Any]] | None:
+            return [
+                {"task_id": f"task-{index}", "step_id": "step", "action_type": "approval"}
+                for index in range(101)
+            ]
+
+    async def scripted_service(
+        session: Annotated[AsyncSession, Depends(get_session)],
+    ) -> GraphRunLifecycleService:
+        return ScriptedActionsService(session)
+
+    app.dependency_overrides[get_graph_run_lifecycle_service] = scripted_service
+    try:
+        first = (await client.get(f"/api/runs/{run_id}/evidence-digest")).json()
+        assert first["pending_action_count"] == 101
+        assert len(first["pending_actions"]) == 100
+        assert first["pending_actions_truncated"] is True
+        assert first["pending_actions_next_offset"] == 100
+        second = (
+            await client.get(
+                f"/api/runs/{run_id}/evidence-digest",
+                params={"pending_actions_offset": first["pending_actions_next_offset"]},
+            )
+        ).json()
+        assert second["pending_action_count"] == 101
+        assert [action["task_id"] for action in second["pending_actions"]] == ["task-100"]
+        assert second["pending_actions_next_offset"] is None
+        assert "pending_action:approval" in second["blockers"]
+        invalid = await client.get(f"/api/runs/{run_id}/evidence-digest?pending_actions_offset=-1")
+        assert invalid.status_code == 422
+    finally:
+        del app.dependency_overrides[get_graph_run_lifecycle_service]

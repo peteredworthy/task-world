@@ -578,33 +578,22 @@ class GraphRunDriver:
                 completed=False,
                 blocked_reason="Graph run has no agent runner type",
             )
-        supported_graph_runner_types = get_supported_graph_runner_types()
-        if run.agent_runner_type not in supported_graph_runner_types:
-            supported = ", ".join(
-                sorted(runner_type.value for runner_type in supported_graph_runner_types)
-            )
-            runner_type = run.agent_runner_type.value
-            message = (
-                "Graph execution requires a runner with native graph callback tools; "
-                f"unsupported runner '{runner_type}'. Supported runners: {supported}."
-            )
-            await self._apply_pause(run_id, "graph_runner_unsupported", message)
-            return GraphRunOutcome(
-                run_id=run_id,
-                run_state=None,
-                completed=False,
-                blocked_reason=message,
-            )
         if not is_graph_capable_configuration(
             run.agent_runner_type,
             run.agent_runner_config,
         ):
-            command = str(run.agent_runner_config.get("command", ""))
-            message = (
-                "Graph execution requires a runner configuration that can consume the "
-                "per-execution graph MCP server; CLI command "
-                f"{command!r} is unsupported. Use command 'claude'."
-            )
+            if run.agent_runner_type == AgentRunnerType.CLI_SUBPROCESS:
+                command = run.agent_runner_config.get("command", "claude")
+                message = (
+                    f"CLI command {command!r} with these arguments cannot attach the "
+                    "per-execution graph tools. Select Claude CLI or Codex CLI in exec mode."
+                )
+            else:
+                supported = ", ".join(sorted(r.value for r in get_supported_graph_runner_types()))
+                message = (
+                    f"Graph execution has unsupported runner '{run.agent_runner_type.value}'. "
+                    f"Supported runners: {supported}."
+                )
             await self._apply_pause(run_id, "graph_runner_unsupported", message)
             return GraphRunOutcome(
                 run_id=run_id,

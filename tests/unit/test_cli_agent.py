@@ -1,10 +1,13 @@
 """Tests for CLIAgent construction, info, and prompt building."""
 
 import asyncio
+import hashlib
+import json
 import os
 import signal
 import subprocess
 import sys
+import tomllib
 from datetime import timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -12,13 +15,14 @@ from typing import Any, Literal
 import pytest
 
 from orchestrator.config.models import NudgerConfig
-from orchestrator.config import AgentRunnerType
+from orchestrator.config import AgentRunnerType, MCPServerConfig
 from orchestrator.runners import (
     CLIAgent,
     RunnerExecutionCloseRequest,
     SubmissionContract,
     SubmissionOutputContract,
     create_cli_agent,
+    is_graph_capable_configuration,
     is_owned_terminal_answer_stop,
 )
 from orchestrator.runners.errors import AgentNotAvailableError
@@ -284,21 +288,30 @@ def test_codex_model_is_after_exec_in_public_process_contract(tmp_path: Path) ->
         f"pathlib.Path({str(marker)!r}).write_text('\\n'.join(sys.argv[1:]))\n"
     )
     os.chmod(command, 0o700)
-    agent = CLIAgent(command=str(command), args=["exec", "--full-auto"], model="gpt-5.2-codex")
+    agent = CLIAgent(command=str(command), args=["exec", "--color", "never"], model="gpt-5.2-codex")
 
     async def submit() -> None:
         return None
 
     result = asyncio.run(agent.execute(_make_context(), submit, submit))
     assert result.success
-    assert marker.read_text().splitlines() == ["exec", "--model", "gpt-5.2-codex", "--full-auto"]
+    assert marker.read_text().splitlines() == [
+        "exec",
+        "--model",
+        "gpt-5.2-codex",
+        "--color",
+        "never",
+    ]
 
 
 def _execute_factory_agent_in_isolated_process(
     tmp_path: Path,
     *,
     command: str,
-    config: str,
+    config: dict[str, Any],
+    graph_mcp_url: str | None = None,
+    bearer_env: str = "",
+    node_id: str | None = None,
 ) -> list[str]:
     """Run a factory-built agent against a disposable executable of the requested name."""
     marker = tmp_path / "argv.txt"
@@ -306,13 +319,16 @@ def _execute_factory_agent_in_isolated_process(
     executable.write_text(
         "#!/usr/bin/env python3\n"
         "import os, pathlib, sys\n"
-        "pathlib.Path(os.environ['ARGV_MARKER']).write_text('\\n'.join(sys.argv[1:]))\n"
+        "marker = pathlib.Path(os.environ['ARGV_MARKER'])\n"
+        "marker.write_text('\\n'.join(sys.argv[1:]))\n"
+        "marker.with_suffix('.auth').write_text(str('ORCHESTRATOR_AUTH_TOKEN' in os.environ))\n"
     )
     os.chmod(executable, 0o700)
     environment = {
         **os.environ,
         "ARGV_MARKER": str(marker),
         "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "ORCHESTRATOR_AUTH_TOKEN": bearer_env,
     }
     program = f"""
 import asyncio
@@ -326,7 +342,7 @@ async def submit() -> None:
 
 
 async def main() -> None:
-    agent = create_cli_agent({config})
+    agent = create_cli_agent({config!r})
     result = await agent.execute(
         ExecutionContext(
             run_id='run-1',
@@ -334,6 +350,8 @@ async def main() -> None:
             working_dir={str(tmp_path)!r},
             prompt='Do the thing',
             requirements=['R1'],
+            graph_mcp_url={graph_mcp_url!r},
+            node_id={node_id!r},
         ),
         submit,
         submit,
@@ -354,20 +372,177 @@ def test_create_cli_agent_factory_passes_claude_turn_limit_to_process(
     args = _execute_factory_agent_in_isolated_process(
         tmp_path,
         command="claude",
-        config=repr({"command": "claude", "max_turns": max_turns}),
+        config={"command": "claude", "max_turns": max_turns},
     )
 
     assert args[args.index("--max-turns") + 1] == str(max_turns)
 
 
-def test_create_cli_agent_codex_default_args_put_model_after_exec(tmp_path: Path) -> None:
+@pytest.mark.parametrize("saved_default", [False, True])
+def test_create_cli_agent_codex_default_args_put_model_after_exec(
+    tmp_path: Path, saved_default: bool
+) -> None:
+    config: dict[str, Any] = {"command": "codex", "model": "gpt-5.2-codex"}
+    if saved_default:
+        config.update(command=str(tmp_path / "codex"), args=["exec", "--full-auto", "--json"])
+    args = _execute_factory_agent_in_isolated_process(tmp_path, command="codex", config=config)
+
+    assert args == ["exec", "--model", "gpt-5.2-codex", "--sandbox", "workspace-write", "--json"]
+
+
+@pytest.mark.parametrize("bearer_env", ["", "disposable-inherited-token"])
+def test_codex_graph_without_issued_bearer_drops_any_ambient_operator_token(
+    tmp_path: Path, bearer_env: str
+) -> None:
     args = _execute_factory_agent_in_isolated_process(
         tmp_path,
         command="codex",
-        config=repr({"command": "codex", "model": "gpt-5.2-codex"}),
+        config={"command": str(tmp_path / "codex")},
+        graph_mcp_url="http://localhost:8000/mcp-graph/current/mcp",
+        bearer_env=bearer_env,
+    )
+    assert args[:4] == ["exec", "--sandbox", "workspace-write", "--json"]
+    (settings,) = tomllib.loads(args[-1])["mcp_servers"].values()
+    assert "bearer_token_env_var" not in settings
+    assert (tmp_path / "argv.auth").read_text() == "False"
+    assert "disposable-inherited-token" not in " ".join(args)
+
+
+def test_codex_worker_without_graph_tools_drops_an_ambient_operator_token(tmp_path: Path) -> None:
+    args = _execute_factory_agent_in_isolated_process(
+        tmp_path,
+        command="codex",
+        config={"command": str(tmp_path / "codex")},
+        node_id="worker",
+        bearer_env="disposable-inherited-token",
+    )
+    assert (tmp_path / "argv.auth").read_text() == "False"
+    assert args == ["exec", "--sandbox", "workspace-write", "--json"]
+
+
+async def test_codex_graph_process_binds_only_the_current_execution(tmp_path: Path) -> None:
+    executable = tmp_path / "codex"
+    executable.write_text(
+        f"#!{sys.executable}\n"
+        "import hashlib, json, os, sys\n"
+        "print(json.dumps({'args': sys.argv[1:], 'prompt': sys.stdin.read(), "
+        "'auth_hash': hashlib.sha256(os.environ['ORCHESTRATOR_AUTH_TOKEN'].encode()).hexdigest()}))\n"
+    )
+    executable.chmod(0o700)
+    agent = create_cli_agent(
+        {
+            "command": str(executable),
+            "model": "selected-model",
+            # This field is a JSON-array string when entered in the runner settings form.
+            "args": json.dumps(
+                [
+                    "-c",
+                    'model_reasoning_effort="low"',
+                    "exec",
+                    "-m",
+                    "old-model",
+                    "--sandbox=read-only",
+                    "--full-auto",
+                    "--config",
+                    'mcp_servers.orchestrator-graph={command="/usr/bin/true"}',
+                    "--",
+                    "-",
+                ]
+            ),
+        }
     )
 
-    assert args == ["exec", "--model", "gpt-5.2-codex", "--full-auto", "--json"]
+    async def unexpected_callback(*_args: Any) -> None:
+        pytest.fail("A typed graph execution must submit through its issued MCP server")
+
+    used_servers = set()
+    for run in ("first", "second"):
+        graph_url = f"http://localhost:8000/mcp-graph/{run}/mcp"
+        auth_token = f"disposable-credential-{run}"
+        ctx = _make_context(graph_mcp_url=graph_url, auth_token=auth_token).model_copy(
+            update={
+                "working_dir": str(tmp_path),
+                "available_tools": ["request_clarification"],
+                "mcp_servers": [
+                    MCPServerConfig(name="orchestrator", url="http://stale.invalid/mcp/sse")
+                ],
+                "submission_contract": SubmissionContract(
+                    outputs=(
+                        SubmissionOutputContract(
+                            port="artifact",
+                            schema_name="Artifact",
+                            content_json_schema={"type": "object"},
+                        ),
+                    )
+                ),
+            }
+        )
+        result = await agent.execute(ctx, unexpected_callback, unexpected_callback)
+        assert result.success, result.output_lines
+        captured = json.loads(result.output_lines[0])
+        argv: list[str] = captured["args"]
+        assert argv[:5] == [
+            "-c",
+            'model_reasoning_effort="low"',
+            "exec",
+            "--model",
+            "selected-model",
+        ]
+        assert argv[-2:] == ["--", "-"]
+        assert "--sandbox=read-only" in argv
+        assert "--full-auto" not in argv
+        assert "old-model" not in argv
+        configs = [
+            tomllib.loads(argv[n + 1]) for n, arg in enumerate(argv) if arg in {"-c", "--config"}
+        ]
+        server_entries = [
+            (name, settings)
+            for config in configs
+            for name, settings in config.get("mcp_servers", {}).items()
+        ]
+        saved, (server_name, settings) = server_entries
+        assert saved == ("orchestrator-graph", {"command": "/usr/bin/true"})
+        assert server_name.startswith("orchestrator_graph_")
+        assert server_name not in used_servers
+        used_servers.add(server_name)
+        assert settings["url"] == graph_url
+        assert settings["required"] is True
+        assert settings["default_tools_approval_mode"] == "approve"
+        assert settings["bearer_token_env_var"] == "ORCHESTRATOR_AUTH_TOKEN"
+        if run == "second":
+            assert not any("first/mcp" in arg for arg in argv)
+        assert captured["auth_hash"] == hashlib.sha256(auth_token.encode()).hexdigest()
+        assert auth_token not in " ".join(argv) + captured["prompt"]
+        assert f"mcp__{server_name}" in captured["prompt"]
+        assert graph_url not in captured["prompt"]
+        assert "stale.invalid" not in captured["prompt"]
+        assert "submit_graph_patch" not in captured["prompt"]
+        assert not (tmp_path / ".orchestrator" / "mcp.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("args", "supported"),
+    [
+        (None, True),
+        (["exec", "--full-auto", "--json"], True),
+        ('["-c", "model_reasoning_effort=low", "exec", "--json"]', True),
+        (["--profile", "operator", "exec", "--sandbox", "read-only", "--", "-"], True),
+        (["mcp", "get", "exec"], False),
+        (["--config", "exec"], False),
+        (["exec", "resume", "--last"], False),
+        (["exec", "--help"], False),
+        (["exec", "--worktree"], False),
+        (["-C", "/other", "exec"], False),
+        (["exec", "--cd=/other"], False),
+        (["exec", "-C/other"], False),
+        ("not a JSON array", False),
+        ({"exec": True}, False),
+        (["exec", 123], False),
+    ],
+)
+def test_codex_graph_configuration_requires_a_fresh_exec(args: Any, supported: bool) -> None:
+    config = {"command": "/bin/codex", "args": args}
+    assert is_graph_capable_configuration(AgentRunnerType.CLI_SUBPROCESS, config) is supported
 
 
 def test_build_prompt_without_api_url() -> None:

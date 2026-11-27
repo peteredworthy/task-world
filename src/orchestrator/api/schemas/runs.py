@@ -301,6 +301,13 @@ def _empty_digest_control_signals() -> list[RunEvidenceDigestControlSignal]:
     return []
 
 
+class RunEvidenceDigestPendingAction(ApiModel):
+    task_id: str | None = None
+    step_id: str | None = None
+    action_type: str
+    clarification_request_id: str | None = None
+
+
 class RunEvidenceDigestResponse(ApiModel):
     run_id: str
     status: str
@@ -318,6 +325,13 @@ class RunEvidenceDigestResponse(ApiModel):
     generated_at: datetime
     run_summary: RunEvidenceDigestRunSummary
     blockers: list[str]
+    pending_action_count: int | None = None
+    pending_actions: list[RunEvidenceDigestPendingAction] | None = None
+    pending_actions_truncated: bool = Field(
+        default=False,
+        description="When true, request the next page using pending_actions_next_offset.",
+    )
+    pending_actions_next_offset: int | None = None
     scheduler: RunEvidenceDigestScheduler
     representative_nodes: list[RepresentativeNodeEvidence]
     metrics: RunEvidenceDigestMetrics

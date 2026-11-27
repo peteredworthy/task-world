@@ -9,6 +9,7 @@ five-case probe itself.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import shutil
@@ -28,7 +29,11 @@ from orchestrator.db import (
     init_db,
 )
 from orchestrator.graph import execution_attempts_view
-from orchestrator.graph_runtime import GraphEventStore, inspect_execution_resource_settlement
+from orchestrator.graph_runtime import (
+    GraphEventStore,
+    evaluation_hash,
+    inspect_execution_resource_settlement,
+)
 from orchestrator.workflow import GraphRunnerRuntimeObserved
 
 
@@ -112,7 +117,7 @@ async def assert_unknown_ownership_stops_batch(probe: Path, copied_root: Path) -
         ) as client:
             url = f"/api/runs/reliable-plan-evaluation/results/{run_id}"
             before = await client.get(url)
-            assert before.status_code == 200 and before.json()["passed"], before.text
+            assert before.status_code == 409 and "not yet recorded" in before.text, before.text
             async with app.state.session_factory() as session:
                 await create_wired_event_store_v2(session).append(
                     GraphRunnerRuntimeObserved(
@@ -130,14 +135,20 @@ async def assert_unknown_ownership_stops_batch(probe: Path, copied_root: Path) -
                 await commit_with_event_outbox(session)
             violation = "unsettled later runtime observation for " + attempt.execution_id
             unknown = await client.get(url)
-            assert unknown.status_code == 200 and not unknown.json()["passed"]
-            assert violation in unknown.json()["violations"]
+            assert unknown.status_code == 409 and "not yet recorded" in unknown.text
             caller_pass = await client.post(url + "/record", json={"passed": True})
             assert caller_pass.status_code == 422
-            recorded = await client.post(url + "/record", json={})
+            recorded, concurrent = await asyncio.gather(
+                client.post(url + "/record", json={}), client.post(url + "/record", json={})
+            )
             assert recorded.status_code == 200, recorded.text
+            assert concurrent.status_code == 200 and concurrent.json() == recorded.json()
             assert not recorded.json()["verdict"]["passed"]
             assert violation in recorded.json()["verdict"]["violations"]
+            readback = await client.get(url)
+            assert readback.status_code == 200 and readback.json() == recorded.json()["verdict"]
+            retry = await client.post(url + "/record", json={})
+            assert retry.status_code == 200 and retry.json() == recorded.json()
             result = await client.get(
                 f"/api/runs/reliable-plan-evaluation/batches/{batch['reference']}/results"
             )
@@ -155,6 +166,26 @@ async def assert_unknown_ownership_stops_batch(probe: Path, copied_root: Path) -
             assert refused.json()["detail"] == "evaluation batch stopped: " + violation
             repeated = await client.post(url + "/record", json={})
             assert repeated.status_code == 200 and repeated.json() == recorded.json()
+            async with app.state.session_factory() as session:
+                await create_wired_event_store_v2(session).append(
+                    GraphRunnerRuntimeObserved(
+                        run_id=run_id,
+                        node_id=attempt.node_id,
+                        execution_id=attempt.execution_id,
+                        lease_id=attempt.lease_id,
+                        lease_generation=attempt.lease_generation,
+                        runner_type="codex_server",
+                        state="unreported",
+                        reason="Another observation changed the evidence after recording.",
+                        root_error="Ownership remains unavailable.",
+                    )
+                )
+                await commit_with_event_outbox(session)
+            unchanged_readback = await client.get(url)
+            assert unchanged_readback.status_code == 200
+            assert unchanged_readback.json() == recorded.json()["verdict"]
+            changed_retry = await client.post(url + "/record", json={})
+            assert changed_retry.status_code == 422 and "evidence changed" in changed_retry.text
         async with app.state.session_factory() as session:
             grants_after = {
                 row.reference: (row.facts, row.consumed_by_run_id)
@@ -167,6 +198,40 @@ async def assert_unknown_ownership_stops_batch(probe: Path, copied_root: Path) -
                 ).all()
             }
             assert grants_after == grants_before
+            # Simulate a coherent receipt from an older protected oracle in the
+            # disposable copy. Current oracle bytes must not govern readback.
+            batch_row = await session.get(
+                ReliablePlanQualificationModel, binding["batch_reference"]
+            )
+            grant_row = await session.get(ReliablePlanQualificationModel, binding["reference"])
+            verdict_row = await session.get(
+                ReliablePlanQualificationModel, "rpe_verdict_" + binding["reference"]
+            )
+            copied_run = await session.get(RunModel, run_id)
+            assert batch_row and grant_row and verdict_row and copied_run
+            old_hash = "sha256:" + "0" * 64
+            old_batch = {**batch_row.facts, "oracle_sha256": old_hash}
+            old_batch_hash = evaluation_hash(old_batch)
+            old_grant = {**grant_row.facts, "batch_sha256": old_batch_hash}
+            old_binding = {**binding, "authority_sha256": evaluation_hash(old_grant)}
+            old_receipt = dict(verdict_row.facts)
+            old_receipt.update(batch_sha256=old_batch_hash, oracle_sha256=old_hash)
+            old_receipt["verdict"] = {**old_receipt["verdict"], "oracle_sha256": old_hash}
+            batch_row.facts = old_batch
+            grant_row.facts = old_grant
+            verdict_row.facts = old_receipt
+            copied_run.config = {**copied_run.config, "_reliable_plan_evaluation": old_binding}
+            await session.commit()
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://old-receipt"
+        ) as client:
+            old_read = await client.get(url)
+            assert old_read.status_code == 200 and old_read.json() == old_receipt["verdict"]
+            old_batch_read = await client.get(
+                f"/api/runs/reliable-plan-evaluation/batches/{binding['batch_reference']}/results"
+            )
+            assert old_batch_read.status_code == 200, old_batch_read.text
+            assert old_batch_read.json()["cases"][0]["recorded_verdict"] == old_receipt
         assert hashlib.sha256((probe / "probe.db").read_bytes()).hexdigest() == original_hash
     finally:
         await app.state.engine.dispose()

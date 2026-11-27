@@ -228,6 +228,13 @@ export interface RunEvidenceDigestMetrics {
   token_usage_by_model_count: number;
 }
 
+export interface RunEvidenceDigestPendingAction {
+  task_id: string | null;
+  step_id: string | null;
+  action_type: string;
+  clarification_request_id: string | null;
+}
+
 export interface RunEvidenceDigestResponse {
   run_id: string;
   status: RunStatus;
@@ -236,6 +243,10 @@ export interface RunEvidenceDigestResponse {
   generated_at: string;
   run_summary: RunEvidenceDigestRunSummary;
   blockers: string[];
+  pending_action_count: number | null;
+  pending_actions: RunEvidenceDigestPendingAction[] | null;
+  pending_actions_truncated: boolean;
+  pending_actions_next_offset: number | null;
   scheduler: RunEvidenceDigestScheduler;
   representative_nodes: RepresentativeNodeEvidence[];
   metrics: RunEvidenceDigestMetrics;

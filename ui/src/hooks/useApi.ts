@@ -80,14 +80,15 @@ export function useRun(runId: string | undefined) {
 
 export function useRunEvidenceDigest(
   runId: string | undefined,
-  params?: { max_nodes?: number; include_node_evidence?: boolean; enabled?: boolean },
+  params?: { max_nodes?: number; include_node_evidence?: boolean; pending_actions_offset?: number; enabled?: boolean },
 ) {
   return useQuery<RunEvidenceDigestResponse>({
-    queryKey: ['runEvidenceDigest', runId, params?.max_nodes, params?.include_node_evidence],
+    queryKey: ['runEvidenceDigest', runId, params?.max_nodes, params?.include_node_evidence, params?.pending_actions_offset],
     queryFn: () =>
       api.getRunEvidenceDigest(runId!, {
         max_nodes: params?.max_nodes,
         include_node_evidence: params?.include_node_evidence,
+        pending_actions_offset: params?.pending_actions_offset,
       }),
     enabled: !!runId && (params?.enabled ?? true),
     staleTime: 5000,

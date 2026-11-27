@@ -1016,6 +1016,14 @@ async def test_fleet_filters_only_actionable_approval_and_counts_fleet(
     pending = await client.get(f"/api/runs/{prefix}-active/pending-actions")
     assert pending.status_code == 200
     assert [item["action_type"] for item in pending.json()] == ["approval"]
+    digest = (await client.get(f"/api/runs/{prefix}-active/evidence-digest")).json()
+    assert digest["pending_action_count"] == 1
+    assert "pending_action:approval" in digest["blockers"]
+    future = (await client.get(f"/api/runs/{prefix}-future/evidence-digest")).json()
+    assert future["pending_action_count"] == 0
+    assert "pending_action:approval" not in future["blockers"]
+    detail = (await client.get(f"/api/runs/{prefix}-active")).json()
+    assert detail["pending_action_count"] == digest["pending_action_count"]
     async with app.state.session_factory() as session:
         position = await GraphEventStore(session).current_position(f"{prefix}-active")
     deferred = await client.post(
@@ -1036,6 +1044,9 @@ async def test_fleet_filters_only_actionable_approval_and_counts_fleet(
         "/api/runs/fleet", params={"search": prefix, "needs_input": "true"}
     )
     assert still_pending.json()["total_count"] == 1
+    deferred_digest = (await client.get(f"/api/runs/{prefix}-active/evidence-digest")).json()
+    assert deferred_digest["pending_action_count"] == 1
+    assert "pending_action:approval" in deferred_digest["blockers"]
     decision_context = await client.get(f"/api/runs/{prefix}-active/graph/decisions")
     assert [gate["node_id"] for gate in decision_context.json()["pending_gates"]] == [
         "human-gate-1"
@@ -1056,6 +1067,72 @@ async def test_fleet_filters_only_actionable_approval_and_counts_fleet(
     after = await client.get("/api/runs/fleet", params={"search": prefix, "needs_input": "true"})
     assert after.json()["total_count"] == 0
     assert (await client.get(f"/api/runs/{prefix}-active/pending-actions")).json() == []
+    resolved_digest = (await client.get(f"/api/runs/{prefix}-active/evidence-digest")).json()
+    assert resolved_digest["pending_action_count"] == 0
+    assert "pending_action:approval" not in resolved_digest["blockers"]
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.xdist_group("graph_decisions_api")
+async def test_digest_identifies_each_simultaneous_approval(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = f"fleet-two-gates-{uuid4().hex[:8]}"
+    await _seed_active_human_gate_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        store = GraphEventStore(session)
+        position = await store.current_position(run_id)
+        await store.append_events(
+            run_id,
+            position,
+            [
+                _event(
+                    "node_created",
+                    {
+                        "node_id": "human-gate-2",
+                        "kind": "human_gate",
+                        "state": "running",
+                        "gate_type": "human_approval",
+                        "prompt": "Approve second?",
+                    },
+                ),
+                _event(
+                    "output_record_accepted",
+                    {
+                        "record_id": "decision-request-2",
+                        "record_kind": "graph_record",
+                        "record_type": "decision_request",
+                        "producer_node_id": "human-gate-2",
+                        "port": "decision_request",
+                        "schema": "DecisionRequest",
+                        "value": {
+                            "decision_type": "approval",
+                            "options": ["approved", "rejected"],
+                            "consequence_summary": "Release second.",
+                        },
+                    },
+                ),
+                _event(
+                    "lease_granted",
+                    {"lease_id": "lease-human-gate-2", "node_id": "human-gate-2", "generation": 1},
+                ),
+            ],
+        )
+        await session.commit()
+    fleet = (
+        await client.get("/api/runs/fleet", params={"search": run_id, "needs_input": "true"})
+    ).json()
+    pending = (await client.get(f"/api/runs/{run_id}/pending-actions")).json()
+    digest = (await client.get(f"/api/runs/{run_id}/evidence-digest")).json()
+    assert fleet["runs"][0]["pending_action_count"] == 2
+    assert digest["pending_action_count"] == 2
+    assert digest["pending_actions_truncated"] is False
+    assert (
+        {item["task_id"] for item in digest["pending_actions"]}
+        == {item["task_id"] for item in pending}
+        == {"human-gate-1", "human-gate-2"}
+    )
 
 
 @pytest.mark.graph_qualification
@@ -1117,6 +1194,10 @@ async def test_fleet_discloses_incomplete_attention_readback(
     assert result.json()["unknown_attention_count"] == 1
     assert result.json()["attention_complete"] is False
     assert (await client.get(f"/api/runs/{run_id}/pending-actions")).status_code == 503
+    digest = (await client.get(f"/api/runs/{run_id}/evidence-digest")).json()
+    assert digest["pending_action_count"] is None
+    assert digest["pending_actions"] is None
+    assert "pending_action:approval" not in digest["blockers"]
 
 
 @pytest.mark.graph_qualification

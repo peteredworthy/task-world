@@ -372,3 +372,33 @@ def test_build_run_evidence_digest_response_handles_legacy_run() -> None:
         "suspended_lease_count": 0,
     }
     assert digest.representative_nodes == []
+
+
+def test_digest_bounds_action_identities_and_discloses_truncation() -> None:
+    run, _, _ = _run_with_metrics()
+    actions = [
+        {"task_id": f"gate-{index}", "step_id": "step", "action_type": "approval"}
+        for index in range(101)
+    ]
+    digest = build_run_evidence_digest_response(run, [], pending_actions=actions)
+    assert digest.pending_action_count == 101
+    assert digest.pending_actions is not None
+    assert len(digest.pending_actions) == 100
+    assert digest.pending_actions[0].task_id == "gate-0"
+    assert digest.pending_actions_truncated is True
+    assert digest.pending_actions_next_offset == 100
+    second = build_run_evidence_digest_response(
+        run, [], pending_actions=actions, pending_actions_offset=100
+    )
+    assert second.pending_action_count == 101
+    assert second.pending_actions is not None
+    assert [action.task_id for action in second.pending_actions] == ["gate-100"]
+    assert second.pending_actions_next_offset is None
+    assert "pending_action:approval" in second.blockers
+    assert digest.blockers.count("pending_action:approval") == 1
+    unavailable = build_run_evidence_digest_response(run, [], pending_actions=None)
+    assert unavailable.pending_action_count is None
+    assert unavailable.pending_actions is None
+    empty = build_run_evidence_digest_response(run, [], pending_actions=[])
+    assert empty.pending_action_count == 0
+    assert empty.pending_actions == []

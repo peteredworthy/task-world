@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from copy import deepcopy
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 import json
 import re
 import shutil
@@ -20,16 +20,19 @@ from urllib.parse import urlsplit
 import uvicorn
 from mcp import ClientSession
 from mcp.client.sse import sse_client
+from mcp.client.streamable_http import streamable_http_client
+from mcp.shared._httpx_utils import create_mcp_http_client
 
 from httpx import ASGITransport, AsyncClient
-from starlette.types import Message
+from starlette.types import ASGIApp, Message
 
 import pytest
 import psutil
 import yaml
 from sqlalchemy import select
 
-from orchestrator.api import GraphMcpDispatcher
+from orchestrator.api import GraphMcpDispatcher, create_app
+from orchestrator.api.auth import create_token
 from orchestrator.artifacts import (
     ArtifactIntegrityError,
     FilesystemArtifactStore,
@@ -1893,19 +1896,32 @@ class _BoundaryRestartObserver:
 class _ListeningGraphMcpClient:
     """MCP SDK against the exact TCP URL handed to a runner."""
 
-    def __init__(self, registry: GraphMcpExecutionRegistry, url: str) -> None:
+    def __init__(
+        self, registry: GraphMcpExecutionRegistry, url: str, *, bearer: str | None = None
+    ) -> None:
         del registry
         self._url = url
+        self._headers = {"Authorization": f"Bearer {bearer}"} if bearer is not None else {}
         self._session: ClientSession | None = None
 
     @asynccontextmanager
     async def connected(self) -> AsyncIterator[_ListeningGraphMcpClient]:
-        async with sse_client(self._url) as streams:
-            async with ClientSession(*streams) as session:
-                self._session = session
-                await session.initialize()
-                yield self
-                self._session = None
+        async with AsyncExitStack() as stack:
+            if urlsplit(self._url).path.endswith("/mcp"):
+                http = await stack.enter_async_context(
+                    create_mcp_http_client(headers=self._headers)
+                )
+                read, write, _ = await stack.enter_async_context(
+                    streamable_http_client(self._url, http_client=http)
+                )
+            else:
+                read, write = await stack.enter_async_context(
+                    sse_client(self._url, headers=self._headers)
+                )
+            self._session = await stack.enter_async_context(ClientSession(read, write))
+            await self._session.initialize()
+            yield self
+            self._session = None
 
     async def request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         assert self._session is not None
@@ -1929,7 +1945,9 @@ class _ListeningGraphMcpClient:
 
 
 @asynccontextmanager
-async def _listening_graph_mcp(registry: GraphMcpExecutionRegistry) -> AsyncIterator[str]:
+async def _listening_graph_mcp(
+    registry: GraphMcpExecutionRegistry, *, app: ASGIApp | None = None
+) -> AsyncIterator[str]:
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     listener.listen()
@@ -1946,7 +1964,7 @@ async def _listening_graph_mcp(registry: GraphMcpExecutionRegistry) -> AsyncIter
 
     server = EmbeddedServer(
         uvicorn.Config(
-            GraphMcpDispatcher(registry),
+            app if app is not None else GraphMcpDispatcher(registry),
             lifespan="off",
             log_level="error",
         )
@@ -2070,6 +2088,7 @@ class _DecisionRunner:
         runner_type: AgentRunnerType = AgentRunnerType.CODEX_SERVER,
         graph_mcp_registry: Any | None = None,
         network_mcp: bool = False,
+        cli_command: str = "claude",
         authority_change: Callable[[ExecutionContext], Awaitable[None]] | None = None,
         authority_change_after_answer: bool = False,
         expect_rejection: bool = False,
@@ -2083,6 +2102,7 @@ class _DecisionRunner:
         self._runner_type = runner_type
         self._graph_mcp_registry = graph_mcp_registry
         self._network_mcp = network_mcp
+        self._cli_command = cli_command
         self._authority_change = authority_change
         self._authority_change_after_answer = authority_change_after_answer
         self._expect_rejection = expect_rejection
@@ -2101,7 +2121,11 @@ class _DecisionRunner:
     def info(self) -> AgentRunnerInfo:
         return AgentRunnerInfo(
             agent_runner_type=self._runner_type,
-            name="decision-product-runner",
+            name=(
+                self._cli_command
+                if self._runner_type == AgentRunnerType.CLI_SUBPROCESS
+                else "decision-product-runner"
+            ),
             runtime_observation=RunnerRuntimeObservationCapability(
                 mode="non_process_owning",
                 reason="disposable scripted runner executes within the test process",
@@ -2121,8 +2145,12 @@ class _DecisionRunner:
         if self._runner_type == AgentRunnerType.CLI_SUBPROCESS:
             assert context.graph_mcp_url is not None
             assert self._graph_mcp_registry is not None
-            client_type = _ListeningGraphMcpClient if self._network_mcp else _GraphMcpProtocolClient
-            client = client_type(self._graph_mcp_registry, context.graph_mcp_url)
+            if self._network_mcp:
+                client = _ListeningGraphMcpClient(
+                    self._graph_mcp_registry, context.graph_mcp_url, bearer=context.auth_token
+                )
+            else:
+                client = _GraphMcpProtocolClient(self._graph_mcp_registry, context.graph_mcp_url)
             async with client.connected():
                 listed = await client.request("tools/list", {})
                 assert [tool["name"] for tool in listed["tools"]] == ["submit"]
@@ -2176,6 +2204,9 @@ class _DecisionRunner:
         )
         if self._authority_change is not None and not self._authority_change_after_answer:
             await self._authority_change(context)
+        if self._network_mcp and Path(self._cli_command).name == "codex":
+            with pytest.raises(SubmissionRejectedError):
+                await typed_submit(invocation.model_copy(update={"arguments": {"outputs": {}}}))
         try:
             first = await typed_submit(invocation)
         except SubmissionRejectedError:
@@ -3470,7 +3501,22 @@ async def test_initial_discovery_failed_verifier_recovers_through_verified_secon
 async def test_claude_cli_decision_dispatch_uses_a_live_per_execution_graph_mcp_route(
     tmp_path: Path,
 ) -> None:
-    """The supported CLI adapter receives the same typed decision contract."""
+    await _exercise_cli_decision_dispatch(tmp_path, "claude", "sse")
+
+
+@pytest.mark.graph_qualification
+async def test_codex_cli_streamable_http_repairs_and_finalizes_a_graph_decision(
+    tmp_path: Path,
+) -> None:
+    await _exercise_cli_decision_dispatch(tmp_path, "/opt/bin/codex", "mcp")
+
+
+async def _exercise_cli_decision_dispatch(
+    tmp_path: Path,
+    command: str,
+    endpoint: str,
+) -> None:
+    """Both CLI transports stage and finalize the same typed graph decision."""
     worktree = tmp_path / "cli-worktree"
     _init_repo(worktree)
     engine = create_engine(tmp_path / "cli-decision.db")
@@ -3522,7 +3568,8 @@ async def test_claude_cli_decision_dispatch_uses_a_live_per_execution_graph_mcp_
     )
     assert lease.execution_id is not None
     artifacts = FilesystemArtifactStore(tmp_path / "cli-artifacts")
-    registry = GraphMcpExecutionRegistry()
+    app = create_app(db_path=":memory:", auth_disabled=endpoint != "mcp")
+    registry = app.state.graph_mcp_registry
     runner = _DecisionRunner(
         controller,
         sessions,
@@ -3531,6 +3578,7 @@ async def test_claude_cli_decision_dispatch_uses_a_live_per_execution_graph_mcp_
         runner_type=AgentRunnerType.CLI_SUBPROCESS,
         graph_mcp_registry=registry,
         network_mcp=True,
+        cli_command=command,
     )
 
     def build_runner(
@@ -3543,13 +3591,13 @@ async def test_claude_cli_decision_dispatch_uses_a_live_per_execution_graph_mcp_
         del run_id, phase
         return runner
 
-    async with _listening_graph_mcp(registry) as base_url:
+    async with _listening_graph_mcp(registry, app=app) as base_url:
         executor = GraphDispatchExecutor(
             sessions,
             controller,
             StaticGraphAgentFactory(
                 AgentRunnerType.CLI_SUBPROCESS,
-                {"command": "claude"},
+                {"command": command},
                 runner_builder=build_runner,
             ),
             worktree_path=worktree,
@@ -3563,6 +3611,18 @@ async def test_claude_cli_decision_dispatch_uses_a_live_per_execution_graph_mcp_
             # the runner owning its client session has actually settled.
             await executor.wait_for_all()
             assert not executor.is_running(lease.execution_id)
+            assert runner.execution_context is not None
+            url = runner.execution_context.graph_mcp_url
+            assert url is not None
+            token, suffix = urlsplit(url).path.removeprefix("/mcp-graph/").split("/")
+            assert suffix == endpoint
+            operator = (
+                {"Authorization": f"Bearer {create_token(app.state.auth_config)}"}
+                if endpoint == "mcp"
+                else {}
+            )
+            async with AsyncClient() as client:
+                assert (await client.post(url, headers=operator, json={})).status_code == 404
         finally:
             if executor.is_running(lease.execution_id):
                 executor.cancel_all()
@@ -3584,7 +3644,18 @@ async def test_claude_cli_decision_dispatch_uses_a_live_per_execution_graph_mcp_
     assert runner.execution_context is not None
     assert runner.execution_context.submission_contract is not None
     assert runner.execution_context.submission_contract.interaction_contract == "decision-v1"
+    if endpoint == "mcp":
+        async with sessions() as session:
+            events = await GraphEventStore(session).read_run(run_id)
+        rejected = next(event for event in events if event.event_type == "decision_answer_rejected")
+        assert rejected.payload["transport_channel"] == "codex_cli_graph_mcp"
+        assert rejected.payload["transport_session_id"]
+        assert runner.execution_context.auth_token is not None
+        history = json.dumps([event.payload for event in events])
+        assert token not in history
+        assert runner.execution_context.auth_token not in history
     await engine.dispose()
+    await app.state.engine.dispose()
 
 
 @pytest.mark.asyncio

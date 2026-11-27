@@ -46,6 +46,7 @@ from orchestrator.graph_runtime import (
     issue_evaluation_batch,
     read_graph_lifecycle_view,
     read_bound_evaluation_run,
+    read_recorded_evaluation_verdict,
     inspect_frozen_evaluation_source,
     issue_reliable_plan_qualification,
     inspect_execution_resource_settlement,
@@ -178,6 +179,19 @@ async def model_evaluation_preflight(
 
 @router.get("/results/{run_id}", response_model=EvaluationOracleVerdict)
 async def read_model_evaluation_result(
+    run_id: str,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> EvaluationOracleVerdict:
+    try:
+        receipt = await read_recorded_evaluation_verdict(session, run_id=run_id)
+    except EvaluationAdmissionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if receipt is None:
+        raise HTTPException(status_code=409, detail="evaluation verdict not yet recorded")
+    return receipt.verdict
+
+
+async def compute_model_evaluation_result(
     run_id: str,
     session: Annotated[AsyncSession, Depends(get_session)],
     clock: Annotated[Callable[[], datetime], Depends(get_evaluation_clock)],

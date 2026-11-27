@@ -121,7 +121,7 @@ from orchestrator.workflow import (
     RunMergeBackCompleted,
 )
 from orchestrator.runners import (
-    get_graph_capable_agent_runner_types,
+    is_graph_capable_configuration,
     validate_codex_model_selection,
 )
 from orchestrator.workflow.service import WorkflowService
@@ -300,7 +300,7 @@ def _is_codex_runner(runner_type: AgentRunnerType, config: dict[str, Any]) -> bo
     if runner_type == AgentRunnerType.CODEX_SERVER:
         return True
     if runner_type == AgentRunnerType.CLI_SUBPROCESS:
-        return str(config.get("command", "")).lower() == "codex"
+        return Path(str(config.get("command", ""))).name.lower() == "codex"
     return False
 
 
@@ -582,6 +582,8 @@ async def _graph_run_to_response(
     service: GraphRunLifecycleService,
     *,
     is_graph_backed: bool = False,
+    actionable_actions: list[dict[str, Any]] | None = None,
+    actions_read: bool = False,
 ) -> RunResponse:
     """Assemble graph status and UI-compatible steps from graph-owned facts."""
     view = await service.lifecycle_view(run.id)
@@ -596,7 +598,9 @@ async def _graph_run_to_response(
         run,
         is_graph_backed=is_graph_backed,
         graph_lifecycle=view,
-        graph_pending_actions=await service.read_actionable_actions(run.id),
+        graph_pending_actions=(
+            actionable_actions if actions_read else await service.read_actionable_actions(run.id)
+        ),
         graph_task_states=task_states,
         graph_node_states=node_states,
         graph_task_progress=await service.task_progress(run.id)
@@ -1153,6 +1157,7 @@ async def get_run_evidence_digest(
     session: Annotated[AsyncSession, Depends(get_session)],
     max_nodes: int = Query(default=3, ge=1, le=10),
     include_node_evidence: bool = Query(default=True),
+    pending_actions_offset: int = Query(default=0, ge=0),
 ) -> RunEvidenceDigestResponse:
     """Return a bounded digest for benchmarking and run-detail readback."""
     run = await graph_service.get_run(run_id)
@@ -1176,25 +1181,31 @@ async def get_run_evidence_digest(
         evidence_by_node = bounded_evidence.events_by_node
         associated_lease_ids_by_node = bounded_evidence.lease_ids_by_node
         partial_evidence_node_ids = bounded_evidence.truncated_node_ids
-    pending_actions = await graph_service.get_pending_actions(run_id)
+    pending_actions = await graph_service.read_actionable_actions(run_id)
     pending_signal_limit = 20
     pending_signals, pending_signals_truncated = await _pending_control_signal_facts(
         session, run_id, limit=pending_signal_limit
     )
     selected_runner = run.agent_runner_type
-    supported_runners = get_graph_capable_agent_runner_types()
     runner_capability_status: Literal["supported", "unsupported", "unavailable"] = (
         "unavailable"
         if selected_runner is None or selected_runner is AgentRunnerType.RETIRED
         else "supported"
-        if selected_runner in supported_runners
+        if is_graph_capable_configuration(selected_runner, run.agent_runner_config)
         else "unsupported"
     )
-    detail = await _graph_run_to_response(run, graph_service, is_graph_backed=graph_position > 0)
+    detail = await _graph_run_to_response(
+        run,
+        graph_service,
+        is_graph_backed=graph_position > 0,
+        actionable_actions=pending_actions,
+        actions_read=True,
+    )
     return build_run_evidence_digest_response(
         run,
         [],
         pending_actions=pending_actions,
+        pending_actions_offset=pending_actions_offset,
         graph_steps=detail.steps if detail.graph_step_summary_available else None,
         max_nodes=max_nodes,
         include_node_evidence=include_node_evidence,

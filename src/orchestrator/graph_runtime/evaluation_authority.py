@@ -17,7 +17,14 @@ from hashlib import sha256
 import subprocess
 from typing import Any, Literal, Self, cast
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    model_serializer,
+    model_validator,
+)
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -169,12 +176,29 @@ class EvaluationRecordedVerdict(BaseModel):
     run_id: str
     case_id: EvaluationCaseId
     graph_position: int = Field(ge=0)
+    runtime_observation_position: int | None = Field(default=None, ge=0)
     accepted_tree_sha: str | None
     fixture_sha256: str
     card_sha256: str
     oracle_sha256: str
     recorded_at: datetime
     verdict: EvaluationOracleVerdict
+
+    @model_validator(mode="after")
+    def _validate_observation_boundary(self) -> Self:
+        if (
+            "runtime_observation_position" in self.model_fields_set
+            and self.runtime_observation_position is None
+        ):
+            raise ValueError("runtime observation position cannot be null")
+        return self
+
+    @model_serializer(mode="wrap")
+    def _serialize_receipt(self, handler: Any) -> dict[str, Any]:
+        result = cast(dict[str, Any], handler(self))
+        if "runtime_observation_position" not in self.model_fields_set:
+            result.pop("runtime_observation_position", None)
+        return result
 
 
 class EvaluationBatchStop(BaseModel):
@@ -352,13 +376,15 @@ async def _read_batch(
     now: datetime,
     *,
     enforce_deadline: bool = True,
+    enforce_current_identity: bool = True,
 ) -> EvaluationBatchAuthority:
     row = await session.get(ReliablePlanQualificationModel, reference)
     if row is None:
         raise EvaluationAdmissionError("unknown evaluation batch reference")
     batch = EvaluationBatchAuthority.model_validate(row.facts)
-    if batch.oracle_sha256 != evaluation_oracle_sha256() or batch.card_sha256 != evaluation_hash(
-        frozen_evaluation_card()
+    if enforce_current_identity and (
+        batch.oracle_sha256 != evaluation_oracle_sha256()
+        or batch.card_sha256 != evaluation_hash(frozen_evaluation_card())
     ):
         raise EvaluationAdmissionError(
             "evaluation card or protected oracle changed after preflight"
@@ -838,6 +864,40 @@ async def _graph_position(session: AsyncSession, run_id: str) -> int:
     )
 
 
+async def _runtime_observation_position(session: AsyncSession, run_id: str) -> int:
+    return int(
+        await session.scalar(
+            select(func.max(EventV2Model.position)).where(
+                EventV2Model.aggregate_id == run_id,
+                EventV2Model.event_type == "graph_runner_runtime_observed",
+            )
+        )
+        or 0
+    )
+
+
+async def _receipt_evidence_matches(
+    session: AsyncSession, receipt: EvaluationRecordedVerdict
+) -> bool:
+    if receipt.graph_position != await _graph_position(
+        session, receipt.run_id
+    ) or receipt.accepted_tree_sha != await _accepted_tree_sha(session, receipt.run_id):
+        return False
+    observation_position = await _runtime_observation_position(session, receipt.run_id)
+    if receipt.runtime_observation_position is not None:
+        return observation_position == receipt.runtime_observation_position
+    # A historical receipt does not identify this head. Observations at or
+    # before its graph head necessarily preceded the receipt; later ones have
+    # an unknown ordering and cannot prove an unchanged boundary.
+    graph_head = await session.scalar(
+        select(func.max(EventV2Model.position)).where(
+            EventV2Model.aggregate_id == "graph:" + receipt.run_id,
+            EventV2Model.version <= receipt.graph_position,
+        )
+    )
+    return observation_position <= (graph_head or 0)
+
+
 async def _accepted_tree_sha(session: AsyncSession, run_id: str) -> str | None:
     value = await session.scalar(
         select(func.json_extract(EventV2Model.payload, "$.accepted_tree_sha"))
@@ -858,6 +918,66 @@ async def _read_case_verdict(
 ) -> EvaluationRecordedVerdict | None:
     row = await session.get(ReliablePlanQualificationModel, "rpe_verdict_" + case.reference)
     return EvaluationRecordedVerdict.model_validate(row.facts) if row is not None else None
+
+
+async def read_recorded_evaluation_verdict(
+    session: AsyncSession, *, run_id: str, check_evidence: bool = False
+) -> EvaluationRecordedVerdict | None:
+    """Read a receipt by its durable binding without re-evaluating its oracle."""
+    run = await session.get(RunModel, run_id)
+    if run is None or EVALUATION_AUTHORIZATION_KEY not in run.config:
+        raise EvaluationAdmissionError("run is not bound to a frozen evaluation case")
+    try:
+        binding = EvaluationRunBinding.model_validate(run.config[EVALUATION_AUTHORIZATION_KEY])
+        raw = await ReliablePlanQualificationRepository(session).require_bound(
+            binding.reference, "rpe-run:" + run_id
+        )
+        grant = EvaluationCaseGrant.model_validate(raw)
+        if (
+            binding.authority_sha256 != evaluation_hash(grant.model_dump(mode="json"))
+            or binding.batch_reference != grant.batch_reference
+            or binding.case_id != grant.case.case_id
+            or binding.reference != grant.case.reference
+        ):
+            raise EvaluationAdmissionError("evaluation binding differs from durable case authority")
+        receipt = await _read_case_verdict(session, grant.case)
+        if receipt is not None:
+            batch_row = await session.get(ReliablePlanQualificationModel, binding.batch_reference)
+            if batch_row is None:
+                raise EvaluationAdmissionError("unknown evaluation batch reference")
+            batch = EvaluationBatchAuthority.model_validate(batch_row.facts)
+            if (
+                receipt.run_id != run_id
+                or receipt.case_reference != binding.reference
+                or receipt.case_id != binding.case_id
+                or receipt.batch_reference != binding.batch_reference
+                or batch.reference != binding.batch_reference
+                or receipt.batch_sha256 != grant.batch_sha256
+                or receipt.batch_sha256 != evaluation_hash(batch.model_dump(mode="json"))
+                or grant.case not in batch.cases
+                or receipt.fixture_sha256 != grant.case.fixture_sha256
+                or receipt.card_sha256 != batch.card_sha256
+                or receipt.oracle_sha256 != batch.oracle_sha256
+                or receipt.verdict.case_id != receipt.case_id
+                or receipt.verdict.oracle_sha256 != receipt.oracle_sha256
+                or receipt.verdict.accepted_tree_sha != receipt.accepted_tree_sha
+            ):
+                raise EvaluationAdmissionError(
+                    "recorded evaluation receipt differs from durable case authority"
+                )
+        if (
+            receipt is not None
+            and check_evidence
+            and not await _receipt_evidence_matches(session, receipt)
+        ):
+            raise EvaluationAdmissionError(
+                "recorded evaluation evidence changed; verdict cannot be overwritten"
+            )
+        return receipt
+    except (ValidationError, ReliablePlanQualificationReferenceError) as exc:
+        raise EvaluationAdmissionError(
+            "invalid or unavailable evaluation authority: " + str(exc)
+        ) from exc
 
 
 async def _require_batch_sequence(
@@ -886,15 +1006,22 @@ async def _require_batch_sequence(
                 f"evaluation case {case_id} requires a recorded passing verdict for {predecessor}",
                 cause="evaluation_case_out_of_order",
             )
+        try:
+            durable_receipt = await read_recorded_evaluation_verdict(session, run_id=receipt.run_id)
+        except EvaluationAdmissionError as exc:
+            raise EvaluationAdmissionError(
+                f"evaluation prior-case evidence changed or failed: {predecessor}",
+                cause="evaluation_batch_stopped",
+            ) from exc
         if (
-            not receipt.verdict.passed
+            durable_receipt != receipt
+            or not receipt.verdict.passed
             or receipt.batch_reference != batch.reference
             or receipt.batch_sha256 != evaluation_hash(batch.model_dump(mode="json"))
             or receipt.fixture_sha256 != cases[predecessor].fixture_sha256
             or receipt.card_sha256 != batch.card_sha256
             or receipt.oracle_sha256 != batch.oracle_sha256
-            or receipt.graph_position != await _graph_position(session, receipt.run_id)
-            or receipt.accepted_tree_sha != await _accepted_tree_sha(session, receipt.run_id)
+            or not await _receipt_evidence_matches(session, receipt)
         ):
             raise EvaluationAdmissionError(
                 f"evaluation prior-case evidence changed or failed: {predecessor}",
@@ -924,7 +1051,7 @@ async def record_evaluation_case_verdict(
     if existing is not None:
         if (
             existing.run_id != run_id
-            or existing.graph_position != position
+            or not await _receipt_evidence_matches(session, existing)
             or existing.verdict != verdict
         ):
             raise EvaluationAdmissionError(
@@ -939,6 +1066,7 @@ async def record_evaluation_case_verdict(
         run_id=run_id,
         case_id=case.case_id,
         graph_position=position,
+        runtime_observation_position=await _runtime_observation_position(session, run_id),
         accepted_tree_sha=verdict.accepted_tree_sha,
         fixture_sha256=case.fixture_sha256,
         card_sha256=batch.card_sha256,
@@ -968,7 +1096,9 @@ async def read_evaluation_batch_results(
     now: datetime,
 ) -> dict[str, Any]:
     """Fixed-denominator batch inspection remains available after a stop or expiry."""
-    batch = await _read_batch(session, reference, now, enforce_deadline=False)
+    batch = await _read_batch(
+        session, reference, now, enforce_deadline=False, enforce_current_identity=False
+    )
     members: list[dict[str, Any]] = []
     failed = False
     for case in batch.cases:
@@ -981,16 +1111,14 @@ async def read_evaluation_batch_results(
         receipt = await _read_case_verdict(session, case)
         status = "not_started" if run_id is None else "incomplete"
         if receipt is not None:
-            matches = (
-                receipt.run_id == run_id
-                and receipt.batch_reference == batch.reference
-                and receipt.batch_sha256 == evaluation_hash(batch.model_dump(mode="json"))
-                and receipt.card_sha256 == batch.card_sha256
-                and receipt.oracle_sha256 == batch.oracle_sha256
-                and receipt.fixture_sha256 == case.fixture_sha256
-                and receipt.graph_position == await _graph_position(session, receipt.run_id)
-                and receipt.accepted_tree_sha == await _accepted_tree_sha(session, receipt.run_id)
-            )
+            if run_id is None:
+                raise EvaluationAdmissionError("recorded evaluation receipt has no bound run")
+            validated = await read_recorded_evaluation_verdict(session, run_id=run_id)
+            if validated != receipt or receipt.case_reference != case.reference:
+                raise EvaluationAdmissionError(
+                    "recorded evaluation receipt differs from durable case authority"
+                )
+            matches = await _receipt_evidence_matches(session, receipt)
             status = "passed" if receipt.verdict.passed and matches else "failed"
             failed |= status == "failed"
         members.append(

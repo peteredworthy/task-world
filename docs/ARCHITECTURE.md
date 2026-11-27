@@ -71,6 +71,7 @@ npm run dev   # starts on port 5173
 | Health Check | http://localhost:8000/health | Server health endpoint |
 | WebSocket | ws://localhost:8000/ws/runs/{run_id} | Real-time run updates |
 | Graph MCP SSE | http://localhost:8000/mcp-graph/{token}/sse | Per-execution graph tool transport |
+| Graph MCP Streamable HTTP | http://localhost:8000/mcp-graph/{token}/mcp | Per-execution graph tools for Codex CLI |
 | API Docs | http://localhost:8000/docs | OpenAPI/Swagger docs |
 
 ### Environment Setup
@@ -775,13 +776,18 @@ stale, reused, uninspectable, or mismatched identities.
 
 ### Immutable Graph Projection
 
-`GraphProjection` is a schema-27, grouped, deeply immutable read model. Its
+`GraphProjection` is a schema-28, grouped, deeply immutable read model. Its
 root groups and every reachable projection model are frozen; dynamic indexes use
 `FrozenMap`, ordered collections use tuples, and reducers make persistent
 updates with `model_copy`/`map_set` rather than mutation. `RecordStore.by_id`
 is the sole owner of complete canonical accepted/output records; other groups
 retain identifiers or summaries. The projection does not maintain a duplicate
 projected record/value hierarchy or conversion registry.
+
+Every `outbox_requeued` event remains in run history, including its actor and
+the preceding delivery failure. Only a human actor increments the manual
+retry count used by evaluation. Older disposable checkpoints rebuild that
+count from the original events.
 
 Only `projection_models.py`, `projection_collections.py`,
 `projection_queries.py`, `projection_codec.py`, and `projections.py` may read
@@ -1226,8 +1232,8 @@ Sealed reliable-plan assignments bypass this mutable settings resolution.
 | POST | `/api/runs/reliable-plan-qualification` | Execute the canonical ten reliable-plan regressions server-side and issue one opaque, single-use qualification reference |
 | GET | `/api/runs/reliable-plan-evaluation/manifest` | Read the frozen five-case model card, model-facing inputs, routine identities and protected oracle digest |
 | POST | `/api/runs/reliable-plan-evaluation/preflight` | Validate the selected card/model arm and five prepared source repositories, then issue durable case authority and normal create-request bundles; no model execution |
-| GET | `/api/runs/reliable-plan-evaluation/results/{run_id}` | Independently inspect a bound case's canonical causal evidence and exact accepted Git products; caller-supplied result booleans are not accepted |
-| POST | `/api/runs/reliable-plan-evaluation/results/{run_id}/record` | Compute and durably record a quiescent case verdict; a failure stops the batch, while a passing predecessor permits the next canonical case |
+| GET | `/api/runs/reliable-plan-evaluation/results/{run_id}` | Return the bound case’s recorded verdict, including after restart or expiry. An unrecorded case returns HTTP 409. |
+| POST | `/api/runs/reliable-plan-evaluation/results/{run_id}/record` | Inspect the settled case’s canonical evidence and exact Git products, apply the protected protocol and save the verdict in one transaction. Concurrent or repeat requests for the same evidence return the saved receipt. A failed verdict stops the batch. |
 | GET | `/api/runs/reliable-plan-evaluation/batches/{reference}/results` | Read all five fixed members, complete/incomplete/failed status, canonical aggregate usage and retained stop evidence, including after expiry |
 | GET | `/api/runs` | List runs (filterable) |
 | GET | `/api/runs/fleet` | Full-history fleet search and composed filters (`search`, `status`, `repo_name`, `recent_hours` by `updated_at`, `needs_input`), deterministic `updated_at`/ID descending pages (`limit` 1–100, `offset`); returns fleet running and matching counts, generation time and explicit status/attention completeness. Search matches ID, repo, routine ID/name and status; project matches a case-insensitive substring. Needs-input returns confirmed actionable requests and reports unknown classifications separately. Each request scans history in bounded batches; results can change between pages. |
@@ -1238,7 +1244,7 @@ Sealed reliable-plan assignments bypass this mutable settings resolution.
 | POST | `/api/runs/{id}/pause` | Pause run |
 | POST | `/api/runs/{id}/resume` | Resume run |
 | POST | `/api/runs/{id}/cancel` | Cancel run |
-| GET | `/api/runs/{id}/evidence-digest?max_nodes=3&include_node_evidence=true` | Bounded run digest from normalized graph read models; it never decodes a projection checkpoint or replays history. `graph_facts_status=partial` identifies facts unavailable from the compact model; per-node `evidence_status=partial` means the fixed evidence window omitted additional facts. |
+| GET | `/api/runs/{id}/evidence-digest?max_nodes=3&include_node_evidence=true` | Bounded run summary with the same actionable approvals and clarifications as Needs Input. `pending_action_count` is the full count. Null means incomplete and zero means confirmed empty. Pages contain up to 100 action identities. Pass `pending_actions_next_offset` as `pending_actions_offset` for the next page. `graph_facts_status` and per-node `evidence_status` describe graph evidence coverage separately. |
 | GET | `/api/runs/{id}/trace` | Bounded graph runner execution history (`limit` 1–100, exclusive `before` cursor); explicit availability, latest boundary facts, and owner labels |
 | GET | `/api/runs/{id}/activity` | Activity log (paginated, compact `payload_mode=summary` by default; use `payload_mode=full` for transcript payloads) |
 | GET | `/api/runs/{id}/activity/stream` | Activity SSE stream (compact `payload_mode=summary` by default; use `payload_mode=full` for transcript payloads) |
@@ -1322,6 +1328,11 @@ retryable 409 so the complete three-view read can restart from a new anchor.
 | WebSocket | `/ws/runs/{id}` | Real-time run updates |
 | SSE | `/mcp-graph/{token}/sse` | Per-execution graph MCP server-sent events |
 | HTTP | `/mcp-graph/{token}/messages` | Per-execution graph MCP messages |
+| Streamable HTTP | `/mcp-graph/{token}/mcp` | Codex CLI graph tools for the active execution |
+
+For a CLI subprocess with command `codex`, the driver launches `codex exec --sandbox workspace-write --json` by default. Saved `--full-auto` arguments are translated at launch. Graph execution requires a fresh local `exec` in the assigned worktree. The evidence digest uses the driver's configuration check. Model selection is validated separately.
+
+The adapter gives each execution’s Streamable HTTP server a distinct name in the Codex command-line configuration. Its approved tool catalog comes from the graph node. On an authenticated Orchestrator, the child receives a bearer valid only for that endpoint. Closing the execution revokes the endpoint and bearer.
 
 ---
 

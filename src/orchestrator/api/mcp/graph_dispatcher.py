@@ -10,7 +10,21 @@ from __future__ import annotations
 from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
-from orchestrator.graph_runtime.graph_mcp_registry import GraphMcpExecutionRegistry
+from orchestrator.graph_runtime import GraphMcpExecutionRegistry
+
+
+def _execution_path(scope: Scope) -> tuple[str, str, str]:
+    """Resolve the mount, execution token, and sub-app path for auth and dispatch."""
+    path = scope["path"]
+    mount = scope.get("root_path", "").rstrip("/")
+    if not mount.endswith("/mcp-graph"):
+        mount += "/mcp-graph"
+    if path.startswith(f"{mount}/"):
+        path = path[len(mount) :]
+    else:
+        path = path.removeprefix("/mcp-graph/")
+    token, _, rest = path.strip("/").partition("/")
+    return mount, token, rest
 
 
 class GraphMcpDispatcher:
@@ -18,6 +32,10 @@ class GraphMcpDispatcher:
 
     def __init__(self, registry: GraphMcpExecutionRegistry) -> None:
         self._registry = registry
+
+    def accepts_execution_bearer(self, scope: Scope, bearer: str) -> bool:
+        _, token, rest = _execution_path(scope)
+        return rest == "mcp" and self._registry.accepts_bearer(token, bearer)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -28,10 +46,7 @@ class GraphMcpDispatcher:
             await response(scope, receive, send)
             return
 
-        raw_path = str(scope.get("path", "")).strip("/")
-        if raw_path.startswith("mcp-graph/"):
-            raw_path = raw_path.removeprefix("mcp-graph/")
-        token, _, rest = raw_path.partition("/")
+        mount, token, rest = _execution_path(scope)
 
         sub_app = self._registry.get(token) if token else None
         if sub_app is None or not rest:
@@ -42,11 +57,7 @@ class GraphMcpDispatcher:
             await response(scope, receive, send)
             return
 
-        root_path = str(scope.get("root_path") or "").rstrip("/")
-        if root_path.endswith("/mcp-graph"):
-            token_root_path = f"{root_path}/{token}"
-        else:
-            token_root_path = f"{root_path}/mcp-graph/{token}"
+        token_root_path = f"{mount}/{token}"
         scoped_scope = dict(scope)
         if rest == "messages":
             scoped_scope["root_path"] = ""

@@ -414,9 +414,9 @@ async def run_frozen_evaluation_api_probe(root: Path) -> FrozenEvaluationProbeRe
                     await asyncio.sleep(0.01)
                 for executor in executors_by_run.get(run_id, ()):
                     await executor.wait_for_all(timeout_seconds=10)
-                result = await client.get(f"/api/runs/reliable-plan-evaluation/results/{run_id}")
-                if result.status_code != 200 or result.json()["passed"] is not expected_pass:
-                    raise ValueError("protected frozen oracle failed: " + result.text)
+                pending = await client.get(f"/api/runs/reliable-plan-evaluation/results/{run_id}")
+                if pending.status_code != 409:
+                    raise ValueError("unrecorded verdict was not pending: " + pending.text)
                 if registry.has_run_owners(run_id):
                     raise ValueError("frozen API probe left an execution owner")
                 recorded = await client.post(
@@ -429,6 +429,9 @@ async def run_frozen_evaluation_api_probe(root: Path) -> FrozenEvaluationProbeRe
                     raise ValueError(
                         "terminal case verdict could not advance batch: " + recorded.text
                     )
+                result = await client.get(f"/api/runs/reliable-plan-evaluation/results/{run_id}")
+                if result.status_code != 200 or result.json() != recorded.json()["verdict"]:
+                    raise ValueError("recorded verdict readback changed: " + result.text)
                 digest = await client.get(f"/api/runs/{run_id}/evidence-digest")
                 if digest.status_code != 200:
                     raise ValueError("frozen budget readback failed: " + digest.text)

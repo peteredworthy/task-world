@@ -443,6 +443,7 @@ async def test_graph_run_emits_agent_output_activity_events(
 
 
 @pytest.mark.asyncio
+@pytest.mark.graph_qualification
 async def test_graph_clarification_creates_pending_action_and_resumed_prompt_decision(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
@@ -551,7 +552,15 @@ async def test_graph_clarification_creates_pending_action_and_resumed_prompt_dec
     finally:
         await app.state.engine.dispose()
 
-    await consumer._process_run(run_id)
+    # A stopped consumer cannot process newly enqueued signals. Use a fresh
+    # consumer to apply the continuation without starting its polling loop.
+    continuation_consumer = SignalConsumer(
+        session_factory,
+        _create_service,
+        poll_interval=0.01,
+        graph_runner=idle_graph_runner,
+    )
+    await continuation_consumer._process_run(run_id)
 
     await driver.run(run_id)
 

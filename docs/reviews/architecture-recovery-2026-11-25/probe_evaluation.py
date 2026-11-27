@@ -1,4 +1,4 @@
-"""Compare a restarted cleanup, an evaluation preview and its recorded verdict.
+"""Verify automatic cleanup recovery and the recorded evaluation result.
 
 The entry point creates a temporary five-case scripted evaluation. The comparison
 copies that fixture's closed database and runs only snapshot-cleanup effects.
@@ -71,12 +71,19 @@ async def compare_scripted_fixture(source: Path, scratch: Path):
             )
             run_id, checkout = run.id, run.worktree_path
             assert checkout and Path(checkout).is_relative_to(source)
-            # Rewind only the verdict receipts in the copy, as in the repository's
-            # missing-ownership diagnostic. Preserve all graph/worktree evidence.
-            references = ["rpe_verdict_" + case["reference"] for case in batch["cases"]]
+            first_case = next(case for case in batch["cases"] if case["case_id"] == "single-batch")
+            prior = await session.get(
+                ReliablePlanQualificationModel, "rpe_verdict_" + first_case["reference"]
+            )
+            assert prior is not None
+            original_tree = prior.facts["accepted_tree_sha"]
+            assert prior.facts["verdict"]["passed"] and original_tree
+            # Re-open this case in the disposable copy and retain the other
+            # four receipts so the batch readback can also be verified.
             await session.execute(
                 delete(ReliablePlanQualificationModel).where(
-                    ReliablePlanQualificationModel.reference.in_(references)
+                    ReliablePlanQualificationModel.reference
+                    == "rpe_verdict_" + first_case["reference"]
                 )
             )
             await session.commit()
@@ -104,8 +111,7 @@ async def compare_scripted_fixture(source: Path, scratch: Path):
         ) as client:
             url = f"/api/runs/reliable-plan-evaluation/results/{run_id}"
             before = await client.get(url)
-            before.raise_for_status()
-            assert before.json()["passed"], before.text
+            assert before.status_code == 409 and "not yet recorded" in before.text, before.text
             # Represent delivery of an already-acknowledged idempotent cleanup
             # whose outbox acknowledgement failed. Recovery and redelivery below
             # are the real production implementations.
@@ -142,21 +148,30 @@ async def compare_scripted_fixture(source: Path, scratch: Path):
                 history = lifecycle_intervention_history_view(projection)
                 assert history is not None
                 graph_position = await store.current_position(run_id)
-            preview = await client.get(url)
-            recorded = await client.post(url + "/record", json={})
-            preview.raise_for_status()
+            assert event.actor.kind.value == "system"
+            assert initial_history.manual_outbox_requeues == history.manual_outbox_requeues == 0
+            recorded, retry = await asyncio.gather(
+                client.post(url + "/record", json={}),
+                client.post(url + "/record", json={}),
+            )
             recorded.raise_for_status()
+            retry.raise_for_status()
+            assert recorded.json() == retry.json()
+            shown = await client.get(url)
+            shown.raise_for_status()
+            assert shown.json() == recorded.json()["verdict"]
+            assert shown.json()["passed"] and shown.json()["accepted_tree_sha"] == original_tree
             batch_result = await client.get(
                 f"/api/runs/reliable-plan-evaluation/batches/{batch['reference']}/results"
             )
             batch_result.raise_for_status()
-            tree = before.json()["accepted_tree_sha"]
-            assert tree and tree == preview.json()["accepted_tree_sha"]
-            assert tree == recorded.json()["verdict"]["accepted_tree_sha"]
+            member = next(c for c in batch_result.json()["cases"] if c["run_id"] == run_id)
+            assert member["recorded_verdict"] == recorded.json() and member["status"] == "passed"
+            assert batch_result.json()["status"] == "passed"
             assert graph_position == recorded.json()["graph_position"]
             return {
                 "case": "single-batch",
-                "prior_preview": before.json()["passed"],
+                "before_record_http": before.status_code,
                 "outbox_kind": "snapshot_cleanup",
                 "delivered_status": delivered[0].status,
                 "event": event.event_type,
@@ -165,12 +180,12 @@ async def compare_scripted_fixture(source: Path, scratch: Path):
                 "payload_operator": event.payload["operator"],
                 "manual_requeues_before": initial_history.manual_outbox_requeues,
                 "manual_requeues_after": history.manual_outbox_requeues,
-                "preview_http": preview.status_code,
-                "graph_position_at_preview_and_record": graph_position,
-                "same_accepted_tree_before_retry_at_preview_and_at_record": True,
+                "result_http": shown.status_code,
+                "recorded_graph_position": graph_position,
+                "same_accepted_tree_as_original": True,
                 "batch_status_after_record": batch_result.json()["status"],
-                "preview_passed": preview.json()["passed"],
-                "preview_violations": preview.json()["violations"],
+                "result_equals_recorded_verdict": shown.json() == recorded.json()["verdict"],
+                "repeat_returns_identical_receipt": retry.json() == recorded.json(),
                 "record_http": recorded.status_code,
                 "recorded_passed": recorded.json()["verdict"]["passed"],
                 "recorded_violations": recorded.json()["verdict"]["violations"],

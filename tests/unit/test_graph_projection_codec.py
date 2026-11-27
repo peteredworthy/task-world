@@ -51,7 +51,7 @@ def test_checkpoint_version_tracks_semantic_projection_schema() -> None:
         dumps(schema, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
     assert (PROJECTION_CHECKPOINT_SCHEMA_VERSION, fingerprint) == (
-        27,
+        28,
         "05678fec711158f17f37b73738a76d6887c6f46d078599bad9122826f0fe04da",
     )
 

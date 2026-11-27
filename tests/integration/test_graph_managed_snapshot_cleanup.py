@@ -27,6 +27,7 @@ from orchestrator.graph import (
     boundary_manifest_hash,
     cache_authority_binding,
     execution_attempts_view,
+    lifecycle_intervention_history_view,
     project_final_invariant_blockers,
 )
 from orchestrator.graph_runtime import (
@@ -421,6 +422,7 @@ async def test_distinct_refs_to_same_commit_are_deleted_independently(
 
 
 @pytest.mark.asyncio
+@pytest.mark.graph_qualification
 async def test_startup_requeues_failed_cleanup_once_but_never_agent_dispatch(
     managed_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
 ) -> None:
@@ -443,9 +445,23 @@ async def test_startup_requeues_failed_cleanup_once_but_never_agent_dispatch(
     )
     assert agent_after.status == "failed" and agent_after.last_error == "agent must not restart"
     assert (await _event_types(sessions, fixture.run_id)).count("outbox_requeued") == 1
+    audit = next(
+        event
+        for event in await _events(sessions, fixture.run_id)
+        if event.event_type == "outbox_requeued"
+    )
+    assert audit.actor.kind.value == "system"
+    assert audit.causation_id == audit.payload["event_id"]
+    assert audit.payload["previous_last_error"] == "retained cleanup error"
+    history = lifecycle_intervention_history_view(
+        await fixture.controller.read_projection(fixture.run_id)
+    )
+    assert history is not None
+    assert history.manual_outbox_requeues == 0
 
 
 @pytest.mark.asyncio
+@pytest.mark.graph_qualification
 async def test_terminal_failed_cleanup_requeues_per_startup_epoch_and_preserves_audit(
     managed_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
 ) -> None:
@@ -490,6 +506,12 @@ async def test_terminal_failed_cleanup_requeues_per_startup_epoch_and_preserves_
     assert len(audits) == 2
     assert audits[0].payload["previous_last_error"] == "first delivery epoch"
     assert audits[1].payload["previous_last_error"] == after_first.last_error
+    assert all(event.actor.kind.value == "system" for event in audits)
+    assert all(event.causation_id == event.payload["event_id"] for event in audits)
+    history = lifecycle_intervention_history_view(
+        await fixture.controller.read_projection(fixture.run_id)
+    )
+    assert history is not None and history.manual_outbox_requeues == 0
     assert (await _row(sessions, agent.outbox_id)).status == "failed"
 
 

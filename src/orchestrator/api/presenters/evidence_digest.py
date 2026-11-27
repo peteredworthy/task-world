@@ -10,6 +10,7 @@ from orchestrator.api.presenters.runs import RunMetricSummary, compute_run_metri
 from orchestrator.api.schemas.runs import (
     RepresentativeNodeEvidence,
     RunEvidenceDigestMetrics,
+    RunEvidenceDigestPendingAction,
     RunEvidenceDigestControlSignal,
     RunEvidenceDigestResponse,
     RunEvidenceDigestRunSummary,
@@ -29,6 +30,9 @@ from orchestrator.graph import (
 )
 from orchestrator.graph_runtime import GraphRunLifecycleView, RunEffortAccounting
 from orchestrator.state import Run
+
+
+PENDING_ACTION_PAGE_SIZE = 100
 
 
 def _now() -> datetime:
@@ -331,6 +335,7 @@ def build_run_evidence_digest_response(
     events: list[EventEnvelope],
     *,
     pending_actions: list[dict[str, Any]] | None = None,
+    pending_actions_offset: int = 0,
     graph_steps: list[StepSummary] | None = None,
     max_nodes: int = 3,
     include_node_evidence: bool = True,
@@ -356,7 +361,7 @@ def build_run_evidence_digest_response(
     event_count = graph_event_count if graph_event_count is not None else _graph_event_count(events)
     is_graph_backed = event_count > 0
     metrics: RunMetricSummary = compute_run_metrics(run)
-    pending_actions = pending_actions or []
+    pending_action_count = len(pending_actions) if pending_actions is not None else None
     pause_reason = graph_lifecycle.pause_reason if graph_lifecycle else run.pause_reason
     last_error = graph_lifecycle.last_error if graph_lifecycle else run.last_error
 
@@ -451,7 +456,7 @@ def build_run_evidence_digest_response(
         if last_error:
             blockers.append(f"last_error:{last_error}")
 
-    for action in pending_actions:
+    for action in pending_actions or []:
         action_type = action.get("action_type")
         if isinstance(action_type, str) and action_type in {"approval", "clarification"}:
             blockers.append(f"pending_action:{action_type}")
@@ -502,6 +507,36 @@ def build_run_evidence_digest_response(
         generated_at=generated_at or _now(),
         run_summary=summary,
         blockers=_dedupe(blockers),
+        pending_action_count=pending_action_count,
+        pending_actions=(
+            [
+                RunEvidenceDigestPendingAction(
+                    task_id=action.get("task_id"),
+                    step_id=action.get("step_id"),
+                    action_type=action["action_type"],
+                    clarification_request_id=(
+                        action["clarification_request"].get("id")
+                        if isinstance(action.get("clarification_request"), dict)
+                        else None
+                    ),
+                )
+                for action in pending_actions[
+                    pending_actions_offset : pending_actions_offset + PENDING_ACTION_PAGE_SIZE
+                ]
+            ]
+            if pending_actions is not None
+            else None
+        ),
+        pending_actions_truncated=(
+            pending_action_count is not None
+            and pending_actions_offset + PENDING_ACTION_PAGE_SIZE < pending_action_count
+        ),
+        pending_actions_next_offset=(
+            pending_actions_offset + PENDING_ACTION_PAGE_SIZE
+            if pending_action_count is not None
+            and pending_actions_offset + PENDING_ACTION_PAGE_SIZE < pending_action_count
+            else None
+        ),
         scheduler=scheduler,
         representative_nodes=representative_nodes,
         metrics=RunEvidenceDigestMetrics(

@@ -20,10 +20,14 @@ includes:
   unprocessed `signal_enqueued` events
   matched to `signal_processed` events in the durable event store. Signal
   payloads are omitted.
-- `agent_runner_type` and `runner_capability_status`: capability is derived
-  from the runner factory's graph-capable registration. `unsupported` means a
-  selected runner has no graph-capable registration; `unavailable` means no
-  runner was selected or the value is historical/retired.
+- `agent_runner_type` and `runner_capability_status` use the graph driver's
+  compatibility check for the selected runner and its concrete configuration.
+- `pending_actions` lists the approvals and clarifications shown in Needs Input
+  and the run’s History digest. It includes task and step identifiers and each
+  clarification’s request ID. `pending_action_count` gives the total across
+  pages. Both fields are null when the action read is incomplete. A confirmed
+  empty list has a count of zero. Supply the returned `pending_actions_next_offset`
+  as `pending_actions_offset` to read another page of up to 100 items.
 - `blockers`, scheduler counts, and bounded representative node summaries.
 - `effort_accounting`: typed durable run-wide counts for runner executions,
   recoveries, decision rejections, clarification requests, usage coverage,

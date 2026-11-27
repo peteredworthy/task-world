@@ -109,3 +109,41 @@ def test_manual_outbox_requeue_is_retained_across_checkpoint_replay() -> None:
     before_history = lifecycle_intervention_history_view(state)
     assert before_history is not None
     assert before_history.manual_outbox_requeues == 0
+
+
+@pytest.mark.parametrize(
+    "kind", [ActorKind.SYSTEM, ActorKind.CONTROLLER, ActorKind.SCHEDULER, ActorKind.AGENT]
+)
+def test_automatic_requeue_is_retained_but_not_a_manual_intervention(kind: ActorKind) -> None:
+    event = EventEnvelope(
+        event_id="automatic-requeue",
+        run_id="history-run",
+        position=3,
+        event_type="outbox_requeued",
+        schema_version=1,
+        actor=Actor(kind=kind),
+        causation_id="delivery",
+        timestamp=datetime(2026, 11, 13, tzinfo=UTC),
+        payload={
+            "run_id": "history-run",
+            "outbox_id": 1,
+            "event_id": "delivery",
+            "kind": "snapshot_cleanup",
+            "previous_status": "failed",
+            "previous_attempts": 3,
+            "previous_last_error": "refused",
+            "operator": "operator",
+            "graph_position": 3,
+        },
+    )
+    after = reduce_event(_started(), event)
+    history = lifecycle_intervention_history_view(after)
+    assert history is not None
+    assert history.manual_outbox_requeues == 0
+    assert history.last_observed_position == 3
+    assert (
+        lifecycle_intervention_history_view(
+            projection_from_checkpoint(projection_to_checkpoint(after))
+        )
+        == history
+    )

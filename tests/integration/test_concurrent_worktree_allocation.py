@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import hashlib
 import multiprocessing
@@ -18,7 +19,12 @@ from typing import Any
 
 import pytest
 
-from orchestrator.git import WorktreeError, WorktreeManager, get_worktree_preparation_lock_path
+from orchestrator.git import (
+    WorktreeError,
+    WorktreeManager,
+    get_worktree_preparation_lock_path,
+    open_process_lock_file,
+)
 from orchestrator.workflow import WorktreeMutationCoordinator
 
 pytestmark = pytest.mark.graph_qualification
@@ -146,6 +152,25 @@ def test_same_repository_distinct_runs_allocate_unique_worktrees_across_processe
     repo = tmp_path / "repo"
     shutil.copytree(_base_repo, repo)
     _assert_distinct_allocations((repo, repo), tmp_path / "worktrees")
+
+
+def test_concurrent_first_opens_share_the_same_repository_lock(tmp_path: Path) -> None:
+    ready = threading.Barrier(2)
+
+    def open_together(lock: Path) -> int:
+        ready.wait(timeout=10)
+        descriptor = open_process_lock_file(lock, create_parent=True)
+        try:
+            return os.fstat(descriptor).st_ino
+        finally:
+            os.close(descriptor)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for number in range(32):
+            lock = tmp_path / "locks" / f"repo-{number}.lock"
+            first = pool.submit(open_together, lock)
+            second = pool.submit(open_together, lock)
+            assert first.result() == second.result() == lock.stat().st_ino
 
 
 def test_bare_repository_keeps_one_common_directory_identity(

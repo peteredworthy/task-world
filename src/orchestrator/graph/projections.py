@@ -26,6 +26,7 @@ from orchestrator.graph.contracts import (
 from orchestrator.graph.event_registry import EVENT_PAYLOAD_MODELS, PROJECTION_NEUTRAL_EVENT_TYPES
 from orchestrator.graph.models import (
     AcceptedOutputRecordPayload,
+    ActorKind,
     AgentDiedPayload,
     AppealOpenedPayload,
     CandidateRecord,
@@ -1220,7 +1221,8 @@ def _reduce_slice_a(state: GraphProjection, event: EventEnvelope) -> GraphProjec
             return state
         history = history.model_copy(
             update={
-                "manual_outbox_requeues": history.manual_outbox_requeues + 1,
+                "manual_outbox_requeues": history.manual_outbox_requeues
+                + int(event.actor.kind == ActorKind.HUMAN),
                 "last_observed_position": event.position,
             }
         )

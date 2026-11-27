@@ -130,20 +130,20 @@ async def test_create_run_rejects_unsupported_codex_model(
 async def test_create_run_rejects_unsupported_codex_cli_model(
     client_with_known_models: AsyncClient,
 ) -> None:
-    """Creating a cli_subprocess (codex) run with an unsupported model returns 422."""
-    response = await client_with_known_models.post(
-        "/api/runs",
-        json={
-            "routine_id": "simple-routine",
-            "repo_name": "proj-1",
-            "branch": "main",
-            "agent_runner_type": "cli_subprocess",
-            "agent_runner_config": {"command": "codex", "model": "gpt-5.2-codex"},
-        },
-    )
-    assert response.status_code == 422
-    detail = response.json()["detail"]
-    assert "gpt-5.2-codex" in detail
+    """Codex model validation also follows an operator-selected executable path."""
+    for command in ("codex", "/opt/homebrew/bin/codex"):
+        response = await client_with_known_models.post(
+            "/api/runs",
+            json={
+                "routine_id": "simple-routine",
+                "repo_name": "proj-1",
+                "branch": "main",
+                "agent_runner_type": "cli_subprocess",
+                "agent_runner_config": {"command": command, "model": "gpt-5.2-codex"},
+            },
+        )
+        assert response.status_code == 422, command
+        assert "gpt-5.2-codex" in response.json()["detail"]
 
 
 async def test_create_run_accepts_lmstudio_qwen_when_cloud_models_are_known(

@@ -41,6 +41,11 @@ from orchestrator.workflow import GateBlockedError
 from orchestrator.git import WorktreeCommitError
 from orchestrator.runners.runtime.nudger import NudgeAction, Nudger, NudgerConfig, TimeProvider
 from orchestrator.runners.environment import build_agent_subprocess_env
+from orchestrator.runners.agents.claude_cli.codex_args import (
+    codex_graph_mcp_args,
+    codex_graph_server_name,
+    codex_model_and_sandbox_args,
+)
 from orchestrator.runners.agents.claude_cli.parser import ClaudeStreamParser
 from orchestrator.runners.types import (
     AgentRunnerInfo,
@@ -195,17 +200,10 @@ class CLIAgent:
     ) -> None:
         self._command = command
         base_args = list(args or [])
-        if model is not None:
-            if Path(command).name == "codex" and "exec" in base_args:
-                exec_index = base_args.index("exec") + 1
-                base_args = [
-                    *base_args[:exec_index],
-                    "--model",
-                    model,
-                    *base_args[exec_index:],
-                ]
-            else:
-                base_args = ["--model", model, *base_args]
+        if Path(command).name == "codex":
+            base_args = codex_model_and_sandbox_args(base_args, model)
+        elif model is not None:
+            base_args = ["--model", model, *base_args]
         self._args = base_args
         self._callback_channel = callback_channel
         self._phase = phase
@@ -265,6 +263,8 @@ class CLIAgent:
         context: ExecutionContext,
         callback_channel: str = "rest",
         phase: str = "building",
+        *,
+        native_codex_graph: bool = False,
     ) -> str:
         """Enrich the prompt with graph tools and task execution guidance.
 
@@ -273,6 +273,7 @@ class CLIAgent:
             context: Execution context with graph tools and task metadata.
             callback_channel: Retained for the runner interface during migration.
             phase: Execution phase used for Git guidance.
+            native_codex_graph: The scoped tools are registered directly with Codex.
         """
         # Git workflow instructions for builder phase. The orchestrator commits
         # on submit, so agents should inspect git state but not make commits.
@@ -333,7 +334,14 @@ class CLIAgent:
         decision_submission = is_decision_submission(context.submission_contract)
         advisory_submission = is_advisory_submission(context.submission_contract)
         graph_tools_section = ""
-        if (
+        graph_server = "orchestrator-graph MCP"
+        if native_codex_graph and context.graph_mcp_url is not None:
+            graph_server = f"mcp__{codex_graph_server_name(context.graph_mcp_url)}"
+            graph_tools_section = (
+                f"\n\n## Graph Tools\nUse the native tools listed under {graph_server} for this "
+                "execution. Each tool returns the result of the requested operation."
+            )
+        elif (
             context.graph_mcp_url is not None
             and not decision_submission
             and not advisory_submission
@@ -369,7 +377,7 @@ class CLIAgent:
             typed_submit_section = (
                 "\n\n## Required Typed Completion\n"
                 + submission_prompt_instruction(context.submission_contract)
-                + "\nUse the orchestrator-graph MCP submit tool with exactly this payload shape. "
+                + f"\nUse the {graph_server} submit tool with exactly this payload shape. "
                 "A bare submit() cannot complete this node."
             )
 
@@ -380,7 +388,7 @@ class CLIAgent:
                 + "Review the supplied failure or appeal evidence and return only an advisory recovery plan. "
                 + "The runtime owns lifecycle state and graph changes; do not call checklist, recovery, or graph-mutation tools.\n"
                 + submission_prompt_instruction(context.submission_contract)
-                + "\nUse the orchestrator-graph MCP submit tool once."
+                + f"\nUse the {graph_server} submit tool once."
             )
 
         if decision_submission:
@@ -391,12 +399,12 @@ class CLIAgent:
                 "Return only the authored answer; the runtime owns graph construction and "
                 "completion bookkeeping.\n"
                 + submission_prompt_instruction(context.submission_contract)
-                + "\nUse the orchestrator-graph MCP submit tool for the answer. No constructor, raw "
+                + f"\nUse the {graph_server} submit tool for the answer. No constructor, raw "
                 "patch, checklist, or separate finalization call is required."
             )
 
         sections = [prompt, git_section, graph_tools_section, typed_submit_section]
-        if context.auth_token and context.graph_mcp_url:
+        if context.auth_token and context.graph_mcp_url and not native_codex_graph:
             sections.append(
                 "\n\n## Authentication\n"
                 "Include the following header with graph MCP requests:\n"
@@ -408,7 +416,7 @@ class CLIAgent:
             )
             tools_section += "".join(f"- {tool_name}\n" for tool_name in context.available_tools)
             sections.append(tools_section)
-        if context.mcp_servers:
+        if context.mcp_servers and not native_codex_graph:
             display_mcp_servers = (
                 scope_mcp_servers_to_available_tools(
                     context.mcp_servers,
@@ -670,6 +678,22 @@ class CLIAgent:
             except TimeoutError:
                 logger.error("CLI process did not drain after terminal-answer SIGKILL")
 
+    def _subprocess_env(self, context: ExecutionContext) -> dict[str, str]:
+        # Nested Claude processes need a clean session marker.
+        env = build_agent_subprocess_env(
+            base_env={k: v for k, v in os.environ.items() if k != "CLAUDECODE"},
+            run_worktree=context.working_dir,
+            expected_run_branch=context.expected_git_branch,
+        )
+        if context.auth_token:
+            env["ORCHESTRATOR_AUTH_TOKEN"] = context.auth_token
+        elif Path(self._command).name == "codex" and (
+            context.node_id is not None or context.graph_mcp_url is not None
+        ):
+            # A graph execution receives only the bearer issued for its own tools.
+            env.pop("ORCHESTRATOR_AUTH_TOKEN", None)
+        return env
+
     async def execute(
         self,
         context: ExecutionContext,
@@ -710,32 +734,25 @@ class CLIAgent:
         self._terminal_answer_stop_task = None
 
         nudger = Nudger(self._nudger_config, self._time_provider)
+        is_codex = Path(self._command).name == "codex"
         enriched_prompt = self.build_prompt(
             context.prompt,
             context,
             self._callback_channel,
             self._phase,
+            native_codex_graph=is_codex and context.graph_mcp_url is not None,
         )
 
         try:
-            # Build a clean environment for the child process.
-            # Remove CLAUDECODE so that nested `claude` invocations don't
-            # refuse to start with "cannot be launched inside another session".
-            child_env = build_agent_subprocess_env(
-                base_env={k: v for k, v in os.environ.items() if k != "CLAUDECODE"},
-                run_worktree=context.working_dir,
-                expected_run_branch=context.expected_git_branch,
-            )
-
-            # Pass auth token via environment variable if present
-            if context.auth_token:
-                child_env["ORCHESTRATOR_AUTH_TOKEN"] = context.auth_token
+            child_env = self._subprocess_env(context)
 
             # Write a generated MCP config and pass it explicitly. Keep it under
             # .orchestrator/ so project/user MCP discovery does not treat it as
             # repository configuration.
             mcp_json_path: Path | None = None
-            if Path(self._command).name == "claude" or context.mcp_servers:
+            if Path(self._command).name == "claude" or (
+                context.mcp_servers and not (is_codex and context.graph_mcp_url is not None)
+            ):
                 mcp_json_path = self._write_mcp_json(
                     context.working_dir,
                     context.mcp_servers or [],
@@ -743,7 +760,14 @@ class CLIAgent:
                     context,
                 )
 
-            cmd = [path, *self._args_with_mcp_config(mcp_json_path, context.available_tools)]
+            args = self._args_with_mcp_config(mcp_json_path, context.available_tools)
+            if is_codex and context.graph_mcp_url is not None:
+                args = codex_graph_mcp_args(
+                    args,
+                    context.graph_mcp_url,
+                    has_bearer=bool(context.auth_token),
+                )
+            cmd = [path, *args]
 
             if self._before_model_start is not None:
                 await self._before_model_start()

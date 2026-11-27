@@ -2,7 +2,11 @@
 
 from datetime import datetime
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+
+from orchestrator.db import EventV2Model
 
 from orchestrator.graph import (
     Actor,
@@ -19,11 +23,12 @@ from orchestrator.graph import (
     leases_view,
     node_attempts_view,
     pending_clarifications_view,
+    run_state,
     serialize_event_payload,
     validate_emitted_event_type,
 )
 from orchestrator.graph_runtime.lifecycle_acceptance import read_graph_continuation_facts
-from orchestrator.graph_runtime.store import GraphEventStore
+from orchestrator.graph_runtime.store import GraphEventStore, graph_aggregate_id
 from orchestrator.workflow import (
     ClarificationAnswer,
     ClarificationConflictError,
@@ -52,8 +57,56 @@ async def read_graph_clarifications(
 async def read_pending_graph_clarifications(
     session: AsyncSession, run_id: str
 ) -> tuple[ClarificationValue, ...]:
-    projection = build_projection(await GraphEventStore(session).read_clarification_events(run_id))
-    return pending_clarifications_view(projection)
+    events = await GraphEventStore(session).read_clarification_events(run_id)
+    pending = pending_clarifications_view(build_projection(events))
+    return await _without_superseded_executions(session, run_id, pending, events)
+
+
+async def _without_superseded_executions(
+    session: AsyncSession,
+    run_id: str,
+    pending: tuple[ClarificationValue, ...],
+    events: list[EventEnvelope],
+) -> tuple[ClarificationValue, ...]:
+    if not pending:
+        return ()
+    request_positions = {
+        str(event.payload["request_id"]): event.position
+        for event in events
+        if event.event_type == "clarification_requested"
+    }
+    grant = aliased(EventV2Model)
+    request = aliased(EventV2Model)
+    request_id = func.json_extract(request.payload, "$.payload.request_id")
+    newer_grant = (
+        select(grant.position)
+        .where(
+            grant.aggregate_id == request.aggregate_id,
+            grant.event_type == "lease_granted",
+            grant.version > request.version,
+            func.json_extract(grant.payload, "$.payload.node_id")
+            == func.json_extract(request.payload, "$.payload.node_id"),
+            func.json_extract(grant.payload, "$.payload.execution_id")
+            != func.json_extract(request.payload, "$.payload.execution_id"),
+        )
+        .exists()
+    )
+    # One bounded result set covers every request, including replacements
+    # whose leases have since been released.
+    superseded = set(
+        (
+            await session.execute(
+                select(request_id).where(
+                    request.aggregate_id == graph_aggregate_id(run_id),
+                    request.event_type == "clarification_requested",
+                    request.version >= min(request_positions[item.request_id] for item in pending),
+                    request_id.in_([item.request_id for item in pending]),
+                    newer_grant,
+                )
+            )
+        ).scalars()
+    )
+    return tuple(item for item in pending if item.request_id not in superseded)
 
 
 async def read_latest_graph_clarification_answer_id(
@@ -233,8 +286,16 @@ async def _stage_graph_clarification_answer(
         (item for item in pending_clarifications_view(projection) if item.request_id == request_id),
         None,
     )
+    current = await _without_superseded_executions(
+        session,
+        run_id,
+        (pending,) if pending is not None else (),
+        await store.read_clarification_events(run_id),
+    )
     if (
         pending is None
+        or not current
+        or run_state(projection) in {"completed", "failed", "cancelled"}
         or pending.task_id != task_id
         or (step_id is not None and pending.step_id != step_id)
     ):

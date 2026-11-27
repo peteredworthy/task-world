@@ -602,7 +602,9 @@ def _install_state(
     # _lifespan) because _mount_graph_mcp runs synchronously during create_app(),
     # before _lifespan ever executes — and test fixtures using ASGITransport
     # skip lifespan entirely.
-    app.state.graph_mcp_registry = GraphMcpExecutionRegistry()
+    app.state.graph_mcp_registry = GraphMcpExecutionRegistry(
+        require_auth=not auth_config.auth_disabled
+    )
 
     app.state.auth_config = auth_config
 
@@ -931,12 +933,13 @@ def _mount_graph_mcp(
                     try:
                         validate_token(auth_config, parts[1])
                     except InvalidTokenError:
-                        response = JSONResponse(
-                            status_code=401,
-                            content={"detail": "Invalid token"},
-                        )
-                        await response(scope, receive, send)
-                        return
+                        if not graph_mcp_asgi.accepts_execution_bearer(scope, parts[1]):
+                            response = JSONResponse(
+                                status_code=401,
+                                content={"detail": "Invalid token"},
+                            )
+                            await response(scope, receive, send)
+                            return
 
                 await self.app(scope, receive, send)
 

@@ -3,7 +3,11 @@
 import pytest
 
 from orchestrator.config import AgentRunnerType
+from orchestrator.graph_runtime import SelectedRunnerGraphToolCatalog
 from orchestrator.runners import (
+    ExecutionContext,
+    RELIABLE_PLAN_REQUIRED_TOOL_NAMES,
+    ReliablePlanToolPreflightError,
     RunnerExecutionCloseCapability,
     RunnerExecutionClosure,
     create_agent_runner,
@@ -37,3 +41,22 @@ def test_cli_and_codex_host_process_runners_are_advertised_for_graph_dispatch() 
     supported = get_graph_capable_agent_runner_types()
     assert AgentRunnerType.CLI_SUBPROCESS in supported
     assert AgentRunnerType.CODEX_SERVER in supported
+
+
+def test_codex_cli_admits_reliable_plan_with_the_execution_mcp_registry() -> None:
+    config = {"command": "/opt/homebrew/bin/codex"}
+    runner_type = AgentRunnerType.CLI_SUBPROCESS
+    assert is_graph_capable_configuration(runner_type, config)
+    context = ExecutionContext(
+        run_id="run-codex-cli",
+        task_id="planner",
+        working_dir="/tmp",
+        prompt="Construct the reliable plan",
+        requirements=["R1"],
+        available_tools=list(RELIABLE_PLAN_REQUIRED_TOOL_NAMES),
+        required_tools=RELIABLE_PLAN_REQUIRED_TOOL_NAMES,
+    )
+    catalog = SelectedRunnerGraphToolCatalog(runner_type, config)
+    catalog.preflight(context, graph_mcp_available=True)
+    with pytest.raises(ReliablePlanToolPreflightError, match="graph MCP registry is unavailable"):
+        catalog.preflight(context, graph_mcp_available=False)
