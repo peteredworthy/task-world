@@ -227,7 +227,14 @@ class GeneralSubmissionOrchestrator:
         *,
         worktree_lock_held: bool | None = None,
         on_existing_receipt: Callable[[], None] | None = None,
+        quality_gate: bool = True,
     ) -> SubmissionAcknowledgement:
+        """Stage one submission.
+
+        `quality_gate=False` stages without running the worker's acceptance
+        commands. It is used only for an incomplete task-unit candidate, which
+        is staged to keep unfinished work and is never evaluated.
+        """
         if worktree_lock_held is None:
             worktree_lock_held = context.execution_id in self.runtime.file_state_baselines
         if not worktree_lock_held:
@@ -238,6 +245,7 @@ class GeneralSubmissionOrchestrator:
                     output_records,
                     worktree_lock_held=True,
                     on_existing_receipt=on_existing_receipt,
+                    quality_gate=quality_gate,
                 )
         submitted = (
             list(output_records)
@@ -347,7 +355,7 @@ class GeneralSubmissionOrchestrator:
         )
         report: SubmissionGateReport | None = None
         baseline: SubmissionGateBaseline | None = None
-        if self.runtime.requires_submission_quality_gate(context):
+        if quality_gate and self.runtime.requires_submission_quality_gate(context):
             baseline = await self.runtime.load_submission_gate_baseline(context)
             try:
                 report = await enforce_submission_quality_gate(

@@ -1,6 +1,6 @@
 # Task Revision Loop (Model B)
 
-Status: decisions D1–D7 settled 2026-11-30. Slices 1 (kernel) and 2 (prompts) implemented on branch `claude/task-revision-loop`; units are still opt-in.
+Status: decisions D1–D7 settled 2026-11-30. Slices 1–3 (kernel, prompts, incomplete submissions with defect 3) implemented on branch `claude/task-revision-loop`; units are still opt-in.
 Origin: RCA of run `f6a543f9` (quick-change, GardenGame, r245).
 
 ## Problem
@@ -137,6 +137,22 @@ is accepted. No special case is needed.
      own note is the feedback.
 4. This replaces `_recover_after_missing_submit` for clean exits. A crash still
    goes through runner recovery.
+
+As built in slice 3:
+- **The marker.** It is `CandidateValue.status = "incomplete"`, a sparse field
+  that is absent on every complete candidate.
+- **Exclusion from evaluators.** Incomplete candidates are excluded by the
+  kernel's binding rule (`_input_bound_events_for_record`), not by edge
+  selectors, so no consumer can bind one.
+- **Final message.** It is the runner's closing output, the last 2,000
+  characters of its output lines.
+- **Changed-path summary.** It is the incomplete candidate's file-state
+  inventory: the count plus the first 40 paths, excluding tool caches.
+- **Staging.** It skips the acceptance-command gate (D4). The witness carries
+  the attempt's own close request, so the standard boundary protocol holds.
+  If staging is refused, the old recovery path still applies.
+- **Verifier prompt.** The verifier gets no previous findings for an
+  incomplete revision, because nothing was reviewed.
 
 ### Crash, boundary mismatch, or corrupt staged artifact
 
@@ -424,6 +440,33 @@ graphs that grow.
 3. **Incomplete submission.** The runtime path for a clean no-submit. Depends on
    defect 3: boundary manifests must move out of inline event payloads,
    otherwise more than about 150 changed paths cannot be staged.
+
+   **Status (2026-12-01): implemented** on `claude/task-revision-loop` in three
+   commits:
+   - **Defect 3, runner manifests** (f26afd251). A boundary manifest over
+     8 KiB is written once as `runner_boundary_manifest_recorded` chunks keyed
+     by its entries hash. The baseline, staged, witnessed, finalized, mismatch
+     and recovery events reference it. The projection resolves references
+     before the boundary reducers run, so recovery derivation is unchanged.
+   - **Defect 3, file-state inventories** (7cc2caf5c). An inventory over
+     20 KiB is written once as `file_state_paths_recorded` chunks. The hash
+     keeps inventory order, so resolved records keep their acceptance
+     identity. The SQL file-state report and node detail read the chunks.
+     Records below the threshold keep their inline shape for every reader.
+   - **Incomplete submissions.** See "As built in slice 3" under the
+     incomplete flow.
+   - **Tests.**
+     - 400-path manifests and 300-path inventories fit the envelope, are
+       stored once, replay, and reject tampered chunks.
+     - The graph_qualification e2e tests cover two cases. A 200-file change is
+       accepted, and it fails as the incident did when externalization is
+       disabled. The f6a543f9 shape (step 1 fails review once, step 2 exits
+       early once) completes with no rollback, and it is left `pending` when
+       the incomplete path is disabled.
+     - The kernel state machine now mixes in random early exits.
+   - **Open: performance.** Large boundaries are slow at runtime: 200 files
+     take about 48 s, and a 400-file revision cycle took 5 minutes. Not
+     investigated.
 4. **Budgets and escalation.**
    - the budget split
    - the escalation planner (depends on defect 1: registry-built inputs)

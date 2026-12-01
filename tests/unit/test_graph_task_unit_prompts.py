@@ -223,3 +223,48 @@ def test_revision_findings_keep_grades_in_order_within_the_budget() -> None:
     assert first["omitted_grades"] == 40 - len(first["failing_grades"]) > 0
     # Trimming the long report leaves room for the short check finding after it.
     assert (kept[1], omitted) == (check_finding, 0)
+
+
+def test_a_worker_reopened_after_an_incomplete_exit_is_told_to_finish_its_work() -> None:
+    run = _run()
+    assert run.tick() == [S1_WORKER]
+    payload = member_delivery_payload(
+        run.projection,
+        S1_WORKER,
+        run.leases.pop(S1_WORKER),
+        verdict="pass",
+        sequence=1,
+        observed_graph_position=len(run.events) - 1,
+        incomplete_message="Implemented the parser; tests still to write.",
+    )
+    file_state = next(
+        record
+        for record in payload["payload"]["output_records"]
+        if record["record_kind"] == "file_state"
+    )
+    file_state["paths"] = [
+        {"path": f"src/parser_{index}.py", "classification": "source"} for index in range(3)
+    ]
+    assert not rejections(run.command("submit_callback", payload))
+    assert run.tick() == [S1_WORKER]
+
+    contract = _work_contract(render_graph_node_prompt(_context(run, S1_WORKER)))
+
+    revision = contract["revision"]
+    assert revision["reason"] == "incomplete_submission"
+    assert any("ended without submitting" in line for line in revision["instructions"])
+    assert revision["findings"] == [
+        {
+            "source": "incomplete_submission",
+            "record_id": "candidate-s-01-t-01-1",
+            "final_message": "Implemented the parser; tests still to write.",
+            "changed_path_count": 3,
+            "changed_paths": ["src/parser_0.py", "src/parser_1.py", "src/parser_2.py"],
+        }
+    ]
+
+    _deliver(run, S1_WORKER)
+    assert run.tick() == [S1_CHECK, S1_VERIFIER]
+    verifier_prompt = render_graph_node_prompt(_context(run, S1_VERIFIER))
+    assert "previous_findings" not in _verifier_packet(verifier_prompt)
+    assert "failed review" not in verifier_prompt

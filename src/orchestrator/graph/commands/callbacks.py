@@ -1441,6 +1441,15 @@ def _candidate_id_from_payload(payload: dict[str, Any] | FileStateRecord) -> str
     return None
 
 
+def is_incomplete_candidate_payload(payload: dict[str, Any]) -> bool:
+    value = payload.get("value")
+    return (
+        payload.get("port") == "candidate"
+        and isinstance(value, dict)
+        and cast(dict[str, Any], value).get("status") == "incomplete"
+    )
+
+
 def is_check_result_record_payload(payload: dict[str, Any]) -> bool:
     return (
         payload.get("record_type") == "check_result"
@@ -1906,6 +1915,10 @@ def _input_bound_events_for_record(
     make_event: Callable[[str, dict[str, Any]], EventEnvelope],
 ) -> list[EventEnvelope]:
     output: list[EventEnvelope] = []
+    if is_incomplete_candidate_payload(record_payload):
+        # An incomplete candidate keeps the worker's work for its next revision;
+        # it is not a deliverable, so no evaluator may bind it.
+        return output
     # Output records are facts produced by the leased node. Edges are the only
     # authority for routing those facts into downstream required inputs.
     for edge in edges_view(projection).values():

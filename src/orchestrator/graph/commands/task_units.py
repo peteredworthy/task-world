@@ -9,7 +9,10 @@ of the current revision has delivered, the unit decides in the same command:
   to `planned` with the next candidate id and candidate N as its base snapshot,
   and the evaluators return to `planned` with their candidate inputs released;
 - an evaluator failed and the budget is spent: the unit is exhausted and its
-  members stay `submitted`, so nothing downstream starts.
+  members stay `submitted`, so nothing downstream starts;
+- the worker ended without submitting: its work was staged as an incomplete
+  candidate that no evaluator receives, and the unit reopens (or is exhausted)
+  at once, with reason `incomplete_submission`.
 
 Applying the policy at the single command choke point means no producer of a
 completion event (callbacks, runner finalization, recovery) needs to know about
@@ -117,17 +120,35 @@ def _foreign_candidate_conflict(
 
 def _unit_decision_events(facts: TaskUnitFacts, make_event: EventFactory) -> list[EventEnvelope]:
     unit = facts.unit
-    if unit.status != "open":
+    if unit.status != "open" or facts.latest_candidate_id != unit.current_candidate_id:
         return []
+    if (
+        facts.latest_candidate_incomplete
+        and facts.member_states.get(unit.worker_node_id) == "submitted"
+        and facts.latest_candidate_record_id is not None
+    ):
+        # The worker ended without submitting. Its work is kept as an incomplete
+        # candidate, and evaluators never ran, so the unit decides now (D4).
+        return _revise_or_exhaust(
+            facts, make_event, "incomplete_submission", (facts.latest_candidate_record_id,)
+        )
     if any(state != "submitted" for state in facts.member_states.values()):
-        return []
-    if facts.latest_candidate_id != unit.current_candidate_id:
         return []
     if facts.task_state == "accepted":
         return _close_events(facts, make_event)
     if not facts.failing_record_ids:
         # Delivered but undecided, for example while a human gate is pending.
         return []
+    return _revise_or_exhaust(facts, make_event, "failed_evaluation", facts.failing_record_ids)
+
+
+def _revise_or_exhaust(
+    facts: TaskUnitFacts,
+    make_event: EventFactory,
+    reason: str,
+    source_record_ids: tuple[str, ...],
+) -> list[EventEnvelope]:
+    unit = facts.unit
     if unit.revision >= unit.revision_budget:
         return [
             make_event(
@@ -135,11 +156,11 @@ def _unit_decision_events(facts: TaskUnitFacts, make_event: EventFactory) -> lis
                 {
                     "unit_id": facts.unit_id,
                     "revision": unit.revision,
-                    "source_record_ids": list(facts.failing_record_ids),
+                    "source_record_ids": list(source_record_ids),
                 },
             )
         ]
-    return _reopen_events(facts, make_event)
+    return _reopen_events(facts, make_event, reason, source_record_ids)
 
 
 def _close_events(facts: TaskUnitFacts, make_event: EventFactory) -> list[EventEnvelope]:
@@ -163,14 +184,19 @@ def _close_events(facts: TaskUnitFacts, make_event: EventFactory) -> list[EventE
     ]
 
 
-def _reopen_events(facts: TaskUnitFacts, make_event: EventFactory) -> list[EventEnvelope]:
+def _reopen_events(
+    facts: TaskUnitFacts,
+    make_event: EventFactory,
+    reason: str,
+    source_record_ids: tuple[str, ...],
+) -> list[EventEnvelope]:
     unit = facts.unit
     next_revision = unit.revision + 1
     opened: dict[str, Any] = {
         "unit_id": facts.unit_id,
         "revision": next_revision,
-        "reason": "failed_evaluation",
-        "source_record_ids": list(facts.failing_record_ids),
+        "reason": reason,
+        "source_record_ids": list(source_record_ids),
         "base_candidate_id": unit.current_candidate_id,
         "next_candidate_id": f"{unit.candidate_id_prefix}{next_revision}",
     }
@@ -207,5 +233,6 @@ def _reopen_events(facts: TaskUnitFacts, make_event: EventFactory) -> list[Event
             {"node_id": node_id, "new_state": "planned", "trigger": "task_revision_opened"},
         )
         for node_id in unit.evaluator_node_ids
+        if facts.member_states.get(node_id) != "planned"
     )
     return events

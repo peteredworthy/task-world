@@ -139,8 +139,14 @@ class UnitRun:
         *,
         verdict: Verdict = "pass",
         candidate_id: str | None = None,
+        incomplete_message: str | None = None,
     ) -> CommandResult:
-        """Complete one leased node with scripted records."""
+        """Complete one leased node with scripted records.
+
+        `incomplete_message` delivers a worker's unfinished work as an
+        incomplete candidate, as the runtime does after a clean exit without
+        a submit.
+        """
         lease = self.leases.pop(node_id)
         self._snapshot_counter += 1
         payload = member_delivery_payload(
@@ -151,6 +157,7 @@ class UnitRun:
             sequence=self._snapshot_counter,
             observed_graph_position=len(self.events) - 1,
             candidate_id=candidate_id,
+            incomplete_message=incomplete_message,
         )
         return self.command("submit_callback", payload)
 
@@ -178,6 +185,7 @@ def member_delivery_payload(
     sequence: int,
     observed_graph_position: int,
     candidate_id: str | None = None,
+    incomplete_message: str | None = None,
 ) -> dict[str, Any]:
     """Build the submit_callback payload a unit member's runner would send."""
     kind = node_kinds_view(projection)[node_id]
@@ -192,6 +200,8 @@ def member_delivery_payload(
         records = _worker_records(
             node_id, facts.unit_id, unit.revision, lease, sequence, current, candidate_id
         )
+        if incomplete_message is not None:
+            records[0]["value"] = {"summary": incomplete_message, "status": "incomplete"}
     elif kind == "check":
         records = [_check_record(node_id, facts.unit_id, current, unit.revision, lease, verdict)]
     elif kind == "verifier":
@@ -447,6 +457,15 @@ class UnitInvariantOracle:
                 assert facts.task_state == "accepted", f"I2: closed {unit_id} not accepted"
             if facts.task_state == "accepted" and unit.status == "open":
                 assert not all_submitted, f"I2: {unit_id} accepted but left undecided"
+            # I3: an incomplete delivery never strands the unit either.
+            if (
+                facts.latest_candidate_incomplete
+                and unit.status == "open"
+                and facts.latest_candidate_id == unit.current_candidate_id
+            ):
+                assert states.get(unit.worker_node_id) != "submitted", (
+                    f"I3: {unit_id} kept an incomplete candidate undecided"
+                )
             # I3: a failing result never strands the unit.
             if facts.failing_record_ids and unit.status == "open":
                 assert not all_submitted, (

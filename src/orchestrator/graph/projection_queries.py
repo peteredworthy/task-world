@@ -1760,6 +1760,8 @@ class TaskUnitFacts(BaseModel):
     member_states: Mapping[str, str | None]
     task_state: str | None
     latest_candidate_id: str | None
+    latest_candidate_record_id: str | None
+    latest_candidate_incomplete: bool
     current_candidate_snapshot_id: str | None
     failing_record_ids: tuple[str, ...]
     worker_attempt_number: int | None
@@ -1817,6 +1819,12 @@ def task_units_view(projection: GraphProjection) -> dict[str, TaskUnitFacts]:
             else None
         )
         snapshot = task.current_candidate_snapshot
+        latest_record_id = (
+            (latest.producer_record_id or latest.candidate_id) if latest is not None else None
+        )
+        latest_record = (
+            projection.records.by_id.get(latest_record_id) if latest_record_id is not None else None
+        )
         worker = projection.nodes.get(unit.worker_node_id)
         worker_authority_payload: dict[str, Any] = (
             {
@@ -1840,6 +1848,11 @@ def task_units_view(projection: GraphProjection) -> dict[str, TaskUnitFacts]:
             member_states=member_states,
             task_state=task.state,
             latest_candidate_id=latest.candidate_id if latest is not None else None,
+            latest_candidate_record_id=latest_record_id,
+            latest_candidate_incomplete=(
+                isinstance(latest_record, CandidateRecord)
+                and latest_record.value.status == "incomplete"
+            ),
             current_candidate_snapshot_id=(
                 snapshot.snapshot_id
                 if snapshot is not None and snapshot.candidate_id == candidate_id
@@ -1884,6 +1897,10 @@ class TaskRevisionFeedback(BaseModel):
     current_revision_execution_ids: frozenset[str]
     verification_reports: tuple[VerificationReportRecord, ...]
     check_results: tuple[CheckResultRecord, ...]
+    incomplete_candidates: tuple[CandidateRecord, ...] = ()
+    # Changed paths of the incomplete candidate, excluding tool caches, in
+    # inventory order. The prompt bounds how many it shows.
+    incomplete_changed_paths: tuple[str, ...] = ()
 
 
 def task_revision_feedback_view(
@@ -1897,12 +1914,27 @@ def task_revision_feedback_view(
         latest = unit.revisions[-1]
         verification_reports: list[VerificationReportRecord] = []
         check_results: list[CheckResultRecord] = []
+        incomplete_candidates: list[CandidateRecord] = []
         for record_id in latest.source_record_ids:
             record = projection.records.by_id.get(record_id)
             if isinstance(record, VerificationReportRecord):
                 verification_reports.append(record)
             elif isinstance(record, CheckResultRecord):
                 check_results.append(record)
+            elif isinstance(record, CandidateRecord) and record.value.status == "incomplete":
+                incomplete_candidates.append(record)
+        incomplete_ids = {record.candidate_id for record in incomplete_candidates}
+        changed_paths = tuple(
+            entry.path
+            for candidate in task.candidates
+            if candidate.candidate_id in incomplete_ids
+            for file_state_id in candidate.file_state_record_ids
+            if isinstance(
+                (file_state := projection.records.by_id.get(file_state_id)), FileStateRecord
+            )
+            for entry in file_state.paths
+            if entry.classification != "tool_cache"
+        )
         return TaskRevisionFeedback(
             unit_id=unit_id,
             worker_node_id=unit.worker_node_id,
@@ -1922,6 +1954,8 @@ def task_revision_feedback_view(
             ),
             verification_reports=tuple(verification_reports),
             check_results=tuple(check_results),
+            incomplete_candidates=tuple(incomplete_candidates),
+            incomplete_changed_paths=changed_paths,
         )
     return None
 

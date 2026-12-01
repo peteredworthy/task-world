@@ -60,6 +60,7 @@ from orchestrator.graph import (
     authoritative_batch_verification_report_ids,
     file_state_records_view,
     execution_attempts_view,
+    task_unit_worker_candidate_view,
     execution_admission,
     input_bindings_view,
     input_bindings_for_node_view,
@@ -1065,6 +1066,17 @@ def _crash_barrier_observation(
         attempt_state=attempt_state,
         recovered_attempts=tuple(recovered_proofs),
     )
+
+
+MAX_INCOMPLETE_FINAL_MESSAGE_CHARS = 2_000
+
+
+def _incomplete_final_message(result: ExecutionResult) -> str:
+    """The runner's closing output, as feedback for the worker's next revision."""
+    text = "\n".join(line for line in result.output_lines if line.strip()).strip()
+    if not text:
+        return "The builder ended without submitting and left no final message."
+    return text[-MAX_INCOMPLETE_FINAL_MESSAGE_CHARS:]
 
 
 def _runner_close_observation_matches(
@@ -3918,9 +3930,62 @@ class GraphDispatchExecutor(SideEffectExecutor):
             )
             return
         if not session.submitted_callback:
+            if task_unit_worker_candidate_view(context.graph_projection, context.node_id):
+                await self._keep_incomplete_unit_work(
+                    context, session, result, reliable_plan_planner=reliable_plan_planner
+                )
+                return
             await self._recover_after_missing_submit(context, session, reliable_plan_planner)
             return
         await self._witness_and_finalize_agent_result(context, session, result, managed=managed)
+
+    async def _keep_incomplete_unit_work(
+        self,
+        context: GraphDispatchContext,
+        session: _AgentExecutionSession,
+        result: ExecutionResult,
+        *,
+        reliable_plan_planner: bool,
+    ) -> None:
+        """Stage a task-unit worker's unfinished work instead of rolling it back.
+
+        The runner returned cleanly without submitting. Its worktree is staged
+        and finalized as an incomplete candidate through the normal boundary,
+        without the acceptance-command gate; the kernel then reopens the unit
+        with the runner's final message as feedback. If the boundary cannot be
+        staged, the existing recovery path still applies.
+        """
+        records = [dict(record) for record in _output_records_for_submit(context, [])]
+        for record in records:
+            if record.get("port") != "candidate":
+                continue
+            value = dict(cast(dict[str, Any], record.get("value") or {}))
+            value["status"] = "incomplete"
+            value["summary"] = _incomplete_final_message(result)
+            record["value"] = value
+        try:
+            await self._submit_callback(
+                context,
+                [],
+                output_records=cast(list[dict[str, object]], records),
+                worktree_lock_held=True,
+                quality_gate=False,
+            )
+        except (ValueError, CompromisedFileStateError):
+            await self._recover_after_missing_submit(context, session, reliable_plan_planner)
+            return
+        attempt = execution_attempts_view(
+            await self._controller.read_projection(context.run_id)
+        ).get(context.execution_id)
+        witnessed = await self._completion.witness_runner_completion(
+            context,
+            runner_return_kind="successful_return",
+            close_request_id=attempt.close_request_id if attempt is not None else None,
+            worktree_lock_held=True,
+        )
+        if not witnessed:
+            return
+        await self._completion.finalize_runner_execution(context, worktree_lock_held=True)
 
     async def _recover_after_submission_rejection(
         self,
@@ -4782,6 +4847,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         *,
         output_records: list[dict[str, object]] | None = None,
         worktree_lock_held: bool | None = None,
+        quality_gate: bool = True,
     ) -> SubmissionAcknowledgement:
         """Compatibility entry point delegating to the canonical staging owner."""
         runtime = self._general_submission_runtime()
@@ -4790,6 +4856,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             grades,
             output_records,
             worktree_lock_held=worktree_lock_held,
+            quality_gate=quality_gate,
         )
 
     async def _read_submission_acknowledgement(

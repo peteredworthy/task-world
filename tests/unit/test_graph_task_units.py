@@ -250,15 +250,24 @@ class TaskUnitMachine(RuleBasedStateMachine):
         super().__init__()
         self.run = _run(steps=3, revision_budget=3)
 
-    @rule(verdict=st.sampled_from(["pass", "fail"]))
-    def deliver_next(self, verdict: Verdict) -> None:
+    @rule(
+        verdict=st.sampled_from(["pass", "fail"]),
+        worker_exits_early=st.booleans(),
+    )
+    def deliver_next(self, verdict: Verdict, worker_exits_early: bool) -> None:
         if not self.run.leases:
             self.run.tick()
         if not self.run.leases:
             return
         node_id = sorted(self.run.leases)[0]
         kind = node_kinds_view(self.run.projection)[node_id]
-        result = self.run.deliver(node_id, verdict="pass" if kind == "worker" else verdict)
+        if kind == "worker":
+            result = self.run.deliver(
+                node_id,
+                incomplete_message=("stopped before finishing" if worker_exits_early else None),
+            )
+        else:
+            result = self.run.deliver(node_id, verdict=verdict)
         assert not rejections(result), [event.payload for event in rejections(result)]
 
     @rule()
@@ -285,3 +294,50 @@ class TaskUnitMachine(RuleBasedStateMachine):
 
 TaskUnitMachine.TestCase.settings = settings(max_examples=30, stateful_step_count=30, deadline=None)
 test_task_unit_state_machine = pytest.mark.graph_qualification(TaskUnitMachine.TestCase)
+
+
+def test_an_incomplete_delivery_reopens_at_once_without_running_evaluators() -> None:
+    run = _run()
+    assert run.tick() == [S1_WORKER]
+    result = run.deliver(S1_WORKER, incomplete_message="ran out of turns before the tests")
+    assert not rejections(result)
+    incomplete_snapshot = next(
+        str(event.payload["snapshot_id"])
+        for event in result.events
+        if event.event_type == "file_state_accepted"
+    )
+
+    unit = _s1_unit(run).unit
+    assert (unit.revision, unit.revisions[0].reason, unit.revisions[0].source_record_ids) == (
+        2,
+        "incomplete_submission",
+        ("candidate-s-01-t-01-1",),
+    )
+    assert {node: run.states()[node] for node in (S1_WORKER, S1_VERIFIER, S1_CHECK)} == {
+        S1_WORKER: "planned",
+        S1_VERIFIER: "planned",
+        S1_CHECK: "planned",
+    }
+    assert not [
+        event
+        for event in run.events
+        if event.event_type == "input_bound"
+        and event.payload["to_node_id"] in {S1_VERIFIER, S1_CHECK}
+        and event.payload["to_port"] == "candidate_under_test"
+    ]
+    assert run.tick() == [S1_WORKER]
+    assert run.leases[S1_WORKER]["base_snapshot_id"] == incomplete_snapshot
+
+
+def test_incomplete_deliveries_exhaust_the_budget_like_failed_ones() -> None:
+    run = _run(revision_budget=1)
+    assert run.tick() == [S1_WORKER]
+    run.deliver(S1_WORKER, incomplete_message="stopped early")
+
+    unit = _s1_unit(run).unit
+    assert (unit.status, unit.exhausted_source_record_ids) == (
+        "exhausted",
+        ("candidate-s-01-t-01-1",),
+    )
+    assert run.states()[S1_WORKER] == "submitted"
+    assert run.tick() == []

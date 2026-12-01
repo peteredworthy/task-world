@@ -2657,6 +2657,10 @@ class CandidateValue(StrictNestedModel):
     requirements_addressed: list[str] = Field(default_factory=_empty_candidate_requirements)
     file_state_record_id: str | None = None
     file_state_record_ids: list[str] = Field(default_factory=_empty_candidate_file_state_ids)
+    # Set when a task-unit worker ended without submitting: the worktree is
+    # kept as this candidate so the next revision continues from it. It is
+    # never routed to evaluators. Absent (sparse) on every complete candidate.
+    status: Literal["incomplete"] | None = None
 
 
 class CandidateRecord(TypedRecordBase):

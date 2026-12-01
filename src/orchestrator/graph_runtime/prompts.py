@@ -70,6 +70,7 @@ MAX_GRAPH_PROMPT_FIELD_CHARS = 8_000
 # its own: whole findings are dropped from the end and counted, never cut mid-way.
 MAX_REVISION_PACKET_CHARS = 12_000
 MAX_REVISION_TEXT_CHARS = 1_200
+MAX_REVISION_CHANGED_PATHS = 40
 _PASSING_GRADES = frozenset({"a", "pass", "passed", "ok", "yes"})
 
 RECORD_DISPLAY_RULE = (
@@ -554,9 +555,11 @@ def _verifier_packet(context: GraphDispatchContext) -> dict[str, Any]:
     if context.clarification_decisions:
         packet["human_clarification_decisions"] = list(context.clarification_decisions)
     feedback = task_revision_feedback_view(context.graph_projection, context.node_id)
-    if feedback is not None:
+    # Only a revision opened by a review carries findings for the verifier to
+    # re-test; an incomplete attempt was never reviewed.
+    if feedback is not None and feedback.verification_reports:
         findings, omitted = _bounded_revision_findings(
-            _revision_findings(feedback, include_checks=False)
+            _revision_findings(feedback, for_worker=False)
         )
         packet["revision"] = {
             "number": feedback.revision,
@@ -1538,15 +1541,21 @@ def _worker_revision_feedback(context: GraphDispatchContext) -> TaskRevisionFeed
 
 def _worker_revision_packet(feedback: TaskRevisionFeedback) -> dict[str, Any]:
     """Tell a reopened worker what was judged, and that its work is still there."""
-    findings, omitted = _bounded_revision_findings(
-        _revision_findings(feedback, include_checks=True)
-    )
+    findings, omitted = _bounded_revision_findings(_revision_findings(feedback, for_worker=True))
     packet: dict[str, Any] = {
         "number": feedback.revision,
         "of": feedback.revision_budget,
         "reason": feedback.reason,
         "previous_candidate_id": feedback.base_candidate_id,
         "instructions": [
+            *(
+                [
+                    "The previous attempt ended without submitting. Its unfinished work "
+                    "is in the worktree: finish it, then submit."
+                ]
+                if feedback.reason == "incomplete_submission"
+                else []
+            ),
             "The previous attempt's work is already in the worktree. Continue from it; "
             "do not start over and do not revert it.",
             "Address every finding below that traces to the task specification or its "
@@ -1562,9 +1571,7 @@ def _worker_revision_packet(feedback: TaskRevisionFeedback) -> dict[str, Any]:
     return packet
 
 
-def _revision_findings(
-    feedback: TaskRevisionFeedback, *, include_checks: bool
-) -> list[dict[str, Any]]:
+def _revision_findings(feedback: TaskRevisionFeedback, *, for_worker: bool) -> list[dict[str, Any]]:
     findings: list[dict[str, Any]] = []
     for report in feedback.verification_reports:
         finding: dict[str, Any] = {
@@ -1585,7 +1592,21 @@ def _revision_findings(
                 report.value.reason, max_chars=MAX_REVISION_TEXT_CHARS
             )
         findings.append(finding)
-    if not include_checks:
+    for candidate in feedback.incomplete_candidates if for_worker else ():
+        findings.append(
+            {
+                "source": "incomplete_submission",
+                "record_id": candidate.record_id,
+                "final_message": _bounded_text(
+                    candidate.value.summary, max_chars=MAX_REVISION_TEXT_CHARS
+                ),
+                "changed_path_count": len(feedback.incomplete_changed_paths),
+                "changed_paths": list(
+                    feedback.incomplete_changed_paths[:MAX_REVISION_CHANGED_PATHS]
+                ),
+            }
+        )
+    if not for_worker:
         return findings
     for check in feedback.check_results:
         value = check.value

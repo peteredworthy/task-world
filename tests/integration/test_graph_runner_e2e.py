@@ -526,6 +526,75 @@ class RevisingWorkerAgent(SubmitAgent):
         )
 
 
+class ScriptedUnitWorkerAgent(SubmitAgent):
+    """Per-node scripted attempts: `submit`, or `exit` without submitting."""
+
+    def __init__(self, plan: dict[str, list[str]]) -> None:
+        super().__init__()
+        self._plan = {node_id: list(steps) for node_id, steps in plan.items()}
+        self.attempts: dict[str, int] = {}
+        self.prompts: dict[str, list[str]] = {}
+        self.files_at_start: dict[str, list[list[str]]] = {}
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        self._bind_execution(context)
+        node_id = str(context.node_id)
+        attempt = self.attempts.get(node_id, 0) + 1
+        self.attempts[node_id] = attempt
+        self.prompts.setdefault(node_id, []).append(context.prompt)
+        worktree = Path(context.working_dir)
+        prefix = f"{node_id}-attempt-"
+        self.files_at_start.setdefault(node_id, []).append(
+            sorted(path.name for path in worktree.glob(f"{prefix}*.txt"))
+        )
+        (worktree / f"{prefix}{attempt}.txt").write_text(f"{node_id} attempt {attempt}\n")
+        if self._plan[node_id].pop(0) == "exit":
+            return ExecutionResult(
+                success=True,
+                output_lines=[f"{node_id} attempt {attempt}: half done, out of turns."],
+            )
+        await on_submit()
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
+
+
+def _two_step_unit_routine() -> RoutineConfig:
+    def task(step: int) -> dict[str, object]:
+        return {
+            "id": f"task-{step}",
+            "title": f"Step {step} work",
+            "task_context": f"Produce the step {step} change.",
+            "retry": {"max_attempts": 3},
+            "requirements": [{"id": "req-1", "desc": "Requirement passes."}],
+            "verifier": {"rubric": [{"id": "req-1", "text": "Does it satisfy req-1?"}]},
+        }
+
+    return RoutineConfig.model_validate(
+        {
+            "id": "graph-runner-units",
+            "name": "Graph Runner Units",
+            "steps": [
+                {"id": f"step-{step}", "title": f"Step {step}", "tasks": [task(step)]}
+                for step in (1, 2)
+            ],
+        }
+    )
+
+
 class ManyFilesWorkerAgent(SubmitAgent):
     """Writes many new files, past the old inline manifest and inventory ceilings."""
 
@@ -1463,6 +1532,63 @@ async def test_graph_runner_unit_revises_failed_candidate_in_place(
     assert "Revision 2 of 3" not in verifier.prompts[0]
     assert "Revision 2 of 3: the previous candidate" in verifier.prompts[1]
     events = await _read_events(session_factory, run_id)
+    assert not [
+        event
+        for event in events
+        if event.event_type == "node_created" and event.payload.get("kind") == "planner"
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+async def test_graph_runner_unit_run_survives_a_failed_verdict_and_an_incomplete_exit(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+    runner_repo_template: Path,
+) -> None:
+    """The f6a543f9 shape completes: step 1 fails review once, step 2 exits early once.
+
+    Neither failure rolls work back. Each builder continues on its own work,
+    no recovery planner is created, and the run's tasks are all accepted.
+    """
+    _, session_factory = file_db
+    repo = tmp_path / "repo-unit-shape"
+    _copy_repo(runner_repo_template, repo)
+    clock = FixedClock()
+    ids = SequentialIds()
+    run_id = "graph-runner-unit-shape"
+    controller = await _seed_active_run(
+        session_factory, run_id, clock, ids, _two_step_unit_routine(), task_units=True
+    )
+    step_one, step_two = "worker-step-1-task-1", "worker-step-2-task-2"
+    worker = ScriptedUnitWorkerAgent({step_one: ["submit", "submit"], step_two: ["exit", "submit"]})
+    verifier = SequencedGradingAgent(["C", "A", "A"])
+    executor = GraphDispatchExecutor(
+        session_factory,
+        controller,
+        AgentFactory({"worker": worker, "verifier": verifier}),
+        worktree_path=repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+    )
+    dispatcher = OutboxDispatcher(session_factory, executor, clock)
+
+    for _ in range(7):
+        await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    events = await _read_events(session_factory, run_id)
+    assert set(project_task_states(events).values()) == {"accepted"}
+    units = task_units_view(await controller.read_projection(run_id))
+    assert sorted((facts.unit.status, facts.unit.revision) for facts in units.values()) == [
+        ("closed", 2),
+        ("closed", 2),
+    ]
+    assert worker.files_at_start[step_one] == [[], [f"{step_one}-attempt-1.txt"]]
+    assert worker.files_at_start[step_two] == [[], [f"{step_two}-attempt-1.txt"]]
+    retry_prompt = worker.prompts[step_two][1]
+    assert "ended without submitting" in retry_prompt
+    assert "half done, out of turns." in retry_prompt
+    event_types = [event.event_type for event in events]
+    assert "runner_recovery_requested" not in event_types
     assert not [
         event
         for event in events
