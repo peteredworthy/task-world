@@ -2,6 +2,8 @@
 
 from datetime import datetime
 from enum import Enum
+from hashlib import sha256
+from json import dumps
 from types import MappingProxyType
 from typing import Annotated, Any, Literal, TypeAlias, cast
 
@@ -3265,6 +3267,114 @@ def _empty_file_entries() -> list[FileEntry]:
     return []
 
 
+class FileStatePathsRef(StrictNestedModel):
+    """A file-state inventory recorded once by `file_state_paths_recorded`."""
+
+    manifest_hash: str
+    entry_count: StrictInt = Field(ge=1)
+
+    @field_validator("manifest_hash")
+    @classmethod
+    def sha256_manifest_hash(cls, value: str) -> str:
+        try:
+            return validate_sha256(value)
+        except BoundaryValidationError as exc:
+            raise ValueError(str(exc)) from exc
+
+
+def file_state_path_entry(entry: object) -> dict[str, Any]:
+    """Return the canonical JSON form of one file-state inventory entry."""
+    return FileEntry.model_validate(entry).model_dump(mode="json", exclude_none=True)
+
+
+def file_state_path_entry_json(entry: object) -> str:
+    """Return one inventory entry as canonical JSON, the projection's stored form."""
+    return dumps(
+        file_state_path_entry(entry), sort_keys=True, separators=(",", ":"), ensure_ascii=True
+    )
+
+
+def file_state_paths_hash(entries: list[Any] | tuple[Any, ...]) -> str:
+    """Return the content identity of a file-state path inventory, in order.
+
+    Order is part of the identity because a resolved record must be exactly the
+    record that was produced: its acceptance identity hashes the inventory as
+    listed.
+    """
+    normalized = [file_state_path_entry(entry) for entry in entries]
+    encoded = dumps(normalized, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+    return f"sha256:{sha256(encoded).hexdigest()}"
+
+
+class FileStatePathsRecordedPayload(StrictEventPayload):
+    """One chunk of a file-state path inventory too large to inline in its record.
+
+    Chunks are appended contiguously, in order, in the same command as the first
+    record that references the inventory, and the projection keeps the complete
+    inventory by hash so later records reuse it.
+    """
+
+    manifest_hash: str
+    chunk_index: StrictInt = Field(ge=0)
+    chunk_count: StrictInt = Field(ge=1)
+    entry_count: StrictInt = Field(ge=1)
+    entries: list[FileEntry] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def chunk_is_consistent(self) -> "FileStatePathsRecordedPayload":
+        try:
+            validate_sha256(self.manifest_hash)
+        except BoundaryValidationError as exc:
+            raise ValueError(str(exc)) from exc
+        if self.chunk_index >= self.chunk_count:
+            raise ValueError("chunk_index must be less than chunk_count")
+        if len(self.entries) > self.entry_count:
+            raise ValueError("chunk holds more entries than its inventory")
+        return self
+
+    def model_dump(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        dumped = super().model_dump(*args, **kwargs)
+        dumped["entries"] = [file_state_path_entry(entry) for entry in self.entries]
+        return dumped
+
+
+def inline_recorded_file_state_paths(
+    payload: dict[str, Any], events: "list[EventEnvelope]"
+) -> dict[str, Any]:
+    """Return a file-state payload with its referenced inventory inlined from `events`.
+
+    Read paths that hold the run's events use this to show a referenced
+    record's paths. When the chunks are not among `events`, or do not match
+    the reference, the payload is returned unchanged: the reference and its
+    entry count remain visible instead of an invented inventory.
+    """
+    ref = payload.get("paths_manifest_ref")
+    if not isinstance(ref, dict):
+        return payload
+    reference = cast(dict[str, Any], ref)
+    chunks = sorted(
+        (
+            event
+            for event in events
+            if event.event_type == "file_state_paths_recorded"
+            and event.payload.get("manifest_hash") == reference.get("manifest_hash")
+        ),
+        key=lambda event: int(event.payload.get("chunk_index", 0)),
+    )
+    entries = [
+        entry for chunk in chunks for entry in cast(list[Any], chunk.payload.get("entries") or [])
+    ]
+    if (
+        not entries
+        or len(entries) != reference.get("entry_count")
+        or file_state_paths_hash(entries) != reference.get("manifest_hash")
+    ):
+        return payload
+    inlined = {key: value for key, value in payload.items() if key != "paths_manifest_ref"}
+    inlined["paths"] = entries
+    return inlined
+
+
 class FileStateRecord(TypedRecordBase):
     model_config = ConfigDict(frozen=True)
     record_id: str
@@ -3301,12 +3411,23 @@ class FileStateRecord(TypedRecordBase):
     compromised_snapshot_deleted: bool | None = None
     compromised_paths: list[str] | None = None
     acceptance_identity: str | None = None
+    # Set only on the durable event of a record whose inventory was recorded by
+    # `file_state_paths_recorded`; the projection inlines `paths` before storing.
+    paths_manifest_ref: FileStatePathsRef | None = None
 
     def model_dump(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         dumped = super().model_dump(*args, **kwargs)
         if self.acceptance_identity is None:
             dumped.pop("acceptance_identity", None)
+        if self.paths_manifest_ref is None:
+            dumped.pop("paths_manifest_ref", None)
         return dumped
+
+    @model_validator(mode="after")
+    def referenced_paths_are_not_inlined(self) -> "FileStateRecord":
+        if self.paths_manifest_ref is not None and self.paths:
+            raise ValueError("a referenced file-state inventory cannot also be inlined")
+        return self
 
     @model_validator(mode="before")
     @classmethod

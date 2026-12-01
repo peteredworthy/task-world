@@ -237,6 +237,9 @@ class GraphFileStateReader:
                     "snapshot_id"
                 ),
                 func.json_extract(EventV2Model.payload, "$.payload.verdict").label("verdict"),
+                func.json_extract(
+                    EventV2Model.payload, "$.payload.paths_manifest_ref.manifest_hash"
+                ).label("paths_manifest_hash"),
                 case(
                     (payload_size <= payload_cap, compacted_payload),
                     else_=None,
@@ -278,6 +281,11 @@ class GraphFileStateReader:
         *,
         path_limit: int,
     ) -> EventEnvelope:
+        manifest_hash = row.paths_manifest_hash
+        if row.bounded_payload is not None and isinstance(manifest_hash, str):
+            return await self._decode_referenced_file_state_boundary(
+                run_id, row, manifest_hash=manifest_hash, path_limit=path_limit
+            )
         if row.bounded_payload is not None:
             return self._decode_selected_bounded_event(run_id, row)
         if row.event_type != "file_state_accepted":
@@ -322,6 +330,86 @@ class GraphFileStateReader:
             correlation_id=str(row.correlation_id) if row.correlation_id is not None else None,
             payload=payload,
         )
+
+    async def _decode_referenced_file_state_boundary(
+        self,
+        run_id: str,
+        row: Any,
+        *,
+        manifest_hash: str,
+        path_limit: int,
+    ) -> EventEnvelope:
+        """Decode a record whose inventory lives in `file_state_paths_recorded` chunks."""
+        decoded = self._decode_selected_bounded_event(run_id, row)
+        path_entries, source_total, classification_counts = await self._read_bounded_chunk_paths(
+            run_id, manifest_hash=manifest_hash, path_limit=path_limit
+        )
+        payload = {
+            key: value
+            for key, value in decoded.payload.items()
+            if key not in {"paths", "paths_manifest_ref"}
+        }
+        payload["classifications"] = path_entries
+        payload["_captured_source_entries_total"] = source_total
+        payload["_classification_counts"] = classification_counts
+        return decoded.model_copy(update={"payload": payload})
+
+    async def _read_bounded_chunk_paths(
+        self,
+        run_id: str,
+        *,
+        manifest_hash: str,
+        path_limit: int,
+    ) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
+        chunk_entries = (
+            func.json_each(EventV2Model.payload, "$.payload.entries")
+            .table_valued("key", "value")
+            .alias("file_state_chunk_entries")
+        )
+        classification = func.json_extract(chunk_entries.c.value, "$.classification")
+        non_cache_entry = or_(classification.is_(None), classification != "tool_cache")
+        chunk_scope = and_(
+            EventV2Model.aggregate_id == graph_aggregate_id(run_id),
+            EventV2Model.event_type == "file_state_paths_recorded",
+            func.json_extract(EventV2Model.payload, "$.payload.manifest_hash") == manifest_hash,
+        )
+        source_total = 0
+        classification_counts: dict[str, int] = {}
+        count_rows = await self._session.execute(
+            select(func.count().label("entry_count"), classification.label("classification"))
+            .select_from(EventV2Model)
+            .join(chunk_entries, true())
+            .where(chunk_scope)
+            .where(non_cache_entry)
+            .group_by(classification)
+        )
+        for count_row in count_rows:
+            count = int(count_row.entry_count)
+            source_total += count
+            if isinstance(count_row.classification, str):
+                name = str(count_row.classification)
+                classification_counts[name] = classification_counts.get(name, 0) + count
+        entry_rows = await self._session.execute(
+            select(chunk_entries.c.value)
+            .select_from(EventV2Model)
+            .join(chunk_entries, true())
+            .where(chunk_scope)
+            .where(non_cache_entry)
+            .order_by(EventV2Model.version, chunk_entries.c.key)
+            .limit(path_limit)
+        )
+        entries: list[dict[str, Any]] = []
+        for entry_row in entry_rows:
+            raw_entry = entry_row[0]
+            if not isinstance(raw_entry, str):
+                continue
+            try:
+                decoded = json.loads(raw_entry)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(decoded, dict):
+                entries.append(cast(dict[str, Any], decoded))
+        return entries, source_total, classification_counts
 
     async def _read_bounded_file_state_paths(
         self,

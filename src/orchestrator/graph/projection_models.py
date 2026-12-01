@@ -1164,6 +1164,21 @@ class BoundaryManifestChunksValue(ProjectionModel):
         return _freeze_sequence(value, "manifest entries must be a sequence")
 
 
+class FileStatePathChunksValue(ProjectionModel):
+    """A file-state path inventory whose chunks are still arriving."""
+
+    chunk_count: StrictInt = Field(ge=1)
+    entry_count: StrictInt = Field(ge=1)
+    received_chunks: StrictInt = Field(ge=0)
+    # Each entry is its canonical JSON (`file_state_path_entry_json`).
+    entries: tuple[StrictStr, ...] = ()
+
+    @field_validator("entries", mode="before")
+    @classmethod
+    def freeze_entries(cls, value: object) -> tuple[object, ...]:
+        return _freeze_sequence(value, "file-state path entries must be a sequence")
+
+
 class ExecutionProjection(ProjectionModel):
     leases: FrozenMap[StrictStr, LeaseValue] = Field(default_factory=FrozenMap)
     lease_ids_in_grant_order: tuple[StrictStr, ...] = ()
@@ -1188,6 +1203,14 @@ class ExecutionProjection(ProjectionModel):
     boundary_manifest_chunks: FrozenMap[StrictStr, BoundaryManifestChunksValue] = Field(
         default_factory=FrozenMap
     )
+    # Complete file-state path inventories by hash, in recorded order, each
+    # entry held as its canonical JSON.
+    file_state_path_manifests: FrozenMap[StrictStr, tuple[StrictStr, ...]] = Field(
+        default_factory=FrozenMap
+    )
+    file_state_path_chunks: FrozenMap[StrictStr, FileStatePathChunksValue] = Field(
+        default_factory=FrozenMap
+    )
 
     @field_validator("lease_ids_in_grant_order", mode="before")
     @classmethod
@@ -1198,6 +1221,11 @@ class ExecutionProjection(ProjectionModel):
     @classmethod
     def freeze_boundary_manifests(cls, value: object) -> object:
         return _freeze_sequence_map(value, "boundary manifests must be sequences")
+
+    @field_validator("file_state_path_manifests", mode="before")
+    @classmethod
+    def freeze_file_state_path_manifests(cls, value: object) -> object:
+        return _freeze_sequence_map(value, "file-state path manifests must be sequences")
 
 
 class UsageProjection(ProjectionModel):

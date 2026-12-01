@@ -11,6 +11,8 @@ from orchestrator.graph import (
     Actor,
     boundary_entries_hash,
     boundary_manifest_hashes_view,
+    file_state_path_manifest_hashes_view,
+    file_state_paths_hash,
     task_units_view,
     ActorKind,
     EVENT_PAYLOAD_MODELS,
@@ -369,6 +371,9 @@ def _assert_event_outcome(event_type: str, before: GraphProjection, after: Graph
     elif event_type == "decision_answer_rejected":
         attempts = projection_to_checkpoint(after)["state"]["execution"]["attempts_by_execution_id"]
         assert len(attempts["execution-1"]["decision_answer_rejections"]) == 1
+    elif event_type == "file_state_paths_recorded":
+        assert file_state_path_manifest_hashes_view(before) == frozenset()
+        assert file_state_path_manifest_hashes_view(after) == {_MATRIX_FILE_STATE_PATHS_HASH}
     elif event_type == "runner_boundary_manifest_recorded":
         assert boundary_manifest_hashes_view(before) == frozenset()
         assert boundary_manifest_hashes_view(after) == {_MATRIX_MANIFEST_HASH}
@@ -534,6 +539,7 @@ _CHANGING_QUERIES: dict[str, QueryProbe] = {
     "cleanup_applied": lambda state: cleanup_applied_ids_view(state),
     "callback_accepted": lambda state: callback_idempotency_events_view(state),
     "runner_boundary_manifest_recorded": lambda state: boundary_manifest_hashes_view(state),
+    "file_state_paths_recorded": lambda state: file_state_path_manifest_hashes_view(state),
     "task_unit_declared": lambda state: task_units_view(state),
     "task_revision_opened": lambda state: task_units_view(state),
     "task_unit_closed": lambda state: task_units_view(state),
@@ -580,10 +586,16 @@ _MATRIX_MANIFEST_ENTRIES: list[dict[str, object]] = [
     for index in range(3)
 ]
 _MATRIX_MANIFEST_HASH = boundary_entries_hash(_MATRIX_MANIFEST_ENTRIES)
+_MATRIX_FILE_STATE_PATHS: list[dict[str, object]] = [
+    {"path": f"big/file-{index:04d}.txt", "classification": "source", "size_bytes": 2}
+    for index in range(3)
+]
+_MATRIX_FILE_STATE_PATHS_HASH = file_state_paths_hash(_MATRIX_FILE_STATE_PATHS)
 
 
 _REPLACED_PATHS: dict[str, tuple[ProjectionPath, ...]] = {
     "runner_boundary_manifest_recorded": (("execution", "boundary_manifests"),),
+    "file_state_paths_recorded": (("execution", "file_state_path_manifests"),),
     "outbox_requeued": (("lifecycle",),),
     "lease_granted": (("nodes", "worker-1"),),
     "clarification_answered": (("governance", "clarifications_by_id", "request-1"),),
@@ -612,6 +624,7 @@ _REPLACED_PATHS: dict[str, tuple[ProjectionPath, ...]] = {
 
 _SHARED_PATHS: dict[str, tuple[ProjectionPath, ...]] = {
     "runner_boundary_manifest_recorded": (("execution", "attempts_by_execution_id"),),
+    "file_state_paths_recorded": (("execution", "attempts_by_execution_id"),),
     "task_unit_declared": (("nodes", "worker-1"), ("nodes", "verifier-1")),
     "task_revision_opened": (("nodes", "verifier-1"),),
     "task_unit_closed": (("nodes", "worker-1"), ("nodes", "verifier-1")),
@@ -1670,6 +1683,18 @@ def behavior_cases() -> tuple[ProjectionBehaviorCase, ...]:
     unit_prefix = (worker, unit_verifier, unit_declared)
     changing_payloads = (
         *changing_payloads,
+        (
+            "file_state_paths_recorded",
+            (),
+            {
+                "manifest_hash": _MATRIX_FILE_STATE_PATHS_HASH,
+                "chunk_index": 0,
+                "chunk_count": 1,
+                "entry_count": len(_MATRIX_FILE_STATE_PATHS),
+                "entries": _MATRIX_FILE_STATE_PATHS,
+            },
+            frozenset({"execution"}),
+        ),
         (
             "runner_boundary_manifest_recorded",
             (),

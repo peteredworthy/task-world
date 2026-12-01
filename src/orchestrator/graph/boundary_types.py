@@ -215,6 +215,10 @@ def boundary_manifest_hash(
 # inlined. Inline manifests above roughly 150 entries would exceed the envelope.
 MAX_INLINE_BOUNDARY_MANIFEST_BYTES = 8 * 1024
 MAX_BOUNDARY_MANIFEST_CHUNK_BYTES = 16 * 1024
+# A file-state record's path inventory moves out of its event only when the
+# record would otherwise approach the envelope limit (about 100 paths), so
+# every smaller record keeps today's inline shape for all of its readers.
+MAX_INLINE_FILE_STATE_PATHS_BYTES = 20 * 1024
 
 
 def boundary_entries_hash(entries: list[Any] | tuple[Any, ...]) -> str:

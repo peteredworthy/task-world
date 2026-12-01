@@ -27,6 +27,7 @@ from orchestrator.api.schemas.graph import (
 from orchestrator.graph import (
     EventEnvelope,
     FileStateRecord,
+    inline_recorded_file_state_paths,
     build_projection,
     check_command_reference,
     last_deferred_reasons_view,
@@ -190,7 +191,9 @@ def _pick_file_state_records(events: list[EventEnvelope], node_id: str) -> list[
         payload = event.payload
         if payload.get("producer_node_id") != node_id:
             continue
-        canonical = FileStateRecord.model_validate(payload)
+        canonical = FileStateRecord.model_validate(
+            inline_recorded_file_state_paths(dict(payload), events)
+        )
         record = canonical.model_dump(mode="json", by_alias=True)
         # Compatibility collections are response-only derived views. The
         # durable event and projection continue to own each path exactly once.

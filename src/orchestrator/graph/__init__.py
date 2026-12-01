@@ -329,6 +329,8 @@ from orchestrator.graph.reliable_plan_evaluation import (
     reliable_plan_assignment_carrier,
 )
 from orchestrator.graph.models import (
+    file_state_paths_hash,
+    inline_recorded_file_state_paths,
     AcceptedOutputRecordPayload,
     AnalysisSummaryRecord,
     AnalysisSummaryValue,
@@ -641,6 +643,7 @@ from orchestrator.graph.projection_queries import (
     TaskVerificationAuthority,
     task_states_view,
     boundary_manifest_hashes_view,
+    file_state_path_manifest_hashes_view,
     task_revision_feedback_view,
     task_unit_member_ids_view,
     task_unit_worker_candidate_view,
@@ -1144,6 +1147,8 @@ __all__ = [
     "ready_nodes_view",
     "recovery_proof_hash",
     "boundary_entries_hash",
+    "file_state_paths_hash",
+    "inline_recorded_file_state_paths",
     "boundary_manifest_hash",
     "derive_recovery_paths",
     "recovery_nodes_by_record_id_view",
@@ -1227,6 +1232,7 @@ __all__ = [
     "TaskVerificationAuthority",
     "task_states_view",
     "boundary_manifest_hashes_view",
+    "file_state_path_manifest_hashes_view",
     "task_revision_feedback_view",
     "task_unit_member_ids_view",
     "task_unit_worker_candidate_view",

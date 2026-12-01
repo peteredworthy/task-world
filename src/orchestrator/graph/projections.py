@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from hashlib import sha256
+import json
 from json import dumps
 from bisect import bisect_left
 from dataclasses import dataclass, field as dataclass_field
@@ -1984,7 +1985,89 @@ def _apply_record_side_effects(
     return next_state
 
 
+def _reduce_file_state_paths_chunk(state: GraphProjection, event: EventEnvelope) -> GraphProjection:
+    from orchestrator.graph.models import (
+        FileStatePathsRecordedPayload,
+        file_state_path_entry_json,
+        file_state_paths_hash,
+    )
+    from orchestrator.graph.projection_models import FileStatePathChunksValue
+
+    payload = FileStatePathsRecordedPayload.model_validate(event.payload)
+    execution = state.execution
+    if payload.manifest_hash in execution.file_state_path_manifests:
+        raise ProjectionReplayConflictError(
+            f"file-state path inventory {payload.manifest_hash} was already recorded"
+        )
+    pending = execution.file_state_path_chunks.get(payload.manifest_hash)
+    if pending is None:
+        pending = FileStatePathChunksValue(
+            chunk_count=payload.chunk_count, entry_count=payload.entry_count, received_chunks=0
+        )
+    if (
+        payload.chunk_index != pending.received_chunks
+        or payload.chunk_count != pending.chunk_count
+        or payload.entry_count != pending.entry_count
+    ):
+        raise ProjectionReplayConflictError("file-state path chunk is out of order")
+    entries = (
+        *pending.entries,
+        *(file_state_path_entry_json(entry) for entry in payload.entries),
+    )
+    if pending.received_chunks + 1 < pending.chunk_count:
+        chunks = map_set(
+            execution.file_state_path_chunks,
+            payload.manifest_hash,
+            pending.model_copy(
+                update={"received_chunks": pending.received_chunks + 1, "entries": entries}
+            ),
+        )
+        return _replace_projection_groups(
+            state, execution=execution.model_copy(update={"file_state_path_chunks": chunks})
+        )
+    if (
+        len(entries) != payload.entry_count
+        or file_state_paths_hash([json.loads(entry) for entry in entries]) != payload.manifest_hash
+    ):
+        raise ProjectionReplayConflictError("file-state path inventory does not match its hash")
+    updates: dict[str, object] = {
+        "file_state_path_manifests": map_set(
+            execution.file_state_path_manifests, payload.manifest_hash, entries
+        )
+    }
+    if payload.manifest_hash in execution.file_state_path_chunks:
+        updates["file_state_path_chunks"] = map_delete(
+            execution.file_state_path_chunks, payload.manifest_hash
+        )
+    return _replace_projection_groups(state, execution=execution.model_copy(update=updates))
+
+
+def _with_resolved_file_state_paths(state: GraphProjection, event: EventEnvelope) -> EventEnvelope:
+    """Inline a referenced file-state inventory so records are stored complete."""
+
+    ref = event.payload.get("paths_manifest_ref")
+    if not isinstance(ref, dict):
+        return event
+    reference = cast(dict[str, Any], ref)
+    manifest_hash = reference.get("manifest_hash")
+    entries = (
+        state.execution.file_state_path_manifests.get(manifest_hash)
+        if isinstance(manifest_hash, str)
+        else None
+    )
+    if entries is None:
+        raise ProjectionReplayConflictError(
+            f"{event.event_type} references unrecorded file-state inventory {manifest_hash}"
+        )
+    if len(entries) != reference.get("entry_count"):
+        raise ProjectionReplayConflictError("file-state inventory reference count does not match")
+    payload = {key: value for key, value in event.payload.items() if key != "paths_manifest_ref"}
+    payload["paths"] = [json.loads(entry) for entry in entries]
+    return event.model_copy(update={"payload": payload})
+
+
 def _reduce_record_event(state: GraphProjection, event: EventEnvelope) -> GraphProjection:
+    event = _with_resolved_file_state_paths(state, event)
     record_type = event.payload.get("record_type")
     if (
         record_type == "routine_snapshot"
@@ -2896,6 +2979,8 @@ def reduce_event(
         return _finalize_projection(slice_a_state, event)
     if event.event_type in {"output_record_accepted", "file_state_accepted"}:
         return _finalize_projection(_reduce_record_event(state, event), event)
+    if event.event_type == "file_state_paths_recorded":
+        return _reduce_file_state_paths_chunk(state, event)
     if event.event_type == "gatekeeper_verdict_recorded":
         return _finalize_projection(_reduce_gatekeeper_verdict(state, event), event)
     if event.event_type == "agent_died":

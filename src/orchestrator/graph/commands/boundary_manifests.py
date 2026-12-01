@@ -13,6 +13,10 @@ recorded in the run is referenced without being written again, so the staged,
 witnessed and finalized events of one execution share a single copy. The
 projection resolves references before its boundary reducers run, so kernel
 recovery logic still sees complete manifests.
+
+File-state records carry the same kind of inventory in `paths`. A record whose
+inventory would push its event towards the envelope limit is recorded the same
+way, as `file_state_paths_recorded` chunks referenced by `paths_manifest_ref`.
 """
 
 import json
@@ -22,11 +26,15 @@ from typing import Any, cast
 from orchestrator.graph.boundary_types import (
     MAX_BOUNDARY_MANIFEST_CHUNK_BYTES,
     MAX_INLINE_BOUNDARY_MANIFEST_BYTES,
+    MAX_INLINE_FILE_STATE_PATHS_BYTES,
     boundary_entries_hash,
 )
-from orchestrator.graph.models import EventEnvelope
+from orchestrator.graph.models import EventEnvelope, file_state_path_entry, file_state_paths_hash
 from orchestrator.graph.projection_models import GraphProjection
-from orchestrator.graph.projection_queries import boundary_manifest_hashes_view
+from orchestrator.graph.projection_queries import (
+    boundary_manifest_hashes_view,
+    file_state_path_manifest_hashes_view,
+)
 
 EventFactory = Callable[[str, dict[str, Any]], EventEnvelope]
 
@@ -40,12 +48,18 @@ BOUNDARY_MANIFEST_FIELDS = {
 }
 
 
+_FILE_STATE_RECORD_EVENT_TYPES = frozenset(
+    {"file_state_accepted", "file_state_rejected", "output_record_accepted"}
+)
+
+
 def externalize_boundary_manifests(
     projection: GraphProjection,
     output: list[EventEnvelope],
     make_event: EventFactory,
 ) -> list[EventEnvelope]:
     """Return the output with oversized manifests recorded once and referenced."""
+    output = _externalize_file_state_paths(projection, output, make_event)
     if not any(event.event_type in BOUNDARY_MANIFEST_FIELDS for event in output):
         return output
     recorded = set(boundary_manifest_hashes_view(projection))
@@ -77,6 +91,48 @@ def externalize_boundary_manifests(
     return result
 
 
+def _externalize_file_state_paths(
+    projection: GraphProjection,
+    output: list[EventEnvelope],
+    make_event: EventFactory,
+) -> list[EventEnvelope]:
+    if not any(_is_file_state_record_event(event) for event in output):
+        return output
+    recorded = set(file_state_path_manifest_hashes_view(projection))
+    result: list[EventEnvelope] = []
+    for event in output:
+        raw_paths: object = event.payload.get("paths")
+        if not _is_file_state_record_event(event) or not isinstance(raw_paths, list):
+            result.append(event)
+            continue
+        listed = cast(list[Any], raw_paths)
+        if not listed or _encoded_size(listed) <= MAX_INLINE_FILE_STATE_PATHS_BYTES:
+            result.append(event)
+            continue
+        entries = [file_state_path_entry(entry) for entry in listed]
+        manifest_hash = file_state_paths_hash(entries)
+        if manifest_hash not in recorded:
+            result.extend(
+                _chunk_events(manifest_hash, entries, make_event, "file_state_paths_recorded")
+            )
+            recorded.add(manifest_hash)
+        payload: dict[str, Any] = {
+            **event.payload,
+            "paths": [],
+            "paths_manifest_ref": {"manifest_hash": manifest_hash, "entry_count": len(entries)},
+        }
+        result.append(event.model_copy(update={"payload": payload}))
+    return result
+
+
+def _is_file_state_record_event(event: EventEnvelope) -> bool:
+    if event.event_type not in _FILE_STATE_RECORD_EVENT_TYPES:
+        return False
+    return event.event_type != "output_record_accepted" or (
+        event.payload.get("record_kind") == "file_state"
+    )
+
+
 def _encoded_size(value: object) -> int:
     return len(json.dumps(value, separators=(",", ":")).encode("utf-8"))
 
@@ -85,6 +141,7 @@ def _chunk_events(
     manifest_hash: str,
     entries: list[dict[str, Any]],
     make_event: EventFactory,
+    event_type: str = "runner_boundary_manifest_recorded",
 ) -> list[EventEnvelope]:
     chunks: list[list[dict[str, Any]]] = [[]]
     size = 0
@@ -97,7 +154,7 @@ def _chunk_events(
         size += entry_size
     return [
         make_event(
-            "runner_boundary_manifest_recorded",
+            event_type,
             {
                 "manifest_hash": manifest_hash,
                 "chunk_index": index,

@@ -526,6 +526,38 @@ class RevisingWorkerAgent(SubmitAgent):
         )
 
 
+class ManyFilesWorkerAgent(SubmitAgent):
+    """Writes many new files, past the old inline manifest and inventory ceilings."""
+
+    def __init__(self, count: int) -> None:
+        super().__init__()
+        self._count = count
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        generated = Path(context.working_dir) / "generated"
+        generated.mkdir(exist_ok=True)
+        for index in range(self._count):
+            (generated / f"file-{index:04d}.txt").write_text(f"{index}\n")
+        return await super().execute(
+            context,
+            on_checklist_update,
+            on_submit,
+            on_output,
+            on_grade,
+            on_agent_metadata,
+            on_escalation,
+        )
+
+
 class SequencedGradingAgent(ScriptedCloseSupport):
     """Grades each verification with the next scripted grade and records its prompt."""
 
@@ -1436,6 +1468,48 @@ async def test_graph_runner_unit_revises_failed_candidate_in_place(
         for event in events
         if event.event_type == "node_created" and event.payload.get("kind") == "planner"
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+@pytest.mark.timeout(240)
+async def test_graph_runner_accepts_a_change_of_two_hundred_files(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+    runner_repo_template: Path,
+) -> None:
+    """A change past the old ~150-path ceiling stages, finalizes and is accepted.
+
+    Run f6a543f9's builder changed 311 files. Inline manifests and file-state
+    inventories exceeded the 32 KiB event envelope, so the builder could not
+    finalize and was left running.
+    """
+    _, session_factory = file_db
+    repo = tmp_path / "repo-many-files"
+    _copy_repo(runner_repo_template, repo)
+    clock = FixedClock()
+    ids = SequentialIds()
+    run_id = "graph-runner-many-files"
+    controller = await _seed_active_run(session_factory, run_id, clock, ids)
+    executor = GraphDispatchExecutor(
+        session_factory,
+        controller,
+        AgentFactory({"worker": ManyFilesWorkerAgent(200), "verifier": GradingAgent("A")}),
+        worktree_path=repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+    )
+    dispatcher = OutboxDispatcher(session_factory, executor, clock)
+
+    await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+    await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    events = await _read_events(session_factory, run_id)
+    assert project_task_states(events) == {task_region_id("step-1", "task-1"): "accepted"}
+    event_types = [event.event_type for event in events]
+    assert "runner_boundary_manifest_recorded" in event_types
+    assert "file_state_paths_recorded" in event_types
+    assert "runner_recovery_requested" not in event_types
+    assert max(len(event.model_dump_json().encode()) for event in events) <= 32 * 1024
 
 
 @pytest.mark.asyncio

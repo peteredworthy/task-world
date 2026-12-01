@@ -1940,3 +1940,8 @@ def task_unit_worker_candidate_view(
 def boundary_manifest_hashes_view(projection: GraphProjection) -> frozenset[str]:
     """Return the entries hashes of every completely recorded boundary manifest."""
     return frozenset(projection.execution.boundary_manifests)
+
+
+def file_state_path_manifest_hashes_view(projection: GraphProjection) -> frozenset[str]:
+    """Return the hashes of every completely recorded file-state path inventory."""
+    return frozenset(projection.execution.file_state_path_manifests)
