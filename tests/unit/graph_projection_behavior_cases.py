@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from orchestrator.graph import (
     Actor,
+    task_units_view,
     ActorKind,
     EVENT_PAYLOAD_MODELS,
     EventEnvelope,
@@ -394,6 +395,27 @@ def _assert_event_outcome(event_type: str, before: GraphProjection, after: Graph
                 attempts["execution-1"]["continuation_resolution_status"]
                 == expected_resolution_status
             )
+    elif event_type == "task_unit_declared":
+        unit = task_units_view(after)["task-1"].unit
+        assert "task-1" not in task_units_view(before)
+        assert (unit.worker_node_id, unit.evaluator_node_ids, unit.current_candidate_id) == (
+            "worker-1",
+            ("verifier-1",),
+            "candidate-1-1",
+        )
+    elif event_type == "task_revision_opened":
+        unit = task_units_view(after)["task-1"].unit
+        assert (unit.revision, unit.current_candidate_id) == (2, "candidate-1-2")
+        assert after.nodes["worker-1"].runtime.candidate_id == "candidate-1-2"
+    elif event_type == "task_unit_closed":
+        unit = task_units_view(after)["task-1"].unit
+        assert (unit.status, unit.accepted_candidate_id) == ("closed", "candidate-1-1")
+    elif event_type == "task_revision_exhausted":
+        unit = task_units_view(after)["task-1"].unit
+        assert (unit.status, unit.exhausted_source_record_ids) == (
+            "exhausted",
+            ("verification-1",),
+        )
     else:
         raise AssertionError(f"missing direct outcome assertion for {event_type}")
 
@@ -506,6 +528,10 @@ _CHANGING_QUERIES: dict[str, QueryProbe] = {
     "cleanup_requested": lambda state: cleanup_requested_events_view(state),
     "cleanup_applied": lambda state: cleanup_applied_ids_view(state),
     "callback_accepted": lambda state: callback_idempotency_events_view(state),
+    "task_unit_declared": lambda state: task_units_view(state),
+    "task_revision_opened": lambda state: task_units_view(state),
+    "task_unit_closed": lambda state: task_units_view(state),
+    "task_revision_exhausted": lambda state: task_units_view(state),
 }
 
 
@@ -557,10 +583,18 @@ _REPLACED_PATHS: dict[str, tuple[ProjectionPath, ...]] = {
     "lease_revoked": (("execution", "leases", "lease-1"),),
     "lease_expired": (("execution", "leases", "lease-1"),),
     "lease_released": (("execution", "leases", "lease-1"),),
+    "task_unit_declared": (("tasks", "task-1"),),
+    "task_revision_opened": (("tasks", "task-1"), ("nodes", "worker-1")),
+    "task_unit_closed": (("tasks", "task-1"),),
+    "task_revision_exhausted": (("tasks", "task-1"),),
 }
 
 
 _SHARED_PATHS: dict[str, tuple[ProjectionPath, ...]] = {
+    "task_unit_declared": (("nodes", "worker-1"), ("nodes", "verifier-1")),
+    "task_revision_opened": (("nodes", "verifier-1"),),
+    "task_unit_closed": (("nodes", "worker-1"), ("nodes", "verifier-1")),
+    "task_revision_exhausted": (("nodes", "worker-1"), ("nodes", "verifier-1")),
     "clarification_requested": (("nodes", "worker-1"),),
     "clarification_answered": (("nodes", "worker-1"),),
     "node_state_changed": (("nodes", "sibling-1"),),
@@ -1590,6 +1624,62 @@ def behavior_cases() -> tuple[ProjectionBehaviorCase, ...]:
             ),
             resolution_payload,
             frozenset({"execution"}),
+        ),
+    )
+    unit_verifier = _event(
+        "node_created",
+        {
+            "node_id": "verifier-1",
+            "kind": "verifier",
+            "state": "planned",
+            "task_region_id": "task-1",
+        },
+        1,
+    )
+    unit_declared_payload: dict[str, object] = {
+        "unit_id": "task-1",
+        "task_region_id": "task-1",
+        "worker_node_id": "worker-1",
+        "evaluator_node_ids": ["verifier-1"],
+        "candidate_id_prefix": "candidate-1-",
+        "revision_budget": 3,
+        "crash_budget": 3,
+    }
+    unit_declared = _event("task_unit_declared", unit_declared_payload, 2)
+    unit_prefix = (worker, unit_verifier, unit_declared)
+    changing_payloads = (
+        *changing_payloads,
+        (
+            "task_unit_declared",
+            (worker, unit_verifier),
+            unit_declared_payload,
+            frozenset({"tasks"}),
+        ),
+        (
+            "task_revision_opened",
+            unit_prefix,
+            {
+                "unit_id": "task-1",
+                "revision": 2,
+                "reason": "failed_evaluation",
+                "source_record_ids": ["verification-1"],
+                "base_candidate_id": "candidate-1-1",
+                "base_snapshot_id": "snapshot-1",
+                "next_candidate_id": "candidate-1-2",
+            },
+            frozenset({"tasks", "nodes"}),
+        ),
+        (
+            "task_unit_closed",
+            unit_prefix,
+            {"unit_id": "task-1", "accepted_candidate_id": "candidate-1-1", "revision": 1},
+            frozenset({"tasks"}),
+        ),
+        (
+            "task_revision_exhausted",
+            unit_prefix,
+            {"unit_id": "task-1", "revision": 1, "source_record_ids": ["verification-1"]},
+            frozenset({"tasks"}),
         ),
     )
     changing = tuple(

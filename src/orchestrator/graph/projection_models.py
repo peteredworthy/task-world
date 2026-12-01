@@ -283,12 +283,62 @@ class CandidateValue(ProjectionModel):
         return _freeze_sequence(value, "candidate IDs must be a sequence")
 
 
+class TaskRevisionValue(ProjectionModel):
+    """One opened revision of a task unit and the facts that opened it."""
+
+    revision: StrictInt = Field(ge=2)
+    reason: StrictStr
+    base_candidate_id: StrictStr
+    base_snapshot_id: StrictStr | None = None
+    candidate_id: StrictStr
+    source_record_ids: tuple[StrictStr, ...] = ()
+    position: StrictInt
+
+    @field_validator("source_record_ids", mode="before")
+    @classmethod
+    def freeze_source_record_ids(cls, value: object) -> tuple[object, ...]:
+        return _freeze_sequence(value, "source record IDs must be a sequence")
+
+
+class TaskUnitValue(ProjectionModel):
+    """A worker and its evaluators that revise in place until accepted.
+
+    `open` covers both a revision in progress and one awaiting its evaluators.
+    `closed` means the region was accepted and every member is `completed`.
+    `exhausted` means the revision budget ran out with a failing result.
+    """
+
+    worker_node_id: StrictStr
+    evaluator_node_ids: tuple[StrictStr, ...] = ()
+    candidate_id_prefix: StrictStr
+    revision_budget: StrictInt = Field(ge=1)
+    crash_budget: StrictInt = Field(ge=1)
+    status: Literal["open", "closed", "exhausted"] = "open"
+    revision: StrictInt = Field(default=1, ge=1)
+    current_candidate_id: StrictStr
+    accepted_candidate_id: StrictStr | None = None
+    revisions: tuple[TaskRevisionValue, ...] = ()
+    exhausted_source_record_ids: tuple[StrictStr, ...] = ()
+
+    @field_validator(
+        "evaluator_node_ids", "revisions", "exhausted_source_record_ids", mode="before"
+    )
+    @classmethod
+    def freeze_unit_sequences(cls, value: object) -> tuple[object, ...]:
+        return _freeze_sequence(value, "task unit sequences must be sequences")
+
+    @property
+    def member_node_ids(self) -> tuple[str, ...]:
+        return (self.worker_node_id, *self.evaluator_node_ids)
+
+
 class TaskProjection(ProjectionModel):
     state: StrictStr | None = None
     candidates: tuple[CandidateValue, ...] = ()
     accepted_snapshot: "RegionSnapshotValue | None" = None
     current_candidate_snapshot: "RegionSnapshotValue | None" = None
     rejected_snapshots: tuple["RegionSnapshotValue", ...] = ()
+    unit: TaskUnitValue | None = None
 
     @field_validator("candidates", "rejected_snapshots", mode="before")
     @classmethod

@@ -247,6 +247,9 @@ class NodeState(str, Enum):
     LEASED = "leased"
     RUNNING = "running"
     SUSPENDED = "suspended"
+    # A task-unit member has delivered its work for the current revision, but
+    # the unit has not decided. `completed` is reserved for accepted, final work.
+    SUBMITTED = "submitted"
     COMPLETED = "completed"
     FAILED = "failed"
     RETIRED = "retired"
@@ -3493,6 +3496,55 @@ class OutboxRequeuedPayload(StrictEventPayload):
     previous_last_error: StrictStr | None
     operator: StrictStr
     graph_position: StrictInt
+
+
+TaskRevisionReason = Literal[
+    "failed_evaluation",
+    "incomplete_submission",
+    "escalation_directive",
+    "operator",
+]
+
+
+class TaskUnitDeclaredPayload(StrictEventPayload):
+    """A task region whose worker revises in place until its evaluators accept."""
+
+    unit_id: StrictStr = Field(min_length=1)
+    task_region_id: StrictStr = Field(min_length=1)
+    worker_node_id: StrictStr = Field(min_length=1)
+    evaluator_node_ids: list[StrictStr] = Field(default_factory=list)
+    candidate_id_prefix: StrictStr = Field(min_length=1)
+    revision_budget: StrictInt = Field(ge=1)
+    crash_budget: StrictInt = Field(ge=1)
+
+    @model_validator(mode="after")
+    def members_are_distinct(self) -> "TaskUnitDeclaredPayload":
+        members = [self.worker_node_id, *self.evaluator_node_ids]
+        if len(set(members)) != len(members):
+            raise ValueError("task unit members must be distinct")
+        return self
+
+
+class TaskRevisionOpenedPayload(StrictEventPayload):
+    unit_id: StrictStr = Field(min_length=1)
+    revision: StrictInt = Field(ge=2)
+    reason: TaskRevisionReason
+    source_record_ids: list[StrictStr] = Field(default_factory=list)
+    base_candidate_id: StrictStr = Field(min_length=1)
+    base_snapshot_id: StrictStr | None = None
+    next_candidate_id: StrictStr = Field(min_length=1)
+
+
+class TaskUnitClosedPayload(StrictEventPayload):
+    unit_id: StrictStr = Field(min_length=1)
+    accepted_candidate_id: StrictStr = Field(min_length=1)
+    revision: StrictInt = Field(ge=1)
+
+
+class TaskRevisionExhaustedPayload(StrictEventPayload):
+    unit_id: StrictStr = Field(min_length=1)
+    revision: StrictInt = Field(ge=1)
+    source_record_ids: list[StrictStr] = Field(default_factory=list)
 
 
 class GraphRecordKind(str, Enum):

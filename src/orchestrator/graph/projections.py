@@ -90,6 +90,10 @@ from orchestrator.graph.models import (
     SupportEvidencePayload,
     RoutineSnapshotRecord,
     StoredArtifactRef,
+    TaskRevisionExhaustedPayload,
+    TaskRevisionOpenedPayload,
+    TaskUnitClosedPayload,
+    TaskUnitDeclaredPayload,
     VerificationFailedPayload,
     VerificationPassedPayload,
 )
@@ -97,7 +101,13 @@ from orchestrator.graph.models import normalize_record_selector
 from orchestrator.graph.payload_registry import (
     GRAPH_PROJECTION_PAYLOAD_FIELDS as _GENERATED_GRAPH_PROJECTION_PAYLOAD_FIELDS,
 )
-from orchestrator.graph.projection_collections import FrozenMap, freeze_json, map_set, thaw_json
+from orchestrator.graph.projection_collections import (
+    FrozenMap,
+    freeze_json,
+    map_delete,
+    map_set,
+    thaw_json,
+)
 from orchestrator.graph.projection_codec import PROJECTION_CHECKPOINT_SCHEMA_VERSION
 from orchestrator.graph.projection_models import (
     ApprovalDecisionValue,
@@ -132,6 +142,8 @@ from orchestrator.graph.projection_models import (
     RequirementRevisionValue,
     SupportEvidenceValue,
     TaskProjection,
+    TaskRevisionValue,
+    TaskUnitValue,
     VerificationResultValue,
     VerifierVerdictValue,
     InvalidTestBlockValue,
@@ -2687,6 +2699,188 @@ def _reduce_support_evidence(state: GraphProjection, event: EventEnvelope) -> Gr
     return _replace_projection_groups(state, requirements=requirements)
 
 
+def _task_unit_for_event(
+    state: GraphProjection, unit_id: str
+) -> tuple[TaskProjection, TaskUnitValue]:
+    task = state.tasks.get(unit_id)
+    if task is None or task.unit is None:
+        raise ProjectionReplayConflictError(f"task unit {unit_id!r} is not declared")
+    return task, task.unit
+
+
+def _install_task_unit(
+    state: GraphProjection, unit_id: str, task: TaskProjection, unit: TaskUnitValue
+) -> GraphProjection:
+    return _replace_projection_groups(
+        state, tasks=map_set(state.tasks, unit_id, task.model_copy(update={"unit": unit}))
+    )
+
+
+def _reduce_task_unit(state: GraphProjection, event: EventEnvelope) -> GraphProjection:
+    """Install task-unit facts.
+
+    Member node states move only through explicit `node_state_changed` events
+    emitted in the same command. These reducers own the unit record and the
+    evaluator binding reset, which has no other event that can express it.
+    """
+    if event.event_type == "task_unit_declared":
+        declared = TaskUnitDeclaredPayload.model_validate(event.payload)
+        if declared.unit_id != declared.task_region_id:
+            raise ProjectionReplayConflictError("task unit id must equal its task region id")
+        for member_id in (declared.worker_node_id, *declared.evaluator_node_ids):
+            member = state.nodes.get(member_id)
+            if member is None:
+                raise ProjectionReplayConflictError(
+                    f"task unit member {member_id!r} does not exist"
+                )
+            if member.spec.task_region_id != declared.task_region_id:
+                raise ProjectionReplayConflictError(
+                    f"task unit member {member_id!r} is outside region {declared.task_region_id!r}"
+                )
+        existing = state.tasks.get(declared.unit_id) or TaskProjection(state="pending")
+        if existing.unit is not None:
+            raise ProjectionReplayConflictError(f"task unit {declared.unit_id!r} declared twice")
+        unit = TaskUnitValue(
+            worker_node_id=declared.worker_node_id,
+            evaluator_node_ids=tuple(declared.evaluator_node_ids),
+            candidate_id_prefix=declared.candidate_id_prefix,
+            revision_budget=declared.revision_budget,
+            crash_budget=declared.crash_budget,
+            current_candidate_id=f"{declared.candidate_id_prefix}1",
+        )
+        return _install_task_unit(state, declared.unit_id, existing, unit)
+
+    if event.event_type == "task_revision_opened":
+        opened = TaskRevisionOpenedPayload.model_validate(event.payload)
+        task, unit = _task_unit_for_event(state, opened.unit_id)
+        if opened.revision != unit.revision + 1:
+            raise ProjectionReplayConflictError(
+                f"task unit {opened.unit_id!r} revision {opened.revision} does not follow "
+                f"{unit.revision}"
+            )
+        if opened.base_candidate_id != unit.current_candidate_id:
+            raise ProjectionReplayConflictError(
+                f"task unit {opened.unit_id!r} revision base is not its current candidate"
+            )
+        revision = TaskRevisionValue(
+            revision=opened.revision,
+            reason=opened.reason,
+            base_candidate_id=opened.base_candidate_id,
+            base_snapshot_id=opened.base_snapshot_id,
+            candidate_id=opened.next_candidate_id,
+            source_record_ids=tuple(opened.source_record_ids),
+            position=event.position,
+        )
+        updated = _install_task_unit(
+            state,
+            opened.unit_id,
+            task,
+            unit.model_copy(
+                update={
+                    "status": "open",
+                    "revision": opened.revision,
+                    "current_candidate_id": opened.next_candidate_id,
+                    "revisions": (*unit.revisions, revision),
+                    "exhausted_source_record_ids": (),
+                }
+            ),
+        )
+        worker = updated.nodes.get(unit.worker_node_id)
+        if worker is not None:
+            updated = _replace_node(
+                updated,
+                _node_from_parts(
+                    worker.spec,
+                    worker.runtime.model_copy(update={"candidate_id": opened.next_candidate_id}),
+                    worker.scheduling,
+                ),
+            )
+        return _without_worker_bindings(updated, unit)
+
+    if event.event_type == "task_unit_closed":
+        closed = TaskUnitClosedPayload.model_validate(event.payload)
+        task, unit = _task_unit_for_event(state, closed.unit_id)
+        if closed.accepted_candidate_id != unit.current_candidate_id:
+            raise ProjectionReplayConflictError(
+                f"task unit {closed.unit_id!r} closed on a candidate it is not revising"
+            )
+        return _install_task_unit(
+            state,
+            closed.unit_id,
+            task,
+            unit.model_copy(
+                update={"status": "closed", "accepted_candidate_id": closed.accepted_candidate_id}
+            ),
+        )
+
+    exhausted = TaskRevisionExhaustedPayload.model_validate(event.payload)
+    task, unit = _task_unit_for_event(state, exhausted.unit_id)
+    return _install_task_unit(
+        state,
+        exhausted.unit_id,
+        task,
+        unit.model_copy(
+            update={
+                "status": "exhausted",
+                "exhausted_source_record_ids": tuple(exhausted.source_record_ids),
+            }
+        ),
+    )
+
+
+def _without_worker_bindings(state: GraphProjection, unit: TaskUnitValue) -> GraphProjection:
+    """Release evaluator inputs that carried the previous candidate.
+
+    Evaluator candidate ports bind first-wins. Clearing the bindings routed from
+    the unit worker lets the next candidate bind through the ordinary
+    `input_bound` path. Inputs from other producers stay bound.
+    """
+    input_bindings = state.topology.input_bindings
+    port_order = state.topology.input_binding_port_order
+    changed = False
+    for evaluator_id in unit.evaluator_node_ids:
+        ports = input_bindings.get(evaluator_id)
+        if ports is None:
+            continue
+        released: list[str] = []
+        for port, binding in ports.items():
+            edge = state.topology.edges.get(binding.edge_id) if binding.edge_id else None
+            if edge is None:
+                edge = next(
+                    (
+                        item
+                        for item in state.topology.edges.values()
+                        if item.to_node_id == evaluator_id and item.to_port == port
+                    ),
+                    None,
+                )
+            if edge is not None and edge.from_node_id == unit.worker_node_id:
+                released.append(port)
+        if not released:
+            continue
+        remaining = ports
+        for port in released:
+            remaining = map_delete(remaining, port)
+        input_bindings = (
+            map_set(input_bindings, evaluator_id, remaining)
+            if remaining
+            else map_delete(input_bindings, evaluator_id)
+        )
+        order = tuple(port for port in port_order.get(evaluator_id, ()) if port not in released)
+        port_order = (
+            map_set(port_order, evaluator_id, order)
+            if order
+            else map_delete(port_order, evaluator_id)
+        )
+        changed = True
+    if not changed:
+        return state
+    topology = state.topology.model_copy(
+        update={"input_bindings": input_bindings, "input_binding_port_order": port_order}
+    )
+    return _replace_projection_groups(state, topology=topology)
+
+
 def reduce_event(
     state: GraphProjection,
     event: EventEnvelope,
@@ -2726,6 +2920,13 @@ def reduce_event(
     slice_c_state = _reduce_slice_c(state, event)
     if slice_c_state is not None:
         return _finalize_projection(slice_c_state, event)
+    if event.event_type in {
+        "task_unit_declared",
+        "task_revision_opened",
+        "task_unit_closed",
+        "task_revision_exhausted",
+    }:
+        return _reduce_task_unit(state, event)
 
     # These events are canonical audit facts with no owned projection state.
     # Keeping this registry explicit makes unrecognised events fail loudly.

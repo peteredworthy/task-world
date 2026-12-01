@@ -111,6 +111,7 @@ from orchestrator.graph.commands.schedule import (
     handle_schedule_tick,
     handle_seed_compiled_events,
 )
+from orchestrator.graph.commands.task_units import apply_task_unit_policy
 from orchestrator.graph.event_emission import (
     command_rejected,
     event_factory,
@@ -297,7 +298,12 @@ def apply_command(
                     admission.reason or "execution does not permit graph patch",
                 )
             ]
-    return spec.handler(invocation, validated)
+    return apply_task_unit_policy(
+        projection,
+        command_type,
+        spec.handler(invocation, validated),
+        make_event,
+    )
 
 
 __all__ = [

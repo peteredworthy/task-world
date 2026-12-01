@@ -202,6 +202,7 @@ SUMMARY_PAYLOAD_FIELDS = (
     "task_region_id",
     "to_state",
     "tokens",
+    "unit_id",
     "verifier_node_id",
 )
 SUMMARY_EDGE_FIELDS = frozenset(

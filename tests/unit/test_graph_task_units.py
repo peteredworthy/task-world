@@ -1,0 +1,287 @@
+"""Task units revise in place: a failed evaluation reopens the same worker.
+
+Design: docs/plans/2026-11-29-task-revision-loop.md. Every scenario runs with
+the I1-I7 invariant oracle checked after every command.
+"""
+
+from __future__ import annotations
+
+import pytest
+from hypothesis import settings
+from hypothesis import strategies as st
+from hypothesis.stateful import RuleBasedStateMachine, rule
+
+from orchestrator.graph import (
+    FakeClock,
+    SequentialIdGenerator,
+    TaskUnitFacts,
+    compile_routine,
+    node_kinds_view,
+)
+
+from tests.unit.graph_task_unit_harness import (
+    UnitInvariantOracle,
+    UnitRun,
+    Verdict,
+    drive,
+    rejections,
+    unit_routine,
+)
+
+S1_WORKER = "worker-s-01-t-01"
+S1_VERIFIER = "verifier-s-01-t-01"
+S1_CHECK = "check-s-01-t-01-auto_verify-lint"
+S2_WORKER = "worker-s-02-t-02"
+
+
+def _run(
+    *,
+    steps: int = 2,
+    revision_budget: int = 3,
+    rubric: bool = True,
+    checks: tuple[str, ...] = ("lint",),
+) -> UnitRun:
+    run = UnitRun(
+        unit_routine(steps=steps, revision_budget=revision_budget, rubric=rubric, checks=checks)
+    )
+    run.after_command.append(UnitInvariantOracle())
+    return run.start()
+
+
+def _evaluate(run: UnitRun, verdicts: dict[str, Verdict]) -> None:
+    leased = run.tick()
+    assert sorted(leased) == sorted(verdicts), leased
+    for node_id, verdict in verdicts.items():
+        result = run.deliver(node_id, verdict=verdict)
+        assert not rejections(result), [event.payload for event in rejections(result)]
+
+
+def _submit_worker(run: UnitRun) -> None:
+    assert run.tick() == [S1_WORKER]
+    result = run.deliver(S1_WORKER)
+    assert not rejections(result), [event.payload for event in rejections(result)]
+
+
+def _s1_unit(run: UnitRun) -> TaskUnitFacts:
+    return run.unit_for(S1_WORKER)
+
+
+def test_compile_declares_one_unit_per_task_only_when_enabled() -> None:
+    routine = unit_routine()
+    legacy = compile_routine(routine, FakeClock(), SequentialIdGenerator(), run_id="legacy")
+    assert not [event for event in legacy if event.event_type == "task_unit_declared"]
+
+    compiled = compile_routine(
+        routine, FakeClock(), SequentialIdGenerator(), run_id="units", task_units=True
+    )
+    declared = [event.payload for event in compiled if event.event_type == "task_unit_declared"]
+    assert [
+        (payload["worker_node_id"], payload["evaluator_node_ids"], payload["revision_budget"])
+        for payload in declared
+    ] == [
+        (S1_WORKER, [S1_VERIFIER, S1_CHECK], 3),
+        (S2_WORKER, ["verifier-s-02-t-02", "check-s-02-t-02-auto_verify-lint"], 3),
+    ]
+    assert declared[0]["candidate_id_prefix"] == "candidate-s-01-t-01-"
+
+
+def test_delivered_members_wait_in_submitted_not_completed() -> None:
+    run = _run()
+    _submit_worker(run)
+
+    assert run.states()[S1_WORKER] == "submitted"
+    assert run.tick() == [S1_CHECK, S1_VERIFIER]
+    run.deliver(S1_CHECK, verdict="pass")
+
+    assert run.states()[S1_CHECK] == "submitted"
+    assert _s1_unit(run).unit.status == "open"
+
+
+def test_failed_verdict_reopens_the_worker_on_its_previous_candidate() -> None:
+    run = _run()
+    _submit_worker(run)
+    candidate_one_snapshot = _s1_unit(run).current_candidate_snapshot_id
+    _evaluate(run, {S1_CHECK: "pass", S1_VERIFIER: "fail"})
+
+    unit = _s1_unit(run).unit
+    assert (unit.status, unit.revision, unit.current_candidate_id) == (
+        "open",
+        2,
+        "candidate-s-01-t-01-2",
+    )
+    assert unit.revisions[0].source_record_ids == (
+        "verification-verifier-s-01-t-01-candidate-s-01-t-01-1",
+    )
+    assert {node: run.states()[node] for node in (S1_WORKER, S1_VERIFIER, S1_CHECK)} == {
+        S1_WORKER: "planned",
+        S1_VERIFIER: "planned",
+        S1_CHECK: "planned",
+    }
+
+    assert run.tick() == [S1_WORKER]
+    assert run.leases[S1_WORKER]["base_snapshot_id"] == candidate_one_snapshot
+    kinds = node_kinds_view(run.projection)
+    assert not [node for node, kind in kinds.items() if kind in {"planner", "gap_planner"}]
+
+
+def test_next_step_starts_only_after_the_revision_passes() -> None:
+    run = _run()
+    _submit_worker(run)
+    _evaluate(run, {S1_CHECK: "pass", S1_VERIFIER: "fail"})
+    _submit_worker(run)
+    assert S2_WORKER not in run.leases
+
+    _evaluate(run, {S1_CHECK: "pass", S1_VERIFIER: "pass"})
+
+    unit = _s1_unit(run)
+    assert (unit.unit.status, unit.unit.accepted_candidate_id, unit.task_state) == (
+        "closed",
+        "candidate-s-01-t-01-2",
+        "accepted",
+    )
+    assert {node: run.states()[node] for node in (S1_WORKER, S1_VERIFIER, S1_CHECK)} == {
+        S1_WORKER: "completed",
+        S1_VERIFIER: "completed",
+        S1_CHECK: "completed",
+    }
+    assert run.tick() == [S2_WORKER]
+
+
+def test_a_failed_check_alone_reopens_the_unit() -> None:
+    run = _run()
+    _submit_worker(run)
+    _evaluate(run, {S1_CHECK: "fail", S1_VERIFIER: "pass"})
+
+    unit = _s1_unit(run).unit
+    assert unit.revision == 2
+    assert unit.revisions[0].source_record_ids == (
+        "check-result-check-s-01-t-01-auto_verify-lint-candidate-s-01-t-01-1",
+    )
+    assert run.tick() == [S1_WORKER]
+
+
+def test_the_unit_waits_for_every_evaluator_before_deciding() -> None:
+    run = _run()
+    _submit_worker(run)
+    assert run.tick() == [S1_CHECK, S1_VERIFIER]
+
+    run.deliver(S1_VERIFIER, verdict="fail")
+    assert _s1_unit(run).unit.revision == 1
+    assert run.states()[S1_CHECK] == "running"
+    assert run.tick() == []
+
+    run.deliver(S1_CHECK, verdict="fail")
+    unit = _s1_unit(run).unit
+    assert unit.revision == 2
+    assert set(unit.revisions[0].source_record_ids) == {
+        "verification-verifier-s-01-t-01-candidate-s-01-t-01-1",
+        "check-result-check-s-01-t-01-auto_verify-lint-candidate-s-01-t-01-1",
+    }
+
+
+def test_exhausted_budget_holds_members_in_submitted_and_blocks_the_next_step() -> None:
+    run = _run(revision_budget=2)
+    _submit_worker(run)
+    _evaluate(run, {S1_CHECK: "pass", S1_VERIFIER: "fail"})
+    _submit_worker(run)
+    _evaluate(run, {S1_CHECK: "pass", S1_VERIFIER: "fail"})
+
+    unit = _s1_unit(run).unit
+    assert (unit.status, unit.revision) == ("exhausted", 2)
+    assert unit.exhausted_source_record_ids == (
+        "verification-verifier-s-01-t-01-candidate-s-01-t-01-2",
+    )
+    assert {node: run.states()[node] for node in (S1_WORKER, S1_VERIFIER, S1_CHECK)} == {
+        S1_WORKER: "submitted",
+        S1_VERIFIER: "submitted",
+        S1_CHECK: "submitted",
+    }
+    assert run.tick() == []
+    run.command("reconcile", {})
+    kinds = node_kinds_view(run.projection)
+    assert not [node for node, kind in kinds.items() if kind in {"planner", "gap_planner"}]
+
+
+def test_a_worker_cannot_deliver_another_revisions_candidate() -> None:
+    run = _run()
+    _submit_worker(run)
+    _evaluate(run, {S1_CHECK: "pass", S1_VERIFIER: "fail"})
+    assert run.tick() == [S1_WORKER]
+    events_before = len(run.events)
+
+    result = run.deliver(S1_WORKER, candidate_id="candidate-s-01-t-01-1")
+
+    assert [event.event_type for event in result.events] == ["command_rejected"]
+    assert "expects candidate candidate-s-01-t-01-2" in result.events[0].payload["reason"]
+    assert len(run.events) == events_before + 1
+    assert run.states()[S1_WORKER] == "running"
+
+
+def test_a_task_without_evaluators_closes_as_soon_as_it_is_delivered() -> None:
+    run = _run(rubric=False, checks=())
+    _submit_worker(run)
+
+    unit = _s1_unit(run).unit
+    assert (unit.status, run.states()[S1_WORKER]) == ("closed", "completed")
+    assert run.tick() == [S2_WORKER]
+
+
+def _fail_first_revision(run: UnitRun, node_id: str) -> Verdict:
+    return "fail" if run.unit_for(node_id).unit.revision == 1 else "pass"
+
+
+def test_every_unit_closes_when_each_fails_once_then_passes() -> None:
+    run = _run(steps=3)
+    drive(run, _fail_first_revision)
+
+    assert [(facts.unit.status, facts.unit.revision) for facts in run.units().values()] == [
+        ("closed", 2)
+    ] * 3
+
+
+class TaskUnitMachine(RuleBasedStateMachine):
+    """Random evaluator verdicts over a three-step routine, oracle after every command.
+
+    Liveness at teardown: once every later evaluation passes, each unit closes,
+    or a unit is exhausted and everything after it never started.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.run = _run(steps=3, revision_budget=3)
+
+    @rule(verdict=st.sampled_from(["pass", "fail"]))
+    def deliver_next(self, verdict: Verdict) -> None:
+        if not self.run.leases:
+            self.run.tick()
+        if not self.run.leases:
+            return
+        node_id = sorted(self.run.leases)[0]
+        kind = node_kinds_view(self.run.projection)[node_id]
+        result = self.run.deliver(node_id, verdict="pass" if kind == "worker" else verdict)
+        assert not rejections(result), [event.payload for event in rejections(result)]
+
+    @rule()
+    def reconcile(self) -> None:
+        self.run.command("reconcile", {})
+
+    def teardown(self) -> None:
+        for node_id in sorted(self.run.leases):
+            assert not rejections(self.run.deliver(node_id, verdict="pass"))
+        drive(self.run, lambda _run, _node: "pass")
+        statuses = [facts.unit.status for facts in self.run.units().values()]
+        units_in_step_order = sorted(
+            self.run.units().values(), key=lambda facts: facts.unit.worker_node_id
+        )
+        if "exhausted" not in statuses:
+            assert statuses == ["closed"] * len(statuses), statuses
+            return
+        exhausted_at = [facts.unit.status for facts in units_in_step_order].index("exhausted")
+        assert all(facts.unit.status == "closed" for facts in units_in_step_order[:exhausted_at])
+        for facts in units_in_step_order[exhausted_at + 1 :]:
+            assert facts.unit.revision == 1
+            assert facts.member_states[facts.unit.worker_node_id] == "planned"
+
+
+TaskUnitMachine.TestCase.settings = settings(max_examples=30, stateful_step_count=30, deadline=None)
+test_task_unit_state_machine = pytest.mark.graph_qualification(TaskUnitMachine.TestCase)

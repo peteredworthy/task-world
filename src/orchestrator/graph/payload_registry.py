@@ -566,6 +566,18 @@ EVENT_PAYLOAD_SPECS: MappingProxyType[str, EventPayloadSpec] = MappingProxyType(
             node_detail="edge_id requirement_id",
             node_detail_discard="confidence evidence_id requirement_version_id run_id stale_reason status support_id version_id",
         ),
+        "task_revision_exhausted": _same(
+            "task_revision_exhausted", "revision source_record_ids unit_id"
+        ),
+        "task_revision_opened": _same(
+            "task_revision_opened",
+            "base_candidate_id base_snapshot_id next_candidate_id reason revision source_record_ids unit_id",
+        ),
+        "task_unit_closed": _same("task_unit_closed", "accepted_candidate_id revision unit_id"),
+        "task_unit_declared": _same(
+            "task_unit_declared",
+            "candidate_id_prefix crash_budget evaluator_node_ids revision_budget task_region_id unit_id worker_node_id",
+        ),
         "verification_failed": _spec(
             "verification_failed",
             projection="candidate_id evidence node_id outcome record_id task_region_id value verifier_node_id",

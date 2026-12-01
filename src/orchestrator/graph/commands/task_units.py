@@ -1,0 +1,211 @@
+"""Task-unit revision policy applied to every graph command's output.
+
+A task unit is a worker and the evaluators (verifier and checks) that judge its
+candidate. Members deliver into `submitted`, not `completed`. Once every member
+of the current revision has delivered, the unit decides in the same command:
+
+- the region is accepted: the unit closes and every member becomes `completed`;
+- an evaluator failed and budget remains: the unit reopens. The worker returns
+  to `planned` with the next candidate id and candidate N as its base snapshot,
+  and the evaluators return to `planned` with their candidate inputs released;
+- an evaluator failed and the budget is spent: the unit is exhausted and its
+  members stay `submitted`, so nothing downstream starts.
+
+Applying the policy at the single command choke point means no producer of a
+completion event (callbacks, runner finalization, recovery) needs to know about
+units, and `completed` keeps one meaning: accepted and final.
+"""
+
+from collections.abc import Callable, Mapping
+from typing import Any
+
+from orchestrator.graph.event_emission import command_rejected
+from orchestrator.graph.models import EventEnvelope
+from orchestrator.graph.projection_models import GraphProjection
+from orchestrator.graph.projection_queries import (
+    TaskUnitFacts,
+    task_unit_member_ids_view,
+    task_units_view,
+)
+from orchestrator.graph.projections import reduce_event
+
+
+EventFactory = Callable[[str, dict[str, Any]], EventEnvelope]
+
+# Events whose effects can change whether a unit is ready to decide, or how.
+_DECISION_TRIGGER_EVENT_TYPES = frozenset(
+    {
+        "appeal_opened",
+        "approval_decision_recorded",
+        "authority_decision_recorded",
+        "file_state_accepted",
+        "file_state_rejected",
+        "gatekeeper_verdict_recorded",
+        "input_bound",
+        "node_state_changed",
+        "output_record_accepted",
+        "oversight_decision_recorded",
+        "task_unit_declared",
+        "verification_failed",
+        "verification_passed",
+    }
+)
+
+
+def apply_task_unit_policy(
+    projection: GraphProjection,
+    command_type: str,
+    output: list[EventEnvelope],
+    make_event: EventFactory,
+) -> list[EventEnvelope]:
+    """Return the command output with unit submissions and decisions applied."""
+    if not output:
+        return output
+    member_units = task_unit_member_ids_view(projection)
+    if not member_units and not any(event.event_type == "task_unit_declared" for event in output):
+        return output
+
+    submitted = [_as_submission(event, member_units) for event in output]
+    conflict = _foreign_candidate_conflict(projection, member_units, submitted)
+    if conflict is not None:
+        return [command_rejected(make_event, command_type, conflict)]
+    if not any(event.event_type in _DECISION_TRIGGER_EVENT_TYPES for event in submitted):
+        return submitted
+
+    after = projection
+    for event in submitted:
+        after = reduce_event(after, event)
+    decisions: list[EventEnvelope] = []
+    for facts in task_units_view(after).values():
+        decisions.extend(_unit_decision_events(facts, make_event))
+    return [*submitted, *decisions]
+
+
+def _as_submission(event: EventEnvelope, member_units: Mapping[str, str]) -> EventEnvelope:
+    if (
+        event.event_type != "node_state_changed"
+        or event.payload.get("new_state") != "completed"
+        or event.payload.get("node_id") not in member_units
+    ):
+        return event
+    return event.model_copy(update={"payload": {**event.payload, "new_state": "submitted"}})
+
+
+def _foreign_candidate_conflict(
+    projection: GraphProjection,
+    member_units: Mapping[str, str],
+    output: list[EventEnvelope],
+) -> str | None:
+    """A unit worker may only deliver the candidate its current revision names."""
+    units = task_units_view(projection) if member_units else {}
+    for event in output:
+        if event.event_type != "output_record_accepted" or event.payload.get("port") != "candidate":
+            continue
+        producer = event.payload.get("producer_node_id")
+        unit_id = member_units.get(producer) if isinstance(producer, str) else None
+        facts = units.get(unit_id) if unit_id is not None else None
+        if facts is None or facts.unit.worker_node_id != producer:
+            continue
+        candidate_id = event.payload.get("candidate_id")
+        if candidate_id != facts.unit.current_candidate_id:
+            return (
+                f"task unit {unit_id} revision {facts.unit.revision} expects candidate "
+                f"{facts.unit.current_candidate_id}, not {candidate_id}"
+            )
+    return None
+
+
+def _unit_decision_events(facts: TaskUnitFacts, make_event: EventFactory) -> list[EventEnvelope]:
+    unit = facts.unit
+    if unit.status != "open":
+        return []
+    if any(state != "submitted" for state in facts.member_states.values()):
+        return []
+    if facts.latest_candidate_id != unit.current_candidate_id:
+        return []
+    if facts.task_state == "accepted":
+        return _close_events(facts, make_event)
+    if not facts.failing_record_ids:
+        # Delivered but undecided, for example while a human gate is pending.
+        return []
+    if unit.revision >= unit.revision_budget:
+        return [
+            make_event(
+                "task_revision_exhausted",
+                {
+                    "unit_id": facts.unit_id,
+                    "revision": unit.revision,
+                    "source_record_ids": list(facts.failing_record_ids),
+                },
+            )
+        ]
+    return _reopen_events(facts, make_event)
+
+
+def _close_events(facts: TaskUnitFacts, make_event: EventFactory) -> list[EventEnvelope]:
+    unit = facts.unit
+    return [
+        make_event(
+            "task_unit_closed",
+            {
+                "unit_id": facts.unit_id,
+                "accepted_candidate_id": unit.current_candidate_id,
+                "revision": unit.revision,
+            },
+        ),
+        *(
+            make_event(
+                "node_state_changed",
+                {"node_id": node_id, "new_state": "completed", "trigger": "task_unit_closed"},
+            )
+            for node_id in unit.member_node_ids
+        ),
+    ]
+
+
+def _reopen_events(facts: TaskUnitFacts, make_event: EventFactory) -> list[EventEnvelope]:
+    unit = facts.unit
+    next_revision = unit.revision + 1
+    opened: dict[str, Any] = {
+        "unit_id": facts.unit_id,
+        "revision": next_revision,
+        "reason": "failed_evaluation",
+        "source_record_ids": list(facts.failing_record_ids),
+        "base_candidate_id": unit.current_candidate_id,
+        "next_candidate_id": f"{unit.candidate_id_prefix}{next_revision}",
+    }
+    if facts.current_candidate_snapshot_id is not None:
+        opened["base_snapshot_id"] = facts.current_candidate_snapshot_id
+    events = [make_event("task_revision_opened", opened)]
+    if facts.current_candidate_snapshot_id is not None:
+        # The worker continues from its previous candidate, never the run baseline.
+        events.append(
+            make_event(
+                "node_authority_changed",
+                {
+                    "node_id": unit.worker_node_id,
+                    **facts.worker_authority_payload,
+                    "base_snapshot_selection": "explicit_snapshot",
+                    "base_snapshot_candidate_id": facts.current_candidate_snapshot_id,
+                },
+            )
+        )
+    events.append(
+        make_event(
+            "node_state_changed",
+            {
+                "node_id": unit.worker_node_id,
+                "new_state": "planned",
+                "trigger": "task_revision_opened",
+                "attempt_number": (facts.worker_attempt_number or 1) + 1,
+            },
+        )
+    )
+    events.extend(
+        make_event(
+            "node_state_changed",
+            {"node_id": node_id, "new_state": "planned", "trigger": "task_revision_opened"},
+        )
+        for node_id in unit.evaluator_node_ids
+    )
+    return events

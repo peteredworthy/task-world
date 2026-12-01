@@ -2005,6 +2005,7 @@ def test_all_models_import_and_enums_cover_prd_values() -> None:
         "leased",
         "running",
         "suspended",
+        "submitted",
         "completed",
         "failed",
         "retired",

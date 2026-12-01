@@ -87,6 +87,7 @@ from orchestrator.graph.projection_queries import (
     task_candidates_view,
     task_region_snapshot_authority_view,
     task_states_view,
+    task_units_view,
     verifier_verdicts_view,
 )
 from orchestrator.graph.scheduler import (
@@ -159,6 +160,7 @@ def _apply_seed_compiled_events(
                 "edge_created",
                 "input_bound",
                 "output_record_accepted",
+                "task_unit_declared",
             }:
                 return [
                     command_rejected(
@@ -1170,10 +1172,17 @@ def _failed_verification_recovery_events(
 
 def _current_failed_verification_results(projection: GraphProjection) -> list[dict[str, str]]:
     passed_candidates = passed_verification_candidate_ids_view(projection)
+    unit_regions = set(task_units_view(projection))
     current: list[dict[str, str]] = []
     for verification in failed_verification_results_by_record_id_view(projection).values():
         verification_dict = _verification_result_dict(verification)
         if verification_dict is None:
+            continue
+        # A task unit revises its own worker; it never needs a recovery planner.
+        verified_region_id = verification_dict.get("task_region_id") or node_task_regions_view(
+            projection
+        ).get(verification_dict["node_id"])
+        if verified_region_id in unit_regions:
             continue
         if verification_dict.get("candidate_id") in passed_candidates:
             continue
@@ -1879,7 +1888,9 @@ def _current_failed_check_results(projection: GraphProjection) -> list[dict[str,
             if isinstance(task_region_id, str) and task_region_id:
                 check_result["task_region_id"] = task_region_id
             failed.append(check_result)
-    return failed
+    # A task unit revises its own worker; it never needs a recovery planner.
+    unit_regions = set(task_units_view(projection))
+    return [result for result in failed if result.get("task_region_id") not in unit_regions]
 
 
 def _has_existing_failed_check_recovery(

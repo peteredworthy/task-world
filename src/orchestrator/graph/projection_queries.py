@@ -60,6 +60,7 @@ from orchestrator.graph.projection_models import (
     LifecycleInterventionHistory,
     OversightDecisionValue,
     PlannerPatchDecisionValue,
+    TaskUnitValue,
 )
 from orchestrator.graph.projections import (
     AcceptedOutputRecord,
@@ -1745,4 +1746,116 @@ def candidate_producing_work_positions_view(projection: GraphProjection) -> dict
             record.record_id
             == candidates[record.candidate_id or record.record_id].producer_record_id
         )
+    }
+
+
+class TaskUnitFacts(BaseModel):
+    """Read-only facts a command needs to decide a task unit's outcome."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    unit_id: str
+    unit: TaskUnitValue
+    member_states: Mapping[str, str | None]
+    task_state: str | None
+    latest_candidate_id: str | None
+    current_candidate_snapshot_id: str | None
+    failing_record_ids: tuple[str, ...]
+    worker_attempt_number: int | None
+    worker_authority_payload: Mapping[str, Any]
+
+
+def task_units_view(projection: GraphProjection) -> dict[str, TaskUnitFacts]:
+    """Return every declared task unit with its members' states and its evaluations.
+
+    Failing records are those that judged the unit's current candidate and did
+    not pass: failed verification reports from evaluator verifiers, and
+    non-passing check results that cite the candidate.
+    """
+    output: dict[str, TaskUnitFacts] = {}
+    for unit_id, task in sorted(projection.tasks.items()):
+        unit = task.unit
+        if unit is None:
+            continue
+        candidate_id = unit.current_candidate_id
+        member_states = {
+            node_id: (
+                projection.nodes[node_id].runtime.state if node_id in projection.nodes else None
+            )
+            for node_id in unit.member_node_ids
+        }
+        evaluator_ids = set(unit.evaluator_node_ids)
+        failing: list[str] = [
+            record_id
+            for record_id, result in sorted(
+                projection.verification.failed_results_by_record_id.items()
+            )
+            if result.node_id in evaluator_ids
+            and candidate_id in {result.candidate_id, result.candidate_record_id}
+        ]
+        for node_id in unit.evaluator_node_ids:
+            check = projection.verification.check_results_by_node.get(node_id)
+            if (
+                check is not None
+                and check.record_id is not None
+                and check.status not in {"passed", "pass", "ok"}
+                and candidate_id in check.candidate_record_ids
+            ):
+                failing.append(check.record_id)
+        latest = (
+            max(
+                task.candidates,
+                key=lambda candidate: (
+                    candidate.producer_work_position
+                    if candidate.producer_work_position is not None
+                    else candidate.attempt_number,
+                    candidate.position,
+                ),
+            )
+            if task.candidates
+            else None
+        )
+        snapshot = task.current_candidate_snapshot
+        worker = projection.nodes.get(unit.worker_node_id)
+        worker_authority_payload: dict[str, Any] = (
+            {
+                "authority": (
+                    worker.spec.authority.model_dump(mode="json")
+                    if worker.spec.authority is not None
+                    else None
+                ),
+                "resource_claims": [
+                    claim.model_dump(mode="json") for claim in worker.spec.resource_claims
+                ],
+                "allowed_actions": list(worker.spec.allowed_actions),
+                "preconditions": list(worker.spec.preconditions),
+            }
+            if worker is not None
+            else {}
+        )
+        output[unit_id] = TaskUnitFacts(
+            unit_id=unit_id,
+            unit=unit,
+            member_states=member_states,
+            task_state=task.state,
+            latest_candidate_id=latest.candidate_id if latest is not None else None,
+            current_candidate_snapshot_id=(
+                snapshot.snapshot_id
+                if snapshot is not None and snapshot.candidate_id == candidate_id
+                else None
+            ),
+            failing_record_ids=tuple(failing),
+            worker_attempt_number=(worker.runtime.attempt_number if worker is not None else None),
+            worker_authority_payload=worker_authority_payload,
+        )
+    return output
+
+
+def task_unit_member_ids_view(projection: GraphProjection) -> dict[str, str]:
+    """Map each member of an undecided task unit to its unit id."""
+    return {
+        node_id: unit_id
+        for unit_id, task in projection.tasks.items()
+        if task.unit is not None and task.unit.status != "closed"
+        for node_id in task.unit.member_node_ids
     }

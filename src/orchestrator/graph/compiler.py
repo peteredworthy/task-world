@@ -69,7 +69,9 @@ from orchestrator.graph.models import (
     RoutineSnapshotRecord,
     RunContextRecord,
     SemanticSchemaDeclarationRecord,
+    TaskUnitDeclaredPayload,
 )
+from orchestrator.graph.retry_policy import DEFAULT_EXECUTABLE_NODE_MAX_ATTEMPTS
 from orchestrator.graph.reliable_plan_evaluation import (
     ReliablePlanAssignmentCarrier,
     ReliablePlanAssignmentRole,
@@ -86,15 +88,29 @@ def compile_routine(
     source_path: str | None = None,
     source_ref: str | None = None,
     run_config: dict[str, Any] | None = None,
+    task_units: bool = False,
 ) -> list[EventEnvelope]:
     """Compile a validated routine config into ordered initial graph events.
 
     The returned events are append-ready graph facts with placeholder
     positions. The effectful store assigns durable run-local positions when the
     events are seeded.
+
+    `task_units` declares each compiled task as a task unit that revises in
+    place (docs/plans/2026-11-29-task-revision-loop.md). It stays opt-in until
+    the runtime delivers per-revision candidates and incomplete submissions.
     """
     _validate_routine_supported_semantics(routine)
-    builder = _Compiler(routine, clock, id_gen, run_id, source_path, source_ref, run_config)
+    builder = _Compiler(
+        routine,
+        clock,
+        id_gen,
+        run_id,
+        source_path,
+        source_ref,
+        run_config,
+        task_units=task_units,
+    )
     events = builder.compile()
     _validate_compiled_graph_structure(events)
     return events
@@ -153,7 +169,10 @@ class _Compiler:
         source_path: str | None,
         source_ref: str | None,
         run_config: dict[str, Any] | None,
+        *,
+        task_units: bool = False,
     ) -> None:
+        self._task_units = task_units
         self._routine_template = routine
         self._run_config = dict(run_config or {})
         self._routine = _resolve_routine_inputs(routine, self._run_config)
@@ -624,7 +643,8 @@ class _Compiler:
         task_region_id = _task_region_id(step, task)
         stem = self._task_stem(step, task, step_index, task_index)
         worker_id = f"worker-{stem}"
-        candidate_id = f"candidate-{stem}-1"
+        candidate_id_prefix = f"candidate-{stem}-"
+        candidate_id = f"{candidate_id_prefix}1"
         entry_node_ids: list[str] = []
 
         if task.fan_out is None:
@@ -709,6 +729,22 @@ class _Compiler:
             terminal_node_ids.append(verifier_id)
         if not terminal_node_ids:
             terminal_node_ids.append(worker_id)
+        if self._task_units:
+            self._event(
+                "task_unit_declared",
+                TaskUnitDeclaredPayload(
+                    unit_id=task_region_id,
+                    task_region_id=task_region_id,
+                    worker_node_id=worker_id,
+                    evaluator_node_ids=[
+                        *([verifier_id] if verifier_id is not None else []),
+                        *check_ids,
+                    ],
+                    candidate_id_prefix=candidate_id_prefix,
+                    revision_budget=max(1, task.retry.max_attempts),
+                    crash_budget=DEFAULT_EXECUTABLE_NODE_MAX_ATTEMPTS,
+                ).model_dump(mode="json"),
+            )
 
         # Every executable node needs a base snapshot identity to be leasable —
         # the scheduler defers nodes without one rather than fabricating it.

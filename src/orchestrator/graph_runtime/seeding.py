@@ -32,6 +32,7 @@ async def seed_run(
     source_ref: str | None = None,
     run_config: dict[str, Any] | None = None,
     journal_max_bytes: int = 64 * 1024 * 1024,
+    task_units: bool = False,
 ) -> SeedRunResult:
     """Compile and transactionally append a run's initial graph.
 
@@ -48,6 +49,7 @@ async def seed_run(
         source_path=source_path,
         source_ref=source_ref,
         run_config=run_config,
+        task_units=task_units,
     )
     # Standalone CLI/driver callers share the app's factory Agent bootstrap.
     # This is creation-time setup; dispatch never repairs a missing binding.

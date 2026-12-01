@@ -1,0 +1,447 @@
+# Task Revision Loop (Model B)
+
+Status: decisions D1–D7 settled 2026-11-30. Slice 1 (kernel) implemented on branch `claude/task-revision-loop`, uncommitted.
+Origin: RCA of run `f6a543f9` (quick-change, GardenGame, r245).
+
+## Problem
+
+When a task's verification fails, the graph today does four things wrong:
+
+1. The verifier node still reaches `completed`. Step-order edges depend on
+   `completed`, so the next step starts on top of rejected work
+   ([compiler.py:243](../../src/orchestrator/graph/compiler.py),
+   [scheduler.py:168](../../src/orchestrator/graph/scheduler.py)).
+2. Repair is not triggered by the failing verdict. A controller sweep creates an
+   LLM gap planner, but only when nothing is leased or ready
+   ([schedule.py:1085](../../src/orchestrator/graph/commands/schedule.py)). That
+   planner then has to author a new worker/verifier pair in
+   `corrective_work_region`, so the original identities are abandoned.
+3. A builder that exits without submitting is treated as a crash
+   (`runner_died`). Its work is rolled back to the attempt baseline and retried
+   from scratch with a one-line note
+   ([dispatch.py:3998](../../src/orchestrator/graph_runtime/dispatch.py),
+   [prompts.py:1475](../../src/orchestrator/graph_runtime/prompts.py)).
+4. The routine's `retry.max_attempts` was the revision budget in the legacy
+   design
+   ([01-ARCHITECTURE.md:318-347](../intent/01-ARCHITECTURE.md),
+   [config/models.py:274](../../src/orchestrator/config/models.py)). The
+   compiler now writes it into every worker, verifier and check as the
+   *crash-retry* budget ([compiler.py:752, 1012, 1093](../../src/orchestrator/graph/compiler.py)).
+
+The dependency machinery (step-order edges, readiness, input bindings, final
+checks) is keyed on node identity. Model A (new nodes per attempt) needs every
+consumer to resolve "the task's result" through region lineage. That lookup has
+produced the stale-identity family three times: the July 4 final-check pin, the
+`needs_revision` strand, and this run.
+
+## Decision
+
+A task is a fixed set of nodes, called a **task unit**: one worker plus the
+evaluators bound to its candidate. A failing evaluation reopens the same unit
+for another attempt. The unit's nodes reach `completed` only when the task
+region is accepted, so `completed` means accepted and is final.
+
+The gap planner stays, but only as escalation after the revision budget runs
+out. It is not allowed to create replacement nodes.
+
+```text
+worker ──candidate N──► verifier ┐
+       └──candidate N──► checks   ┴─► unit outcome for candidate N
+                                         │
+          ┌──────────── fail, budget left┤
+          ▼                              │ pass + region accepted
+   worker: submitted → ready (N+1)       ▼
+   evaluators: submitted → planned    all members → completed
+                                         │
+                                         ▼
+                                   next step ready
+```
+
+## Node States
+
+This adds one node state, `submitted`.
+
+| State | Meaning | Applies to |
+|---|---|---|
+| `submitted` | This node's execution delivered its output. The unit has not decided the outcome yet. Not terminal. | Unit members only (worker, verifier, checks) |
+| `completed` | Accepted. Never changes again. | All nodes |
+
+- **Worker:** `running → submitted`. It then goes to `ready` (revision N+1) or to
+  `completed` (unit closed).
+- **Evaluators:** `running → submitted`. They then go to `planned` (waiting for
+  candidate N+1) or to `completed` (unit closed).
+- The terminal set at [graph/callbacks.py:62](../../src/orchestrator/graph/callbacks.py) is
+  unchanged. Every reopen edge leaves `submitted`, never `completed`.
+- Nodes outside a declared unit (planners, gates, reliable-plan nodes) keep
+  today's semantics.
+
+Rejected names:
+- `awaiting_child`: evaluators are downstream peers, not children, and
+  parent/child oversight vocabulary was deleted from the graph.
+- `awaiting_verdict`: too specific. Checks and gates also decide a unit.
+- `pending_acceptance` would also work. `submitted` was chosen because it states
+  what the node did and matches the legacy `task_submit` vocabulary.
+
+## Flows
+
+### Pass
+
+1. Worker attempt N submits candidate `candidate-<stem>-<N>` and goes to
+   `submitted`.
+2. The evaluators bind to candidate N, run, record a result, and go to
+   `submitted`.
+3. The command whose events flip the region to `accepted` in
+   `_derive_task_states` also emits `task_unit_closed`. Every member goes to
+   `completed` in that same command.
+4. The step-order edges are satisfied and the next step becomes ready.
+
+A pending human gate on the task keeps the unit in `submitted` until the region
+is accepted. No special case is needed.
+
+### Failed verdict or failed required check
+
+1. The command that accepts the **last outstanding** evaluator record for
+   candidate N checks the unit outcome. Per D2 the unit waits for every
+   evaluator on candidate N, so revision N+1 gets every finding at once. A
+   failing record never revokes sibling evaluators that are still running.
+2. If any result failed and revision budget remains, the controller emits
+   `task_revision_opened` in that same command:
+   - **Worker:** goes `submitted → planned`, and the scheduler promotes it to
+     `ready` on the next tick through the normal readiness checks. Its revision
+     becomes N+1, its next candidate id is `candidate-<stem>-<N+1>`, and its
+     base snapshot is candidate N's snapshot (see Identity Rules). The failing
+     records are bound to its `revision_feedback` input (slice 2).
+   - **Evaluators:** go `submitted → planned`. Their `candidate_under_test` and
+     `file_state` bindings are cleared, so they wait for candidate N+1.
+3. The worktree already holds candidate N, because nothing else could have
+   written to it. Restoring to the base snapshot is therefore a no-op. The work
+   continues and is not rolled back.
+
+### Incomplete submission (clean exit without submit)
+
+1. The runner returns normally (`turn/completed`, transport closed, resources
+   joined) without a successful submit and without a boundary mismatch.
+2. The runtime stages the boundary as an **incomplete candidate**
+   `candidate-<stem>-<N>` with `status: incomplete`. It uses the same
+   stage/witness/finalize path as a submit. Evaluator selectors exclude
+   incomplete candidates.
+3. In the same command, `task_revision_opened` fires with
+   `reason: incomplete_submission`:
+   - The feedback is the model's final message (bounded) plus a changed-path
+     summary.
+   - The worker goes to `ready`, with the incomplete candidate's snapshot as its
+     base.
+   - Evaluators do not run (D4). The checks are not run either; the model's
+     own note is the feedback.
+4. This replaces `_recover_after_missing_submit` for clean exits. A crash still
+   goes through runner recovery.
+
+### Crash, boundary mismatch, or corrupt staged artifact
+
+The existing `request_runner_recovery` path stays as it is. It restores to the
+attempt's base and requeues the same node, consuming the **crash budget**.
+
+The base for revision N+1 is candidate N, not the run baseline. A crash during
+a revision therefore keeps the previous attempt's work.
+
+### Revision budget exhausted
+
+1. Emit `task_revision_exhausted`, then create one escalation planner for the
+   unit (see Escalation).
+2. Unit members stay in `submitted`, so the next step cannot start.
+
+## Events
+
+| Event | Emitted by | Payload (key fields) |
+|---|---|---|
+| `task_unit_declared` | compiler | `unit_id` (= task_region_id), `worker_node_id`, `evaluator_node_ids`, `revision_budget`, `crash_budget` |
+| `task_revision_opened` | controller, same command as the deciding record | `unit_id`, `revision` (N+1), `reason` (`failed_evaluation` / `incomplete_submission` / `escalation_directive` / `operator`), `source_record_ids`, `base_candidate_id`, `next_candidate_id` |
+| `task_unit_closed` | controller, same command as region acceptance | `unit_id`, `accepted_candidate_id`, `revision` |
+| `task_revision_exhausted` | controller | `unit_id`, `revision`, `source_record_ids` |
+| `task_revision_directive_applied` | controller, on an accepted escalation directive | `unit_id`, `directive_record_id`, `budget_extension` |
+
+Each unit event is accompanied by explicit per-member `node_state_changed`
+events in the same command. Existing consumers (UI, driver, callbacks) read
+those events and need no knowledge of units to stay correct.
+
+## Identity Rules
+
+- **Candidate ids are per revision.** Today the worker payload fixes
+  `candidate-<stem>-1` ([compiler.py:627](../../src/orchestrator/graph/compiler.py)).
+  Verdict lookup, check citation and `rejected_candidate` snapshot resolution
+  all key on candidate id
+  ([projections.py:7140](../../src/orchestrator/graph/projections.py),
+  [schedule.py:418](../../src/orchestrator/graph/commands/schedule.py)).
+  Reusing the id makes attempt N's verdict ambiguous against attempt N+1's
+  work. The `task_revision_opened` reducer sets the worker's `candidate_id` to
+  `candidate-<stem>-<N+1>`.
+- **Evaluator bindings reset on reopen.** The candidate ports use `bind_first`
+  by default, so once the binding is cleared the next candidate binds through
+  the existing `input_bound` path
+  ([contracts.py:326](../../src/orchestrator/graph/contracts.py)).
+- **The base snapshot is per revision.** The reopening command emits
+  `node_authority_changed` for the worker with
+  `base_snapshot_selection = explicit_snapshot` and candidate N's file-state
+  snapshot. This is the continuation mechanism validation-environment recovery
+  already uses. `rejected_candidate` was rejected during slice 1 because it only
+  resolves candidates with a failed *verifier* verdict, so a check-only failure
+  would have left the worker without a base.
+- **Execution ids** are already fresh per lease
+  ([schedule.py:344](../../src/orchestrator/graph/commands/schedule.py)). Late
+  callbacks from attempt N are rejected by the lease and execution checks
+  ([graph/callbacks.py:84](../../src/orchestrator/graph/callbacks.py)).
+- **Region derivation already supports this.** Region acceptance already scopes
+  checks to the latest candidate
+  ([projections.py:6897](../../src/orchestrator/graph/projections.py)), and
+  failure supersession already accepts a later pass in the same region
+  ([schedule.py:1186](../../src/orchestrator/graph/commands/schedule.py)).
+  `_derive_task_states` needs no new semantics.
+
+## Budgets
+
+- **Revision budget:** per unit, equal to the routine's `retry.max_attempts`,
+  which restores the legacy meaning. It counts total build attempts, so
+  revision 1 is the first build. The default is 3.
+- **Crash budget:** per node per revision, a system default of 3
+  (`DEFAULT_EXECUTABLE_NODE_MAX_ATTEMPTS`). A crash retry never increments the
+  revision count.
+- **Compiler change:** stop copying `task.retry.max_attempts` into node
+  `max_attempts`.
+
+## Escalation
+
+1. `task_revision_exhausted` creates one escalation planner per unit per
+   exhaustion. It is built from the contract registry; this depends on fixing
+   defect 1, where planner `inputs` are hand-written. Its inputs are:
+   - the routine snapshot
+   - the task spec
+   - the unit's full revision history: every verdict, check result and
+     incomplete note
+2. The planner may output exactly one of:
+   - `revision_directive`: guidance appended to the worker objective for later
+     attempts, plus `budget_extension` (at most 2, once per unit). This leads to
+     `task_revision_directive_applied` and then `task_revision_opened` with
+     reason `escalation_directive`.
+   - `operator_required`: a stated reason.
+3. Any of the following opens a typed operator gate,
+   `task_revision_exhausted`:
+   - `operator_required`
+   - an escalation planner failure (contract error, crash budget exhausted)
+   - a second exhaustion
+
+   The run pauses with that typed reason, not "graph has failed node(s)".
+   Operator actions:
+   - extend the budget with guidance
+   - accept the current candidate
+   - cancel the run
+4. Escalation never creates executable nodes inside a unit region, so the
+   compiled edges stay valid.
+
+## Prompts
+
+- **Worker revision N+1:** a `revision` packet replaces the one-line
+  `prior_attempt_failure`:
+  - `number` and `of`, `reason`
+  - `findings[]`, each one of:
+    - a rubric grade with its reason and remediation
+    - a failed check's id, command and bounded output tail
+    - an incomplete note with the final message
+
+  Instruction: the previous attempt's work is in the worktree; continue from it
+  and address every finding.
+- **Verifier revision N+1:** `previous_findings` from the verdict on N, to
+  re-check. It still grades the full rubric (D7).
+- **Skepticism toward previous findings (D7).** The verifier treats
+  `previous_findings` as claims to re-test, not as requirements. The aim is to
+  stop functionality creep: a later attempt must not fail for a requirement
+  that was never in the original task. The prompt states:
+  - The grading authority is the original task spec and the rubric. The
+    previous verdict is not an authority.
+  - For each previous finding, first decide whether it traces to the spec or
+    the rubric. If it does not, drop it and say so in the verdict. Do not
+    carry it forward.
+  - A finding that does trace back is re-checked against candidate N+1:
+    resolved, still open, or regressed.
+  - A new failing finding on N+1 must cite the spec or rubric item it rests
+    on.
+  - The worker packet carries the same framing. The worker addresses findings
+    that trace to the spec and may contest one that does not, giving a reason
+    in its submission.
+- Packet sizes are bounded by the existing prompt budget helpers.
+
+## Invariants
+
+These are checked after every kernel command in tests, using the invariant
+oracle from the RCA testing proposal.
+
+| ID | Invariant |
+|---|---|
+| I1 | A unit member never leaves `completed`. |
+| I2 | A unit member is `completed` if and only if its region is `accepted`. Step-order soundness follows from this. |
+| I3 | If the latest candidate in a unit has a failed result, exactly one of these holds: a revision is open (worker `ready`, `leased` or `running`), an escalation planner is live, or a `task_revision_exhausted` operator gate is open. |
+| I4 | Candidate ids are unique per unit, and every evaluator record cites the unit's current candidate. |
+| I5 | Revision N+1's base snapshot is candidate N's snapshot. |
+| I6 | The revision count is at most the budget plus any extension. Crash retries never increment it. |
+| I7 | Compiled step-order and final-check edges reference only declared unit members (or non-unit nodes). Escalation emits no executable nodes in unit regions. In phase 2, a planner patch may declare new units, but it never adds executable nodes to an existing unit's region. |
+
+## Code Map
+
+| Area | Change |
+|---|---|
+| [graph/compiler.py](../../src/orchestrator/graph/compiler.py) | Emit `task_unit_declared`. Make the candidate id template per revision (line 627). Split the budgets (lines 752, 1012, 1093). |
+| [graph/models.py](../../src/orchestrator/graph/models.py), event and payload registries | Add the new events and the `submitted` node state. |
+| [graph/projections.py](../../src/orchestrator/graph/projections.py) | Reducers for the unit events. Add incomplete candidates to snapshot authority. |
+| [graph/commands/callbacks.py](../../src/orchestrator/graph/commands/callbacks.py) (around 1374, and the check-result accept path) | After accepting an evaluator record, run the unit-outcome decision (close, reopen or exhaust) in the same command. |
+| [graph/commands/schedule.py](../../src/orchestrator/graph/commands/schedule.py) | Skip `_failed_verification_recovery_events` and `_failed_check_recovery_events` for declared-unit regions. |
+| [graph_runtime/dispatch.py:3998](../../src/orchestrator/graph_runtime/dispatch.py), [graph_runtime/completion.py](../../src/orchestrator/graph_runtime/completion.py) | On a clean no-submit, stage an incomplete candidate instead of requesting runner recovery. |
+| [graph_runtime/prompts.py:1475](../../src/orchestrator/graph_runtime/prompts.py) | Revision packets. |
+| [workflow/graph_driver.py](../../src/orchestrator/workflow/graph_driver.py) | Treat a quiescent graph with `submitted` members and no open revision, escalation or gate as an I3 violation, and fail loudly. |
+| [api/presenters/graph_steps.py](../../src/orchestrator/api/presenters/graph_steps.py) | Show "revising N of M". |
+| About 70 `== "completed"` checks across 25 files | Audit where "execution finished" is meant. Unit members must also accept `submitted`. |
+| Phase 2: [graph/commands/patches.py](../../src/orchestrator/graph/commands/patches.py) (`apply_patch_command`) | Emit `task_unit_declared` when an accepted patch creates a worker and evaluators sharing a task region. |
+| Phase 2: [graph/patch_validator.py:938](../../src/orchestrator/graph/patch_validator.py) | Reject patches that add executable nodes to an existing unit region. A gap planner for a unit region is never created (the unit reopens instead), so `corrective_work_region` remains for non-unit regions only. |
+| Phase 2: [graph/reliable_plan_amendment.py:464](../../src/orchestrator/graph/reliable_plan_amendment.py), [graph_runtime/horizon_templates.py:167](../../src/orchestrator/graph_runtime/horizon_templates.py) | Planner-authored work regions declare units. Corrective regions for unit failures are retired. |
+
+## Compatibility
+
+- Units exist only in runs whose compile emitted `task_unit_declared` (phase
+  1), or that contain an accepted patch emitting it (phase 2).
+- Old event logs replay unchanged.
+- Runs already in flight keep the current model-A recovery path.
+
+## Slices
+
+D6 sets the target: compiled routines **and** planner-built graphs. Planner-built
+graphs are the reason for model B, because fixed graphs already work without
+it. The work is sequenced in two phases. Phase 1 gets the loop working on
+compiled routines, where the topology is fixed. Phase 2 then extends it to
+graphs that grow.
+
+### Phase 1: compiled routines
+
+1. **Kernel (pure).**
+   - `task_unit_declared`, the `submitted` state, and close/reopen in the
+     command layer
+   - per-revision candidate ids, binding reset, per-revision base snapshot
+   - the I1–I7 oracle and a state-machine test
+
+   No runtime changes.
+
+   **Status (2026-11-30): implemented** on branch `claude/task-revision-loop`,
+   not yet committed. How it landed:
+   - **One choke point.** `apply_task_unit_policy`
+     ([graph/commands/task_units.py](../../src/orchestrator/graph/commands/task_units.py))
+     runs on every command's output inside `apply_command`. It rewrites a unit
+     member's `completed` to `submitted`, then closes, reopens or exhausts any
+     unit whose members have all delivered. No producer of completion events
+     (callbacks, runner finalization, recovery) needed to change.
+   - **Opt-in.** Units exist only when `compile_routine(..., task_units=True)`
+     or `seed_run(..., task_units=True)`. Live runs are unchanged until the
+     runtime slices land, because the runtime still reads the worker's
+     compile-time `candidate_id` from its node payload
+     ([graph_runtime/prompts.py:2977](../../src/orchestrator/graph_runtime/prompts.py))
+     and about 70 `== "completed"` checks are unaudited.
+   - **I4 is enforced, not only checked.** A unit worker that delivers any
+     candidate other than its current revision's is refused with
+     `command_rejected`.
+   - **Unit regions never get recovery planners.** `_current_failed_*_results`
+     in [schedule.py](../../src/orchestrator/graph/commands/schedule.py) skip
+     them, so this slice already covers the unit half of slice 5's cleanup.
+   - **Projection checkpoint schema 28 → 29** (`TaskProjection.unit`).
+   - **Not yet:**
+     - The crash budget is declared but not enforced; the budget split is
+       slice 4. Reopen still bumps the worker's `attempt_number`.
+     - Exhaustion leaves the members `submitted`, and the driver sees a
+       quiescent graph. The typed gate is slice 4.
+   - **Tests.**
+     - [test_graph_task_units.py](../../tests/unit/test_graph_task_units.py):
+       ten scenarios and a Hypothesis state machine, with the I1–I7 oracle
+       ([graph_task_unit_harness.py](../../tests/unit/graph_task_unit_harness.py))
+       checked after every command.
+     - [test_graph_task_units_store.py](../../tests/integration/test_graph_task_units_store.py):
+       the loop through the real controller and SQLite store, with stored
+       events replaying to the live projection.
+     - Mutation check: removing the reopen fails I3, and removing `submitted`
+       fails I2.
+2. **Prompts.** Worker and verifier revision packets.
+3. **Incomplete submission.** The runtime path for a clean no-submit. Depends on
+   defect 3: boundary manifests must move out of inline event payloads,
+   otherwise more than about 150 changed paths cannot be staged.
+4. **Budgets and escalation.**
+   - the budget split
+   - the escalation planner (depends on defect 1: registry-built inputs)
+   - the directive, and the typed operator gate
+5. **Cleanup.** Retire controller gap-planner creation for unit regions, and
+   update the presenter.
+
+The exit gate for phase 1 is that the f6a543f9 shape completes end to end on a
+compiled routine.
+
+### Phase 2: planner-built graphs
+
+To be refined once phase 1 is green. The known pieces:
+
+6. **Units from patches.** `apply_patch_command` emits `task_unit_declared`
+   for each worker/evaluator region that an accepted patch creates. The patch
+   validator enforces I7: no executable nodes are added to an existing unit.
+7. **Retire corrective regions for unit failures.** A failure in a unit
+   region reopens the unit, as in phase 1. The reliable-plan and horizon gap
+   planner paths that build `corrective_work_region` stay only for non-unit
+   regions.
+8. **Growth under the loop.**
+   - A planner that adds downstream work depends on unit completion, never on
+     `submitted`.
+   - A patch that arrives while an upstream unit is revising waits for it or
+     binds to it. It never binds to a superseded candidate.
+
+Each slice lands with its e2e tests in the required CI workflow.
+
+## Tests
+
+- **Invariant oracle:** I1–I7 checked after every kernel command in the
+  existing kernel test suites.
+- **Hypothesis `RuleBasedStateMachine`** over every shipped routine. For each
+  lease, the scripted outcome is one of `pass`, `fail_grade`, `fail_check`,
+  `incomplete`, `crash` or `oversized_change`. Liveness: the run completes or
+  reaches a typed gate within a bounded number of steps.
+- **e2e tests, required in CI:**
+  - Fail once, then pass. The next step starts only after the pass, and the
+    worker's attempt 2 base is candidate 1.
+  - Incomplete, then submit. Attempt 1's partial files are present when attempt
+    2 starts.
+  - Exhaust, escalation directive, pass.
+  - Exhaust, then the operator gate opens with its typed reason.
+  - The f6a543f9 shape: S-02 verifier fails and the S-03 worker exits
+    incomplete. The run completes.
+- **Verifier scope (D7):**
+  - Scripted previous findings, one of which cites no spec or rubric item.
+    The N+1 verdict drops it and does not fail on it.
+  - A prompt-builder test asserts that the skepticism framing and the spec
+    are present in both revision packets.
+- **Phase 2:** the state machine gains patch-emitting planner steps. The
+  oracle runs I1–I7 on graphs that grow. One e2e test covers a reliable-plan
+  run whose planner-built unit fails once and then passes, with no
+  `corrective_work_region` created.
+- **Rewrite** `test_graph_runner_verifier_fail_needs_revision` to assert the
+  outcome instead of a region-id string.
+
+## Decisions
+
+All decided by Peter. D1 was decided on 2026-11-29 and D2–D7 on 2026-11-30.
+
+| ID | Question | Decision |
+|---|---|---|
+| D1 | Name of the delivered-but-undecided state | `submitted`. `awaiting_verdict` was too specific and `awaiting_child` was not preferred. |
+| D2 | Wait for every evaluator on candidate N, or fail fast on the first failure (revoking in-flight siblings) | **Wait for all.** One revision per candidate, with complete feedback. The worker's write claim already waits for the evaluators' read leases. |
+| D3 | Escalation: planner directive first, or straight to the operator | **Planner first, then the operator.** |
+| D4 | Should incomplete candidates run the checks for cheap feedback? | **No.** Go straight to the next attempt, using the model's own note. |
+| D5 | Budget defaults | **3 build attempts** (from `retry.max_attempts`), **3 crash retries** per node per revision, and an escalation extension of **at most 2**, once. |
+| D6 | Scope | **Compiled and planner-built graphs.** Peter's note: B is much harder, but it is the reason for this variant, because fixed graphs already build and execute with much less difficulty. Head for B, but get compiled routines working first, then build up how the graph can grow. See Slices: phase 1 then phase 2. |
+| D7 | Does the verifier on N+1 see N's findings, or get legacy fresh context only? | **Show the findings, with a full-rubric grade.** Peter's note: the prompt must encourage suitable skepticism toward previous findings, to avoid functionality creep where an attempt fails on a requirement that was never part of the original requirements. See Prompts. |
+
+## Out of Scope
+
+- Defect 4 (`{{context.*}}` rendering, verifier `context_from`). It is related,
+  because verifiers grade intent, but it is independent.
+- Infrastructure node failure beyond the crash budget becoming a typed gate
+  instead of a paused run. Same principle; follow-up.
