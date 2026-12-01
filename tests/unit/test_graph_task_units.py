@@ -17,14 +17,17 @@ from orchestrator.graph import (
     SequentialIdGenerator,
     TaskUnitFacts,
     compile_routine,
+    input_bindings_view,
     node_attempts_view,
     node_kinds_view,
+    node_payload_view,
     project_final_invariant_blockers,
     project_graph_outcome,
     project_graph_projection_snapshot,
 )
 
 from tests.unit.graph_task_unit_harness import (
+    ESCALATION_GUIDANCE,
     UnitInvariantOracle,
     UnitRun,
     Verdict,
@@ -37,6 +40,7 @@ S1_WORKER = "worker-s-01-t-01"
 S1_VERIFIER = "verifier-s-01-t-01"
 S1_CHECK = "check-s-01-t-01-auto_verify-lint"
 S2_WORKER = "worker-s-02-t-02"
+S1_ESCALATION = "escalate-worker-s-01-t-01"
 
 
 def _run(
@@ -129,6 +133,23 @@ def test_failed_verdict_reopens_the_worker_on_its_previous_candidate() -> None:
     assert not [node for node, kind in kinds.items() if kind in {"planner", "gap_planner"}]
 
 
+def test_a_third_revision_continues_from_the_second_candidate_not_the_first() -> None:
+    # The policy reads the projection after the evaluators' verdicts. Those
+    # verdicts must be reduced at their real positions, or the first
+    # candidate's older verdict looks newest and the work of revision 2 is lost.
+    run = _run(revision_budget=3)
+    _submit_worker(run)
+    _evaluate(run, {S1_CHECK: "pass", S1_VERIFIER: "fail"})
+    _submit_worker(run)
+    candidate_two_snapshot = _s1_unit(run).current_candidate_snapshot_id
+    _evaluate(run, {S1_CHECK: "pass", S1_VERIFIER: "fail"})
+
+    assert _s1_unit(run).unit.revision == 3
+    assert run.tick() == [S1_WORKER]
+    assert candidate_two_snapshot is not None
+    assert run.leases[S1_WORKER]["base_snapshot_id"] == candidate_two_snapshot
+
+
 def test_next_step_starts_only_after_the_revision_passes() -> None:
     run = _run()
     _submit_worker(run)
@@ -192,7 +213,7 @@ def test_exhausted_budget_holds_members_in_submitted_and_blocks_the_next_step() 
     _evaluate(run, {S1_CHECK: "pass", S1_VERIFIER: "fail"})
 
     unit = _s1_unit(run).unit
-    assert (unit.status, unit.revision) == ("exhausted", 2)
+    assert (unit.status, unit.revision) == ("escalating", 2)
     assert unit.exhausted_source_record_ids == (
         "verification-verifier-s-01-t-01-candidate-s-01-t-01-2",
     )
@@ -201,10 +222,12 @@ def test_exhausted_budget_holds_members_in_submitted_and_blocks_the_next_step() 
         S1_VERIFIER: "submitted",
         S1_CHECK: "submitted",
     }
-    assert run.tick() == []
+    # Only the escalation planner runs; the next step stays blocked.
+    assert run.tick() == [S1_ESCALATION]
     run.command("reconcile", {})
     kinds = node_kinds_view(run.projection)
     assert not [node for node, kind in kinds.items() if kind in {"planner", "gap_planner"}]
+    assert S2_WORKER not in run.leases
 
 
 def test_a_worker_cannot_deliver_another_revisions_candidate() -> None:
@@ -341,11 +364,11 @@ def test_incomplete_deliveries_exhaust_the_budget_like_failed_ones() -> None:
 
     unit = _s1_unit(run).unit
     assert (unit.status, unit.exhausted_source_record_ids) == (
-        "exhausted",
+        "escalating",
         ("candidate-s-01-t-01-1",),
     )
     assert run.states()[S1_WORKER] == "submitted"
-    assert run.tick() == []
+    assert run.tick() == [S1_ESCALATION]
 
 
 def test_unit_members_get_the_crash_budget_and_the_unit_gets_the_revision_budget() -> None:
@@ -383,8 +406,11 @@ def test_a_revision_starts_with_a_fresh_crash_budget() -> None:
 
 
 def _exhaust_first_unit(run: UnitRun) -> None:
+    """Spend the unit's revisions, then let its escalation planner hand it over."""
     _submit_worker(run)
     _evaluate(run, {S1_CHECK: "fail", S1_VERIFIER: "fail"})
+    assert run.tick() == [S1_ESCALATION]
+    assert not rejections(run.deliver(S1_ESCALATION, verdict="fail"))
     assert _s1_unit(run).unit.status == "exhausted"
 
 
@@ -407,7 +433,9 @@ def test_an_operator_extension_reopens_the_unit_with_more_revisions_and_guidance
     unit = _s1_unit(run).unit
     assert (unit.status, unit.revision, unit.revision_budget) == ("open", 2, 3)
     assert unit.revisions[-1].reason == "operator"
-    assert len(unit.revisions[-1].source_record_ids) == 2
+    # Both failing evaluations, then the escalation planner's plan.
+    assert len(unit.revisions[-1].source_record_ids) == 3
+    assert unit.revisions[-1].source_record_ids[-1].startswith("escalation-plan-")
     assert unit.directives[0].guidance == "Fix lint first, then the verifier finding."
     assert run.tick() == [S1_WORKER]
 
@@ -469,3 +497,88 @@ def test_an_exhausted_unit_blocks_the_run_with_a_typed_reason() -> None:
 
     assert outcome.blocked_reason is not None
     assert outcome.blocked_reason.startswith(f"{TASK_REVISION_EXHAUSTED}: {_s1_unit(run).unit_id}")
+
+
+def _exhaust_into_escalation(run: UnitRun) -> None:
+    _submit_worker(run)
+    _evaluate(run, {S1_CHECK: "fail", S1_VERIFIER: "fail"})
+    assert _s1_unit(run).unit.status == "escalating"
+
+
+def test_exhaustion_hands_the_unit_to_its_escalation_planner_first() -> None:
+    run = _run(revision_budget=1)
+    _exhaust_into_escalation(run)
+
+    unit = _s1_unit(run).unit
+    assert unit.escalation_node_id == S1_ESCALATION
+    node = node_payload_view(run.projection, S1_ESCALATION) or {}
+    assert (node.get("kind"), node.get("role"), node.get("task_region_id")) == (
+        "oversight",
+        "escalation_planner",
+        None,
+    )
+    # No routine snapshot binding: that would make the planner a decision-v1
+    # target. It reads the latest candidate's files instead.
+    assert node["inputs"] == []
+    assert S1_ESCALATION not in input_bindings_view(run.projection)
+    candidate_snapshot = _s1_unit(run).current_candidate_snapshot_id
+    assert run.tick() == [S1_ESCALATION]
+    assert candidate_snapshot is not None
+    assert run.leases[S1_ESCALATION]["base_snapshot_id"] == candidate_snapshot
+
+
+def test_an_escalation_retry_reopens_with_two_more_attempts_and_its_guidance() -> None:
+    run = _run(revision_budget=1)
+    _exhaust_into_escalation(run)
+    assert run.tick() == [S1_ESCALATION]
+
+    assert not rejections(run.deliver(S1_ESCALATION, verdict="pass"))
+
+    unit = _s1_unit(run).unit
+    assert (unit.status, unit.revision, unit.revision_budget) == ("open", 2, 3)
+    assert unit.revisions[-1].reason == "escalation_directive"
+    assert [(d.source, d.budget_extension, d.guidance) for d in unit.directives] == [
+        ("escalation_planner", 2, ESCALATION_GUIDANCE)
+    ]
+    assert run.tick() == [S1_WORKER]
+
+
+def test_a_unit_escalates_only_once() -> None:
+    run = _run(revision_budget=1)
+    _exhaust_into_escalation(run)
+    assert run.tick() == [S1_ESCALATION]
+    run.deliver(S1_ESCALATION, verdict="pass")
+    for _ in range(2):
+        _submit_worker(run)
+        _evaluate(run, {S1_CHECK: "fail", S1_VERIFIER: "fail"})
+
+    unit = _s1_unit(run).unit
+    assert (unit.status, unit.revision, unit.revision_budget) == ("exhausted", 3, 3)
+    assert unit.escalation_node_id == S1_ESCALATION
+    assert run.tick() == []
+
+
+def test_a_failed_escalation_planner_hands_the_unit_to_the_operator() -> None:
+    run = _run(revision_budget=1)
+    _exhaust_into_escalation(run)
+    assert run.tick() == [S1_ESCALATION]
+    lease = run.leases.pop(S1_ESCALATION)
+
+    run.command(
+        "submit_callback",
+        {
+            "node_id": S1_ESCALATION,
+            "execution_id": lease["execution_id"],
+            "lease_id": lease["lease_id"],
+            "lease_generation": lease["generation"],
+            "base_snapshot_id": lease["base_snapshot_id"],
+            "observed_graph_position": len(run.events) - 1,
+            "idempotency_key": "escalation-failed",
+            "payload_hash": "escalation-failed",
+            "new_state": "failed",
+            "complete_node": True,
+        },
+    )
+
+    assert run.states()[S1_ESCALATION] == "failed"
+    assert _s1_unit(run).unit.status == "exhausted"

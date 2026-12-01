@@ -776,7 +776,7 @@ stale, reused, uninspectable, or mismatched identities.
 
 ### Immutable Graph Projection
 
-`GraphProjection` is a schema-33, grouped, deeply immutable read model. Its
+`GraphProjection` is a schema-34, grouped, deeply immutable read model. Its
 root groups and every reachable projection model are frozen; dynamic indexes use
 `FrozenMap`, ordered collections use tuples, and reducers make persistent
 updates with `model_copy`/`map_set` rather than mutation. `RecordStore.by_id`

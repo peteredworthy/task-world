@@ -3747,6 +3747,13 @@ class TaskUnitClosedPayload(StrictEventPayload):
     reason: StrictStr | None = Field(default=None, max_length=4_000)
 
 
+class TaskRevisionEscalatedPayload(StrictEventPayload):
+    """An exhausted unit handed to its escalation planner before the operator."""
+
+    unit_id: StrictStr = Field(min_length=1)
+    escalation_node_id: StrictStr = Field(min_length=1)
+
+
 class TaskRevisionDirectiveAppliedPayload(StrictEventPayload):
     """Guidance and extra revisions granted to an exhausted unit."""
 

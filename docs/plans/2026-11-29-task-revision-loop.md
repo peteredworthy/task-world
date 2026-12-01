@@ -1,6 +1,6 @@
 # Task Revision Loop (Model B)
 
-Status: decisions D1–D7 settled 2026-11-30. Slices 1–3 (kernel, prompts, incomplete submissions with defect 3) implemented on branch `claude/task-revision-loop`; units are still opt-in.
+Status: decisions D1–D7 settled 2026-11-30. Slices 1–4 (kernel, prompts, incomplete submissions with defect 3, budgets and escalation) implemented on branch `claude/task-revision-loop`; units are still opt-in.
 Origin: RCA of run `f6a543f9` (quick-change, GardenGame, r245).
 
 ## Problem
@@ -262,9 +262,8 @@ those events and need no knowledge of units to stay correct.
    compiled edges stay valid.
 
 **As built: the operator gate (slice 4b).** Peter chose the full surface
-(kernel, API, CLI and UI) and the order gate first, then planner. The
-escalation planner (4c) is not built yet, so today an exhausted unit goes
-straight to the operator.
+(kernel, API, CLI and UI) and the order gate first, then planner. Since 4c,
+the operator sees a unit only after its escalation planner declines or fails.
 - **Typed pause.** Once nothing is ready or leased, the driver's blocked
   reason names exhausted units as `task_revision_exhausted: <unit> (<worker>
   after N/M revisions)`. The run pauses with that typed reason, not
@@ -295,6 +294,57 @@ straight to the operator.
   run (with a confirmation dialog).
 - **Run config.** `task_units: true` enables units for a real run; the
   driver passes it to `seed_run`. It is still opt-in.
+
+**As built: the escalation planner (slice 4c).**
+- **Creation.** The first exhaustion emits `task_revision_exhausted`, then
+  creates `escalate-<worker>` (kind `oversight`, role `escalation_planner`)
+  and emits `task_revision_escalated`. The unit is `escalating` until the
+  planner finishes. A unit escalates once; a second exhaustion goes straight
+  to the operator. With no candidate snapshot there is nothing to judge, so
+  the unit also goes straight to the operator.
+- **No inputs, unlike the plan above.** Binding the routine snapshot made the
+  node a decision-v1 target, and dispatch failed with defect 1's error
+  ("decision target does not declare its canonical routine snapshot input").
+  The planner now declares no inputs. Its brief comes from the projection
+  (`task_unit_escalation_brief_view`): title, task context, attempts used and
+  budget, and each revision's findings. Its workspace is the latest
+  candidate's snapshot, set with `node_authority_changed` and
+  `explicit_snapshot`, because node payloads cannot name an explicit
+  snapshot. Defect 1 itself, in controller recovery planners, is still open.
+- **Contract.** The `oversight` contract allows role `escalation_planner` and
+  gained an optional `file_state` output. The runtime captures every
+  dispatched agent's worktree boundary, and without the port the submission
+  was rejected as an unknown output port. This affected any oversight node
+  dispatched at runtime, not only this one.
+- **Output: a `recovery_plan`, not new record types.** The planner reuses the
+  advisory submission path instead of the `revision_directive` and
+  `operator_required` records planned above:
+  - `retry` emits `task_revision_directive_applied` (source
+    `escalation_planner`, `budget_extension` 2, the plan's reason as guidance,
+    `directive_record_id`). It then reopens the unit with reason
+    `escalation_directive`.
+  - Any other action, or a failed planner node, returns the unit to
+    `exhausted`. The plan record is added to the exhausted findings, so the
+    operator sees why the planner declined.
+- **Prompt.** It states the attempts used, applies the D7 skepticism rules,
+  says when to retry and when to pause, and includes a JSON packet of the
+  revisions and the latest findings.
+- **Bug found on the way (slice 2).** The policy pass reduced the command's
+  events at position -1 before deciding. Snapshot authority orders verdicts
+  by position, so the first candidate's verdict looked newest. Revision 3
+  would have restarted from revision 1's files, and the planner saw no
+  current snapshot. The pass now reduces events at the positions they will
+  be appended at, and a test pins it.
+- **Tests.**
+  - Kernel: the planner is created first, a retry grants two attempts with
+    its guidance, a unit escalates once, and a failed planner hands the unit
+    to the operator.
+  - The third revision starts from the second candidate.
+  - The prompt contains the brief.
+  - The graph_qualification e2e test dispatches the planner through the real
+    runtime, and the retried unit closes at revision 2 of 3.
+  - The driver test pauses for the operator after the planner declines.
+  - The API tests have the planner decline first.
 
 ## Prompts
 
@@ -512,6 +562,14 @@ graphs that grow.
    - the budget split
    - the escalation planner (depends on defect 1: registry-built inputs)
    - the directive, and the typed operator gate
+
+   **Status (2026-12-01): implemented** on `claude/task-revision-loop` in three
+   commits:
+   - 4a: the crash budget split (f93bd89e6). See "Budgets".
+   - 4b: the operator gate (ef53356f1).
+   - 4c: the escalation planner. It avoids defect 1 by taking no inputs.
+
+   See "Escalation" for 4b and 4c.
 5. **Cleanup.** Retire controller gap-planner creation for unit regions, and
    update the presenter.
 

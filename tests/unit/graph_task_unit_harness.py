@@ -187,8 +187,20 @@ def member_delivery_payload(
     candidate_id: str | None = None,
     incomplete_message: str | None = None,
 ) -> dict[str, Any]:
-    """Build the submit_callback payload a unit member's runner would send."""
+    """Build the submit_callback payload a unit member's runner would send.
+
+    An escalation planner (`oversight` node) delivers a recovery plan: a
+    passing verdict asks for one more attempt with guidance (`retry`), a
+    failing one hands the unit to the operator (`pause`).
+    """
     kind = node_kinds_view(projection)[node_id]
+    if kind == "oversight":
+        return _callback_payload(
+            node_id,
+            lease,
+            observed_graph_position,
+            [_escalation_plan_record(node_id, sequence, verdict)],
+        )
     facts = next(
         facts
         for facts in task_units_view(projection).values()
@@ -209,6 +221,36 @@ def member_delivery_payload(
         records = [_verification_record(node_id, facts.unit_id, current, requirement_id, verdict)]
     else:
         raise AssertionError(f"{node_id} is not a unit member")
+    return _callback_payload(node_id, lease, observed_graph_position, records)
+
+
+ESCALATION_GUIDANCE = "Implement the missing behaviour before polishing."
+
+
+def _escalation_plan_record(node_id: str, sequence: int, verdict: Verdict) -> dict[str, Any]:
+    retry = verdict == "pass"
+    return {
+        "record_id": f"escalation-plan-{node_id}-{sequence}",
+        "record_kind": "output",
+        "record_type": "recovery_plan",
+        "producer_node_id": node_id,
+        "port": "recovery_plan",
+        "schema": "RecoveryPlan",
+        "value": {
+            "action": "retry" if retry else "pause",
+            "responsible_actor": "escalation_planner",
+            "graph_changes": [],
+            "reason": ESCALATION_GUIDANCE if retry else "The task needs a decision about scope.",
+        },
+    }
+
+
+def _callback_payload(
+    node_id: str,
+    lease: dict[str, Any],
+    observed_graph_position: int,
+    records: list[dict[str, Any]],
+) -> dict[str, Any]:
     return {
         "node_id": node_id,
         "execution_id": lease["execution_id"],

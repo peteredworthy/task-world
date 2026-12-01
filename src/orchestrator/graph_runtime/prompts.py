@@ -46,6 +46,7 @@ from orchestrator.graph import (
     required_batch_commands_view,
     frozen_feature_specification,
     task_revision_feedback_view,
+    task_unit_escalation_brief_view,
     task_unit_worker_candidate_view,
     TaskRevisionFeedback,
 )
@@ -981,8 +982,52 @@ def _decision_packet(context: GraphDispatchContext) -> dict[str, Any]:
     }
 
 
+_ESCALATION_RULES = (
+    "Judge only against the task specification above. A finding that does not trace to "
+    "the task is not a reason to keep going, and not a reason to stop.",
+    "Choose retry when the same failure is not repeating and specific guidance would let "
+    "two more attempts succeed. Put that guidance in reason: what to do first, what not "
+    "to do, and which findings matter.",
+    "Choose pause when the attempts repeat the same failure, the findings conflict with "
+    "the task, or the task needs a scope decision. Put what the operator must decide in "
+    "reason.",
+    "Submit exactly one recovery_plan: action retry or pause, responsible_actor "
+    "escalation_planner, graph_changes [], and reason.",
+)
+
+
+def _escalation_prompt(context: GraphDispatchContext) -> str:
+    """Brief an escalation planner on a task unit that spent its attempts."""
+    brief = task_unit_escalation_brief_view(context.graph_projection, context.node_id)
+    if brief is None:
+        raise InvalidExecutionContractError(
+            f"escalation planner {context.node_id} has no task unit to judge"
+        )
+    return _bounded_prompt(
+        "\n".join(
+            [
+                "A task used all of its attempts without passing review. Decide the next step.",
+                f"Task: {_bounded_text(brief['title'] or brief['unit_id'])}",
+                f"Specification: {_bounded_text(brief['task_context'] or 'not given')}",
+                f"Attempts used: {brief['attempts_used']} of {brief['attempt_budget']}.",
+                *_ESCALATION_RULES,
+                "",
+                "Escalation packet:",
+                _bounded_json(
+                    {
+                        "revisions": brief["revisions"],
+                        "latest_findings": brief["latest_findings"],
+                    }
+                ),
+            ]
+        )
+    )
+
+
 def _prompt_for_node(context: GraphDispatchContext) -> str:
     node = context.node_payload
+    if context.node_kind == "oversight" and context.node_role == "escalation_planner":
+        return _escalation_prompt(context)
     if context.node_kind == "verifier":
         applicability = resolve_decision_applicability(context.graph_projection, context.node_id)
         if applicability is not None and applicability.family == "verification_decision":

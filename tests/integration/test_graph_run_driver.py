@@ -336,6 +336,41 @@ class GradingAgent(SubmitAgent):
         return await self._submit_and_result(on_submit)
 
 
+class DecliningEscalationPlannerAgent(SubmitAgent):
+    """An escalation planner that hands an exhausted task unit to the operator."""
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        self._close_request_id = None
+        await on_submit(
+            {
+                "outputs": {
+                    "recovery_plan": {
+                        "action": "pause",
+                        "responsible_actor": "escalation_planner",
+                        "graph_changes": [],
+                        "reason": "Another attempt would repeat the same failure.",
+                    }
+                }
+            }
+        )
+        if self._close_request_id is not None:
+            return ExecutionResult(
+                success=True,
+                completion_cause="terminal_answer_completed",
+                completion_close_request_id=self._close_request_id,
+            )
+        return ExecutionResult(success=True)
+
+
 class CrashingOutboxDispatcher(OutboxDispatcher):
     entered = False
 
@@ -3334,8 +3369,9 @@ async def test_driver_pauses_a_unit_run_with_a_typed_reason_when_revisions_run_o
 ) -> None:
     """A task unit that spends its revisions pauses the run for the operator.
 
-    The pause names the unit under `task_revision_exhausted`, not the generic
-    `graph_blocked` that a quiescent graph would otherwise produce.
+    The unit's escalation planner runs first and declines. The pause names
+    the unit under `task_revision_exhausted`, not the generic `graph_blocked`
+    that a quiescent graph would otherwise produce.
     """
     _, session_factory = file_db
     repo = tmp_path / "repo-unit-exhausted"
@@ -3348,11 +3384,16 @@ async def test_driver_pauses_a_unit_run_with_a_typed_reason_when_revisions_run_o
         repo=repo,
         config={"task_units": True},
     )
+    dispatch_order: list[str] = []
     driver = _shared_driver(
         session_factory,
         repo=repo,
-        agents={"worker": SubmitAgent(), "verifier": GradingAgent("C")},
-        dispatch_order=[],
+        agents={
+            "worker": SubmitAgent(),
+            "verifier": GradingAgent("C"),
+            "oversight": DecliningEscalationPlannerAgent(),
+        },
+        dispatch_order=dispatch_order,
         clock=FixedClock(),
         ids=SequentialIds(),
     )
@@ -3360,10 +3401,19 @@ async def test_driver_pauses_a_unit_run_with_a_typed_reason_when_revisions_run_o
     outcome = await driver.run(run_id)
 
     assert outcome.completed is False
+    assert dispatch_order[-1] == "oversight"
     assert (outcome.blocked_reason or "").startswith("task_revision_exhausted: ")
     # The pause is a durable signal; the signal consumer applies it.
     assert await _graph_status(session_factory, run_id) == "stopping"
     async with session_factory() as session:
         pending = await EventSignalTransport(create_wired_event_store_v2(session)).pending(run_id)
+        events = await GraphEventStore(session).read_run(run_id)
     pauses = [signal for signal in pending if signal.signal_type == WorkflowSignal.PAUSE]
     assert [signal.payload["reason"] for signal in pauses] == ["task_revision_exhausted"]
+    planner_states = [
+        event.payload["new_state"]
+        for event in events
+        if event.event_type == "node_state_changed"
+        and str(event.payload.get("node_id")).startswith("escalate-")
+    ]
+    assert planner_states[-1] == "completed"

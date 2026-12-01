@@ -28,10 +28,12 @@ from orchestrator.graph.models import Actor, EventEnvelope
 from orchestrator.graph.projection_models import GraphProjection
 from orchestrator.graph.projection_queries import (
     TaskUnitFacts,
+    node_payload_view,
     run_state,
     task_unit_member_ids_view,
     task_units_view,
 )
+from orchestrator.graph.retry_policy import DEFAULT_EXECUTABLE_NODE_MAX_ATTEMPTS
 from orchestrator.graph.projections import reduce_event
 
 
@@ -62,8 +64,14 @@ def apply_task_unit_policy(
     command_type: str,
     output: list[EventEnvelope],
     make_event: EventFactory,
+    current_graph_position: int,
 ) -> list[EventEnvelope]:
-    """Return the command output with unit submissions and decisions applied."""
+    """Return the command output with unit submissions and decisions applied.
+
+    Decisions read the projection after this output, so the output is reduced
+    at the positions it will be appended at: verdict order decides which
+    candidate is current.
+    """
     if not output:
         return output
     member_units = task_unit_member_ids_view(projection)
@@ -87,11 +95,13 @@ def apply_task_unit_policy(
         return submitted
 
     after = projection
-    for event in submitted:
-        after = reduce_event(after, event)
+    for offset, event in enumerate(submitted, start=1):
+        after = reduce_event(
+            after, event.model_copy(update={"position": current_graph_position + offset})
+        )
     decisions: list[EventEnvelope] = []
     for facts in task_units_view(after).values():
-        decisions.extend(_unit_decision_events(facts, make_event))
+        decisions.extend(_unit_decision_events(facts, make_event, after))
     return [*submitted, *decisions]
 
 
@@ -129,8 +139,12 @@ def _foreign_candidate_conflict(
     return None
 
 
-def _unit_decision_events(facts: TaskUnitFacts, make_event: EventFactory) -> list[EventEnvelope]:
+def _unit_decision_events(
+    facts: TaskUnitFacts, make_event: EventFactory, projection: GraphProjection
+) -> list[EventEnvelope]:
     unit = facts.unit
+    if unit.status == "escalating":
+        return _escalation_outcome_events(facts, make_event)
     if unit.status != "open" or facts.latest_candidate_id != unit.current_candidate_id:
         return []
     if (
@@ -141,7 +155,11 @@ def _unit_decision_events(facts: TaskUnitFacts, make_event: EventFactory) -> lis
         # The worker ended without submitting. Its work is kept as an incomplete
         # candidate, and evaluators never ran, so the unit decides now (D4).
         return _revise_or_exhaust(
-            facts, make_event, "incomplete_submission", (facts.latest_candidate_record_id,)
+            facts,
+            make_event,
+            "incomplete_submission",
+            (facts.latest_candidate_record_id,),
+            projection,
         )
     if any(state != "submitted" for state in facts.member_states.values()):
         return []
@@ -150,7 +168,9 @@ def _unit_decision_events(facts: TaskUnitFacts, make_event: EventFactory) -> lis
     if not facts.failing_record_ids:
         # Delivered but undecided, for example while a human gate is pending.
         return []
-    return _revise_or_exhaust(facts, make_event, "failed_evaluation", facts.failing_record_ids)
+    return _revise_or_exhaust(
+        facts, make_event, "failed_evaluation", facts.failing_record_ids, projection
+    )
 
 
 def _revise_or_exhaust(
@@ -158,20 +178,152 @@ def _revise_or_exhaust(
     make_event: EventFactory,
     reason: str,
     source_record_ids: tuple[str, ...],
+    projection: GraphProjection,
 ) -> list[EventEnvelope]:
     unit = facts.unit
     if unit.revision >= unit.revision_budget:
+        exhausted = make_event(
+            "task_revision_exhausted",
+            {
+                "unit_id": facts.unit_id,
+                "revision": unit.revision,
+                "source_record_ids": list(source_record_ids),
+            },
+        )
+        if unit.escalation_node_id is not None:
+            # A unit escalates once (D3, D5); a second exhaustion is the operator's.
+            return [exhausted]
+        return [exhausted, *_escalation_events(facts, make_event, projection)]
+    return _reopen_events(facts, make_event, reason, source_record_ids)
+
+
+# The escalation planner may grant at most this many extra revisions, once (D5).
+ESCALATION_BUDGET_EXTENSION = 2
+
+
+def _escalation_events(
+    facts: TaskUnitFacts, make_event: EventFactory, projection: GraphProjection
+) -> list[EventEnvelope]:
+    """Create the unit's escalation planner, built from the contract registry.
+
+    The node takes no inputs: its brief is read from the unit's own history in
+    the projection. Binding the routine snapshot would make it a decision-v1
+    target, which it is not. It reads the latest candidate's files, so it judges
+    the work the attempts produced; without that snapshot the unit stays
+    exhausted and the operator decides. It has no task region: it judges the
+    unit, it does not produce work in it.
+    """
+    from orchestrator.graph.commands.patches import node_created_event
+
+    candidate_snapshot_id = facts.current_candidate_snapshot_id
+    if candidate_snapshot_id is None:
+        return []
+    unit = facts.unit
+    worker = node_payload_view(projection, unit.worker_node_id) or {}
+    node_id = f"escalate-{unit.worker_node_id}"
+    title = str(worker.get("title") or unit.worker_node_id)
+    payload: dict[str, Any] = {
+        "node_id": node_id,
+        "kind": "oversight",
+        "role": "escalation_planner",
+        "state": "planned",
+        "title": f"Decide the next step for: {title}",
+        "objective": (
+            f"{title} used all {unit.revision_budget} attempts without passing review. "
+            "Decide whether one more bounded attempt with specific guidance can succeed, "
+            "or whether the operator must decide."
+        ),
+        "task_context": worker.get("task_context"),
+        "recovery_of_node_id": unit.worker_node_id,
+        "recovery_reason": "task_revision_exhausted",
+        "max_attempts": DEFAULT_EXECUTABLE_NODE_MAX_ATTEMPTS,
+        "base_snapshot_selection": "run_baseline",
+        "authority": {
+            "allowed_actions": ["submit_records"],
+            "resource_claims": [{"mode": "read", "scope": "repo", "paths": ["."]}],
+        },
+        "inputs": [],
+        "outputs": [
+            {
+                "port": "recovery_plan",
+                "direction": "output",
+                "schema": "RecoveryPlan",
+                "record_layers": ["output"],
+            }
+        ],
+    }
+    cache_authority_hash = worker.get("cache_authority_hash")
+    if isinstance(cache_authority_hash, str):
+        payload["cache_authority_hash"] = cache_authority_hash
+    created = node_created_event(projection, make_event, payload)
+    node = created.payload
+    return [
+        created,
+        # Node payloads cannot name an explicit snapshot; authority changes can.
+        make_event(
+            "node_authority_changed",
+            {
+                "node_id": node_id,
+                "authority": node.get("authority"),
+                "resource_claims": node.get("resource_claims", []),
+                "allowed_actions": node.get("allowed_actions", []),
+                "preconditions": node.get("preconditions", []),
+                "base_snapshot_selection": "explicit_snapshot",
+                "base_snapshot_candidate_id": candidate_snapshot_id,
+            },
+        ),
+        make_event(
+            "task_revision_escalated", {"unit_id": facts.unit_id, "escalation_node_id": node_id}
+        ),
+    ]
+
+
+def _escalation_outcome_events(
+    facts: TaskUnitFacts, make_event: EventFactory
+) -> list[EventEnvelope]:
+    """Apply the escalation planner's plan, or hand the unit to the operator."""
+    unit = facts.unit
+    if facts.escalation_state == "failed":
         return [
             make_event(
                 "task_revision_exhausted",
                 {
                     "unit_id": facts.unit_id,
                     "revision": unit.revision,
-                    "source_record_ids": list(source_record_ids),
+                    "source_record_ids": list(unit.exhausted_source_record_ids),
                 },
             )
         ]
-    return _reopen_events(facts, make_event, reason, source_record_ids)
+    if facts.escalation_plan is None:
+        return []
+    action, reason, record_id = facts.escalation_plan
+    if action != "retry":
+        # The planner hands the unit to the operator: keep the evaluations
+        # that exhausted it and add the planner's reasoning.
+        return [
+            make_event(
+                "task_revision_exhausted",
+                {
+                    "unit_id": facts.unit_id,
+                    "revision": unit.revision,
+                    "source_record_ids": [*unit.exhausted_source_record_ids, record_id],
+                },
+            )
+        ]
+    directive: dict[str, Any] = {
+        "unit_id": facts.unit_id,
+        "source": "escalation_planner",
+        "budget_extension": ESCALATION_BUDGET_EXTENSION,
+        "directive_record_id": record_id,
+    }
+    if reason:
+        directive["guidance"] = reason[:4_000]
+    return [
+        make_event("task_revision_directive_applied", directive),
+        *_reopen_events(
+            facts, make_event, "escalation_directive", unit.exhausted_source_record_ids
+        ),
+    ]
 
 
 def _close_events(facts: TaskUnitFacts, make_event: EventFactory) -> list[EventEnvelope]:

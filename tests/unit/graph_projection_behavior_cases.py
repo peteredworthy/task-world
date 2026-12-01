@@ -424,6 +424,9 @@ def _assert_event_outcome(event_type: str, before: GraphProjection, after: Graph
         unit = task_units_view(after)["task-1"].unit
         assert (unit.revision_budget, len(unit.directives)) == (5, 1)
         assert unit.directives[0].guidance == "Wire the animation first."
+    elif event_type == "task_revision_escalated":
+        unit = task_units_view(after)["task-1"].unit
+        assert (unit.status, unit.escalation_node_id) == ("escalating", "escalate-worker-1")
     elif event_type == "task_revision_exhausted":
         unit = task_units_view(after)["task-1"].unit
         assert (unit.status, unit.exhausted_source_record_ids) == (
@@ -549,6 +552,7 @@ _CHANGING_QUERIES: dict[str, QueryProbe] = {
     "task_unit_closed": lambda state: task_units_view(state),
     "task_revision_exhausted": lambda state: task_units_view(state),
     "task_revision_directive_applied": lambda state: task_units_view(state),
+    "task_revision_escalated": lambda state: task_units_view(state),
 }
 
 
@@ -625,6 +629,7 @@ _REPLACED_PATHS: dict[str, tuple[ProjectionPath, ...]] = {
     "task_unit_closed": (("tasks", "task-1"),),
     "task_revision_exhausted": (("tasks", "task-1"),),
     "task_revision_directive_applied": (("tasks", "task-1"),),
+    "task_revision_escalated": (("tasks", "task-1"),),
 }
 
 
@@ -636,6 +641,7 @@ _SHARED_PATHS: dict[str, tuple[ProjectionPath, ...]] = {
     "task_unit_closed": (("nodes", "worker-1"), ("nodes", "verifier-1")),
     "task_revision_exhausted": (("nodes", "worker-1"), ("nodes", "verifier-1")),
     "task_revision_directive_applied": (("nodes", "worker-1"), ("nodes", "verifier-1")),
+    "task_revision_escalated": (("nodes", "worker-1"), ("nodes", "verifier-1")),
     "clarification_requested": (("nodes", "worker-1"),),
     "clarification_answered": (("nodes", "worker-1"),),
     "node_state_changed": (("nodes", "sibling-1"),),
@@ -1762,6 +1768,19 @@ def behavior_cases() -> tuple[ProjectionBehaviorCase, ...]:
                 "budget_extension": 2,
                 "guidance": "Wire the animation first.",
             },
+            frozenset({"tasks"}),
+        ),
+        (
+            "task_revision_escalated",
+            (
+                *unit_prefix,
+                _event(
+                    "task_revision_exhausted",
+                    {"unit_id": "task-1", "revision": 1, "source_record_ids": ["verification-1"]},
+                    3,
+                ),
+            ),
+            {"unit_id": "task-1", "escalation_node_id": "escalate-worker-1"},
             frozenset({"tasks"}),
         ),
     )

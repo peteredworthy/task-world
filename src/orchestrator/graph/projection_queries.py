@@ -35,6 +35,7 @@ from orchestrator.graph.models import (
     VerificationReportRecord,
     CandidateRecord,
     OutputRecord,
+    RecoveryPlanRecord,
     VerifierVerdictProjection,
 )
 from orchestrator.graph.cache_authority import (
@@ -1766,6 +1767,10 @@ class TaskUnitFacts(BaseModel):
     failing_record_ids: tuple[str, ...]
     worker_attempt_number: int | None
     worker_authority_payload: Mapping[str, Any]
+    # The escalation planner's state and its plan, once it delivered one:
+    # (action, reason, record_id).
+    escalation_state: str | None = None
+    escalation_plan: tuple[str, str | None, str] | None = None
 
 
 def task_units_view(projection: GraphProjection) -> dict[str, TaskUnitFacts]:
@@ -1861,8 +1866,31 @@ def task_units_view(projection: GraphProjection) -> dict[str, TaskUnitFacts]:
             failing_record_ids=tuple(failing),
             worker_attempt_number=(worker.runtime.attempt_number if worker is not None else None),
             worker_authority_payload=worker_authority_payload,
+            escalation_state=(
+                projection.nodes[unit.escalation_node_id].runtime.state
+                if unit.escalation_node_id is not None
+                and unit.escalation_node_id in projection.nodes
+                else None
+            ),
+            escalation_plan=_escalation_plan(projection, unit.escalation_node_id),
         )
     return output
+
+
+def _escalation_plan(
+    projection: GraphProjection, node_id: str | None
+) -> tuple[str, str | None, str] | None:
+    if node_id is None:
+        return None
+    plans = [
+        record
+        for record in projection.records.by_id.values()
+        if isinstance(record, RecoveryPlanRecord) and record.producer_node_id == node_id
+    ]
+    if not plans:
+        return None
+    plan = plans[-1]
+    return plan.value.action, plan.value.reason, plan.record_id
 
 
 def task_unit_member_ids_view(projection: GraphProjection) -> dict[str, str]:
@@ -1991,6 +2019,30 @@ MAX_EXHAUSTED_UNIT_FINDINGS = 5
 MAX_EXHAUSTED_UNIT_FINDING_CHARS = 300
 
 
+def _unit_findings(projection: GraphProjection, source_record_ids: tuple[str, ...]) -> list[str]:
+    """Summarize the records that exhausted a unit, one short line each."""
+    findings: list[str] = []
+    for record_id in source_record_ids:
+        record = projection.records.by_id.get(record_id)
+        if isinstance(record, VerificationReportRecord):
+            findings.extend(
+                f"{grade.requirement_id} {grade.grade}: {grade.reason or 'no reason given'}"
+                for grade in record.value.grades
+                if grade.grade.strip().lower() not in _PASSING_GRADES
+            )
+        elif isinstance(record, CheckResultRecord):
+            tail = (record.value.stderr_tail or record.value.stdout_tail).strip()
+            last_line = tail.splitlines()[-1] if tail else "no output"
+            findings.append(f"check {record.value.command_id} {record.value.status}: {last_line}")
+        elif isinstance(record, CandidateRecord) and record.value.status == "incomplete":
+            findings.append(f"ended without submitting: {record.value.summary}")
+        elif isinstance(record, RecoveryPlanRecord):
+            findings.append(
+                f"escalation planner: {record.value.reason or 'asked for an operator decision'}"
+            )
+    return [finding[:MAX_EXHAUSTED_UNIT_FINDING_CHARS] for finding in findings]
+
+
 def exhausted_unit_summaries_view(projection: GraphProjection) -> list[dict[str, Any]]:
     """Summarize each task unit waiting for an operator after spending its revisions."""
     summaries: list[dict[str, Any]] = []
@@ -2002,23 +2054,6 @@ def exhausted_unit_summaries_view(projection: GraphProjection) -> list[dict[str,
         payload: Mapping[str, Any] = (
             worker.spec.dispatch_payload if worker is not None else FrozenMap()
         )
-        findings: list[str] = []
-        for record_id in unit.exhausted_source_record_ids:
-            record = projection.records.by_id.get(record_id)
-            if isinstance(record, VerificationReportRecord):
-                findings.extend(
-                    f"{grade.requirement_id} {grade.grade}: {grade.reason or 'no reason given'}"
-                    for grade in record.value.grades
-                    if grade.grade.strip().lower() not in _PASSING_GRADES
-                )
-            elif isinstance(record, CheckResultRecord):
-                tail = (record.value.stderr_tail or record.value.stdout_tail).strip()
-                last_line = tail.splitlines()[-1] if tail else "no output"
-                findings.append(
-                    f"check {record.value.command_id} {record.value.status}: {last_line}"
-                )
-            elif isinstance(record, CandidateRecord) and record.value.status == "incomplete":
-                findings.append(f"ended without submitting: {record.value.summary}")
         summaries.append(
             {
                 "unit_id": unit_id,
@@ -2029,10 +2064,41 @@ def exhausted_unit_summaries_view(projection: GraphProjection) -> list[dict[str,
                 "revision": unit.revision,
                 "revision_budget": unit.revision_budget,
                 "current_candidate_id": unit.current_candidate_id,
-                "findings": [
-                    finding[:MAX_EXHAUSTED_UNIT_FINDING_CHARS]
-                    for finding in findings[:MAX_EXHAUSTED_UNIT_FINDINGS]
+                "findings": _unit_findings(projection, unit.exhausted_source_record_ids)[
+                    :MAX_EXHAUSTED_UNIT_FINDINGS
                 ],
             }
         )
     return summaries
+
+
+def task_unit_escalation_brief_view(
+    projection: GraphProjection, escalation_node_id: str
+) -> dict[str, Any] | None:
+    """The facts an escalation planner judges: the task, its attempts and findings."""
+    for unit_id, task in sorted(projection.tasks.items()):
+        unit = task.unit
+        if unit is None or unit.escalation_node_id != escalation_node_id:
+            continue
+        worker = projection.nodes.get(unit.worker_node_id)
+        payload: Mapping[str, Any] = (
+            worker.spec.dispatch_payload if worker is not None else FrozenMap()
+        )
+        return {
+            "unit_id": unit_id,
+            "title": payload.get("title"),
+            "task_context": payload.get("task_context"),
+            "attempts_used": unit.revision,
+            "attempt_budget": unit.revision_budget,
+            "revisions": [
+                {
+                    "revision": revision.revision,
+                    "reason": revision.reason,
+                    "previous_candidate_id": revision.base_candidate_id,
+                    "findings": _unit_findings(projection, revision.source_record_ids),
+                }
+                for revision in unit.revisions
+            ],
+            "latest_findings": _unit_findings(projection, unit.exhausted_source_record_ids),
+        }
+    return None

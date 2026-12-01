@@ -575,6 +575,55 @@ class ScriptedUnitWorkerAgent(SubmitAgent):
         )
 
 
+class EscalationPlannerAgent(ScriptedCloseSupport):
+    """Submits one recovery plan for an exhausted task unit, as a planner would."""
+
+    def __init__(self, action: str, guidance: str) -> None:
+        super().__init__()
+        self._action = action
+        self._guidance = guidance
+        self.prompts: list[str] = []
+
+    @property
+    def info(self) -> AgentRunnerInfo:
+        return _scripted_runner_info("escalation-planner")
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        self._bind_execution(context)
+        self.prompts.append(context.prompt)
+        await on_submit(
+            {
+                "outputs": {
+                    "recovery_plan": {
+                        "action": self._action,
+                        "responsible_actor": "escalation_planner",
+                        "graph_changes": [],
+                        "reason": self._guidance,
+                    }
+                }
+            }
+        )
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
+
+    async def cancel(self) -> None:
+        return None
+
+
 def _two_step_unit_routine() -> RoutineConfig:
     def task(step: int) -> dict[str, object]:
         return {
@@ -1640,6 +1689,59 @@ async def test_graph_runner_unit_crash_budget_resets_on_each_revision(
     ]
     assert (unit.unit.status, unit.unit.revision) == ("closed", 2)
     assert worker.attempts[builder] == 6
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+async def test_graph_runner_escalation_planner_grants_a_guided_attempt(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+    runner_repo_template: Path,
+) -> None:
+    """An exhausted unit goes to its escalation planner before the operator.
+
+    The planner, built from the contract registry with its routine snapshot
+    bound, dispatches through production; its retry grants two more attempts
+    and its guidance reaches the builder, which then passes.
+    """
+    _, session_factory = file_db
+    repo = tmp_path / "repo-unit-escalation"
+    _copy_repo(runner_repo_template, repo)
+    clock = FixedClock()
+    ids = SequentialIds()
+    run_id = "graph-runner-unit-escalation"
+    controller = await _seed_active_run(
+        session_factory, run_id, clock, ids, _routine(max_attempts=1), task_units=True
+    )
+    builder = "worker-step-1-task-1"
+    worker = ScriptedUnitWorkerAgent({builder: ["submit", "submit"]})
+    planner = EscalationPlannerAgent("retry", "Write the missing test before the feature.")
+    executor = GraphDispatchExecutor(
+        session_factory,
+        controller,
+        AgentFactory(
+            {
+                "worker": worker,
+                "verifier": SequencedGradingAgent(["C", "A"]),
+                "oversight": planner,
+            }
+        ),
+        worktree_path=repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+    )
+    dispatcher = OutboxDispatcher(session_factory, executor, clock)
+
+    for _ in range(8):
+        await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    unit = task_units_view(await controller.read_projection(run_id))[
+        task_region_id("step-1", "task-1")
+    ]
+    assert (unit.unit.status, unit.unit.revision, unit.unit.revision_budget) == ("closed", 2, 3)
+    assert [directive.source for directive in unit.unit.directives] == ["escalation_planner"]
+    assert len(planner.prompts) == 1
+    assert "Attempts used: 1 of 1." in planner.prompts[0]
+    assert "Write the missing test before the feature." in worker.prompts[builder][1]
 
 
 @pytest.mark.asyncio

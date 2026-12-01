@@ -19,6 +19,7 @@ from orchestrator.graph_runtime.prompts import (
 )
 
 from tests.unit.graph_task_unit_harness import (
+    ESCALATION_GUIDANCE,
     UnitInvariantOracle,
     UnitRun,
     Verdict,
@@ -268,3 +269,46 @@ def test_a_worker_reopened_after_an_incomplete_exit_is_told_to_finish_its_work()
     verifier_prompt = render_graph_node_prompt(_context(run, S1_VERIFIER))
     assert "previous_findings" not in _verifier_packet(verifier_prompt)
     assert "failed review" not in verifier_prompt
+
+
+S1_ESCALATION = "escalate-worker-s-01-t-01"
+
+
+def _escalate(run: UnitRun) -> None:
+    assert run.tick() == [S1_WORKER]
+    _deliver(run, S1_WORKER)
+    assert run.tick() == [S1_CHECK, S1_VERIFIER]
+    _deliver(run, S1_CHECK, "fail")
+    _deliver(run, S1_VERIFIER, "fail")
+    assert run.tick() == [S1_ESCALATION]
+
+
+def test_the_escalation_planner_is_briefed_on_the_attempts_and_their_findings() -> None:
+    run = UnitRun(unit_routine(revision_budget=1))
+    run.after_command.append(UnitInvariantOracle())
+    run.start()
+    _escalate(run)
+
+    prompt = render_graph_node_prompt(_context(run, S1_ESCALATION))
+
+    assert "Attempts used: 1 of 1." in prompt
+    assert "A finding that does not trace to the task is not a reason" in prompt
+    assert "Submit exactly one recovery_plan: action retry or pause" in prompt
+    packet = json.loads(prompt.splitlines()[prompt.splitlines().index("Escalation packet:") + 1])
+    assert f"REQ-1 C: {VERIFIER_REASON}" in packet["latest_findings"]
+    assert any(finding.startswith("check ") for finding in packet["latest_findings"])
+
+
+def test_escalation_guidance_reaches_the_reopened_worker() -> None:
+    run = UnitRun(unit_routine(revision_budget=1))
+    run.after_command.append(UnitInvariantOracle())
+    run.start()
+    _escalate(run)
+    _deliver(run, S1_ESCALATION, "pass")
+    assert run.tick() == [S1_WORKER]
+
+    revision = _work_contract(render_graph_node_prompt(_context(run, S1_WORKER)))["revision"]
+
+    assert revision["reason"] == "escalation_directive"
+    assert revision["guidance"] == [ESCALATION_GUIDANCE]
+    assert revision["of"] == 3

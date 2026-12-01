@@ -597,6 +597,7 @@ EVENT_PAYLOAD_SPECS: MappingProxyType[str, EventPayloadSpec] = MappingProxyType(
             "task_revision_directive_applied",
             "budget_extension decider directive_record_id guidance source unit_id",
         ),
+        "task_revision_escalated": _same("task_revision_escalated", "escalation_node_id unit_id"),
         "task_unit_closed": _same(
             "task_unit_closed", "accepted_by accepted_candidate_id decider reason revision unit_id"
         ),

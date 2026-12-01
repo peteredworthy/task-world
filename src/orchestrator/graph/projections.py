@@ -92,6 +92,7 @@ from orchestrator.graph.models import (
     RoutineSnapshotRecord,
     StoredArtifactRef,
     TaskRevisionDirectiveAppliedPayload,
+    TaskRevisionEscalatedPayload,
     TaskRevisionExhaustedPayload,
     TaskRevisionOpenedPayload,
     TaskUnitClosedPayload,
@@ -2914,10 +2915,29 @@ def _reduce_task_unit(state: GraphProjection, event: EventEnvelope) -> GraphProj
             ),
         )
 
+    if event.event_type == "task_revision_escalated":
+        escalated = TaskRevisionEscalatedPayload.model_validate(event.payload)
+        task, unit = _task_unit_for_event(state, escalated.unit_id)
+        if unit.status != "exhausted" or unit.escalation_node_id is not None:
+            raise ProjectionReplayConflictError(
+                f"task unit {escalated.unit_id!r} escalates once, after exhaustion"
+            )
+        return _install_task_unit(
+            state,
+            escalated.unit_id,
+            task,
+            unit.model_copy(
+                update={
+                    "status": "escalating",
+                    "escalation_node_id": escalated.escalation_node_id,
+                }
+            ),
+        )
+
     if event.event_type == "task_revision_directive_applied":
         directive = TaskRevisionDirectiveAppliedPayload.model_validate(event.payload)
         task, unit = _task_unit_for_event(state, directive.unit_id)
-        if unit.status != "exhausted":
+        if unit.status not in {"exhausted", "escalating"}:
             raise ProjectionReplayConflictError(
                 f"task unit {directive.unit_id!r} takes directives only when exhausted"
             )
@@ -3056,6 +3076,7 @@ def reduce_event(
         "task_unit_closed",
         "task_revision_exhausted",
         "task_revision_directive_applied",
+        "task_revision_escalated",
     }:
         return _finalize_projection(_reduce_task_unit(state, event), event)
 

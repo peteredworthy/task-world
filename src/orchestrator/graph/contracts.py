@@ -1200,13 +1200,19 @@ DEFAULT_NODE_CONTRACTS = _registry(
         _node_contract(
             "oversight",
             "agent",
-            roles=("oversight",),
+            # `escalation_planner` decides for a task unit that spent its
+            # revisions: another bounded attempt with guidance, or the operator.
+            roles=("oversight", "escalation_planner"),
             inputs=(
                 _port(
                     "failure_record", "failure_record", schemas=("FailureRecord",), required=False
                 ),
             ),
-            outputs=(_port("recovery_plan", "recovery_plan", schemas=("RecoveryPlan",)),),
+            outputs=(
+                _port("recovery_plan", "recovery_plan", schemas=("RecoveryPlan",)),
+                # The runtime captures every dispatched agent's worktree boundary.
+                _port("file_state", "file_state", schemas=("FileStateRecord",), required=False),
+            ),
             aliases=("appeal", "review"),
         ),
         _node_contract(

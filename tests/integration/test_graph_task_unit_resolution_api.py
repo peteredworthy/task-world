@@ -19,10 +19,14 @@ RUN_ID = "unit-resolution-api"
 WORKER = "worker-s-01-t-01"
 VERIFIER = "verifier-s-01-t-01"
 CHECK = "check-s-01-t-01-auto_verify-lint"
+ESCALATION = "escalate-worker-s-01-t-01"
 
 
 async def _exhaust_first_unit(app: Any) -> str:
-    """Drive a one-revision unit to exhaustion through the controller."""
+    """Drive a one-revision unit to exhaustion through the controller.
+
+    The unit's escalation planner declines first, so the operator decides.
+    """
     session_factory = app.state.session_factory
     clock, ids = FakeClock(), SequentialIdGenerator()
     routine = unit_routine(steps=2, revision_budget=1)
@@ -78,6 +82,8 @@ async def _exhaust_first_unit(app: Any) -> str:
     leases = await lease_all()
     await deliver(CHECK, leases[CHECK], "fail", 2)
     await deliver(VERIFIER, leases[VERIFIER], "fail", 3)
+    leases = await lease_all()
+    await deliver(ESCALATION, leases[ESCALATION], "fail", 4)
 
     run = create_run_from_routine(routine, repo_name="unit-resolution-repo", source_branch="main")
     run.id = RUN_ID

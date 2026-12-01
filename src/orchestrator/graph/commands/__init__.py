@@ -307,7 +307,9 @@ def apply_command(
     output = externalize_boundary_manifests(
         projection, spec.handler(invocation, validated), make_event
     )
-    return apply_task_unit_policy(projection, command_type, output, make_event)
+    return apply_task_unit_policy(
+        projection, command_type, output, make_event, context.current_graph_position
+    )
 
 
 __all__ = [

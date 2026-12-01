@@ -314,7 +314,8 @@ class TaskUnitValue(ProjectionModel):
 
     `open` covers both a revision in progress and one awaiting its evaluators.
     `closed` means the region was accepted and every member is `completed`.
-    `exhausted` means the revision budget ran out with a failing result.
+    `escalating` means the budget ran out and the escalation planner is deciding.
+    `exhausted` means the budget ran out and the operator must decide.
     """
 
     worker_node_id: StrictStr
@@ -322,7 +323,7 @@ class TaskUnitValue(ProjectionModel):
     candidate_id_prefix: StrictStr
     revision_budget: StrictInt = Field(ge=1)
     crash_budget: StrictInt = Field(ge=1)
-    status: Literal["open", "closed", "exhausted"] = "open"
+    status: Literal["open", "closed", "exhausted", "escalating"] = "open"
     revision: StrictInt = Field(default=1, ge=1)
     current_candidate_id: StrictStr
     accepted_candidate_id: StrictStr | None = None
@@ -330,6 +331,9 @@ class TaskUnitValue(ProjectionModel):
     exhausted_source_record_ids: tuple[StrictStr, ...] = ()
     directives: tuple[TaskDirectiveValue, ...] = ()
     accepted_by_operator: StrictBool = False
+    # The unit's escalation planner, once one was created. A unit escalates at
+    # most once; a later exhaustion goes straight to the operator.
+    escalation_node_id: StrictStr | None = None
 
     @field_validator(
         "evaluator_node_ids",
