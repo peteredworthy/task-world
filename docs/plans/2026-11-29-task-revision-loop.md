@@ -1,6 +1,6 @@
 # Task Revision Loop (Model B)
 
-Status: decisions D1–D7 settled 2026-11-30. Slice 1 (kernel) implemented on branch `claude/task-revision-loop`, uncommitted.
+Status: decisions D1–D7 settled 2026-11-30. Slices 1 (kernel) and 2 (prompts) implemented on branch `claude/task-revision-loop`; units are still opt-in.
 Origin: RCA of run `f6a543f9` (quick-change, GardenGame, r245).
 
 ## Problem
@@ -110,7 +110,9 @@ is accepted. No special case is needed.
      `ready` on the next tick through the normal readiness checks. Its revision
      becomes N+1, its next candidate id is `candidate-<stem>-<N+1>`, and its
      base snapshot is candidate N's snapshot (see Identity Rules). The failing
-     records are bound to its `revision_feedback` input (slice 2).
+     records are recorded on the revision (`source_record_ids`), and the
+     worker's prompt reads them from there (slice 2). No new input port is
+     needed.
    - **Evaluators:** go `submitted → planned`. Their `candidate_under_test` and
      `file_state` bindings are cleared, so they wait for candidate N+1.
 3. The worktree already holds candidate N, because nothing else could have
@@ -269,6 +271,24 @@ those events and need no knowledge of units to stay correct.
     in its submission.
 - Packet sizes are bounded by the existing prompt budget helpers.
 
+**As built in slice 2**, which differs from the draft above in these ways:
+- **No remediation field.** Verifier grade rows carry only requirement id,
+  grade and reason, so a verifier finding is its failing grades and reasons.
+- **The worker cannot contest a finding yet.** Compiled workers submit with no
+  arguments, so nothing they say reaches the verifier. The worker is told not
+  to build what the task never required, and the verifier's rule to drop
+  untraceable findings carries D7 on its own. A contest channel (an optional
+  note on the submission, carried in the candidate record the verifier
+  already reads) is a follow-up.
+- **The verifier sees only verifier findings.** Checks re-run themselves.
+- **Crash feedback is scoped to the current revision.** `prior_attempt_failure`
+  stays for crash retries within a revision, but a failure from an earlier
+  revision is never shown again; that revision ended in a submission.
+- **Bounding.** The packet is capped at 12,000 characters, and each text field
+  at 1,200. A long verifier report keeps its leading grades and counts the
+  rest (`omitted_grades`). Only a finding that cannot fit at all is dropped
+  and counted (`omitted_findings`).
+
 ## Invariants
 
 These are checked after every kernel command in tests, using the invariant
@@ -327,8 +347,8 @@ graphs that grow.
 
    No runtime changes.
 
-   **Status (2026-11-30): implemented** on branch `claude/task-revision-loop`,
-   not yet committed. How it landed:
+   **Status (2026-11-30): implemented** on branch `claude/task-revision-loop`
+   (commit 3724d4d62). How it landed:
    - **One choke point.** `apply_task_unit_policy`
      ([graph/commands/task_units.py](../../src/orchestrator/graph/commands/task_units.py))
      runs on every command's output inside `apply_command`. It rewrites a unit
@@ -340,7 +360,8 @@ graphs that grow.
      runtime slices land, because the runtime still reads the worker's
      compile-time `candidate_id` from its node payload
      ([graph_runtime/prompts.py:2977](../../src/orchestrator/graph_runtime/prompts.py))
-     and about 70 `== "completed"` checks are unaudited.
+     and about 70 `== "completed"` checks are unaudited. (Slice 2 fixed the
+     candidate id.)
    - **I4 is enforced, not only checked.** A unit worker that delivers any
      candidate other than its current revision's is refused with
      `command_rejected`.
@@ -364,6 +385,42 @@ graphs that grow.
      - Mutation check: removing the reopen fails I3, and removing `submitted`
        fails I2.
 2. **Prompts.** Worker and verifier revision packets.
+
+   **Status (2026-12-01): implemented** on `claude/task-revision-loop`. See
+   "As built in slice 2" under Prompts.
+   - **Runtime candidate id.** `_output_records_for_submit` takes the worker's
+     candidate id and attempt number from the unit (`task_unit_worker_candidate_view`),
+     so production dispatch delivers `candidate-<stem>-<N>`. This was the main
+     blocker for live runs.
+   - **What I5 does at runtime.** Continuation holds by construction: nothing
+     else writes the worktree between revisions, and crash recovery restores
+     to the execution's own baseline, which already holds candidate N. For a
+     worker, the lease's base snapshot is recorded lineage. It does not drive
+     a restore. I5 therefore makes revision N+1's file state record its base
+     as candidate N rather than the run baseline.
+   - **Tests.**
+     - [test_graph_task_unit_prompts.py](../../tests/unit/test_graph_task_unit_prompts.py):
+       revision packets, the revision candidate id, no packet on attempt 1,
+       crash-feedback scoping, and bounding.
+     - Two `graph_qualification` e2e tests in
+       [test_graph_runner_e2e.py](../../tests/integration/test_graph_runner_e2e.py)
+       through production dispatch with scripted runners and a real git
+       worktree:
+       - A failed verdict reopens the builder. Attempt 2 starts with attempt
+         1's file present and the revision packet in its prompt. The unit
+         closes on candidate 2, and the recorded lineage runs from candidate 1.
+       - A crash inside revision 2 retries on candidate 1's work, and the
+         crash appears as this revision's prior failure.
+     - `test_graph_runner_verifier_fail_needs_revision` asserts the recovery
+       region by its real id (`recovery-<region uuid>`), not a stale literal.
+     - Mutation checks:
+       - Dropping crash-feedback scoping fails the prompt test.
+       - Dropping the reopen's base-snapshot change fails the lineage
+         assertion.
+   - **Still opt-in.** Before units become the default:
+     - audit the `== "completed"` checks
+     - slice 3 (incomplete submissions)
+     - slice 4 (typed exhaustion gate, budget split)
 3. **Incomplete submission.** The runtime path for a clean no-submit. Depends on
    defect 3: boundary manifests must move out of inline event payloads,
    otherwise more than about 150 changed paths cannot be staged.

@@ -45,6 +45,9 @@ from orchestrator.graph import (
     resolve_decision_applicability,
     required_batch_commands_view,
     frozen_feature_specification,
+    task_revision_feedback_view,
+    task_unit_worker_candidate_view,
+    TaskRevisionFeedback,
 )
 from orchestrator.graph import check_command_invocation, resolve_check_command_definition
 from orchestrator.graph import (
@@ -63,6 +66,11 @@ if TYPE_CHECKING:
 MAX_GRAPH_PROMPT_CHARS = 60_000
 MAX_GRAPH_JSON_SECTION_CHARS = 36_000
 MAX_GRAPH_PROMPT_FIELD_CHARS = 8_000
+# Revision feedback rides inside required prompt sections, so it is bounded on
+# its own: whole findings are dropped from the end and counted, never cut mid-way.
+MAX_REVISION_PACKET_CHARS = 12_000
+MAX_REVISION_TEXT_CHARS = 1_200
+_PASSING_GRADES = frozenset({"a", "pass", "passed", "ok", "yes"})
 
 RECORD_DISPLAY_RULE = (
     "display_mirrors restores named fields from SOURCE into OWNER for OWNER_from_SOURCE; "
@@ -545,7 +553,46 @@ def _verifier_packet(context: GraphDispatchContext) -> dict[str, Any]:
     }
     if context.clarification_decisions:
         packet["human_clarification_decisions"] = list(context.clarification_decisions)
+    feedback = task_revision_feedback_view(context.graph_projection, context.node_id)
+    if feedback is not None:
+        findings, omitted = _bounded_revision_findings(
+            _revision_findings(feedback, include_checks=False)
+        )
+        packet["revision"] = {
+            "number": feedback.revision,
+            "of": feedback.revision_budget,
+            "previous_candidate_id": feedback.base_candidate_id,
+        }
+        packet["previous_findings"] = findings
+        if omitted:
+            packet["omitted_previous_findings"] = omitted
     return packet
+
+
+_VERIFIER_REVISION_RULES = (
+    "previous_findings in the packet are claims from the last review to re-test, not requirements.",
+    "The task objective, its requirements and the rubric are the grading authority. "
+    "The previous verdict is not.",
+    "For each previous finding, first decide whether it traces to a requirement or a "
+    "rubric item. If it does not, drop it, say so in the reason of the grade it was "
+    "raised against, and do not fail the candidate on it.",
+    "Re-check each previous finding that does trace to one, and say whether it is "
+    "resolved, still open, or regressed.",
+    "Grade the full rubric again, not only the previous findings. Fail a grade only for "
+    "a requirement or rubric item, and cite that item in the grade's reason.",
+)
+
+
+def _verifier_revision_lines(packet: dict[str, Any]) -> list[str]:
+    revision = packet.get("revision")
+    if not isinstance(revision, dict):
+        return []
+    revision_facts = cast(dict[str, Any], revision)
+    return [
+        f"Revision {revision_facts['number']} of {revision_facts['of']}: the previous "
+        f"candidate {revision_facts['previous_candidate_id']} failed review.",
+        *_VERIFIER_REVISION_RULES,
+    ]
 
 
 def _validate_verifier_contract(node: dict[str, Any]) -> None:
@@ -975,6 +1022,7 @@ def _prompt_for_node(context: GraphDispatchContext) -> str:
                     "For plan_verification, grade the plan's coverage, feasibility, obligations, "
                     "evidence, and downstream implementation plan. Do not require completed "
                     "implementation or completed downstream tests.",
+                    *_verifier_revision_lines(packet),
                     "",
                     "Verifier context packet:",
                     _bounded_json(packet),
@@ -1325,6 +1373,13 @@ def _worker_like_prompt(context: GraphDispatchContext) -> str:
                     label="worker result evidence aliases",
                 )
             )
+        feedback = _worker_revision_feedback(context)
+        if feedback is not None:
+            required_lines.append(
+                f"revision: attempt {feedback.revision} of {feedback.revision_budget}. The "
+                "previous attempt's work is in the worktree; continue from it and address "
+                "the findings in work_contract.revision."
+            )
         required_lines.append(
             "work_contract: "
             + _required_json_section(_worker_contract_packet(context), label="worker contract")
@@ -1466,18 +1521,150 @@ def _worker_contract_packet(context: GraphDispatchContext) -> dict[str, Any]:
             context.graph_projection, context.node_id
         )
         packet["requirement_selection_policy"] = _plan_requirement_selection_policy()
-    prior_failure = _latest_same_node_failure(context)
+    feedback = _worker_revision_feedback(context)
+    if feedback is not None:
+        packet["revision"] = _worker_revision_packet(feedback)
+    prior_failure = _latest_same_node_failure(context, feedback)
     if prior_failure is not None:
         packet["prior_attempt_failure"] = prior_failure
     return packet
 
 
-def _latest_same_node_failure(context: GraphDispatchContext) -> dict[str, Any] | None:
-    """Expose bounded canonical redispatch feedback when graph history carries it."""
+def _worker_revision_feedback(context: GraphDispatchContext) -> TaskRevisionFeedback | None:
+    if context.node_kind != "worker":
+        return None
+    return task_revision_feedback_view(context.graph_projection, context.node_id)
+
+
+def _worker_revision_packet(feedback: TaskRevisionFeedback) -> dict[str, Any]:
+    """Tell a reopened worker what was judged, and that its work is still there."""
+    findings, omitted = _bounded_revision_findings(
+        _revision_findings(feedback, include_checks=True)
+    )
+    packet: dict[str, Any] = {
+        "number": feedback.revision,
+        "of": feedback.revision_budget,
+        "reason": feedback.reason,
+        "previous_candidate_id": feedback.base_candidate_id,
+        "instructions": [
+            "The previous attempt's work is already in the worktree. Continue from it; "
+            "do not start over and do not revert it.",
+            "Address every finding below that traces to the task specification or its "
+            "requirements.",
+            "The task specification and its requirements are the authority, not these "
+            "findings. If a finding asks for something the task never required, do not "
+            "build it; the verifier re-checks every finding against the specification.",
+        ],
+        "findings": findings,
+    }
+    if omitted:
+        packet["omitted_findings"] = omitted
+    return packet
+
+
+def _revision_findings(
+    feedback: TaskRevisionFeedback, *, include_checks: bool
+) -> list[dict[str, Any]]:
+    findings: list[dict[str, Any]] = []
+    for report in feedback.verification_reports:
+        finding: dict[str, Any] = {
+            "source": "verifier",
+            "record_id": report.record_id,
+            "failing_grades": [
+                {
+                    "requirement_id": grade.requirement_id,
+                    "grade": grade.grade,
+                    "reason": _bounded_text(grade.reason or "", max_chars=MAX_REVISION_TEXT_CHARS),
+                }
+                for grade in report.value.grades
+                if grade.grade.strip().lower() not in _PASSING_GRADES
+            ],
+        }
+        if report.value.reason:
+            finding["reason"] = _bounded_text(
+                report.value.reason, max_chars=MAX_REVISION_TEXT_CHARS
+            )
+        findings.append(finding)
+    if not include_checks:
+        return findings
+    for check in feedback.check_results:
+        value = check.value
+        findings.append(
+            {
+                "source": "check",
+                "record_id": check.record_id,
+                "check_id": value.command_id,
+                "command": _bounded_text(value.command_text, max_chars=MAX_REVISION_TEXT_CHARS),
+                "status": value.status,
+                "classification": value.classification,
+                "exit_code": value.exit_code,
+                "stdout_tail": _bounded_text(value.stdout_tail, max_chars=MAX_REVISION_TEXT_CHARS),
+                "stderr_tail": _bounded_text(value.stderr_tail, max_chars=MAX_REVISION_TEXT_CHARS),
+            }
+        )
+    return findings
+
+
+def _bounded_revision_findings(
+    findings: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], int]:
+    """Keep findings in order within the packet budget.
+
+    A finding that does not fit keeps as many of its failing grades as fit and
+    counts the rest, so one long verifier report cannot crowd out its own
+    findings. Only a finding that cannot fit at all is omitted.
+    """
+    kept: list[dict[str, Any]] = []
+    omitted = 0
+    for finding in findings:
+        fitted = _fit_revision_finding(finding, kept)
+        if fitted is None:
+            omitted += 1
+        else:
+            kept.append(fitted)
+    return kept, omitted
+
+
+def _fit_revision_finding(
+    finding: dict[str, Any], kept: list[dict[str, Any]]
+) -> dict[str, Any] | None:
+    def fits(candidate: dict[str, Any]) -> bool:
+        encoded = json.dumps([*kept, candidate], sort_keys=True)
+        return len(encoded) <= MAX_REVISION_PACKET_CHARS
+
+    if fits(finding):
+        return finding
+    grades = finding.get("failing_grades")
+    if not isinstance(grades, list) or not grades:
+        return None
+    all_grades = cast(list[Any], grades)
+    for count in range(len(all_grades) - 1, -1, -1):
+        trimmed = {
+            **finding,
+            "failing_grades": all_grades[:count],
+            "omitted_grades": len(all_grades) - count,
+        }
+        if fits(trimmed):
+            return trimmed
+    return None
+
+
+def _latest_same_node_failure(
+    context: GraphDispatchContext,
+    feedback: TaskRevisionFeedback | None = None,
+) -> dict[str, Any] | None:
+    """Expose bounded canonical redispatch feedback when graph history carries it.
+
+    For a reopened unit worker only this revision's failures count: the
+    previous revision ended in a submission, and its evaluations arrive through
+    the revision packet instead.
+    """
     attempts = [
         attempt
         for attempt in execution_attempts_view(context.graph_projection).values()
-        if attempt.node_id == context.node_id and attempt.recovery_error_detail is not None
+        if attempt.node_id == context.node_id
+        and attempt.recovery_error_detail is not None
+        and (feedback is None or attempt.execution_id in feedback.current_revision_execution_ids)
     ]
     if attempts:
         latest = max(
@@ -1499,6 +1686,8 @@ def _latest_same_node_failure(context: GraphDispatchContext) -> dict[str, Any] |
             continue
         if event.payload.get("node_id") != context.node_id:
             continue
+        if feedback is not None and event.position <= feedback.opened_position:
+            return None
         detail = event.payload.get("detail") or event.payload.get("reason")
         return {
             "event_type": event.event_type,
@@ -2977,6 +3166,12 @@ def _output_records_for_submit(
     candidate_id = str(node.get("candidate_id") or f"candidate-{context.node_id}")
     task_region_id = str(node.get("task_region_id") or context.node_id)
     attempt_number = int(node.get("attempt_number", 0))
+    if context.node_kind == "worker":
+        # A unit worker delivers the candidate its current revision names; the
+        # compiled payload only ever holds revision 1's id.
+        unit_candidate = task_unit_worker_candidate_view(context.graph_projection, context.node_id)
+        if unit_candidate is not None:
+            candidate_id, attempt_number = unit_candidate
     if context.node_kind == "planner":
         role = context.node_role
         if role == "gap_planner" and "_accepted_gap_planner_patch_had_ops" in node:
@@ -3178,8 +3373,7 @@ def _gap_classification_record(
 def _grades_pass(grades: list[tuple[str, str, str | None]]) -> bool:
     if not grades:
         return False
-    passing = {"a", "pass", "passed", "ok", "yes"}
-    return all(grade.strip().lower() in passing for _, grade, _ in grades)
+    return all(grade.strip().lower() in _PASSING_GRADES for _, grade, _ in grades)
 
 
 prompt_for_node = _prompt_for_node

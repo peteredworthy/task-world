@@ -1,0 +1,225 @@
+"""Revision prompts for reopened task units (slice 2).
+
+A reopened worker is told what was judged and that its previous work is still
+in the worktree. A reopened verifier re-tests the previous findings against the
+task specification instead of treating them as new requirements (decision D7).
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from orchestrator.graph import node_kinds_view, node_payload_view, node_roles_view
+from orchestrator.graph_runtime import GraphDispatchContext, render_graph_node_prompt
+from orchestrator.graph_runtime.prompts import (
+    MAX_REVISION_PACKET_CHARS,
+    _bounded_revision_findings,
+    output_records_for_submit,
+)
+
+from tests.unit.graph_task_unit_harness import (
+    UnitInvariantOracle,
+    UnitRun,
+    Verdict,
+    member_delivery_payload,
+    rejections,
+    unit_routine,
+)
+
+S1_WORKER = "worker-s-01-t-01"
+S1_VERIFIER = "verifier-s-01-t-01"
+S1_CHECK = "check-s-01-t-01-auto_verify-lint"
+VERIFIER_REASON = "the change does not do what the task asks"
+
+
+def _run() -> UnitRun:
+    run = UnitRun(unit_routine())
+    run.after_command.append(UnitInvariantOracle())
+    return run.start()
+
+
+def _context(run: UnitRun, node_id: str) -> GraphDispatchContext:
+    lease = run.leases[node_id]
+    return GraphDispatchContext(
+        run_id=run.run_id,
+        node_id=node_id,
+        node_kind=node_kinds_view(run.projection)[node_id],
+        node_role=node_roles_view(run.projection).get(node_id, ""),
+        node_payload=node_payload_view(run.projection, node_id) or {},
+        requirements=[],
+        worktree_path="/tmp/unit-run",
+        lease_id=str(lease["lease_id"]),
+        lease_generation=int(lease["generation"]),
+        execution_id=str(lease["execution_id"]),
+        base_snapshot_id=str(lease["base_snapshot_id"]),
+        dispatch_event_id=f"dispatch-{node_id}",
+        graph_projection=run.projection,
+        graph_events=list(run.events),
+    )
+
+
+def _deliver(run: UnitRun, node_id: str, verdict: Verdict = "pass") -> None:
+    result = run.deliver(node_id, verdict=verdict)
+    assert not rejections(result), [event.payload for event in rejections(result)]
+
+
+def _reopen(run: UnitRun, *, check: Verdict = "fail", verifier: Verdict = "fail") -> None:
+    assert run.tick() == [S1_WORKER]
+    _deliver(run, S1_WORKER)
+    assert run.tick() == [S1_CHECK, S1_VERIFIER]
+    _deliver(run, S1_CHECK, check)
+    _deliver(run, S1_VERIFIER, verifier)
+    assert run.unit_for(S1_WORKER).unit.revision == 2
+
+
+def _work_contract(prompt: str) -> dict[str, Any]:
+    line = next(line for line in prompt.splitlines() if line.startswith("work_contract: "))
+    return json.loads(line.removeprefix("work_contract: "))
+
+
+def _verifier_packet(prompt: str) -> dict[str, Any]:
+    lines = prompt.splitlines()
+    return json.loads(lines[lines.index("Verifier context packet:") + 1])
+
+
+def test_reopened_worker_prompt_carries_every_finding_and_continues_from_its_work() -> None:
+    run = _run()
+    _reopen(run)
+    assert run.tick() == [S1_WORKER]
+
+    prompt = render_graph_node_prompt(_context(run, S1_WORKER))
+
+    assert "revision: attempt 2 of 3." in prompt
+    contract = _work_contract(prompt)
+    revision = contract["revision"]
+    assert (revision["number"], revision["of"], revision["previous_candidate_id"]) == (
+        2,
+        3,
+        "candidate-s-01-t-01-1",
+    )
+    assert any("do not revert it" in line for line in revision["instructions"])
+    assert any("the verifier re-checks every finding" in line for line in revision["instructions"])
+    by_source = {finding["source"]: finding for finding in revision["findings"]}
+    assert by_source["verifier"]["failing_grades"] == [
+        {"requirement_id": "REQ-1", "grade": "C", "reason": VERIFIER_REASON}
+    ]
+    assert (by_source["check"]["status"], by_source["check"]["stderr_tail"]) == (
+        "failed",
+        "lint failed",
+    )
+    assert "prior_attempt_failure" not in contract
+
+
+def test_reopened_worker_delivers_the_revision_candidate() -> None:
+    run = _run()
+    _reopen(run)
+    assert run.tick() == [S1_WORKER]
+
+    records = output_records_for_submit(_context(run, S1_WORKER), [])
+
+    candidate = next(record for record in records if record["port"] == "candidate")
+    assert (candidate["record_id"], candidate["candidate_id"], candidate["attempt_number"]) == (
+        "candidate-s-01-t-01-2",
+        "candidate-s-01-t-01-2",
+        2,
+    )
+
+
+def test_first_attempt_prompts_carry_no_revision() -> None:
+    run = _run()
+    assert run.tick() == [S1_WORKER]
+    worker_prompt = render_graph_node_prompt(_context(run, S1_WORKER))
+    _deliver(run, S1_WORKER)
+    assert run.tick() == [S1_CHECK, S1_VERIFIER]
+    verifier_prompt = render_graph_node_prompt(_context(run, S1_VERIFIER))
+
+    assert "revision:" not in worker_prompt
+    assert "revision" not in _work_contract(worker_prompt)
+    assert "previous_findings" not in _verifier_packet(verifier_prompt)
+    assert "claims from the last review" not in verifier_prompt
+
+
+def test_reopened_verifier_retests_previous_findings_against_the_specification() -> None:
+    run = _run()
+    _reopen(run)
+    assert run.tick() == [S1_WORKER]
+    _deliver(run, S1_WORKER)
+    assert run.tick() == [S1_CHECK, S1_VERIFIER]
+
+    prompt = render_graph_node_prompt(_context(run, S1_VERIFIER))
+
+    assert "Candidate: candidate-s-01-t-01-2" in prompt
+    assert "Revision 2 of 3: the previous candidate candidate-s-01-t-01-1 failed review." in prompt
+    for rule in (
+        "claims from the last review to re-test, not requirements",
+        "The previous verdict is not.",
+        "If it does not, drop it",
+        "resolved, still open, or regressed",
+        "Grade the full rubric again",
+    ):
+        assert rule in prompt
+    packet = _verifier_packet(prompt)
+    assert packet["revision"] == {
+        "number": 2,
+        "of": 3,
+        "previous_candidate_id": "candidate-s-01-t-01-1",
+    }
+    # Checks re-run themselves; the verifier re-tests only its own findings.
+    assert [finding["source"] for finding in packet["previous_findings"]] == ["verifier"]
+    assert packet["previous_findings"][0]["failing_grades"][0]["reason"] == VERIFIER_REASON
+
+
+def test_failure_feedback_from_an_earlier_revision_is_not_shown_again() -> None:
+    run = _run()
+    assert run.tick() == [S1_WORKER]
+    rejected_payload = member_delivery_payload(
+        run.projection,
+        S1_WORKER,
+        run.leases[S1_WORKER],
+        verdict="pass",
+        sequence=99,
+        observed_graph_position=len(run.events) - 1,
+    )
+    rejected_payload["idempotency_key"] = "malformed-callback"
+    rejected_payload["payload"]["payload_hash"] = "malformed-callback"
+    del rejected_payload["payload"]["output_records"][0]["value"]
+    rejected = run.command("submit_callback", rejected_payload)
+    assert [event.event_type for event in rejected.events] == ["callback_rejected_conflict"]
+    revision_one = _work_contract(render_graph_node_prompt(_context(run, S1_WORKER)))
+    assert revision_one["prior_attempt_failure"]["event_type"] == "callback_rejected_conflict"
+
+    _deliver(run, S1_WORKER)
+    assert run.tick() == [S1_CHECK, S1_VERIFIER]
+    _deliver(run, S1_CHECK, "pass")
+    _deliver(run, S1_VERIFIER, "fail")
+    assert run.tick() == [S1_WORKER]
+    revision_two = _work_contract(render_graph_node_prompt(_context(run, S1_WORKER)))
+
+    assert revision_two["revision"]["number"] == 2
+    assert "prior_attempt_failure" not in revision_two
+
+
+def test_revision_findings_keep_grades_in_order_within_the_budget() -> None:
+    long_reason = "x" * 1_000
+    verifier_finding = {
+        "source": "verifier",
+        "record_id": "verification-1",
+        "failing_grades": [
+            {"requirement_id": f"REQ-{index}", "grade": "C", "reason": long_reason}
+            for index in range(40)
+        ],
+    }
+    check_finding = {"source": "check", "record_id": "check-1", "stderr_tail": "lint failed"}
+
+    kept, omitted = _bounded_revision_findings([verifier_finding, check_finding])
+
+    assert len(json.dumps(kept, sort_keys=True)) <= MAX_REVISION_PACKET_CHARS
+    first = kept[0]
+    assert (
+        first["failing_grades"]
+        == verifier_finding["failing_grades"][: len(first["failing_grades"])]
+    )
+    assert first["omitted_grades"] == 40 - len(first["failing_grades"]) > 0
+    # Trimming the long report leaves room for the short check finding after it.
+    assert (kept[1], omitted) == (check_finding, 0)

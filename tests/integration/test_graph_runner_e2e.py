@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from orchestrator.graph import task_region_id
+from orchestrator.graph import task_region_id, task_units_view
 from orchestrator.artifacts import FilesystemArtifactStore, StoredArtifactRef
 from orchestrator.config.enums import AgentRunnerType
 from orchestrator.config.models import RoutineConfig
@@ -26,6 +26,7 @@ from orchestrator.db import (
 )
 from orchestrator.graph import (
     EventEnvelope,
+    file_state_records_view,
     accepted_output_records_by_node_port_view,
     cache_authority_binding,
     leases_view,
@@ -475,6 +476,82 @@ class GradingAgent(ScriptedCloseSupport):
         self._bind_execution(context)
         if on_grade is not None:
             await on_grade("req-1", self._grade, None)
+        await on_submit()
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
+
+    async def cancel(self) -> None:
+        return None
+
+
+class RevisingWorkerAgent(SubmitAgent):
+    """Writes one file per attempt and records what each attempt started with."""
+
+    def __init__(self, *, crash_on_attempts: frozenset[int] = frozenset()) -> None:
+        super().__init__()
+        self.prompts: list[str] = []
+        self.files_at_start: list[list[str]] = []
+        self._crash_on_attempts = crash_on_attempts
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        self._bind_execution(context)
+        attempt = len(self.prompts) + 1
+        self.prompts.append(context.prompt)
+        worktree = Path(context.working_dir)
+        self.files_at_start.append(sorted(path.name for path in worktree.glob("attempt-*.txt")))
+        (worktree / f"attempt-{attempt}.txt").write_text(f"attempt {attempt}\n")
+        if attempt in self._crash_on_attempts:
+            raise RuntimeError(f"runner crashed during attempt {attempt}")
+        await on_submit()
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
+
+
+class SequencedGradingAgent(ScriptedCloseSupport):
+    """Grades each verification with the next scripted grade and records its prompt."""
+
+    def __init__(self, grades: list[str]) -> None:
+        super().__init__()
+        self._grades = list(grades)
+        self.prompts: list[str] = []
+
+    @property
+    def info(self) -> AgentRunnerInfo:
+        return _scripted_runner_info("sequenced-grader")
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        self._bind_execution(context)
+        self.prompts.append(context.prompt)
+        if on_grade is not None:
+            await on_grade("req-1", self._grades.pop(0), "scripted review")
         await on_submit()
         return ExecutionResult(
             success=True,
@@ -977,8 +1054,17 @@ async def _seed_active_run(
     clock: FixedClock,
     ids: SequentialIds,
     routine: RoutineConfig | None = None,
+    *,
+    task_units: bool = False,
 ) -> GraphController:
-    await seed_run(session_factory, routine or _routine(), run_id=run_id, clock=clock, id_gen=ids)
+    await seed_run(
+        session_factory,
+        routine or _routine(),
+        run_id=run_id,
+        clock=clock,
+        id_gen=ids,
+        task_units=task_units,
+    )
     controller = GraphController(session_factory, clock, ids, auto_dispatch=False)
     position = await controller.current_position(run_id)
     accepted = await controller.handle_command(run_id, position, "accept_run")
@@ -1283,10 +1369,117 @@ async def test_graph_runner_verifier_fail_needs_revision(
     await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
 
     events = await _read_events(session_factory, run_id)
+    region_id = task_region_id("step-1", "task-1")
     assert project_task_states(events) == {
-        task_region_id("step-1", "task-1"): "needs_revision",
-        "recovery-step-1-task-1": "pending",
+        region_id: "needs_revision",
+        f"recovery-{region_id}": "pending",
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+async def test_graph_runner_unit_revises_failed_candidate_in_place(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+    runner_repo_template: Path,
+) -> None:
+    """A failed verdict reopens the same builder on its own work, not a rollback."""
+    _, session_factory = file_db
+    repo = tmp_path / "repo-unit-revision"
+    _copy_repo(runner_repo_template, repo)
+    clock = FixedClock()
+    ids = SequentialIds()
+    run_id = "graph-runner-unit-revision"
+    controller = await _seed_active_run(session_factory, run_id, clock, ids, task_units=True)
+    worker = RevisingWorkerAgent()
+    verifier = SequencedGradingAgent(["C", "A"])
+    executor = GraphDispatchExecutor(
+        session_factory,
+        controller,
+        AgentFactory({"worker": worker, "verifier": verifier}),
+        worktree_path=repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+    )
+    dispatcher = OutboxDispatcher(session_factory, executor, clock)
+
+    for _ in range(4):
+        await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    region_id = task_region_id("step-1", "task-1")
+    unit = task_units_view(await controller.read_projection(run_id))[region_id]
+    assert (unit.unit.status, unit.unit.revision, unit.unit.accepted_candidate_id) == (
+        "closed",
+        2,
+        "candidate-step-1-task-1-2",
+    )
+    assert unit.task_state == "accepted"
+    assert worker.files_at_start == [[], ["attempt-1.txt"]]
+    projection = await controller.read_projection(run_id)
+    worker_file_states = sorted(
+        (
+            record
+            for record in file_state_records_view(projection).values()
+            if record.producer_node_id == "worker-step-1-task-1"
+        ),
+        key=lambda record: record.graph_position or 0,
+    )
+    # Revision 2's recorded lineage starts from candidate 1, not the run baseline.
+    first, second = worker_file_states
+    assert second.base_snapshot_id == first.snapshot_id
+    assert "revision:" not in worker.prompts[0]
+    assert "revision: attempt 2 of 3." in worker.prompts[1]
+    assert "Revision 2 of 3" not in verifier.prompts[0]
+    assert "Revision 2 of 3: the previous candidate" in verifier.prompts[1]
+    events = await _read_events(session_factory, run_id)
+    assert not [
+        event
+        for event in events
+        if event.event_type == "node_created" and event.payload.get("kind") == "planner"
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+async def test_graph_runner_crash_during_a_revision_keeps_the_previous_candidate(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+    runner_repo_template: Path,
+) -> None:
+    """A crash in revision 2 recovers to that execution's start, which holds candidate 1.
+
+    The retry continues the revision (same candidate id, same findings) and sees
+    the crash as this revision's prior failure.
+    """
+    _, session_factory = file_db
+    repo = tmp_path / "repo-unit-revision-crash"
+    _copy_repo(runner_repo_template, repo)
+    clock = FixedClock()
+    ids = SequentialIds()
+    run_id = "graph-runner-unit-revision-crash"
+    controller = await _seed_active_run(session_factory, run_id, clock, ids, task_units=True)
+    worker = RevisingWorkerAgent(crash_on_attempts=frozenset({2}))
+    verifier = SequencedGradingAgent(["C", "A"])
+    executor = GraphDispatchExecutor(
+        session_factory,
+        controller,
+        AgentFactory({"worker": worker, "verifier": verifier}),
+        worktree_path=repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+    )
+    dispatcher = OutboxDispatcher(session_factory, executor, clock)
+
+    # worker, verifier (fails), worker crashes, recovery, worker retry, verifier (passes)
+    for _ in range(6):
+        await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    unit = task_units_view(await controller.read_projection(run_id))[
+        task_region_id("step-1", "task-1")
+    ]
+    assert (unit.unit.status, unit.unit.revision) == ("closed", 2)
+    assert worker.files_at_start == [[], ["attempt-1.txt"], ["attempt-1.txt"]]
+    assert "prior_attempt_failure" not in worker.prompts[1]
+    assert "runner crashed during attempt 2" in worker.prompts[2]
+    assert "revision: attempt 2 of 3." in worker.prompts[2]
 
 
 @pytest.mark.asyncio

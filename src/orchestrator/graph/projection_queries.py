@@ -15,6 +15,7 @@ from orchestrator.graph.models import (
     CallbackIdempotencyEvent,
     CandidateProjection,
     CheckResultProjection,
+    CheckResultRecord,
     CommandDefinitionProjection,
     CleanupRequestedProjection,
     EdgeProjection,
@@ -1859,3 +1860,78 @@ def task_unit_member_ids_view(projection: GraphProjection) -> dict[str, str]:
         if task.unit is not None and task.unit.status != "closed"
         for node_id in task.unit.member_node_ids
     }
+
+
+class TaskRevisionFeedback(BaseModel):
+    """The evaluations that reopened a unit, for its members' next prompts.
+
+    Only the latest revision's source records are carried: revision N+1 answers
+    the judgement on candidate N. `current_revision_execution_ids` names the
+    member's executions leased since the revision opened, so crash feedback
+    from an earlier revision is never presented as this revision's failure.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    unit_id: str
+    worker_node_id: str
+    revision: int
+    revision_budget: int
+    reason: str
+    base_candidate_id: str
+    current_candidate_id: str
+    opened_position: int
+    current_revision_execution_ids: frozenset[str]
+    verification_reports: tuple[VerificationReportRecord, ...]
+    check_results: tuple[CheckResultRecord, ...]
+
+
+def task_revision_feedback_view(
+    projection: GraphProjection, node_id: str
+) -> TaskRevisionFeedback | None:
+    """Return revision feedback for a member of a reopened task unit."""
+    for unit_id, task in sorted(projection.tasks.items()):
+        unit = task.unit
+        if unit is None or node_id not in unit.member_node_ids or not unit.revisions:
+            continue
+        latest = unit.revisions[-1]
+        verification_reports: list[VerificationReportRecord] = []
+        check_results: list[CheckResultRecord] = []
+        for record_id in latest.source_record_ids:
+            record = projection.records.by_id.get(record_id)
+            if isinstance(record, VerificationReportRecord):
+                verification_reports.append(record)
+            elif isinstance(record, CheckResultRecord):
+                check_results.append(record)
+        return TaskRevisionFeedback(
+            unit_id=unit_id,
+            worker_node_id=unit.worker_node_id,
+            revision=unit.revision,
+            revision_budget=unit.revision_budget,
+            reason=latest.reason,
+            base_candidate_id=latest.base_candidate_id,
+            current_candidate_id=unit.current_candidate_id,
+            opened_position=latest.position,
+            current_revision_execution_ids=frozenset(
+                lease.execution_id
+                for lease in projection.execution.leases.values()
+                if lease.node_id == node_id
+                and lease.execution_id is not None
+                and lease.grant_position is not None
+                and lease.grant_position > latest.position
+            ),
+            verification_reports=tuple(verification_reports),
+            check_results=tuple(check_results),
+        )
+    return None
+
+
+def task_unit_worker_candidate_view(
+    projection: GraphProjection, node_id: str
+) -> tuple[str, int] | None:
+    """Return the candidate id and revision a unit worker must deliver next."""
+    for task in projection.tasks.values():
+        unit = task.unit
+        if unit is not None and unit.worker_node_id == node_id:
+            return unit.current_candidate_id, unit.revision
+    return None
