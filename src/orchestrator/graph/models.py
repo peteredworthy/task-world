@@ -1197,6 +1197,64 @@ class RunnerBoundaryEntry(StrictEventPayload):
             raise ValueError(str(exc)) from exc
 
 
+class BoundaryManifestRef(StrictEventPayload):
+    """A boundary event's manifest, recorded once by `runner_boundary_manifest_recorded`."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    manifest_hash: str
+    entry_count: StrictInt = Field(ge=1)
+
+    @field_validator("manifest_hash")
+    @classmethod
+    def sha256_manifest_hash(cls, value: str) -> str:
+        try:
+            return validate_sha256(value)
+        except BoundaryValidationError as exc:
+            raise ValueError(str(exc)) from exc
+
+
+class RunnerBoundaryManifestRecordedPayload(StrictEventPayload):
+    """One chunk of a boundary manifest too large to inline in its boundary event.
+
+    Chunks of one manifest are appended contiguously, in order, in the same
+    command as the first event that references the manifest. The projection
+    keeps each completed manifest by hash, so later references reuse it.
+    """
+
+    manifest_hash: str
+    chunk_index: StrictInt = Field(ge=0)
+    chunk_count: StrictInt = Field(ge=1)
+    entry_count: StrictInt = Field(ge=1)
+    entries: list[RunnerBoundaryEntry] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def chunk_is_consistent(self) -> "RunnerBoundaryManifestRecordedPayload":
+        try:
+            validate_sha256(self.manifest_hash)
+        except BoundaryValidationError as exc:
+            raise ValueError(str(exc)) from exc
+        if self.chunk_index >= self.chunk_count:
+            raise ValueError("chunk_index must be less than chunk_count")
+        if len(self.entries) > self.entry_count:
+            raise ValueError("chunk holds more entries than its manifest")
+        return self
+
+
+def _referenced_manifest(
+    ref: "BoundaryManifestRef | None", inline_entries: list[RunnerBoundaryEntry]
+) -> bool:
+    """Return True when the event's manifest is recorded by reference.
+
+    A referenced manifest's boundary hash is checked when the projection
+    resolves the reference, because only then are its entries present.
+    """
+    if ref is None:
+        return False
+    if inline_entries:
+        raise BoundaryValidationError("a referenced boundary manifest cannot also be inlined")
+    return True
+
+
 class RunnerBaselineRecordedPayload(StrictEventPayload):
     execution_id: str
     node_id: str
@@ -1209,6 +1267,7 @@ class RunnerBaselineRecordedPayload(StrictEventPayload):
     baseline_tree_sha: str
     execution_budget_seconds: StrictInt | None = Field(default=None, ge=1, le=86400)
     entries: list[RunnerBoundaryEntry]
+    boundary_manifest_ref: BoundaryManifestRef | None = None
     boundary_hash: str
     cache_authority_hash: str | None = None
     # Historical facts may carry the derived roots. New facts retain only the
@@ -1222,7 +1281,9 @@ class RunnerBaselineRecordedPayload(StrictEventPayload):
     def manifest_is_consistent(self) -> "RunnerBaselineRecordedPayload":
         try:
             _validate_event_cache_roots(self.cache_roots, self.cache_authority_hash)
-            if self.boundary_hash != boundary_manifest_hash(
+            if not _referenced_manifest(
+                self.boundary_manifest_ref, self.entries
+            ) and self.boundary_hash != boundary_manifest_hash(
                 self.baseline_tree_sha,
                 self.entries,
                 self.cache_status_evidence or (),
@@ -1274,6 +1335,7 @@ class RunnerSubmissionStagedPayload(StrictEventPayload):
     staged_tree_sha: str
     boundary_hash: str
     boundary_entries: list[RunnerBoundaryEntry]
+    boundary_manifest_ref: BoundaryManifestRef | None = None
     base_snapshot_id: str
     observed_graph_position: StrictInt
     is_mutating: bool
@@ -1292,7 +1354,9 @@ class RunnerSubmissionStagedPayload(StrictEventPayload):
     def manifest_is_consistent(self) -> "RunnerSubmissionStagedPayload":
         try:
             _validate_event_cache_roots(self.cache_roots, self.cache_authority_hash)
-            if self.boundary_hash != boundary_manifest_hash(
+            if not _referenced_manifest(
+                self.boundary_manifest_ref, self.boundary_entries
+            ) and self.boundary_hash != boundary_manifest_hash(
                 self.staged_tree_sha,
                 self.boundary_entries,
                 self.cache_status_evidence or (),
@@ -1413,6 +1477,7 @@ class RunnerBoundaryMismatchPayload(StrictEventPayload):
     final_commit_sha: str | None = None
     final_tree_sha: str
     final_boundary_entries: list[RunnerBoundaryEntry]
+    boundary_manifest_ref: BoundaryManifestRef | None = None
     cache_authority_hash: str | None = None
     cache_roots: list[RunnerCacheRoot | str] = Field(
         default_factory=lambda: cast(list[RunnerCacheRoot | str], [])
@@ -1435,7 +1500,9 @@ class RunnerBoundaryMismatchPayload(StrictEventPayload):
                 self.authorized_cache_roots = list(
                     canonicalize_cache_roots(self.authorized_cache_roots)
                 )
-            if self.final_boundary_hash != boundary_manifest_hash(
+            if not _referenced_manifest(
+                self.boundary_manifest_ref, self.final_boundary_entries
+            ) and self.final_boundary_hash != boundary_manifest_hash(
                 self.final_tree_sha,
                 self.final_boundary_entries,
                 self.cache_status_evidence or (),
@@ -1480,6 +1547,7 @@ class RunnerRecoveryRequestedPayload(StrictEventPayload):
     final_commit_sha: str | None = None
     final_boundary_hash: str
     final_boundary_entries: list[RunnerBoundaryEntry]
+    boundary_manifest_ref: BoundaryManifestRef | None = None
     cache_authority_hash: str | None = None
     cache_roots: list[RunnerCacheRoot | str] = Field(
         default_factory=lambda: cast(list[RunnerCacheRoot | str], [])
@@ -1507,11 +1575,13 @@ class RunnerRecoveryRequestedPayload(StrictEventPayload):
                 )
             if self.recovery_scope == "selective":
                 validate_recovery_paths(self.paths)
-            elif self.paths or self.final_boundary_entries:
+            elif self.paths or self.final_boundary_entries or self.boundary_manifest_ref:
                 raise BoundaryValidationError(
                     "full-baseline recovery has no path or boundary manifest"
                 )
-            if self.final_boundary_hash != boundary_manifest_hash(
+            if not _referenced_manifest(
+                self.boundary_manifest_ref, self.final_boundary_entries
+            ) and self.final_boundary_hash != boundary_manifest_hash(
                 self.final_tree_sha,
                 self.final_boundary_entries,
                 self.cache_status_evidence or (),
@@ -1601,6 +1671,7 @@ class RunnerCompletionWitnessedPayload(StrictEventPayload):
     final_tree_sha: str
     boundary_hash: str
     boundary_entries: list[RunnerBoundaryEntry]
+    boundary_manifest_ref: BoundaryManifestRef | None = None
     cache_authority_hash: str | None = None
     cache_roots: list[RunnerCacheRoot | str] = Field(
         default_factory=lambda: cast(list[RunnerCacheRoot | str], [])
@@ -1619,7 +1690,9 @@ class RunnerCompletionWitnessedPayload(StrictEventPayload):
             validate_git_oid(self.final_commit_sha)
             validate_git_oid(self.final_tree_sha)
             _validate_event_cache_roots(self.cache_roots, self.cache_authority_hash)
-            if self.boundary_hash != boundary_manifest_hash(
+            if not _referenced_manifest(
+                self.boundary_manifest_ref, self.boundary_entries
+            ) and self.boundary_hash != boundary_manifest_hash(
                 self.final_tree_sha,
                 self.boundary_entries,
                 self.cache_status_evidence or (),
@@ -1642,6 +1715,7 @@ class RunnerExecutionFinalizedPayload(StrictEventPayload):
     final_tree_sha: str
     boundary_hash: str
     boundary_entries: list[RunnerBoundaryEntry]
+    boundary_manifest_ref: BoundaryManifestRef | None = None
     cache_authority_hash: str | None = None
     cache_roots: list[RunnerCacheRoot | str] = Field(
         default_factory=lambda: cast(list[RunnerCacheRoot | str], [])
@@ -1653,7 +1727,9 @@ class RunnerExecutionFinalizedPayload(StrictEventPayload):
     def manifest_is_consistent(self) -> "RunnerExecutionFinalizedPayload":
         try:
             _validate_event_cache_roots(self.cache_roots, self.cache_authority_hash)
-            if self.boundary_hash != boundary_manifest_hash(
+            if not _referenced_manifest(
+                self.boundary_manifest_ref, self.boundary_entries
+            ) and self.boundary_hash != boundary_manifest_hash(
                 self.final_tree_sha,
                 self.boundary_entries,
                 self.cache_status_evidence or (),

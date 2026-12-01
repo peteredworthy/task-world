@@ -181,6 +181,7 @@ SUMMARY_PAYLOAD_FIELDS = (
     "kind",
     "lease_generation",
     "lease_id",
+    "manifest_hash",
     "new_state",
     "node",
     "node_id",

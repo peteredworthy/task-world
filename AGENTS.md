@@ -276,7 +276,7 @@ database deletion/recreation.
 
 **Event sourcing for recovery.** SQL events are canonical for normal writes. Versioned graph-only JSONL is a secondary sink and an empty-DB bootstrap source. Unsupported history must fail without partial import; never skip invalid records or expand historical snapshots. See `docs/reviews/graph-only-cutover/storage-and-recovery.md` for the explicit backup/reset/recovery procedure.
 
-**Graph projections are grouped and deeply immutable.** Schema-29 `GraphProjection`
+**Graph projections are grouped and deeply immutable.** Schema-30 `GraphProjection`
 uses frozen Pydantic groups, `FrozenMap` dynamic indexes, recursively frozen JSON,
 and tuples for ordered values. Reducers must never mutate a reachable value:
 create replacement models with `model_copy(update={...})` and persistent maps with

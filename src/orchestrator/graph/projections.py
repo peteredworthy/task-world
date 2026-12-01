@@ -2941,6 +2941,7 @@ def _reduce_slice_c(state: GraphProjection, event: EventEnvelope) -> GraphProjec
         "runner_execution_budget_exhausted",
         "decision_answer_rejected",
         "runner_baseline_recorded",
+        "runner_boundary_manifest_recorded",
         "runner_submission_staged",
         "runner_completion_witnessed",
         "runner_boundary_mismatch",
@@ -3095,7 +3096,93 @@ def _explicit_cache_carrier_fields(payload: object) -> set[str]:
     }
 
 
+_BOUNDARY_MANIFEST_FIELDS = {
+    "runner_baseline_recorded": "entries",
+    "runner_submission_staged": "boundary_entries",
+    "runner_completion_witnessed": "boundary_entries",
+    "runner_execution_finalized": "boundary_entries",
+    "runner_boundary_mismatch": "final_boundary_entries",
+    "runner_recovery_requested": "final_boundary_entries",
+}
+
+
+def _reduce_boundary_manifest_chunk(
+    state: GraphProjection, event: EventEnvelope
+) -> GraphProjection:
+    from orchestrator.graph.boundary_types import boundary_entries_hash
+    from orchestrator.graph.models import RunnerBoundaryManifestRecordedPayload
+    from orchestrator.graph.projection_models import BoundaryManifestChunksValue
+
+    payload = RunnerBoundaryManifestRecordedPayload.model_validate(event.payload)
+    execution = state.execution
+    if payload.manifest_hash in execution.boundary_manifests:
+        raise ProjectionReplayConflictError(
+            f"boundary manifest {payload.manifest_hash} was already recorded"
+        )
+    pending = execution.boundary_manifest_chunks.get(payload.manifest_hash)
+    if pending is None:
+        pending = BoundaryManifestChunksValue(
+            chunk_count=payload.chunk_count, entry_count=payload.entry_count, received_chunks=0
+        )
+    if (
+        payload.chunk_index != pending.received_chunks
+        or payload.chunk_count != pending.chunk_count
+        or payload.entry_count != pending.entry_count
+    ):
+        raise ProjectionReplayConflictError("boundary manifest chunk is out of order")
+    entries = (*pending.entries, *payload.entries)
+    if pending.received_chunks + 1 < pending.chunk_count:
+        chunks = map_set(
+            execution.boundary_manifest_chunks,
+            payload.manifest_hash,
+            pending.model_copy(
+                update={"received_chunks": pending.received_chunks + 1, "entries": entries}
+            ),
+        )
+        return _replace_projection_groups(
+            state, execution=execution.model_copy(update={"boundary_manifest_chunks": chunks})
+        )
+    if len(entries) != payload.entry_count or boundary_entries_hash(entries) != (
+        payload.manifest_hash
+    ):
+        raise ProjectionReplayConflictError("boundary manifest does not match its hash")
+    updates: dict[str, object] = {
+        "boundary_manifests": map_set(execution.boundary_manifests, payload.manifest_hash, entries)
+    }
+    if payload.manifest_hash in execution.boundary_manifest_chunks:
+        updates["boundary_manifest_chunks"] = map_delete(
+            execution.boundary_manifest_chunks, payload.manifest_hash
+        )
+    return _replace_projection_groups(state, execution=execution.model_copy(update=updates))
+
+
+def _with_resolved_boundary_manifest(state: GraphProjection, event: EventEnvelope) -> EventEnvelope:
+    """Inline a referenced manifest so the boundary reducers see one payload shape."""
+    field = _BOUNDARY_MANIFEST_FIELDS.get(event.event_type)
+    ref = event.payload.get("boundary_manifest_ref") if field is not None else None
+    if field is None or not isinstance(ref, dict):
+        return event
+    manifest_hash = cast(dict[str, Any], ref).get("manifest_hash")
+    entries = (
+        state.execution.boundary_manifests.get(manifest_hash)
+        if isinstance(manifest_hash, str)
+        else None
+    )
+    if entries is None:
+        raise ProjectionReplayConflictError(
+            f"{event.event_type} references unrecorded boundary manifest {manifest_hash}"
+        )
+    if len(entries) != cast(dict[str, Any], ref).get("entry_count"):
+        raise ProjectionReplayConflictError("boundary manifest reference count does not match")
+    payload = {key: value for key, value in event.payload.items() if key != "boundary_manifest_ref"}
+    payload[field] = [entry.model_dump(mode="json") for entry in entries]
+    return event.model_copy(update={"payload": payload})
+
+
 def _reduce_runner_execution(state: GraphProjection, event: EventEnvelope) -> GraphProjection:
+    if event.event_type == "runner_boundary_manifest_recorded":
+        return _reduce_boundary_manifest_chunk(state, event)
+    event = _with_resolved_boundary_manifest(state, event)
     from orchestrator.graph.models import (
         DecisionAnswerRejectionPayload,
         RunnerBaselineRecordedPayload,
@@ -3226,6 +3313,8 @@ def _reduce_runner_execution(state: GraphProjection, event: EventEnvelope) -> Gr
             payload.cache_authority_hash,
         )
         baseline_data = payload.model_dump()
+        # Resolved before reduction; the attempt keeps the entries themselves.
+        baseline_data.pop("boundary_manifest_ref", None)
         baseline_data["baseline_entries"] = baseline_data.pop("entries")
         baseline_data["baseline_boundary_hash"] = baseline_data.pop("boundary_hash")
         replay_roots = _replay_cache_roots(state, payload)

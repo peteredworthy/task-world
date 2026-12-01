@@ -210,6 +210,28 @@ def boundary_manifest_hash(
     return f"sha256:{sha256(encoded).hexdigest()}"
 
 
+# A boundary manifest larger than this is recorded once, in chunk events keyed
+# by its entries hash, and referenced from the boundary event instead of being
+# inlined. Inline manifests above roughly 150 entries would exceed the envelope.
+MAX_INLINE_BOUNDARY_MANIFEST_BYTES = 8 * 1024
+MAX_BOUNDARY_MANIFEST_CHUNK_BYTES = 16 * 1024
+
+
+def boundary_entries_hash(entries: list[Any] | tuple[Any, ...]) -> str:
+    """Return the content identity of a boundary manifest's entries alone.
+
+    Unlike ``boundary_manifest_hash`` this excludes the tree and cache facts, so
+    the same changed-path set recorded by several boundary events (staged,
+    witnessed, finalized) shares one stored manifest.
+    """
+    normalized = sorted(
+        (_boundary_entry_json(entry) for entry in entries), key=lambda entry: str(entry["path"])
+    )
+    _validate_boundary_manifest(normalized)
+    encoded = dumps(normalized, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+    return f"sha256:{sha256(encoded).hexdigest()}"
+
+
 def derive_recovery_paths(
     baseline_entries: list[Any] | tuple[Any, ...],
     staged_entries: list[Any] | tuple[Any, ...],

@@ -1935,3 +1935,8 @@ def task_unit_worker_candidate_view(
         if unit is not None and unit.worker_node_id == node_id:
             return unit.current_candidate_id, unit.revision
     return None
+
+
+def boundary_manifest_hashes_view(projection: GraphProjection) -> frozenset[str]:
+    """Return the entries hashes of every completely recorded boundary manifest."""
+    return frozenset(projection.execution.boundary_manifests)

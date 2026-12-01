@@ -1150,6 +1150,20 @@ class RequirementsProjection(ProjectionModel):
     support_by_id: FrozenMap[StrictStr, SupportEvidenceValue] = Field(default_factory=FrozenMap)
 
 
+class BoundaryManifestChunksValue(ProjectionModel):
+    """A boundary manifest whose chunks are still arriving."""
+
+    chunk_count: StrictInt = Field(ge=1)
+    entry_count: StrictInt = Field(ge=1)
+    received_chunks: StrictInt = Field(ge=0)
+    entries: tuple[RunnerBoundaryEntry, ...] = ()
+
+    @field_validator("entries", mode="before")
+    @classmethod
+    def freeze_entries(cls, value: object) -> tuple[object, ...]:
+        return _freeze_sequence(value, "manifest entries must be a sequence")
+
+
 class ExecutionProjection(ProjectionModel):
     leases: FrozenMap[StrictStr, LeaseValue] = Field(default_factory=FrozenMap)
     lease_ids_in_grant_order: tuple[StrictStr, ...] = ()
@@ -1166,11 +1180,24 @@ class ExecutionProjection(ProjectionModel):
     attempts_by_execution_id: FrozenMap[StrictStr, ExecutionAttemptValue] = Field(
         default_factory=FrozenMap
     )
+    # Complete boundary manifests by entries hash, shared by every boundary
+    # event that references them, and manifests whose chunks are still arriving.
+    boundary_manifests: FrozenMap[StrictStr, tuple[RunnerBoundaryEntry, ...]] = Field(
+        default_factory=FrozenMap
+    )
+    boundary_manifest_chunks: FrozenMap[StrictStr, BoundaryManifestChunksValue] = Field(
+        default_factory=FrozenMap
+    )
 
     @field_validator("lease_ids_in_grant_order", mode="before")
     @classmethod
     def freeze_lease_order(cls, value: object) -> tuple[object, ...]:
         return _freeze_sequence(value, "lease grant order must be a sequence")
+
+    @field_validator("boundary_manifests", mode="before")
+    @classmethod
+    def freeze_boundary_manifests(cls, value: object) -> object:
+        return _freeze_sequence_map(value, "boundary manifests must be sequences")
 
 
 class UsageProjection(ProjectionModel):
