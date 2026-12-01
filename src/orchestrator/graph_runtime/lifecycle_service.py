@@ -620,6 +620,11 @@ class GraphRunLifecycleService:
                         "details": details,
                     }
                 )
+            actions.extend(
+                _exhausted_unit_action(cast(dict[str, Any], unit))
+                for unit in cast(list[Any], snapshot.decisions.get("exhausted_units", []))
+                if isinstance(unit, dict)
+            )
             return actions
         except GraphReadModelUnavailable:
             return None
@@ -951,3 +956,25 @@ class GraphRunLifecycleService:
             and not authorities[region].ambiguous
             and (authorities[region].report_id is None or region in matched_current_reports)
         }
+
+
+def _exhausted_unit_action(unit: dict[str, Any]) -> dict[str, Any]:
+    """Present a task unit that spent its revisions as an operator action."""
+    unit_id = str(unit["unit_id"])
+    return {
+        "task_id": str(unit.get("task_id") or unit_id),
+        "step_id": str(unit.get("step_id") or unit_id),
+        "node_id": str(unit.get("worker_node_id") or unit_id),
+        "action_type": "task_unit_exhausted",
+        "is_gate_approval": False,
+        "approval_prompt": None,
+        "details": {
+            "unit_id": unit_id,
+            "title": unit.get("title"),
+            "revision": unit.get("revision"),
+            "revision_budget": unit.get("revision_budget"),
+            "current_candidate_id": unit.get("current_candidate_id"),
+            "findings": list(cast(list[Any], unit.get("findings") or [])),
+            "actions": ["extend", "accept", "cancel"],
+        },
+    }

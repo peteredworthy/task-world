@@ -39,7 +39,7 @@ from orchestrator.graph import (
     runtime_retry_is_allowed,
     leases_view,
 )
-from orchestrator.graph import Clock, IdGenerator
+from orchestrator.graph import TASK_REVISION_EXHAUSTED, Clock, IdGenerator
 from orchestrator.graph_runtime import (
     GraphController,
     GraphDispatchContext,
@@ -648,6 +648,16 @@ class GraphRunDriver:
                     completed=False,
                     blocked_reason=message,
                 )
+            task_units = run.config.get("task_units", False)
+            if not isinstance(task_units, bool):
+                message = "invalid task_units: must be true or false"
+                await self._apply_pause(run_id, "graph_routine_invalid", message)
+                return GraphRunOutcome(
+                    run_id=run_id,
+                    run_state=None,
+                    completed=False,
+                    blocked_reason=message,
+                )
             seed_run_config = await _graph_seed_run_config(
                 run.config,
                 Path(run.worktree_path),
@@ -678,6 +688,7 @@ class GraphRunDriver:
                     source_ref=run.routine_commit,
                     run_config=seed_run_config,
                     journal_max_bytes=self._journal_max_bytes,
+                    task_units=task_units,
                 )
             except ValueError as exc:
                 message = f"invalid saved graph routine: {exc}"
@@ -867,6 +878,12 @@ class GraphRunDriver:
                     GRAPH_EXECUTION_BUDGET_EXHAUSTED,
                     outcome.blocked_reason,
                 )
+            elif outcome.blocked_reason and outcome.blocked_reason.startswith(
+                f"{TASK_REVISION_EXHAUSTED}:"
+            ):
+                # A task unit spent its revisions: the operator extends it,
+                # accepts its candidate, or cancels the run.
+                await self._apply_pause(run_id, TASK_REVISION_EXHAUSTED, outcome.blocked_reason)
             else:
                 # A clarification callback commits its pending action and
                 # PAUSE signal atomically. The driver can reach quiescence

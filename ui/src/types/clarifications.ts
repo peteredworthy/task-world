@@ -59,11 +59,38 @@ export interface ClarificationHistoryResponse {
 export interface PendingAction {
   task_id: string;
   step_id: string;
-  action_type: 'clarification' | 'approval';
+  action_type: 'clarification' | 'approval' | 'task_unit_exhausted';
   clarification_request: ClarificationRequest | null;
   summary_artifact: string | null;
   approval_prompt: string | null;
   is_gate_approval: boolean;
+  details?: Record<string, unknown> | null;
+}
+
+/** Details of a task unit that spent its revisions and waits for the operator. */
+export interface TaskUnitExhaustedDetails {
+  unit_id: string;
+  title?: string | null;
+  revision: number;
+  revision_budget: number;
+  current_candidate_id: string;
+  findings: string[];
+  actions: Array<'extend' | 'accept' | 'cancel'>;
+}
+
+export interface ResolveTaskUnitRequest {
+  action: 'extend' | 'accept';
+  budget_extension?: number;
+  guidance?: string;
+  reason?: string;
+}
+
+export interface ResolveTaskUnitResponse {
+  run_id: string;
+  unit_id: string;
+  action: 'extend' | 'accept';
+  graph_position: number;
+  resumed: boolean;
 }
 
 export interface ApproveTaskRequest {

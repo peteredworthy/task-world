@@ -22,11 +22,13 @@ units, and `completed` keeps one meaning: accepted and final.
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from orchestrator.graph.command_models import CommandInvocation, ResolveTaskUnitCommand
 from orchestrator.graph.event_emission import command_rejected
-from orchestrator.graph.models import EventEnvelope
+from orchestrator.graph.models import Actor, EventEnvelope
 from orchestrator.graph.projection_models import GraphProjection
 from orchestrator.graph.projection_queries import (
     TaskUnitFacts,
+    run_state,
     task_unit_member_ids_view,
     task_units_view,
 )
@@ -68,7 +70,16 @@ def apply_task_unit_policy(
     if not member_units and not any(event.event_type == "task_unit_declared" for event in output):
         return output
 
-    submitted = [_as_submission(event, member_units) for event in output]
+    # A unit closed by this command's own output (an operator acceptance)
+    # completes its members; only units still deciding turn completions into
+    # submissions.
+    closed_here = {
+        str(event.payload.get("unit_id"))
+        for event in output
+        if event.event_type == "task_unit_closed"
+    }
+    deciding = {node: unit for node, unit in member_units.items() if unit not in closed_here}
+    submitted = [_as_submission(event, deciding) for event in output]
     conflict = _foreign_candidate_conflict(projection, member_units, submitted)
     if conflict is not None:
         return [command_rejected(make_event, command_type, conflict)]
@@ -243,3 +254,74 @@ def _reopen_events(
         if facts.member_states.get(node_id) != "planned"
     )
     return events
+
+
+def handle_resolve_task_unit(
+    invocation: CommandInvocation,
+    payload: ResolveTaskUnitCommand,
+) -> list[EventEnvelope]:
+    """Apply an operator's resolution to an exhausted task unit."""
+    make_event = invocation.make_event
+    facts = task_units_view(invocation.projection).get(payload.unit_id)
+    if facts is None:
+        return [
+            command_rejected(
+                make_event, "resolve_task_unit", f"unknown task unit: {payload.unit_id}"
+            )
+        ]
+    if facts.unit.status != "exhausted":
+        return [
+            command_rejected(
+                make_event,
+                "resolve_task_unit",
+                f"task unit {payload.unit_id} is {facts.unit.status}, not exhausted",
+            )
+        ]
+    current_run_state = run_state(invocation.projection)
+    if current_run_state in {"completed", "failed", "cancelled"}:
+        return [
+            command_rejected(make_event, "resolve_task_unit", f"terminal run: {current_run_state}")
+        ]
+    decider: dict[str, Any] = (
+        payload.decider.model_dump(mode="json", include={"kind", "id"}, exclude_none=True)
+        if isinstance(payload.decider, Actor)
+        else {"label": payload.decider}
+    )
+    unit = facts.unit
+    if payload.action == "accept":
+        closed: dict[str, Any] = {
+            "unit_id": facts.unit_id,
+            "accepted_candidate_id": unit.current_candidate_id,
+            "revision": unit.revision,
+            "accepted_by": "operator",
+            "decider": decider,
+        }
+        if payload.reason:
+            closed["reason"] = payload.reason
+        return [
+            make_event("task_unit_closed", closed),
+            *(
+                make_event(
+                    "node_state_changed",
+                    {
+                        "node_id": node_id,
+                        "new_state": "completed",
+                        "trigger": "task_unit_accepted_by_operator",
+                    },
+                )
+                for node_id in unit.member_node_ids
+                if facts.member_states.get(node_id) != "completed"
+            ),
+        ]
+    directive: dict[str, Any] = {
+        "unit_id": facts.unit_id,
+        "source": "operator",
+        "budget_extension": payload.budget_extension,
+        "decider": decider,
+    }
+    if payload.guidance:
+        directive["guidance"] = payload.guidance
+    return [
+        make_event("task_revision_directive_applied", directive),
+        *_reopen_events(facts, make_event, "operator", unit.exhausted_source_record_ids),
+    ]

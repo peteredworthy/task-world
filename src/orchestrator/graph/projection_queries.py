@@ -1901,6 +1901,8 @@ class TaskRevisionFeedback(BaseModel):
     # Changed paths of the incomplete candidate, excluding tool caches, in
     # inventory order. The prompt bounds how many it shows.
     incomplete_changed_paths: tuple[str, ...] = ()
+    # Guidance granted with extra revisions, oldest first.
+    guidance: tuple[str, ...] = ()
 
 
 def task_revision_feedback_view(
@@ -1956,6 +1958,9 @@ def task_revision_feedback_view(
             check_results=tuple(check_results),
             incomplete_candidates=tuple(incomplete_candidates),
             incomplete_changed_paths=changed_paths,
+            guidance=tuple(
+                directive.guidance for directive in unit.directives if directive.guidance
+            ),
         )
     return None
 
@@ -1979,3 +1984,55 @@ def boundary_manifest_hashes_view(projection: GraphProjection) -> frozenset[str]
 def file_state_path_manifest_hashes_view(projection: GraphProjection) -> frozenset[str]:
     """Return the hashes of every completely recorded file-state path inventory."""
     return frozenset(projection.execution.file_state_path_manifests)
+
+
+_PASSING_GRADES = frozenset({"a", "pass", "passed", "ok", "yes"})
+MAX_EXHAUSTED_UNIT_FINDINGS = 5
+MAX_EXHAUSTED_UNIT_FINDING_CHARS = 300
+
+
+def exhausted_unit_summaries_view(projection: GraphProjection) -> list[dict[str, Any]]:
+    """Summarize each task unit waiting for an operator after spending its revisions."""
+    summaries: list[dict[str, Any]] = []
+    for unit_id, task in sorted(projection.tasks.items()):
+        unit = task.unit
+        if unit is None or unit.status != "exhausted":
+            continue
+        worker = projection.nodes.get(unit.worker_node_id)
+        payload: Mapping[str, Any] = (
+            worker.spec.dispatch_payload if worker is not None else FrozenMap()
+        )
+        findings: list[str] = []
+        for record_id in unit.exhausted_source_record_ids:
+            record = projection.records.by_id.get(record_id)
+            if isinstance(record, VerificationReportRecord):
+                findings.extend(
+                    f"{grade.requirement_id} {grade.grade}: {grade.reason or 'no reason given'}"
+                    for grade in record.value.grades
+                    if grade.grade.strip().lower() not in _PASSING_GRADES
+                )
+            elif isinstance(record, CheckResultRecord):
+                tail = (record.value.stderr_tail or record.value.stdout_tail).strip()
+                last_line = tail.splitlines()[-1] if tail else "no output"
+                findings.append(
+                    f"check {record.value.command_id} {record.value.status}: {last_line}"
+                )
+            elif isinstance(record, CandidateRecord) and record.value.status == "incomplete":
+                findings.append(f"ended without submitting: {record.value.summary}")
+        summaries.append(
+            {
+                "unit_id": unit_id,
+                "worker_node_id": unit.worker_node_id,
+                "step_id": payload.get("step_id"),
+                "task_id": payload.get("task_id"),
+                "title": payload.get("title"),
+                "revision": unit.revision,
+                "revision_budget": unit.revision_budget,
+                "current_candidate_id": unit.current_candidate_id,
+                "findings": [
+                    finding[:MAX_EXHAUSTED_UNIT_FINDING_CHARS]
+                    for finding in findings[:MAX_EXHAUSTED_UNIT_FINDINGS]
+                ],
+            }
+        )
+    return summaries

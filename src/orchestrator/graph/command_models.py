@@ -880,6 +880,30 @@ DECISION_NODE_KINDS = {
 }
 
 
+class ResolveTaskUnitCommand(StrictCommandPayload):
+    """An operator's resolution of a task unit that exhausted its revisions.
+
+    `extend` grants more revisions with optional guidance for the worker;
+    `accept` takes the current candidate over its failing evaluations.
+    Cancelling the run uses the run's own cancel command.
+    """
+
+    unit_id: CommandIdentifier
+    action: Literal["extend", "accept"]
+    budget_extension: int | None = Field(default=None, ge=1, le=10)
+    guidance: str | None = Field(default=None, max_length=4_000)
+    reason: str | None = Field(default=None, max_length=4_000)
+    decider: Actor | ActorLabel
+
+    @model_validator(mode="after")
+    def extension_matches_action(self) -> ResolveTaskUnitCommand:
+        if self.action == "extend" and self.budget_extension is None:
+            raise ValueError("extend requires budget_extension")
+        if self.action == "accept" and self.budget_extension is not None:
+            raise ValueError("accept takes no budget_extension")
+        return self
+
+
 class RecordDecisionCommand(StrictCommandPayload):
     decision_type: Literal["approval", "authority", "oversight"]
     node_id: CommandIdentifier

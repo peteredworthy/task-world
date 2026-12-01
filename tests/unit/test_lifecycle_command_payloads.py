@@ -34,6 +34,7 @@ EXPECTED_COMMANDS = {
     "dispatch_failed",
     "raise_appeal",
     "record_decision",
+    "resolve_task_unit",
     "record_gatekeeper_verdicts",
     "record_node_usage",
     "record_requirement_revision",
@@ -55,9 +56,9 @@ EXPECTED_COMMANDS = {
 }
 
 
-def test_command_registry_has_exactly_36_strict_models() -> None:
+def test_command_registry_has_exactly_37_strict_models() -> None:
     assert set(COMMAND_SPECS) == EXPECTED_COMMANDS
-    assert len(COMMAND_SPECS) == 36
+    assert len(COMMAND_SPECS) == 37
     assert all(
         spec.payload_model.model_config["extra"] == "forbid" for spec in COMMAND_SPECS.values()
     )

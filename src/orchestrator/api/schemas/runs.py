@@ -125,7 +125,9 @@ class TaskSummary(ApiModel):
     max_attempts: int | None
     grade_summary: list[GradeSummaryItem] = []
     attempts_summary: list[AttemptOutcome] = []
-    pending_action_type: str | None = None  # "clarification" | "approval" | None
+    pending_action_type: str | None = (
+        None  # "clarification" | "approval" | "task_unit_exhausted" | None
+    )
     pending_clarification_count: int | None = None
     parent_task_id: str | None = None
 

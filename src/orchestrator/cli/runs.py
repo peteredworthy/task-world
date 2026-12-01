@@ -490,6 +490,69 @@ def resume_run(
     asyncio.run(_resume())
 
 
+@runs.command("resolve-unit")
+@click.argument("run_id")
+@click.argument("unit_id")
+@click.argument("action", type=click.Choice(["extend", "accept"]))
+@click.option("--by", "budget_extension", type=click.IntRange(1, 10), help="Extra revisions")
+@click.option("--guidance", help="Guidance for the worker's next revisions")
+@click.option("--reason", help="Why the current candidate is accepted")
+@click.option("--url", default="http://localhost:8000", help="API server URL")
+@click.pass_context
+def resolve_unit(
+    ctx: click.Context,
+    run_id: str,
+    unit_id: str,
+    action: str,
+    budget_extension: int | None,
+    guidance: str | None,
+    reason: str | None,
+    url: str,
+) -> None:
+    """Resolve a task unit that spent its revisions.
+
+    EXTEND grants --by more revisions with optional --guidance; ACCEPT takes the
+    current candidate over its failing evaluations. To stop instead, cancel the
+    run. A run paused for this unit resumes once no unit is waiting.
+    """
+    if action == "extend" and budget_extension is None:
+        click.echo("Error: extend requires --by", err=True)
+        sys.exit(1)
+    if action == "accept" and budget_extension is not None:
+        click.echo("Error: accept takes no --by", err=True)
+        sys.exit(1)
+
+    async def _resolve() -> None:
+        as_json = ctx.obj["json"]
+        api_url = f"{url.rstrip('/')}/api/runs/{run_id}/graph/units/{unit_id}/resolution"
+        body: dict[str, Any] = {"action": action}
+        if budget_extension is not None:
+            body["budget_extension"] = budget_extension
+        if guidance:
+            body["guidance"] = guidance
+        if reason:
+            body["reason"] = reason
+        try:
+            async with httpx.AsyncClient() as client:
+                response = await client.post(api_url, json=body)
+                response.raise_for_status()
+                result = response.json()
+        except httpx.HTTPStatusError as e:
+            detail = e.response.json().get("detail") if e.response.content else str(e)
+            if as_json:
+                click.echo(json.dumps({"error": detail, "status": e.response.status_code}))
+            else:
+                click.echo(f"Error: {detail}", err=True)
+            sys.exit(1)
+        if as_json:
+            click.echo(json.dumps(result))
+            return
+        resumed = " and resumed the run" if result.get("resumed") else ""
+        click.echo(f"Resolved unit {unit_id} with {action}{resumed}.")
+
+    asyncio.run(_resolve())
+
+
 @runs.command("cancel")
 @click.argument("run_id")
 @click.option("--url", default="http://localhost:8000", help="API server URL")

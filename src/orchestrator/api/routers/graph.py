@@ -10,6 +10,7 @@ from typing import Annotated, Any, Iterable, Literal, NoReturn, TypedDict, cast
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import Path as ApiPath
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -60,6 +61,8 @@ from orchestrator.api.schemas.graph import (
     ReviewReadinessResponse as _ReviewReadinessResponse,
     RecordGraphDecisionRequest,
     RecordGraphDecisionResponse,
+    ResolveTaskUnitRequest,
+    ResolveTaskUnitResponse,
     SchedulerViewResponse,
     SchedulerBlockedNodeResponse as _SchedulerBlockedNodeResponse,
     SchedulerViewResponseBody as _SchedulerViewResponseBody,
@@ -86,6 +89,7 @@ from orchestrator.db import (
     RunRepository,
 )
 from orchestrator.graph import (
+    TASK_REVISION_EXHAUSTED,
     Actor,
     ActorKind,
     EventEnvelope,
@@ -120,7 +124,7 @@ from orchestrator.graph_runtime.store import (
     GRAPH_FIXED_VIEW_ITEMS,
 )
 from orchestrator.state import RunNotFoundError
-from orchestrator.workflow import GraphRunnerRuntimeObserved
+from orchestrator.workflow import GraphRunnerRuntimeObserved, InvalidTransitionError
 
 # Historical imports are part of the router compatibility surface used by
 # read-contract callers, even though presentation now lives in presenters.
@@ -1706,22 +1710,7 @@ async def record_graph_decision(
     graph_store: GraphEventStore = Depends(get_graph_store),
     graph_service: GraphRunLifecycleService = Depends(get_graph_run_lifecycle_service),
 ) -> RecordGraphDecisionResponse:
-    auth_config = http_request.app.state.auth_config
-    if auth_config.auth_disabled:
-        operator_id = "local-operator"
-    else:
-        authorization = http_request.headers.get("authorization", "")
-        authorization_parts = authorization.split(" ", 1)
-        token = authorization_parts[1] if len(authorization_parts) == 2 else ""
-        try:
-            claims = validate_token(auth_config, token)
-        except InvalidTokenError as exc:
-            raise HTTPException(status_code=401, detail=str(exc)) from exc
-        subject = claims.get("sub")
-        if not isinstance(subject, str) or not subject.strip():
-            raise HTTPException(status_code=401, detail="Authenticated operator has no subject")
-        operator_id = subject
-    operator = Actor(kind=ActorKind.HUMAN, id=operator_id, role="operator")
+    operator = _request_operator(http_request)
     current_position = await graph_store.current_position(run_id)
     if current_position == 0:
         raise HTTPException(status_code=404, detail="Graph not found for run")
@@ -1805,6 +1794,117 @@ async def record_graph_decision(
             run_id, present_graph_decisions_from_snapshot(run_id, snapshot), graph_service
         ),
     )
+
+
+def _request_operator(http_request: Request) -> Actor:
+    """Resolve the authenticated operator who issues a graph decision."""
+    auth_config = http_request.app.state.auth_config
+    if auth_config.auth_disabled:
+        operator_id = "local-operator"
+    else:
+        authorization = http_request.headers.get("authorization", "")
+        authorization_parts = authorization.split(" ", 1)
+        token = authorization_parts[1] if len(authorization_parts) == 2 else ""
+        try:
+            claims = validate_token(auth_config, token)
+        except InvalidTokenError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+        subject = claims.get("sub")
+        if not isinstance(subject, str) or not subject.strip():
+            raise HTTPException(status_code=401, detail="Authenticated operator has no subject")
+        operator_id = subject
+    return Actor(kind=ActorKind.HUMAN, id=operator_id, role="operator")
+
+
+TaskUnitIdentifier = Annotated[
+    str, ApiPath(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:/-]*$")
+]
+
+
+@router.post(
+    "/{run_id}/graph/units/{unit_id}/resolution",
+    response_model=ResolveTaskUnitResponse,
+)
+async def resolve_graph_task_unit(
+    run_id: str,
+    unit_id: TaskUnitIdentifier,
+    request: ResolveTaskUnitRequest,
+    http_request: Request,
+    config: Annotated[GlobalConfig, Depends(get_global_config)],
+    session_factory: async_sessionmaker[AsyncSession] = Depends(get_session_factory),
+    graph_store: GraphEventStore = Depends(get_graph_store),
+    graph_service: GraphRunLifecycleService = Depends(get_graph_run_lifecycle_service),
+) -> ResolveTaskUnitResponse:
+    """Extend or accept a task unit that spent its revisions.
+
+    When no other unit is still waiting, a run paused for this resolution is
+    resumed so the next step can start.
+    """
+    operator = _request_operator(http_request)
+    current_position = await graph_store.current_position(run_id)
+    if current_position == 0:
+        raise HTTPException(status_code=404, detail="Graph not found for run")
+    command: dict[str, Any] = {
+        "unit_id": unit_id,
+        "action": request.action,
+        "decider": operator.model_dump(exclude_none=True),
+    }
+    for field in ("budget_extension", "guidance", "reason"):
+        value = getattr(request, field)
+        if value is not None:
+            command[field] = value
+    controller = GraphController(
+        session_factory,
+        _ApiGraphClock(),
+        _ApiGraphIdGenerator(),
+        auto_dispatch=False,
+        journal_max_bytes=config.journal.max_bytes,
+    )
+    try:
+        result = await controller.handle_command(
+            run_id,
+            current_position,
+            "resolve_task_unit",
+            command,
+            context=GraphCommandContext(
+                run_id=run_id, current_graph_position=current_position, actor=operator
+            ),
+        )
+    except StaleProjectionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    rejected = [event.payload for event in result.events if event.event_type == "command_rejected"]
+    if rejected:
+        raise HTTPException(
+            status_code=409, detail=str(rejected[-1].get("reason", "resolution rejected"))
+        )
+    resumed = await _resume_after_unit_resolution(run_id, graph_service, session_factory)
+    return ResolveTaskUnitResponse(
+        run_id=run_id,
+        unit_id=unit_id,
+        action=request.action,
+        graph_position=result.projection_position,
+        resumed=resumed,
+        events=[_event_to_response(event) for event in result.events],
+    )
+
+
+async def _resume_after_unit_resolution(
+    run_id: str,
+    graph_service: GraphRunLifecycleService,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> bool:
+    view = await graph_service.lifecycle_view(run_id)
+    if view.status != "paused" or view.pause_reason != TASK_REVISION_EXHAUSTED:
+        return False
+    async with session_factory() as session:
+        snapshot = await GraphEventStore(session).read_current_projection_snapshot(run_id)
+    if snapshot is not None and snapshot.decisions.get("exhausted_units"):
+        return False
+    try:
+        await graph_service.resume_run(run_id)
+    except InvalidTransitionError:
+        return False
+    return True
 
 
 def build_file_state_report_response(

@@ -27,7 +27,7 @@ export interface TaskSummary {
   max_attempts: number | null;
   grade_summary: GradeSummaryItem[];
   attempts_summary: AttemptOutcome[];
-  pending_action_type: 'clarification' | 'approval' | null;
+  pending_action_type: 'clarification' | 'approval' | 'task_unit_exhausted' | null;
   pending_clarification_count: number | null;
   parent_task_id: string | null;
 }
@@ -141,7 +141,7 @@ export interface RunResponse {
   pending_action_count?: number | null;
   pending_action_step_id?: string | null;
   pending_action_task_id?: string | null;
-  pending_action_type?: 'clarification' | 'approval' | null;
+  pending_action_type?: 'clarification' | 'approval' | 'task_unit_exhausted' | null;
   pause_reason: string | null;
   last_error: string | null;
   is_graph_backed: boolean;

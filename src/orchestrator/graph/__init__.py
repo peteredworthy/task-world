@@ -644,6 +644,7 @@ from orchestrator.graph.projection_queries import (
     task_states_view,
     boundary_manifest_hashes_view,
     file_state_path_manifest_hashes_view,
+    exhausted_unit_summaries_view,
     task_revision_feedback_view,
     task_unit_member_ids_view,
     task_unit_worker_candidate_view,
@@ -671,6 +672,7 @@ from orchestrator.graph.payload_registry import (
     validate_event_payload_specs,
 )
 from orchestrator.graph.projections import (
+    TASK_REVISION_EXHAUSTED,
     ActiveLeaseWaitPlan,
     GraphProjection,
     GraphProjectionSnapshot,
@@ -1233,6 +1235,7 @@ __all__ = [
     "task_states_view",
     "boundary_manifest_hashes_view",
     "file_state_path_manifest_hashes_view",
+    "exhausted_unit_summaries_view",
     "task_revision_feedback_view",
     "task_unit_member_ids_view",
     "task_unit_worker_candidate_view",
@@ -1312,6 +1315,7 @@ __all__ = [
     "NodeRuntimeProjection",
     "NodeSchedulingProjection",
     "NodeProjection",
+    "TASK_REVISION_EXHAUSTED",
     "TaskProjection",
     "TaskRevisionValue",
     "TaskUnitValue",

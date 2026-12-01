@@ -108,11 +108,11 @@ class ClarificationHistoryResponse(ApiModel):
 
 
 class PendingActionSchema(ApiModel):
-    """A pending user action (clarification or approval)."""
+    """A pending user action (clarification, approval or exhausted task unit)."""
 
     task_id: str
     step_id: str
-    action_type: str  # "clarification" | "approval"
+    action_type: str  # "clarification" | "approval" | "task_unit_exhausted"
     clarification_request: ClarificationRequestResponse | None = None
     summary_artifact: str | None = None
     approval_prompt: str | None = None

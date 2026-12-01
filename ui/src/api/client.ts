@@ -2,6 +2,8 @@ import type {
   ActivityResponse,
   AgentRunnerOption,
   ApproveTaskRequest,
+  ResolveTaskUnitRequest,
+  ResolveTaskUnitResponse,
   ForceAcceptTaskRequest,
   ArchiveRoutineResponse,
   BranchStatusResponse,
@@ -663,6 +665,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     });
+  },
+
+  resolveTaskUnit(
+    runId: string,
+    unitId: string,
+    data: ResolveTaskUnitRequest,
+  ): Promise<ResolveTaskUnitResponse> {
+    return fetchApi(
+      '/api/runs/' + runId + '/graph/units/' + encodeURIComponent(unitId) + '/resolution',
+      { method: 'POST', body: JSON.stringify(data) },
+    );
   },
 
   approveTask(runId: string, taskId: string, data: ApproveTaskRequest): Promise<TransitionResponse> {

@@ -89,6 +89,7 @@ from orchestrator.graph import (
     iter_archival_final_invariant_blockers,
     iter_archival_graph_topology_entries,
     project_decision_view,
+    exhausted_unit_summaries_view,
     project_decision_view_from_projection,
     project_leases,
     project_lease_view,
@@ -323,6 +324,13 @@ class _PendingGateReadModel(_TypedReadModel):
     ] = None
 
 
+class _ExhaustedUnitReadModel(_TypedReadModel):
+    unit_id: str
+    findings: Annotated[list[str], _list_contract(GRAPH_JSON_ARRAY_ITEMS, "self")] = Field(
+        default_factory=lambda: cast(list[str], [])
+    )
+
+
 class _AppealReadModel(_TypedReadModel):
     node_id: str
     state: str
@@ -344,6 +352,9 @@ class _DecisionReadModel(_TypedReadModel):
     ]
     appeals: Annotated[list[_AppealReadModel], _list_contract(GRAPH_FIXED_VIEW_ITEMS, "node_id")]
     review: _ReviewReadModel
+    exhausted_units: Annotated[
+        list[_ExhaustedUnitReadModel], _list_contract(GRAPH_FIXED_VIEW_ITEMS, "unit_id")
+    ] = Field(default_factory=lambda: cast(list[_ExhaustedUnitReadModel], []))
 
 
 class _NodeDetailRecordReadModel(_TypedReadModel):
@@ -4328,6 +4339,7 @@ def assign_projection_snapshot(
         region: authority.model_dump(mode="json")
         for region, authority in task_verification_authority_view(projection).items()
     }
+    decisions["exhausted_units"] = exhausted_unit_summaries_view(projection)
     bounded, metadata = _bounded_pydantic_owner_for_storage(
         {
             "node_states": dict(node_states_view(projection)),

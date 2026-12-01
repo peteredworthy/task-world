@@ -300,6 +300,15 @@ class TaskRevisionValue(ProjectionModel):
         return _freeze_sequence(value, "source record IDs must be a sequence")
 
 
+class TaskDirectiveValue(ProjectionModel):
+    """Guidance and extra revisions granted to a unit after exhaustion."""
+
+    source: Literal["operator", "escalation_planner"]
+    budget_extension: StrictInt = Field(ge=1)
+    guidance: StrictStr | None = None
+    position: StrictInt
+
+
 class TaskUnitValue(ProjectionModel):
     """A worker and its evaluators that revise in place until accepted.
 
@@ -319,9 +328,15 @@ class TaskUnitValue(ProjectionModel):
     accepted_candidate_id: StrictStr | None = None
     revisions: tuple[TaskRevisionValue, ...] = ()
     exhausted_source_record_ids: tuple[StrictStr, ...] = ()
+    directives: tuple[TaskDirectiveValue, ...] = ()
+    accepted_by_operator: StrictBool = False
 
     @field_validator(
-        "evaluator_node_ids", "revisions", "exhausted_source_record_ids", mode="before"
+        "evaluator_node_ids",
+        "revisions",
+        "exhausted_source_record_ids",
+        "directives",
+        mode="before",
     )
     @classmethod
     def freeze_unit_sequences(cls, value: object) -> tuple[object, ...]:

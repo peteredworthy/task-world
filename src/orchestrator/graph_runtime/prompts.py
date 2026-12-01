@@ -1566,6 +1566,13 @@ def _worker_revision_packet(feedback: TaskRevisionFeedback) -> dict[str, Any]:
         ],
         "findings": findings,
     }
+    if feedback.guidance:
+        packet["guidance"] = [
+            _bounded_text(item, max_chars=MAX_REVISION_TEXT_CHARS) for item in feedback.guidance
+        ]
+        packet["instructions"].append(
+            "Follow the guidance below; it was given with these extra attempts."
+        )
     if omitted:
         packet["omitted_findings"] = omitted
     return packet

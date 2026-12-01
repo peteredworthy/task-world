@@ -36,6 +36,12 @@ def _task_progress_fields(
         and action.get("step_id") == step_id
         and action.get("task_id") == task_id
     )
+    exhausted = any(
+        action.get("action_type") == "task_unit_exhausted"
+        and action.get("step_id") == step_id
+        and action.get("task_id") == task_id
+        for action in pending_actions
+    )
     return {
         "task_region_id": region_id,
         "graph_state": state,
@@ -57,7 +63,9 @@ def _task_progress_fields(
         if progress and progress.max_attempts is not None
         else fallback_max_attempts,
         "pending_clarification_count": clarification_count,
-        "pending_action_type": "clarification" if clarification_count else None,
+        "pending_action_type": (
+            "clarification" if clarification_count else "task_unit_exhausted" if exhausted else None
+        ),
     }
 
 

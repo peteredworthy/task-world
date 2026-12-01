@@ -26,6 +26,7 @@ from orchestrator.graph.command_models import (
     RecordCleanupAppliedCommand,
     RecordManagedSnapshotCleanupAppliedCommand,
     RecordDecisionCommand,
+    ResolveTaskUnitCommand,
     RecordGatekeeperVerdictsCommand,
     RecordHeartbeatCommand,
     RecordNodeUsageCommand,
@@ -112,7 +113,10 @@ from orchestrator.graph.commands.schedule import (
     handle_seed_compiled_events,
 )
 from orchestrator.graph.commands.boundary_manifests import externalize_boundary_manifests
-from orchestrator.graph.commands.task_units import apply_task_unit_policy
+from orchestrator.graph.commands.task_units import (
+    apply_task_unit_policy,
+    handle_resolve_task_unit,
+)
 from orchestrator.graph.event_emission import (
     command_rejected,
     event_factory,
@@ -174,6 +178,7 @@ COMMAND_SPECS: dict[str, CommandSpec] = {
     "dispatch_failed": CommandSpec(DispatchFailedCommand, handle_dispatch_failed),
     "raise_appeal": CommandSpec(RaiseAppealCommand, handle_raise_appeal),
     "record_decision": CommandSpec(RecordDecisionCommand, handle_record_decision),
+    "resolve_task_unit": CommandSpec(ResolveTaskUnitCommand, handle_resolve_task_unit),
     "record_gatekeeper_verdicts": CommandSpec(
         RecordGatekeeperVerdictsCommand, handle_record_gatekeeper_verdicts
     ),

@@ -233,6 +233,12 @@ COMMAND_EXAMPLES: dict[str, dict[str, Any]] = {
         "decision": "approved",
         "decider": "operator",
     },
+    "resolve_task_unit": {
+        "unit_id": "unit-1",
+        "action": "extend",
+        "budget_extension": 2,
+        "decider": "operator",
+    },
     "record_gatekeeper_verdicts": {
         "file_state_record_id": "file-state-1",
         "execution_id": "exec-1",
@@ -436,6 +442,7 @@ IDENTITY_FIELDS: dict[str, tuple[str, ...]] = {
         "lease_id",
     ),
     "record_decision": ("node_id", "decider", "record_id"),
+    "resolve_task_unit": ("unit_id", "decider"),
     "record_gatekeeper_verdicts": ("file_state_record_id", "execution_id", "consult_id"),
     "record_node_usage": ("node_id", "node_kind", "execution_id"),
     "record_requirement_revision": (

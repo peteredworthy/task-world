@@ -18,6 +18,7 @@ import { ResumeDialog } from '../run/ResumeDialog';
 import { ClarificationModal } from '../detail/ClarificationModal';
 import { ApprovalModal } from '../detail/ApprovalModal';
 import { ApprovalReviewDialog } from '../detail/ApprovalReviewDialog';
+import { TaskUnitExhaustedDialog } from '../detail/TaskUnitExhaustedDialog';
 import { Spinner } from '../Spinner';
 import { BranchStatusPanel } from '../detail/BranchStatusPanel';
 import { EnvFilesPanel } from '../detail/EnvFilesPanel';
@@ -205,10 +206,10 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
           (!taskId || pendingAction.task_id === taskId) &&
           (!requestedStepId || pendingAction.step_id === requestedStepId),
       );
-    } else if (action === 'approval') {
+    } else if (action === 'approval' || action === 'task_unit_exhausted') {
       match = taskPendingActions.find(
         (pendingAction) =>
-          pendingAction.action_type === 'approval' &&
+          pendingAction.action_type === action &&
           (!taskId || pendingAction.task_id === taskId) &&
           (!requestedStepId || pendingAction.step_id === requestedStepId),
       );
@@ -782,6 +783,16 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
             setApprovalReviewAction(selectedPendingAction);
             setSelectedPendingAction(null);
           }}
+        />
+      )}
+
+      {/* Exhausted task unit: extend, accept, or cancel */}
+      {selectedPendingAction?.action_type === 'task_unit_exhausted' && (
+        <TaskUnitExhaustedDialog
+          open={true}
+          onClose={() => setSelectedPendingAction(null)}
+          pendingAction={selectedPendingAction}
+          runId={runId}
         />
       )}
 

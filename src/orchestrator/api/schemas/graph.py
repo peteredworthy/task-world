@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import Field
+from pydantic import ConfigDict, Field, model_validator
 
 from orchestrator.api.schemas.base import ApiModel
 from orchestrator.graph import Actor, PatchCommandFields, RecordDecisionCommand, RecordSelector
@@ -221,6 +221,39 @@ class RecordGraphDecisionResponse(ApiModel):
     graph_position: int
     events: list[GraphEventResponse]
     decision_view: DecisionViewResponse
+
+
+class ResolveTaskUnitRequest(ApiModel):
+    """An operator's resolution of a task unit that spent its revisions.
+
+    `extend` grants more revisions, with optional guidance for the worker;
+    `accept` takes the current candidate over its failing evaluations. Cancel
+    the run with the run's cancel action instead.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["extend", "accept"]
+    budget_extension: int | None = Field(default=None, ge=1, le=10)
+    guidance: str | None = Field(default=None, max_length=4_000)
+    reason: str | None = Field(default=None, max_length=4_000)
+
+    @model_validator(mode="after")
+    def extension_matches_action(self) -> "ResolveTaskUnitRequest":
+        if self.action == "extend" and self.budget_extension is None:
+            raise ValueError("extend requires budget_extension (1-10)")
+        if self.action == "accept" and self.budget_extension is not None:
+            raise ValueError("accept takes no budget_extension")
+        return self
+
+
+class ResolveTaskUnitResponse(ApiModel):
+    run_id: str
+    unit_id: str
+    action: Literal["extend", "accept"]
+    graph_position: int
+    resumed: bool
+    events: list[GraphEventResponse]
 
 
 class SchedulerViewResponse(ApiModel):

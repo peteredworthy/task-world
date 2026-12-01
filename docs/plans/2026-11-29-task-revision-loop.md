@@ -261,6 +261,41 @@ those events and need no knowledge of units to stay correct.
 4. Escalation never creates executable nodes inside a unit region, so the
    compiled edges stay valid.
 
+**As built: the operator gate (slice 4b).** Peter chose the full surface
+(kernel, API, CLI and UI) and the order gate first, then planner. The
+escalation planner (4c) is not built yet, so today an exhausted unit goes
+straight to the operator.
+- **Typed pause.** Once nothing is ready or leased, the driver's blocked
+  reason names exhausted units as `task_revision_exhausted: <unit> (<worker>
+  after N/M revisions)`. The run pauses with that typed reason, not
+  `graph_blocked`.
+- **Operator command.** `resolve_task_unit` takes one of two actions:
+  - `extend` emits `task_revision_directive_applied` (source `operator`,
+    `budget_extension` 1–10, optional `guidance`), which raises the unit's
+    revision budget. It then reopens the unit with reason `operator`, using
+    the exhausted findings as its sources.
+  - `accept` emits `task_unit_closed` with `accepted_by: operator` and
+    completes the members. The region counts as accepted, and failing check
+    results there no longer block run completion.
+
+  Cancel is the run's existing cancel action.
+- **Guidance.** It reaches the worker's revision packet. It does not reach
+  the verifier.
+- **Read surface.** The decision read model carries `exhausted_units`, so
+  the server reads them without replay. Pending actions include
+  `task_unit_exhausted`, with the attempts used, the current candidate and up
+  to five findings. Step summaries mark the task.
+- **HTTP.** `POST /api/runs/{run_id}/graph/units/{unit_id}/resolution` takes
+  `{action, budget_extension, guidance, reason}`. It resumes a run paused for
+  this reason once no unit is still waiting.
+- **CLI.** `orchestrator runs resolve-unit <run> <unit> extend --by N
+  [--guidance ...]` or `... accept [--reason ...]`.
+- **UI.** A Task-needs-a-decision dialog lists the findings and offers Extend
+  (attempts plus guidance), Accept (with a confirmation dialog) and Cancel
+  run (with a confirmation dialog).
+- **Run config.** `task_units: true` enables units for a real run; the
+  driver passes it to `seed_run`. It is still opt-in.
+
 ## Prompts
 
 - **Worker revision N+1:** a `revision` packet replaces the one-line

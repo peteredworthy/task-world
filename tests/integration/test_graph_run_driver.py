@@ -80,6 +80,8 @@ from orchestrator.runners.types import (
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.workflow import SignalConsumer, WorkflowService
 from orchestrator.workflow import (
+    EventSignalTransport,
+    WorkflowSignal,
     GraphRunnerRuntimeObserved,
     GraphRunnerResourceSettlement,
     GraphRunnerSettledProcess,
@@ -3323,3 +3325,45 @@ async def test_authority_denial_fails_with_causal_disposition(
     assert await _graph_status(session_factory, run_id) == "failed"
     assert "authority_not_granted:authority-1" in (outcome.blocked_reason or "")
     assert not any(event.event_type == "agent_dispatch_requested" for event in events)
+
+
+@pytest.mark.asyncio
+async def test_driver_pauses_a_unit_run_with_a_typed_reason_when_revisions_run_out(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    """A task unit that spends its revisions pauses the run for the operator.
+
+    The pause names the unit under `task_revision_exhausted`, not the generic
+    `graph_blocked` that a quiescent graph would otherwise produce.
+    """
+    _, session_factory = file_db
+    repo = tmp_path / "repo-unit-exhausted"
+    _init_repo(repo)
+    run_id = "graph-driver-unit-exhausted"
+    await _create_graph_run(
+        session_factory,
+        _routine_with_retry_budget(1),
+        run_id=run_id,
+        repo=repo,
+        config={"task_units": True},
+    )
+    driver = _shared_driver(
+        session_factory,
+        repo=repo,
+        agents={"worker": SubmitAgent(), "verifier": GradingAgent("C")},
+        dispatch_order=[],
+        clock=FixedClock(),
+        ids=SequentialIds(),
+    )
+
+    outcome = await driver.run(run_id)
+
+    assert outcome.completed is False
+    assert (outcome.blocked_reason or "").startswith("task_revision_exhausted: ")
+    # The pause is a durable signal; the signal consumer applies it.
+    assert await _graph_status(session_factory, run_id) == "stopping"
+    async with session_factory() as session:
+        pending = await EventSignalTransport(create_wired_event_store_v2(session)).pending(run_id)
+    pauses = [signal for signal in pending if signal.signal_type == WorkflowSignal.PAUSE]
+    assert [signal.payload["reason"] for signal in pauses] == ["task_revision_exhausted"]

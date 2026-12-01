@@ -3740,6 +3740,22 @@ class TaskUnitClosedPayload(StrictEventPayload):
     unit_id: StrictStr = Field(min_length=1)
     accepted_candidate_id: StrictStr = Field(min_length=1)
     revision: StrictInt = Field(ge=1)
+    # Set when an operator accepted the current candidate of an exhausted unit
+    # over its failing evaluations; absent when the evaluators accepted it.
+    accepted_by: Literal["operator"] | None = None
+    decider: dict[str, Any] | None = None
+    reason: StrictStr | None = Field(default=None, max_length=4_000)
+
+
+class TaskRevisionDirectiveAppliedPayload(StrictEventPayload):
+    """Guidance and extra revisions granted to an exhausted unit."""
+
+    unit_id: StrictStr = Field(min_length=1)
+    source: Literal["operator", "escalation_planner"]
+    budget_extension: StrictInt = Field(ge=1, le=10)
+    guidance: StrictStr | None = Field(default=None, max_length=4_000)
+    directive_record_id: StrictStr | None = None
+    decider: dict[str, Any] | None = None
 
 
 class TaskRevisionExhaustedPayload(StrictEventPayload):

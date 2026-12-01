@@ -12,12 +12,16 @@ from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, rule
 
 from orchestrator.graph import (
+    TASK_REVISION_EXHAUSTED,
     FakeClock,
     SequentialIdGenerator,
     TaskUnitFacts,
     compile_routine,
     node_attempts_view,
     node_kinds_view,
+    project_final_invariant_blockers,
+    project_graph_outcome,
+    project_graph_projection_snapshot,
 )
 
 from tests.unit.graph_task_unit_harness import (
@@ -376,3 +380,92 @@ def test_a_revision_starts_with_a_fresh_crash_budget() -> None:
     _evaluate(run, {S1_CHECK: "pass", S1_VERIFIER: "fail"})
 
     assert node_attempts_view(run.projection)[S1_WORKER] == 1
+
+
+def _exhaust_first_unit(run: UnitRun) -> None:
+    _submit_worker(run)
+    _evaluate(run, {S1_CHECK: "fail", S1_VERIFIER: "fail"})
+    assert _s1_unit(run).unit.status == "exhausted"
+
+
+def test_an_operator_extension_reopens_the_unit_with_more_revisions_and_guidance() -> None:
+    run = _run(revision_budget=1)
+    _exhaust_first_unit(run)
+
+    result = run.command(
+        "resolve_task_unit",
+        {
+            "unit_id": _s1_unit(run).unit_id,
+            "action": "extend",
+            "budget_extension": 2,
+            "guidance": "Fix lint first, then the verifier finding.",
+            "decider": "peter",
+        },
+    )
+
+    assert not rejections(result)
+    unit = _s1_unit(run).unit
+    assert (unit.status, unit.revision, unit.revision_budget) == ("open", 2, 3)
+    assert unit.revisions[-1].reason == "operator"
+    assert len(unit.revisions[-1].source_record_ids) == 2
+    assert unit.directives[0].guidance == "Fix lint first, then the verifier finding."
+    assert run.tick() == [S1_WORKER]
+
+
+def test_an_operator_acceptance_closes_the_unit_and_releases_the_next_step() -> None:
+    run = _run(revision_budget=1)
+    _exhaust_first_unit(run)
+
+    result = run.command(
+        "resolve_task_unit",
+        {
+            "unit_id": _s1_unit(run).unit_id,
+            "action": "accept",
+            "reason": "lint rule is wrong for this repo",
+            "decider": "peter",
+        },
+    )
+
+    assert not rejections(result)
+    facts = _s1_unit(run)
+    assert (facts.unit.status, facts.unit.accepted_by_operator, facts.task_state) == (
+        "closed",
+        True,
+        "accepted",
+    )
+    assert {node: run.states()[node] for node in (S1_WORKER, S1_VERIFIER, S1_CHECK)} == {
+        S1_WORKER: "completed",
+        S1_VERIFIER: "completed",
+        S1_CHECK: "completed",
+    }
+    assert run.tick() == [S2_WORKER]
+    assert not [
+        blocker
+        for blocker in project_final_invariant_blockers(run.events, projection=run.projection)
+        if blocker.get("task_region_id") == facts.unit_id
+    ]
+
+
+def test_only_an_exhausted_unit_can_be_resolved() -> None:
+    run = _run()
+    _submit_worker(run)
+
+    result = run.command(
+        "resolve_task_unit",
+        {"unit_id": _s1_unit(run).unit_id, "action": "accept", "decider": "peter"},
+    )
+
+    assert [event.event_type for event in result.events] == ["command_rejected"]
+    assert "not exhausted" in result.events[0].payload["reason"]
+
+
+def test_an_exhausted_unit_blocks_the_run_with_a_typed_reason() -> None:
+    run = _run(revision_budget=1)
+    _exhaust_first_unit(run)
+
+    outcome = project_graph_outcome(
+        run.run_id, project_graph_projection_snapshot(run.events, projection=run.projection)
+    )
+
+    assert outcome.blocked_reason is not None
+    assert outcome.blocked_reason.startswith(f"{TASK_REVISION_EXHAUSTED}: {_s1_unit(run).unit_id}")

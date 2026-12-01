@@ -79,6 +79,8 @@ def _validate_run_metadata(metadata: Mapping[str, Any]) -> None:
     )
     if "graph_execution_budget" in config:
         GraphExecutionBudget.model_validate(config["graph_execution_budget"])
+    if "task_units" in config and not isinstance(config["task_units"], bool):
+        raise ValueError("task_units must be true or false")
 
 
 def validate_materialized_run_metadata(metadata: Mapping[str, Any]) -> None:

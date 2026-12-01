@@ -91,6 +91,7 @@ from orchestrator.graph.models import (
     SupportEvidencePayload,
     RoutineSnapshotRecord,
     StoredArtifactRef,
+    TaskRevisionDirectiveAppliedPayload,
     TaskRevisionExhaustedPayload,
     TaskRevisionOpenedPayload,
     TaskUnitClosedPayload,
@@ -142,6 +143,7 @@ from orchestrator.graph.projection_models import (
     ResourceClaimValue,
     RequirementRevisionValue,
     SupportEvidenceValue,
+    TaskDirectiveValue,
     TaskProjection,
     TaskRevisionValue,
     TaskUnitValue,
@@ -483,6 +485,13 @@ class GraphProjectionSnapshot:
     runtime_orphan_recovery_counts: dict[str, int] = dataclass_field(
         default_factory=_empty_int_dict
     )
+    # Task units that spent their revision budget, keyed by unit id, with a
+    # short label for the operator.
+    exhausted_units: dict[str, str] = dataclass_field(default_factory=_empty_str_dict)
+
+
+# The typed pause for a run waiting on an operator to resolve an exhausted unit.
+TASK_REVISION_EXHAUSTED = "task_revision_exhausted"
 
 
 @dataclass(frozen=True)
@@ -919,6 +928,7 @@ _TASK_DERIVATION_EVENT_TYPES = frozenset(
         "node_state_changed",
         "output_record_accepted",
         "oversight_decision_recorded",
+        "task_unit_closed",
         "verification_failed",
         "verification_passed",
     }
@@ -2887,12 +2897,47 @@ def _reduce_task_unit(state: GraphProjection, event: EventEnvelope) -> GraphProj
             raise ProjectionReplayConflictError(
                 f"task unit {closed.unit_id!r} closed on a candidate it is not revising"
             )
+        if closed.accepted_by == "operator" and unit.status != "exhausted":
+            raise ProjectionReplayConflictError(
+                f"task unit {closed.unit_id!r} can be accepted by an operator only when exhausted"
+            )
         return _install_task_unit(
             state,
             closed.unit_id,
             task,
             unit.model_copy(
-                update={"status": "closed", "accepted_candidate_id": closed.accepted_candidate_id}
+                update={
+                    "status": "closed",
+                    "accepted_candidate_id": closed.accepted_candidate_id,
+                    "accepted_by_operator": closed.accepted_by == "operator",
+                }
+            ),
+        )
+
+    if event.event_type == "task_revision_directive_applied":
+        directive = TaskRevisionDirectiveAppliedPayload.model_validate(event.payload)
+        task, unit = _task_unit_for_event(state, directive.unit_id)
+        if unit.status != "exhausted":
+            raise ProjectionReplayConflictError(
+                f"task unit {directive.unit_id!r} takes directives only when exhausted"
+            )
+        return _install_task_unit(
+            state,
+            directive.unit_id,
+            task,
+            unit.model_copy(
+                update={
+                    "revision_budget": unit.revision_budget + directive.budget_extension,
+                    "directives": (
+                        *unit.directives,
+                        TaskDirectiveValue(
+                            source=directive.source,
+                            budget_extension=directive.budget_extension,
+                            guidance=directive.guidance,
+                            position=event.position,
+                        ),
+                    ),
+                }
             ),
         )
 
@@ -3010,8 +3055,9 @@ def reduce_event(
         "task_revision_opened",
         "task_unit_closed",
         "task_revision_exhausted",
+        "task_revision_directive_applied",
     }:
-        return _reduce_task_unit(state, event)
+        return _finalize_projection(_reduce_task_unit(state, event), event)
 
     # These events are canonical audit facts with no owned projection state.
     # Keeping this registry explicit makes unrecognised events fail loudly.
@@ -4573,6 +4619,19 @@ def _failed_check_result_blockers_from_projection(
         if status in {"passed", "pass", "ok"}:
             continue
         if _check_result_recovery_superseded(projection, canonical or payload):
+            continue
+        checked_region_id = (
+            canonical.task_region_id if canonical is not None else payload.task_region_id
+        )
+        checked_task = (
+            projection.tasks.get(checked_region_id) if checked_region_id is not None else None
+        )
+        if (
+            checked_task is not None
+            and checked_task.unit is not None
+            and checked_task.unit.accepted_by_operator
+        ):
+            # The operator accepted this unit over its failing evaluations.
             continue
         key = canonical.record_id if canonical is not None else payload.record_id or node_id
         blocker: FinalInvariantBlocker = {
@@ -6183,6 +6242,14 @@ def project_graph_projection_snapshot(
             for node_id, node in projection.nodes.items()
             if node.scheduling.runtime_orphan_recovery_count > 0
         },
+        exhausted_units={
+            unit_id: (
+                f"{task.unit.worker_node_id} after "
+                f"{task.unit.revision}/{task.unit.revision_budget} revisions"
+            )
+            for unit_id, task in sorted(projection.tasks.items())
+            if task.unit is not None and task.unit.status == "exhausted"
+        },
     )
 
 
@@ -6256,6 +6323,13 @@ def project_graph_blocked_reason(projection: GraphProjectionSnapshot) -> str:
         )
         if leased_nodes:
             return f"graph has active lease(s) without callback: {', '.join(leased_nodes[:3])}"
+    if projection.exhausted_units:
+        details = [
+            f"{unit_id} ({label})" for unit_id, label in sorted(projection.exhausted_units.items())
+        ]
+        return f"{TASK_REVISION_EXHAUSTED}: {', '.join(details[:3])}" + (
+            "" if len(details) <= 3 else f" (+{len(details) - 3} more)"
+        )
     failed_nodes = sorted(
         node_id for node_id, state in projection.node_states.items() if state == "failed"
     )
@@ -6933,6 +7007,11 @@ def _derive_task_states(state: GraphProjection) -> dict[str, str]:
             task_states[task_region_id] = "accepted"
             continue
         task = state.tasks.get(task_region_id)
+        if task is not None and task.unit is not None and task.unit.accepted_by_operator:
+            # An operator accepted this unit's candidate over its failing
+            # evaluations; the decision is recorded by `task_unit_closed`.
+            task_states[task_region_id] = "accepted"
+            continue
         latest_candidate = _latest_candidate(task.candidates if task is not None else ())
         if latest_candidate is None:
             task_states[task_region_id] = _derive_candidate_free_region_state(
