@@ -216,6 +216,8 @@ def _reopen_events(
                 },
             )
         )
+    # Each revision starts with a fresh crash budget: `attempt_number` counts
+    # executions within the revision; the unit counts revisions.
     events.append(
         make_event(
             "node_state_changed",
@@ -223,14 +225,19 @@ def _reopen_events(
                 "node_id": unit.worker_node_id,
                 "new_state": "planned",
                 "trigger": "task_revision_opened",
-                "attempt_number": (facts.worker_attempt_number or 1) + 1,
+                "attempt_number": 1,
             },
         )
     )
     events.extend(
         make_event(
             "node_state_changed",
-            {"node_id": node_id, "new_state": "planned", "trigger": "task_revision_opened"},
+            {
+                "node_id": node_id,
+                "new_state": "planned",
+                "trigger": "task_revision_opened",
+                "attempt_number": 1,
+            },
         )
         for node_id in unit.evaluator_node_ids
         if facts.member_states.get(node_id) != "planned"

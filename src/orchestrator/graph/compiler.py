@@ -705,7 +705,7 @@ class _Compiler:
         check_ids = self._compile_checks(
             task.auto_verify.items,
             task.auto_verify.tail_lines,
-            task.retry.max_attempts,
+            self._node_crash_budget(task),
             worker_id,
             task_region_id,
             stem,
@@ -716,7 +716,7 @@ class _Compiler:
                 self._compile_checks(
                     task.fan_out.auto_verify.items,
                     task.fan_out.auto_verify.tail_lines,
-                    task.retry.max_attempts,
+                    self._node_crash_budget(task),
                     worker_id,
                     task_region_id,
                     stem,
@@ -757,6 +757,17 @@ class _Compiler:
             self._bind_routine_snapshot(executable_id)
         return _CompiledTask(entry_node_ids=entry_node_ids, terminal_node_ids=terminal_node_ids)
 
+    def _node_crash_budget(self, task: TaskConfig) -> int:
+        """The per-node retry budget for crashes.
+
+        A task unit spends `retry.max_attempts` on revisions, so its members get
+        the system crash budget, reset on every revision. Without units the
+        routine's value keeps its historical meaning as the crash budget.
+        """
+        if self._task_units:
+            return DEFAULT_EXECUTABLE_NODE_MAX_ATTEMPTS
+        return task.retry.max_attempts
+
     def _create_worker(
         self,
         worker_id: str,
@@ -785,7 +796,7 @@ class _Compiler:
                 "task_index": task_index,
                 "title": task.title,
                 "task_context": task.task_context,
-                "max_attempts": task.retry.max_attempts,
+                "max_attempts": self._node_crash_budget(task),
                 "work_mode": task.work_mode,
                 "complexity": task.complexity.value,
                 "profile": task.profile.value if task.profile is not None else None,
@@ -1045,7 +1056,7 @@ class _Compiler:
                 "attempt_number": 1,
                 "base_snapshot_selection": "candidate_under_test",
                 "execution_id": f"exec-{verifier_id}-1",
-                "max_attempts": task.retry.max_attempts,
+                "max_attempts": self._node_crash_budget(task),
                 "verifier_agent": resolve_agent_id(
                     "verifier",
                     task.verifier_agent,

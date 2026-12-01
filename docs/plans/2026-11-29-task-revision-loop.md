@@ -225,6 +225,12 @@ those events and need no knowledge of units to stay correct.
   revision count.
 - **Compiler change:** stop copying `task.retry.max_attempts` into node
   `max_attempts`.
+- **As built (slice 4a):**
+  - Unit runs compile their members' `max_attempts` as the crash budget (3).
+    Runs without units keep the routine's value, with its historical meaning.
+  - Reopening resets each member's `attempt_number` to 1, so the existing
+    recovery code budgets crashes per revision unchanged.
+  - Candidate records carry the revision as `attempt_number` (slice 2).
 
 ## Escalation
 

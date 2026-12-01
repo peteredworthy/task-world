@@ -16,6 +16,7 @@ from orchestrator.graph import (
     SequentialIdGenerator,
     TaskUnitFacts,
     compile_routine,
+    node_attempts_view,
     node_kinds_view,
 )
 
@@ -341,3 +342,37 @@ def test_incomplete_deliveries_exhaust_the_budget_like_failed_ones() -> None:
     )
     assert run.states()[S1_WORKER] == "submitted"
     assert run.tick() == []
+
+
+def test_unit_members_get_the_crash_budget_and_the_unit_gets_the_revision_budget() -> None:
+    routine = unit_routine(steps=1, revision_budget=5)
+
+    def max_attempts(task_units: bool) -> dict[str, object]:
+        events = compile_routine(
+            routine, FakeClock(), SequentialIdGenerator(), run_id="budgets", task_units=task_units
+        )
+        return {
+            str(event.payload["node_id"]): event.payload.get("max_attempts")
+            for event in events
+            if event.event_type == "node_created"
+            and event.payload.get("kind") in {"worker", "verifier", "check"}
+        }
+
+    assert set(max_attempts(task_units=True).values()) == {3}
+    assert set(max_attempts(task_units=False).values()) == {5}
+    declared = next(
+        event.payload
+        for event in compile_routine(
+            routine, FakeClock(), SequentialIdGenerator(), run_id="budgets", task_units=True
+        )
+        if event.event_type == "task_unit_declared"
+    )
+    assert (declared["revision_budget"], declared["crash_budget"]) == (5, 3)
+
+
+def test_a_revision_starts_with_a_fresh_crash_budget() -> None:
+    run = _run()
+    _submit_worker(run)
+    _evaluate(run, {S1_CHECK: "pass", S1_VERIFIER: "fail"})
+
+    assert node_attempts_view(run.projection)[S1_WORKER] == 1

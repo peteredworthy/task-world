@@ -527,7 +527,7 @@ class RevisingWorkerAgent(SubmitAgent):
 
 
 class ScriptedUnitWorkerAgent(SubmitAgent):
-    """Per-node scripted attempts: `submit`, or `exit` without submitting."""
+    """Per-node scripted attempts: `submit`, `exit` without submitting, or `crash`."""
 
     def __init__(self, plan: dict[str, list[str]]) -> None:
         super().__init__()
@@ -557,7 +557,10 @@ class ScriptedUnitWorkerAgent(SubmitAgent):
             sorted(path.name for path in worktree.glob(f"{prefix}*.txt"))
         )
         (worktree / f"{prefix}{attempt}.txt").write_text(f"{node_id} attempt {attempt}\n")
-        if self._plan[node_id].pop(0) == "exit":
+        step = self._plan[node_id].pop(0)
+        if step == "crash":
+            raise RuntimeError(f"{node_id} attempt {attempt} crashed")
+        if step == "exit":
             return ExecutionResult(
                 success=True,
                 output_lines=[f"{node_id} attempt {attempt}: half done, out of turns."],
@@ -1594,6 +1597,49 @@ async def test_graph_runner_unit_run_survives_a_failed_verdict_and_an_incomplete
         for event in events
         if event.event_type == "node_created" and event.payload.get("kind") == "planner"
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+@pytest.mark.timeout(180)
+async def test_graph_runner_unit_crash_budget_resets_on_each_revision(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+    runner_repo_template: Path,
+) -> None:
+    """Two crashes in each of two revisions fit a crash budget of three.
+
+    Revisions and crashes are separate budgets: the second revision's crashes
+    must not be counted against the first's.
+    """
+    _, session_factory = file_db
+    repo = tmp_path / "repo-unit-crash-budget"
+    _copy_repo(runner_repo_template, repo)
+    clock = FixedClock()
+    ids = SequentialIds()
+    run_id = "graph-runner-unit-crash-budget"
+    controller = await _seed_active_run(session_factory, run_id, clock, ids, task_units=True)
+    builder = "worker-step-1-task-1"
+    worker = ScriptedUnitWorkerAgent(
+        {builder: ["crash", "crash", "submit", "crash", "crash", "submit"]}
+    )
+    executor = GraphDispatchExecutor(
+        session_factory,
+        controller,
+        AgentFactory({"worker": worker, "verifier": SequencedGradingAgent(["C", "A"])}),
+        worktree_path=repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+    )
+    dispatcher = OutboxDispatcher(session_factory, executor, clock)
+
+    for _ in range(16):
+        await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    unit = task_units_view(await controller.read_projection(run_id))[
+        task_region_id("step-1", "task-1")
+    ]
+    assert (unit.unit.status, unit.unit.revision) == ("closed", 2)
+    assert worker.attempts[builder] == 6
 
 
 @pytest.mark.asyncio
