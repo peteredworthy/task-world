@@ -668,6 +668,84 @@ def _two_step_unit_routine() -> RoutineConfig:
     )
 
 
+class ContextWritingWorkerAgent(SubmitAgent):
+    """Writes the files each node is scripted to write and records its prompts."""
+
+    def __init__(self, writes: dict[str, dict[str, str]]) -> None:
+        super().__init__()
+        self._writes = writes
+        self.prompts: dict[str, list[str]] = {}
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        self._bind_execution(context)
+        node_id = str(context.node_id)
+        self.prompts.setdefault(node_id, []).append(context.prompt)
+        for relative, text in self._writes.get(node_id, {}).items():
+            path = Path(context.working_dir, relative)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        await on_submit()
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
+
+
+_CONTEXT_INTENT = "Players can pause the garden clock from the settings menu."
+
+
+def _context_from_routine() -> RoutineConfig:
+    """Step 1 writes an intent file; step 2's task text refers to it as context."""
+
+    def task(step: int, extra: dict[str, object]) -> dict[str, object]:
+        return {
+            "id": f"task-{step}",
+            "title": f"Step {step} work",
+            "requirements": [{"id": "req-1", "desc": "Requirement passes."}],
+            "verifier": {"rubric": [{"id": "req-1", "text": "Does it satisfy req-1?"}]},
+            **extra,
+        }
+
+    return RoutineConfig.model_validate(
+        {
+            "id": "graph-runner-context",
+            "name": "Graph Runner Context",
+            "steps": [
+                {
+                    "id": "step-1",
+                    "title": "Step 1",
+                    "tasks": [task(1, {"task_context": "Write docs/intent.md."})],
+                },
+                {
+                    "id": "step-2",
+                    "title": "Step 2",
+                    "tasks": [
+                        task(
+                            2,
+                            {
+                                "task_context": "Build it.\n\nINTENT:\n{{context.intent}}",
+                                "context_from": [{"artifact": "docs/intent.md", "as": "intent"}],
+                            },
+                        )
+                    ],
+                },
+            ],
+        }
+    )
+
+
 class ManyFilesWorkerAgent(SubmitAgent):
     """Writes many new files, past the old inline manifest and inventory ceilings."""
 
@@ -1722,6 +1800,96 @@ async def test_graph_runner_unit_run_survives_a_failed_verdict_and_an_incomplete
         for event in events
         if event.event_type == "node_created" and event.payload.get("kind") == "planner"
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+@pytest.mark.timeout(180)
+async def test_graph_runner_renders_task_context_from_an_earlier_step_file(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+    runner_repo_template: Path,
+) -> None:
+    """Defect 4: `{{context.intent}}` reaches the worker and verifier as the file's text."""
+    _, session_factory = file_db
+    repo = tmp_path / "repo-context"
+    _copy_repo(runner_repo_template, repo)
+    clock = FixedClock()
+    ids = SequentialIds()
+    run_id = "graph-runner-context"
+    controller = await _seed_active_run(
+        session_factory, run_id, clock, ids, _context_from_routine()
+    )
+    step_one, step_two = "worker-step-1-task-1", "worker-step-2-task-2"
+    worker = ContextWritingWorkerAgent(
+        {step_one: {"docs/intent.md": _CONTEXT_INTENT}, step_two: {"feature.txt": "done\n"}}
+    )
+    verifier = SequencedGradingAgent(["A", "A"])
+    executor = GraphDispatchExecutor(
+        session_factory,
+        controller,
+        AgentFactory({"worker": worker, "verifier": verifier}),
+        worktree_path=repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+    )
+    dispatcher = OutboxDispatcher(session_factory, executor, clock)
+
+    for _ in range(6):
+        await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    events = await _read_events(session_factory, run_id)
+    assert set(project_task_states(events).values()) == {"accepted"}
+    worker_prompt = worker.prompts[step_two][0]
+    assert f"INTENT:\n{_CONTEXT_INTENT}" in worker_prompt
+    assert "{{context." not in worker_prompt
+    step_two_review = verifier.prompts[1]
+    assert f"INTENT:\n{_CONTEXT_INTENT}" in step_two_review
+    assert "{{context." not in step_two_review
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+@pytest.mark.timeout(180)
+async def test_graph_runner_refuses_to_dispatch_without_a_required_context_file(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+    runner_repo_template: Path,
+) -> None:
+    """A referenced required source that is missing fails dispatch and names the path."""
+    _, session_factory = file_db
+    repo = tmp_path / "repo-context-missing"
+    _copy_repo(runner_repo_template, repo)
+    clock = FixedClock()
+    ids = SequentialIds()
+    run_id = "graph-runner-context-missing"
+    controller = await _seed_active_run(
+        session_factory, run_id, clock, ids, _context_from_routine()
+    )
+    worker = ContextWritingWorkerAgent({})
+    verifier = SequencedGradingAgent(["A"])
+    executor = GraphDispatchExecutor(
+        session_factory,
+        controller,
+        AgentFactory({"worker": worker, "verifier": verifier}),
+        worktree_path=repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+    )
+    dispatcher = OutboxDispatcher(session_factory, executor, clock)
+
+    for _ in range(4):
+        await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    assert list(worker.prompts) == ["worker-step-1-task-1"]
+    events = await _read_events(session_factory, run_id)
+    reasons = [
+        str(event.payload.get("reason"))
+        for event in events
+        if event.payload.get("node_id") == "worker-step-2-task-2"
+    ]
+    assert any(
+        "required context source 'intent' was not found in the worktree: docs/intent.md" in reason
+        for reason in reasons
+    ), reasons
 
 
 @pytest.mark.asyncio

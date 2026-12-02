@@ -127,6 +127,7 @@ from orchestrator.graph import (
     resolve_decision_applicability,
 )
 from orchestrator.graph_runtime import prompts as _prompts
+from orchestrator.graph_runtime.task_context import task_context_values_for_node
 from orchestrator.graph_runtime.controller import (
     GraphCommandResult,
     GraphController,
@@ -963,6 +964,10 @@ def _empty_profile_defaults() -> dict[str, dict[str, str]]:
     return {}
 
 
+def _empty_context_values() -> dict[str, str]:
+    return {}
+
+
 @dataclass(frozen=True)
 class GraphDispatchContext:
     """Graph facts mapped into an existing runner execution context.
@@ -1001,6 +1006,9 @@ class GraphDispatchContext:
     model_profile_defaults: dict[str, dict[str, str]] = field(
         default_factory=_empty_profile_defaults
     )
+    # The task's referenced `context_from` texts, keyed by placeholder
+    # (`intent` and `context.intent`); read from the worktree at dispatch.
+    task_context_values: dict[str, str] = field(default_factory=_empty_context_values)
     # Immutable final prompt/contract/tool inputs prepared before any model
     # start reservation or physical worktree baseline. Runtime callbacks are
     # installed only on the fresh per-execution object decoded from this value.
@@ -1161,11 +1169,12 @@ async def assemble_graph_dispatch_context(
     base_snapshot_id = payload.get("base_snapshot_id")
     if not isinstance(base_snapshot_id, str) or not base_snapshot_id:
         raise ValueError("agent dispatch payload missing base_snapshot_id")
+    node_role = _node_role(node_kind, node_payload)
     return GraphDispatchContext(
         run_id=item.run_id,
         node_id=node_id,
         node_kind=node_kind,
-        node_role=_node_role(node_kind, node_payload),
+        node_role=node_role,
         node_payload=node_payload,
         requirements=_requirements_for_node(projection, node_id, events),
         worktree_path=worktree_path,
@@ -1183,6 +1192,9 @@ async def assemble_graph_dispatch_context(
         agent_system_prompt=agent_system_prompt,
         effective_profile=effective_profile,
         model_profile_defaults=model_profile_defaults,
+        task_context_values=task_context_values_for_node(
+            projection, node_id, node_role, node_payload, worktree_path
+        ),
     )
 
 

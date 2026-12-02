@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import BaseModel, ConfigDict
@@ -59,6 +60,7 @@ from orchestrator.graph import (
 from orchestrator.graph import PLANNER_OPS
 from orchestrator.graph_runtime.errors import InvalidExecutionContractError
 from orchestrator.graph_runtime.horizon_templates import horizon_region_templates
+from orchestrator.graph_runtime.task_context import MAX_TASK_CONTEXT_CHARS
 
 if TYPE_CHECKING:
     from orchestrator.graph_runtime.dispatch import GraphDispatchContext
@@ -518,7 +520,7 @@ def _verifier_packet(context: GraphDispatchContext) -> dict[str, Any]:
         "semantic_stage": node.get("semantic_stage"),
         "semantic_schema_id": node.get("semantic_schema_id"),
         "semantic_schema_version": node.get("semantic_schema_version"),
-        "objective": _verifier_objective(node),
+        "objective": _verifier_objective(node, context),
         "acceptance_obligations": _verifier_acceptance_obligations(node),
         "requirements": list(context.requirements),
         "rubric": _effective_verifier_rubric(node),
@@ -617,11 +619,58 @@ def _validate_verifier_contract(node: dict[str, Any]) -> None:
         )
 
 
-def _verifier_objective(node: dict[str, Any]) -> str | None:
+def _verifier_objective(node: dict[str, Any], context: GraphDispatchContext) -> str | None:
+    """The objective for the verifier's packet.
+
+    Context placeholders point at the Objective line above the packet, which
+    carries their text, so the prompt holds each context file once.
+    """
     objective = node.get("objective")
     if not isinstance(objective, str) or not objective.strip():
         return None
-    return _bounded_text(objective)
+    return _bounded_text(_render_task_text(objective, context, as_reference=True))
+
+
+def _verifier_objective_line(
+    node: dict[str, Any], context: GraphDispatchContext, packet: dict[str, Any]
+) -> str:
+    """The Objective line, with the task's context files rendered in full."""
+    objective = node.get("objective")
+    if not isinstance(objective, str) or not objective.strip():
+        return _bounded_text(packet["objective"])
+    return _bounded_text(_render_task_text(objective, context), max_chars=_task_text_limit(context))
+
+
+_CONTEXT_PLACEHOLDER = re.compile(r"\{\{([^{}]+)\}\}")
+
+
+def _render_task_text(
+    text: str, context: GraphDispatchContext, *, as_reference: bool = False
+) -> str:
+    """Substitute the task's `context_from` placeholders that dispatch loaded.
+
+    Placeholders with no loaded value stay literal, as the routine wrote them.
+    """
+    values = context.task_context_values
+    if not values:
+        return text
+
+    def replacement(match: re.Match[str]) -> str:
+        key = match.group(1)
+        if key not in values:
+            return match.group(0)
+        if as_reference:
+            return f"[context {key.removeprefix('context.')!r}: shown under Objective above]"
+        return values[key]
+
+    return _CONTEXT_PLACEHOLDER.sub(replacement, text)
+
+
+def _task_text_limit(context: GraphDispatchContext) -> int:
+    """Task text may grow by the rendered context on top of its own field limit."""
+    if context.task_context_values:
+        return MAX_GRAPH_PROMPT_FIELD_CHARS + MAX_TASK_CONTEXT_CHARS
+    return MAX_GRAPH_PROMPT_FIELD_CHARS
 
 
 def _verifier_acceptance_obligations(node: dict[str, Any]) -> list[str]:
@@ -1008,7 +1057,11 @@ def _escalation_prompt(context: GraphDispatchContext) -> str:
             [
                 "A task used all of its attempts without passing review. Decide the next step.",
                 f"Task: {_bounded_text(brief['title'] or brief['unit_id'])}",
-                f"Specification: {_bounded_text(brief['task_context'] or 'not given')}",
+                "Specification: "
+                + _bounded_text(
+                    _render_task_text(str(brief["task_context"] or "not given"), context),
+                    max_chars=_task_text_limit(context),
+                ),
                 f"Attempts used: {brief['attempts_used']} of {brief['attempt_budget']}.",
                 *_ESCALATION_RULES,
                 "",
@@ -1054,7 +1107,7 @@ def _prompt_for_node(context: GraphDispatchContext) -> str:
                     f"Verify task region {node.get('task_region_id', context.node_id)}.",
                     f"Candidate: {_candidate_id_for_verifier(context)}",
                     f"Semantic stage: {_bounded_text(packet['semantic_stage'])}",
-                    f"Objective: {_bounded_text(packet['objective'])}",
+                    f"Objective: {_verifier_objective_line(node, context, packet)}",
                     "Acceptance obligations: "
                     + _bounded_json(
                         packet["acceptance_obligations"],
@@ -1463,7 +1516,13 @@ def _worker_like_prompt(context: GraphDispatchContext) -> str:
             f"prompt limit is {MAX_GRAPH_PROMPT_CHARS}"
         )
     if isinstance(task_context, str) and task_context:
-        optional_lines.insert(0, _bounded_text(task_context))
+        optional_lines.insert(
+            0,
+            _bounded_text(
+                _render_task_text(task_context, context),
+                max_chars=_task_text_limit(context),
+            ),
+        )
 
     prompt = required_prompt
     for optional_line in optional_lines:

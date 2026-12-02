@@ -744,6 +744,44 @@ would then measure prompts with missing context, not the revision loop.
 Defect 4 was out of scope for the design; it is now a prerequisite for the
 evidence.
 
+**Done (2026-12-02).** It affects every run, with units or without.
+- **What happens now.** At dispatch, the runtime reads each `context_from`
+  file the task's text refers to, from the run's worktree
+  ([graph_runtime/task_context.py](../../src/orchestrator/graph_runtime/task_context.py)).
+  The prompt builder then substitutes the placeholders in the worker's
+  `task_context`, the verifier's objective (the same text) and the
+  escalation planner's task specification.
+- **Both spellings.** `{{context.<as>}}` and `{{<as>}}`, as the legacy
+  renderer did. Routines use both `as: intent` and `as: context.intent`
+  with `{{context.intent}}`.
+- **Kept from the legacy builder.** Section extraction, the per-source
+  `max_tokens` limit (4 characters per token) and one shared budget. A cut
+  ends with a note that names the file. The budget is 16,000 characters,
+  half the legacy 8,000 tokens, so a verifier's objective and its packet
+  still fit one prompt.
+- **Not kept.** `summarize`: the summary cache it used was removed in
+  September.
+- **Missing files.** A referenced required source that is missing fails the
+  node's dispatch, with an error that names the source and its path. A
+  missing optional source renders as a short note. Sources the text never
+  refers to are not read, so routines that list `context_from` without
+  placeholders (event-source, module-consolidation-3) are unchanged.
+- **Verifier prompt.** The context appears once, on the Objective line. The
+  packet's copy of the objective points at it.
+- **Which files.** The live worktree, not the node's base snapshot. Graph
+  executions share one worktree and run one at a time, so it holds what the
+  node starts from. If a worker edits a context file, its verifier sees the
+  edited version.
+- **Found only end to end.** The stored projection does not keep an edge's
+  `purpose`, so the first version of the source lookup found nothing in a
+  real run, while the unit tests passed on a freshly compiled graph. The
+  lookup now identifies context-source nodes by their payload.
+- **Tests.** 9 unit tests (lookup, file rules, worker, verifier and
+  escalation prompts) and 2 graph-qualification e2e tests through real
+  dispatch: a file written by step 1 reaches step 2's worker and verifier,
+  and a missing required file stops step 2's worker before it runs. Each
+  fails without its part of the fix.
+
 #### 2. Tier A: a real Codex process with a scripted model (CI)
 
 Extend the loopback pattern in
@@ -825,6 +863,13 @@ and add the unit fields (revisions, phase, escalation) to
   controller from creating such planners there.
 - **State machine outcomes.** The Hypothesis machine covers pass, fail and
   early exit. The planned crash and oversized-change outcomes are not in it.
+- **CI's slow job fails on main.** Running it for defect 4 found 19
+  failures. 18 fail on main too: CLI, worktree, server supervisor, outbox,
+  journal, recovery-successor, submission-gate and sequential product-path
+  tests, three routine-compile tests (one names `routines/per-model-yaml`,
+  which has duplicate step ids) and the graph public-exports list. The 19th was this branch's: slice 4b's resolution
+  route was missing from the graph API route allow list, now fixed. Tier A
+  would run in this job, so it needs to be green first.
 
 #### 5. Decisions for Peter
 
@@ -897,6 +942,7 @@ All decided by Peter. D1 was decided on 2026-11-29 and D2–D7 on 2026-11-30.
 ## Out of Scope
 
 - Defect 4 (`{{context.*}}` rendering, verifier `context_from`). It is related,
-  because verifiers grade intent, but it is independent.
+  because verifiers grade intent, but it is independent. Fixed 2026-12-02 as a
+  prerequisite for the evidence; see "Before phase 2".
 - Infrastructure node failure beyond the crash budget becoming a typed gate
   instead of a paused run. Same principle; follow-up.

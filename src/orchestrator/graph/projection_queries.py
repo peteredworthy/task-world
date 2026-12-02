@@ -1133,6 +1133,36 @@ def node_task_regions_view(projection: GraphProjection) -> dict[str, str]:
     }
 
 
+def task_context_sources_view(
+    projection: GraphProjection, task_region_id: str
+) -> list[dict[str, Any]]:
+    """The routine `context_from` sources a compiled task declared, in routine order.
+
+    Each entry is the source's routine config (`artifact`, `as`, `required`,
+    `section`, `max_tokens`, ...), read from the context-source node that feeds
+    the task's entry node. The node's payload identifies it: the stored
+    projection does not keep an edge's `purpose`.
+    """
+    regions = node_task_regions_view(projection)
+    ordered: list[tuple[int, str, dict[str, Any]]] = []
+    for edge in edges_view(projection).values():
+        if regions.get(edge.to_node_id) != task_region_id:
+            continue
+        payload = node_payload_view(projection, edge.from_node_id) or {}
+        source = payload.get("context_source")
+        if payload.get("role") != "context_source" or not isinstance(source, dict):
+            continue
+        index = edge.to_port.removeprefix("context_")
+        ordered.append(
+            (
+                int(index) if index.isdigit() else len(ordered),
+                edge.from_node_id,
+                dict(cast(dict[str, Any], source)),
+            )
+        )
+    return [source for _, _, source in sorted(ordered, key=lambda item: (item[0], item[1]))]
+
+
 def node_base_snapshot_selections_view(
     projection: GraphProjection,
 ) -> dict[str, dict[str, str | None]]:
