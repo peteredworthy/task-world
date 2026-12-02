@@ -1,6 +1,6 @@
 # Task Revision Loop (Model B)
 
-Status: decisions D1–D7 settled 2026-11-30. Slices 1–4 (kernel, prompts, incomplete submissions with defect 3, budgets and escalation) implemented on branch `claude/task-revision-loop`; units are still opt-in.
+Status: decisions D1–D7 settled 2026-11-30. Phase 1 code (slices 1–5, defects 1 and 3, the I3 check, the planner-step guard) implemented on branch `claude/task-revision-loop`, not merged; units are opt-in and refused on routines with planner steps. Tested with scripted agents only: "Before phase 2" sets the end-to-end evidence gate.
 Origin: RCA of run `f6a543f9` (quick-change, GardenGame, r245).
 
 ## Problem
@@ -712,7 +712,125 @@ graphs that grow.
      the guard. Phase 2 removes the guard once planner patches declare units.
 
 The exit gate for phase 1 is that the f6a543f9 shape completes end to end on a
-compiled routine.
+compiled routine. The scripted e2e test meets that only with scripted agents.
+"Before phase 2" below sets the real gate.
+
+### Before phase 2 (2026-12-02)
+
+The phase-1 code is complete on `claude/task-revision-loop`: slices 1–5,
+defects 1 and 3, the I3 check, and the planner-step guard. It is not merged.
+Main has not moved since the branch started, so the merge is a fast-forward.
+
+**What the current tests prove, and what they don't.** The kernel, store,
+driver and scripted e2e tests (about 50 on the unit path, all run in CI)
+prove the machinery does what the design says. Every one of them uses scripted agents, so none shows that the change
+improves real runs:
+- that a real worker fixes the findings it is given
+- that a real verifier settles on a verdict instead of finding new problems
+  each time (D7)
+- that attempt N+1 really starts from attempt N's files in a real worktree
+- what revisions cost in tokens and time
+- that default runs (units off) still behave after the merge
+
+Phase 2 starts only after the evidence below.
+
+#### 1. Fix defect 4 first
+
+`{{context.*}}` placeholders are never rendered, and verifiers get no
+`context_from` bindings. Five of the 20 fixed routines use them, including
+quick-change (S-02 and S-03), the routine f6a543f9 ran. Their workers and
+verifiers see the literal placeholder. A live comparison on those routines
+would then measure prompts with missing context, not the revision loop.
+Defect 4 was out of scope for the design; it is now a prerequisite for the
+evidence.
+
+#### 2. Tier A: a real Codex process with a scripted model (CI)
+
+Extend the loopback pattern in
+[tests/e2e/test_codex_cli_graph.py](../../tests/e2e/test_codex_cli_graph.py).
+That test drives the installed Codex CLI through a real authenticated run
+against a loopback model that issues one graph tool call. Tier A extends
+the loopback model to a per-turn script: shell writes in the worktree, then
+the submit tool. It needs no paid model. CI does not install the Codex CLI,
+so these tests would skip there today, as the existing one does. Installing
+Codex in the slow job makes tier A a CI gate.
+
+Scenarios, each on a fixed routine with `task_units: true` unless stated:
+- **A1, fail then fix.** The worker writes a file and the verifier fails it.
+  Revision 2's prompt carries the finding, the file is on disk when revision 2
+  starts, and the run completes. The next step starts only after the pass.
+- **A2, incomplete exit.** The worker writes files and exits without
+  submitting. Attempt 2 starts with those files present, and no check ran on
+  attempt 1.
+- **A3, large change.** The worker writes 400 files. The submission succeeds
+  (defect 3), and the test records the staging time (see "Performance").
+- **A4, exhaustion.** The verifier always fails. The escalation planner
+  declines, the run pauses as `task_revision_exhausted`, an API extend grants
+  an attempt, and the run then completes.
+- **A5, crash mid-revision.** The Codex process is killed during revision 2.
+  The crash retry starts from candidate 1's files, not the baseline.
+- **A6, units off.** A1's routine without units: the controller's gap
+  planner dispatches and leases (defect 1 through a real process).
+
+What tier A adds: the real process boundary, real files and git snapshots,
+the prompts Codex actually receives, and real manifest sizes.
+
+#### 3. Tier B: live models on fixed routines (manual, paid)
+
+A server from this branch on its own port and database, `codex_server`, and
+GPT-5.3-Codex-Spark. Each run is judged by an acceptance command
+that the verifier never sees, not by the verifier's own grade.
+- **B1, replay f6a543f9.** quick-change on the same repository and request,
+  with units on. Pass: it completes, or it stops at the typed operator gate.
+  It never ends in "graph quiescent" or a failed-node pause.
+- **B2, A/B comparison.** A small task set on fixed routines, each task run
+  with units off and on, at the same commit with the same model. Include
+  tasks with a strict rubric so that first attempts fail. Per run, record:
+  - correct by the acceptance command
+  - revisions used, and whether escalation or the operator was needed
+  - step-order violations: a downstream worker leased while an upstream task
+    had not passed (read from the events)
+  - tokens and wall time
+  - verifier findings that cite no spec or rubric item (D7 drift)
+- **B3, default-run regression.** The same routine with units off, on main
+  and on this branch. This confirms that defects 1 and 3 and the oversight
+  `file_state` port change nothing else in default runs.
+
+Store each result as a comparison artifact, as the reliable-plan dogfood
+evaluation does ([dogfood-reliable-plan-evaluation.md](../dynamic-graph/dogfood-reliable-plan-evaluation.md)),
+and add the unit fields (revisions, phase, escalation) to
+[scripts/compare_carriers.py](../../scripts/compare_carriers.py).
+
+**Proposed pass bar** (Peter to settle):
+- Units on: no run ends in an untyped pause or a failed node. Every run that
+  does not complete stops at the typed operator gate.
+- Correctness with units on is at least the units-off result on every task,
+  and better on the tasks whose first attempt fails.
+- Zero step-order violations with units on.
+- B1 completes.
+- Cost is reported against units off. Peter sets the acceptable ratio.
+
+#### 4. Known gaps to close or accept explicitly
+
+- **Performance.** 200 changed files take about 48 s to stage, and a
+  400-file revision cycle took 5 minutes. Every revision stages again, so
+  units multiply this. A3 and B2 measure it; fix it if it dominates.
+- **Worker contest channel (D7 follow-up).** A worker cannot yet dispute a
+  finding. B2's drift count decides whether it is needed before units
+  become the default.
+- **Decision-v1 controller recovery.** A controller-created gap planner in a
+  reliable-plan run would now fail with "decision-v1 snapshot is bound to an
+  unrecognized role/stage". No test reaches it. Units are refused on those
+  routines, but this is default-run behaviour, so either test it or keep the
+  controller from creating such planners there.
+- **State machine outcomes.** The Hypothesis machine covers pass, fail and
+  early exit. The planned crash and oversized-change outcomes are not in it.
+
+#### 5. Decisions for Peter
+
+- Merge before tier B, or run tier B from the branch and merge after?
+- After tier B passes, make units the default for fixed routines, or keep
+  them opt-in through phase 2?
 
 ### Phase 2: planner-built graphs
 
