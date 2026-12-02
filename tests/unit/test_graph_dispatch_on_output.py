@@ -1699,6 +1699,24 @@ async def test_no_registry_configured_means_no_graph_mcp_url() -> None:
     assert execution_context.graph_mcp_url is None
 
 
+def test_execution_context_carries_the_serving_base_url_without_showing_it() -> None:
+    """Runners that call back for inference need this server's address.
+
+    It stays out of the serialized context, so prepared executions and the
+    prompt (which renders `api_base_url`) are unchanged.
+    """
+    executor = RecordingExecutorWithGraphMcp(GraphMcpExecutionRegistry())
+    fresh = executor._execution_context(_context(), graph_patch_callback=None)
+    prepared_context = replace(_context(), prepared_execution_json=fresh.model_dump_json())
+
+    prepared = executor._execution_context(prepared_context, graph_patch_callback=None)
+
+    for execution_context in (fresh, prepared):
+        assert execution_context.orchestrator_base_url == "http://test-base:9000"
+        assert execution_context.api_base_url is None
+    assert "test-base" not in fresh.model_dump_json()
+
+
 def test_execution_context_can_isolate_runner_from_canonical_worktree() -> None:
     context = _context(
         node_role="discovery",

@@ -269,6 +269,10 @@ class ExecutionContext(BaseModel):
         default=None, exclude=True, repr=False
     )
     require_process_identity: bool = Field(default=False, exclude=True, repr=False)
+    # The serving Orchestrator's own base URL, for runners that route model
+    # traffic back through it (Codex with the LM Studio provider). Unlike
+    # ``api_base_url`` it is never shown to the model.
+    orchestrator_base_url: str | None = Field(default=None, exclude=True, repr=False)
 
 
 class RunnerRuntimeObservationCapability(BaseModel):

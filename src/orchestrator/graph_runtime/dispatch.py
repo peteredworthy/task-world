@@ -4413,6 +4413,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             )
             prepared.graph_mcp_url = graph_mcp_url
             prepared.working_dir = working_dir or context.worktree_path
+            prepared.orchestrator_base_url = self._base_url
             return prepared
         node = context.node_payload
         submission_contract = _submission_contract(context)
@@ -4471,6 +4472,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             mcp_servers=cast(Any, node.get("mcp_servers")),
             work_mode=_work_mode(node.get("work_mode")),
             submission_contract=submission_contract,
+            orchestrator_base_url=self._base_url,
         )
 
     async def _acknowledge_start(self, context: GraphDispatchContext) -> None:

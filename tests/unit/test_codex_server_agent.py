@@ -144,6 +144,33 @@ def test_lmstudio_launch_uses_codex_server_provider_and_compatibility_bridge() -
     }
 
 
+async def test_lmstudio_spawn_routes_through_the_serving_orchestrator(tmp_path: Path) -> None:
+    """Graph dispatch sets no `api_base_url`; the bridge must still be this server's."""
+    spawned: list[dict[str, str]] = []
+
+    async def refuse_spawn(*_argv: str, **kwargs: Any) -> asyncio.subprocess.Process:
+        spawned.append(dict(kwargs["env"]))
+        raise OSError("not spawning in a unit test")
+
+    agent = CodexServerAgent(local_provider="lmstudio", subprocess_factory=refuse_spawn)
+    context = ExecutionContext(
+        run_id="run-abc",
+        task_id="task-xyz",
+        working_dir=str(tmp_path),
+        prompt="Do the task.",
+        requirements=[],
+        orchestrator_base_url="http://localhost:8123",
+    )
+
+    with pytest.raises(AgentNotAvailableError):
+        await agent._spawn_transport(context, None)
+
+    (environment,) = spawned
+    assert environment["CODEX_OSS_BASE_URL"] == (
+        "http://localhost:8123/api/agent-runners/lmstudio-codex"
+    )
+
+
 def test_openai_launch_does_not_override_codex_provider() -> None:
     argv, environment = build_codex_app_server_launch("openai", None)
 

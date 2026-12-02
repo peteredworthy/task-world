@@ -1764,7 +1764,7 @@ class CodexServerAgent:
         # thread/start (see Step 2 below).  No extra CLI flags are needed here.
         argv, provider_env = build_codex_app_server_launch(
             self._local_provider,
-            context.api_base_url,
+            context.api_base_url or context.orchestrator_base_url,
         )
         clean_env.update(provider_env)
 

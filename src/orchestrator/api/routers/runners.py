@@ -28,6 +28,12 @@ router = APIRouter(prefix="/api/agent-runners", tags=["agent-runners"])
 _LM_STUDIO_BASE_URL = "http://127.0.0.1:1234"
 
 
+def _lmstudio_base_url(request: Request) -> str:
+    """LM Studio's address; an app may serve a different one (tests use a scripted model)."""
+    configured = getattr(request.app.state, "lmstudio_base_url", None)
+    return str(configured).rstrip("/") if configured else _LM_STUDIO_BASE_URL
+
+
 def is_supported_model_base_url(value: str) -> bool:
     """Return whether a local model discovery URL uses HTTP(S)."""
     return value.startswith(("http://", "https://"))
@@ -84,10 +90,11 @@ async def lmstudio_codex_compat_proxy(
     OpenAI-compatible Responses stream used for inference.
     """
     target = path.strip("/")
+    lmstudio = _lmstudio_base_url(request)
     if target in {"models", "v1/models"}:
         try:
             async with httpx.AsyncClient(timeout=5.0) as client:
-                upstream = await client.get(f"{_LM_STUDIO_BASE_URL}/v1/models")
+                upstream = await client.get(f"{lmstudio}/v1/models")
                 upstream.raise_for_status()
                 raw_payload: object = upstream.json()
         except (httpx.HTTPError, ValueError) as exc:
@@ -114,7 +121,7 @@ async def lmstudio_codex_compat_proxy(
             )
         try:
             async with httpx.AsyncClient(timeout=5.0) as client:
-                models_response = await client.get(f"{_LM_STUDIO_BASE_URL}/api/v1/models")
+                models_response = await client.get(f"{lmstudio}/api/v1/models")
                 models_response.raise_for_status()
                 raw_models_payload: object = models_response.json()
         except (httpx.HTTPError, ValueError) as exc:
@@ -147,7 +154,7 @@ async def lmstudio_codex_compat_proxy(
         try:
             upstream_request = client.build_request(
                 request.method,
-                f"{_LM_STUDIO_BASE_URL}/v1/responses",
+                f"{lmstudio}/v1/responses",
                 content=await request.body(),
                 headers={
                     key: value
