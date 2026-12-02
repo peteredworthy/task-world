@@ -1,6 +1,6 @@
 # Task Revision Loop (Model B)
 
-Status: decisions D1–D7 settled 2026-11-30. Phase 1 code (slices 1–5, defects 1 and 3, the I3 check, the planner-step guard) implemented on branch `claude/task-revision-loop`, not merged; units are opt-in and refused on routines with planner steps. Tested with scripted agents only: "Before phase 2" sets the end-to-end evidence gate.
+Status: decisions D1–D7 settled 2026-11-30. Phase 1 code (slices 1–5, defects 1 and 3, the I3 check, the planner-step guard) implemented on branch `claude/task-revision-loop`, not merged; units are opt-in and refused on routines with planner steps. Defect 4 fixed. Tier A (a real `codex app-server` with a scripted model) passes locally; tier B (live models) has not run. "Before phase 2" sets the end-to-end evidence gate.
 Origin: RCA of run `f6a543f9` (quick-change, GardenGame, r245).
 
 ## Problem
@@ -813,6 +813,68 @@ Scenarios, each on a fixed routine with `task_units: true` unless stated:
 What tier A adds: the real process boundary, real files and git snapshots,
 the prompts Codex actually receives, and real manifest sizes.
 
+**Done (2026-12-02): all six pass, run locally.**
+[tests/e2e/test_codex_server_task_units.py](../../tests/e2e/test_codex_server_task_units.py)
+takes about 4.5 minutes.
+
+- **Runner.** These tests use `codex_server`, the runner graph runs use,
+  not the CLI runner named above. The CLI runner submits on any clean exit,
+  so A2 cannot happen there. With `codex_server`, a worker must call
+  `submit`, as a live model must.
+- **Scripted model.** The runner's LM Studio provider sends inference
+  through the Orchestrator's bridge (`/api/agent-runners/lmstudio-codex`).
+  The test points that bridge at a scripted model
+  ([codex_server_loopback.py](../../tests/integration/codex_server_loopback.py)).
+  Codex runs as a real `codex app-server` process. It executes the
+  script's shell commands in the run's worktree and calls the real `submit`,
+  `grade` and recovery tools. Only the model's replies are scripted.
+- **How it runs.** The server runs without auth, as `scripts/serve.py` serves
+  it. Each test also fails if the driver logs a worktree-isolation breach.
+  Run them with
+  `uv run pytest tests/e2e/test_codex_server_task_units.py --run-e2e -n 0`.
+
+| | What the real process showed |
+|---|---|
+| A1 | Revision 2's prompt carries the verifier's finding. Its first `cat` shows attempt 1's file on disk. Both verifiers read the candidate they grade. Step 2's worker starts only after step 1 passes. |
+| A2 | A worker that writes a draft and ends its turn without `submit` gets revision 2, with the incomplete-exit finding, starting from the draft. The task's check runs once, on candidate 2. |
+| A3 | 400 files: the submit is staged in about 25 s, and the verifier starts about 75 s after the submit. See "Performance". |
+| A4 | Two failed revisions, then the escalation planner submits `pause`. The run pauses as `task_revision_exhausted`, which is emitted twice, at exhaustion and on the decline. An API `extend` resumes the run. The operator's guidance reaches attempt 3, which passes. |
+| A5 | The `codex app-server` process is killed (SIGKILL) during revision 2. The crash retry is still "revision: attempt 2 of 3". It starts from candidate 1's files, and the killed attempt's partial file is gone. |
+| A6 | Units off: the verifier's fail reaches the controller's gap planner through a real process (defect 1), and its patch is accepted. The scripted planner proposes no work, so the run fails with `recovery_planner_no_successor` instead of stalling. |
+
+**Bugs found and fixed on the way:**
+- **LM Studio traffic went to port 8000.** Graph dispatch never gave the
+  runner the server's own address. So `codex_server` with the LM Studio
+  provider sent model traffic to `localhost:8000`, whatever port the server
+  was on. The address now travels in `ExecutionContext.orchestrator_base_url`.
+  The field is never serialized or shown to the model, so prompts and
+  prepared executions are unchanged.
+- **Bridge target.** The bridge's LM Studio address can now be set through
+  app state (`lmstudio_base_url`); the default is still `127.0.0.1:1234`.
+
+**Found, not fixed:**
+- **Your ChatGPT connected apps reach every `codex_server` run.** The runner
+  copies `~/.codex/auth.json` into the run's Codex home. So the model is
+  offered the account's connected apps as tools: Gmail, Google Drive, Google
+  Calendar, Wallet and others. The CLI runner's preset turns them off
+  (`--disable apps`); `codex_server` does not. Live runs with tool access
+  to email are a prompt-injection risk.
+- **The bridge fails with auth on.** Codex sends no token to
+  `/api/agent-runners/lmstudio-codex`, so an Orchestrator served with auth
+  rejects it with 401. `scripts/serve.py` serves without auth, so local use
+  works.
+- **The escalation planner is told it is a Builder.** Its prompt opens with
+  the Builder system prompt ("implement the requirements…") before the
+  escalation instructions.
+- **The leak check flags the Orchestrator's own artifact store.** The project
+  artifact store lives in the target repository's main checkout
+  (`.orchestrator/artifacts`). A repository that does not ignore
+  `.orchestrator/` gets a "worktree-isolation breach" error after every run.
+  The tier A fixture ignores it, as task-world does.
+- **Not a CI gate.** CI excludes all of `tests/e2e/`, and its runners do not
+  install Codex. Making tier A a gate needs both changes, and a check that
+  Codex's Linux sandbox behaves as macOS's did here.
+
 #### 3. Tier B: live models on fixed routines (manual, paid)
 
 A server from this branch on its own port and database, `codex_server`, and
@@ -853,6 +915,12 @@ and add the unit fields (revisions, phase, escalation) to
 - **Performance.** 200 changed files take about 48 s to stage, and a
   400-file revision cycle took 5 minutes. Every revision stages again, so
   units multiply this. A3 and B2 measure it; fix it if it dominates.
+  A3's event log (400 files, one attempt, about 130 s in all) shows where
+  the time goes. Five steps each take 22–26 s: the worker's staging, the
+  worker's close, the verifier's baseline, the verifier's staging and the
+  verifier's close. The verifier changes nothing and still spends about
+  70 s. Each of these steps scales with the files in the worktree, not
+  with the files the node changed.
 - **Worker contest channel (D7 follow-up).** A worker cannot yet dispute a
   finding. B2's drift count decides whether it is needed before units
   become the default.
@@ -868,8 +936,9 @@ and add the unit fields (revisions, phase, escalation) to
   journal, recovery-successor, submission-gate and sequential product-path
   tests, three routine-compile tests (one names `routines/per-model-yaml`,
   which has duplicate step ids) and the graph public-exports list. The 19th was this branch's: slice 4b's resolution
-  route was missing from the graph API route allow list, now fixed. Tier A
-  would run in this job, so it needs to be green first.
+  route was missing from the graph API route allow list, now fixed. The
+  slow job does not run `tests/e2e/`, so tier A is not affected; see
+  "Not a CI gate" under tier A.
 
 #### 5. Decisions for Peter
 

@@ -3,83 +3,18 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager, contextmanager
 import json
 from pathlib import Path
-import secrets
 import shutil
-import socket
 from typing import Any
 from uuid import uuid4
 
 from httpx import AsyncClient
-import jwt
 import pytest
-import uvicorn
 
-from orchestrator.api import create_app
-from orchestrator.config import GlobalConfig
-from orchestrator.envfiles import EnvFileLifecycle, EnvFileStore
 from tests.integration.codex_cli_loopback import LoopbackPatchModel
+from tests.integration.embedded_orchestrator import running_graph_app
 from tests.integration.git_helpers import _commit_file, _init_repo
-
-
-class _EmbeddedServer(uvicorn.Server):
-    @contextmanager
-    def capture_signals(self) -> Iterator[None]:
-        # The test owns the server task. Process signal handlers belong to pytest.
-        yield
-
-
-@asynccontextmanager
-async def running_graph_app(
-    workspace: Path, provider: LoopbackPatchModel
-) -> AsyncIterator[AsyncClient]:
-    with socket.create_server(("127.0.0.1", 0)) as listener:
-        port = listener.getsockname()[1]
-        secret = secrets.token_urlsafe(32)
-        app = create_app(
-            db_path=str(workspace / "orchestrator.db"),
-            auth_disabled=False,
-            jwt_secret=secret,
-            global_config=GlobalConfig.model_validate(
-                {
-                    "server": {"port": port},
-                    "paths": {
-                        "repos_dir": str(workspace / "repos"),
-                        "worktrees_dir": str(workspace / "worktrees"),
-                    },
-                }
-            ),
-            artifact_project_root=workspace,
-        )
-        # Lifespan cleans orphaned env snapshots, so give it this test's store.
-        app.state.envfile_store = EnvFileStore(workspace / "env-store")
-        app.state.env_lifecycle = EnvFileLifecycle(app.state.envfile_store)
-        app.state.codex_models_fn = provider.list_models
-        app.post("/model/responses")(provider.responses)
-        server = _EmbeddedServer(
-            uvicorn.Config(app, log_level="error", lifespan="on", access_log=False)
-        )
-        task = asyncio.create_task(server.serve(sockets=[listener]))
-        try:
-            async with asyncio.timeout(15):
-                while not server.started:
-                    if task.done():
-                        await task
-                        raise RuntimeError("disposable Orchestrator failed during startup")
-                    await asyncio.sleep(0.02)
-            operator_token = jwt.encode({"sub": "test-operator"}, secret, algorithm="HS256")
-            async with AsyncClient(
-                base_url=f"http://127.0.0.1:{port}",
-                headers={"Authorization": f"Bearer {operator_token}"},
-                trust_env=False,
-            ) as client:
-                yield client
-        finally:
-            server.should_exit = True
-            await task
 
 
 async def _settled_run(client: AsyncClient, run_path: str) -> dict[str, Any]:
@@ -127,7 +62,7 @@ async def test_installed_codex_submits_an_authorized_patch_and_observes_its_rece
             ],
         }
     )
-    async with running_graph_app(tmp_path, provider) as client:
+    async with running_graph_app(tmp_path, provider.install) as client:
         response = await client.post(
             "/api/runs",
             json={

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from fastapi import FastAPI
 from fastapi.responses import Response
 
 
@@ -23,6 +24,11 @@ class LoopbackPatchModel:
 
     def list_models(self) -> list[str]:
         return [self.model]
+
+    def install(self, app: FastAPI, base_url: str) -> None:
+        del base_url
+        app.state.codex_models_fn = self.list_models
+        app.post("/model/responses")(self.responses)
 
     def runner_config(self, base_url: str) -> dict[str, Any]:
         return {
