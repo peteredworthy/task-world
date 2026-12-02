@@ -707,6 +707,10 @@ def test_graph_api_enumeration_has_no_arbitrary_managed_boundary_ingress() -> No
         "/api/runs/{run_id}/graph/runtime-health/resolve-validation-environment-blockage",
         "/api/runs/{run_id}/graph/scheduler",
         "/api/runs/{run_id}/graph/topology",
+        # The operator's task-unit gate: one fixed `resolve_task_unit` command
+        # whose body (action, budget_extension, guidance, reason) carries no
+        # runner-boundary or capability fields.
+        "/api/runs/{run_id}/graph/units/{unit_id}/resolution",
     }
     post_paths = {
         route.path
@@ -717,6 +721,7 @@ def test_graph_api_enumeration_has_no_arbitrary_managed_boundary_ingress() -> No
         "/api/runs/{run_id}/graph/decisions",
         "/api/runs/{run_id}/graph/patch",
         "/api/runs/{run_id}/graph/runtime-health/resolve-validation-environment-blockage",
+        "/api/runs/{run_id}/graph/units/{unit_id}/resolution",
     }
     forbidden_names = {
         "command_type",
