@@ -97,10 +97,13 @@ def compile_routine(
     events are seeded.
 
     `task_units` declares each compiled task as a task unit that revises in
-    place (docs/plans/2026-11-29-task-revision-loop.md). It stays opt-in until
-    the runtime delivers per-revision candidates and incomplete submissions.
+    place (docs/plans/2026-11-29-task-revision-loop.md). It is opt-in, and it is
+    refused on routines with planner steps until planner-built work declares
+    units (phase 2).
     """
     _validate_routine_supported_semantics(routine)
+    if task_units:
+        _validate_task_unit_topology(routine)
     builder = _Compiler(
         routine,
         clock,
@@ -116,9 +119,33 @@ def compile_routine(
     return events
 
 
-def validate_graph_routine(routine: RoutineConfig) -> None:
+def validate_graph_routine(routine: RoutineConfig, *, task_units: bool = False) -> None:
     """Validate the same generated topology that seeding will accept."""
-    compile_routine(routine, FakeClock(), SequentialIdGenerator(), run_id="routine-validation")
+    compile_routine(
+        routine,
+        FakeClock(),
+        SequentialIdGenerator(),
+        run_id="routine-validation",
+        task_units=task_units,
+    )
+
+
+def _validate_task_unit_topology(routine: RoutineConfig) -> None:
+    """Refuse task units on routines whose graph a planner can grow.
+
+    Planner-built work declares no units yet, and the paths a planner patch
+    reaches (the retirement sweeps, the patch validator's protected states and
+    the gap-planner prompt's blocked list) treat only `completed` as finished,
+    not a unit member's `submitted`. Until phase 2 of
+    docs/plans/2026-11-29-task-revision-loop.md, units run only on routines
+    whose topology is fixed at compile time.
+    """
+    planner_steps = [step.id for step in routine.steps if step.kind == "planner"]
+    if planner_steps:
+        raise ValueError(
+            "task_units is unsupported on routines with planner steps "
+            f"({', '.join(planner_steps)}): planner-built work does not declare task units yet"
+        )
 
 
 def _validate_routine_supported_semantics(routine: RoutineConfig) -> None:

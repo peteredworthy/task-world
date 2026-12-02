@@ -679,7 +679,7 @@ def _build_run_from_request(
         run.merge_strategy = request.merge_strategy
 
     try:
-        validate_graph_routine(routine_config)
+        validate_graph_routine(routine_config, task_units=run.config.get("task_units") is True)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

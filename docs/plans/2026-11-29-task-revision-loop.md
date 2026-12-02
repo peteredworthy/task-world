@@ -293,7 +293,9 @@ the operator sees a unit only after its escalation planner declines or fails.
   (attempts plus guidance), Accept (with a confirmation dialog) and Cancel
   run (with a confirmation dialog).
 - **Run config.** `task_units: true` enables units for a real run; the
-  driver passes it to `seed_run`. It is still opt-in.
+  driver passes it to `seed_run`. It is still opt-in, and it is refused on
+  routines with planner steps until phase 2 (see the planner-step guard
+  below).
 
 **As built: the escalation planner (slice 4c).**
 - **Creation.** The first exhaustion emits `task_revision_exhausted`, then
@@ -689,6 +691,25 @@ graphs that grow.
      - A driver test seeds the defect and checks the typed pause.
      - Pause-kind tests.
      - Removing the gate exclusion or the driver mapping fails its test.
+
+   **The planner-step guard (2026-12-02).** Until phase 2, nothing stopped
+   `task_units: true` on a routine with a planner step. The compiled tasks
+   would become units, the planner's tasks would not, and a planner patch
+   could reach the three phase-2 paths above that treat only `completed` as
+   finished. That mix had no tests. Now it is refused:
+   - `compile_routine(..., task_units=True)` raises when the routine has a
+     planner step. Reliable-plan runs are covered, because their planner is
+     a planner step.
+   - Run creation checks the same rule (`validate_graph_routine(...,
+     task_units=...)`), so the API refuses the run with a 422 before it is
+     stored. The driver's seed is the backstop: a stored run that breaks the
+     rule pauses as `graph_routine_invalid`. The CLI cannot set
+     `task_units: true`, because `--config` values are strings and run
+     metadata accepts only a boolean.
+   - Fan-out tasks are not refused. Their reader and join run once, before
+     the worker, and add no nodes, so a revision does not touch them.
+   - Tests: a compiler test and an API admission test. Each fails without
+     the guard. Phase 2 removes the guard once planner patches declare units.
 
 The exit gate for phase 1 is that the f6a543f9 shape completes end to end on a
 compiled routine.

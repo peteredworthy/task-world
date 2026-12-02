@@ -11,6 +11,7 @@ from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, rule
 
+from orchestrator.config import StepConfig
 from orchestrator.graph import (
     TASK_REVISION_EXHAUSTED,
     TASK_UNIT_UNDECIDED,
@@ -26,6 +27,7 @@ from orchestrator.graph import (
     project_graph_outcome,
     project_graph_projection_snapshot,
     reduce_event,
+    validate_graph_routine,
 )
 
 from tests.unit.graph_task_unit_harness import (
@@ -95,6 +97,23 @@ def test_compile_declares_one_unit_per_task_only_when_enabled() -> None:
         (S2_WORKER, ["verifier-s-02-t-02", "check-s-02-t-02-auto_verify-lint"], 3),
     ]
     assert declared[0]["candidate_id_prefix"] == "candidate-s-01-t-01-"
+
+
+def test_units_are_refused_on_routines_with_a_planner_step() -> None:
+    """Planner-built work declares no units until phase 2, so the mix is refused."""
+    fixed = unit_routine(steps=1)
+    routine = fixed.model_copy(
+        update={"steps": [*fixed.steps, StepConfig(id="Plan", kind="planner", title="Plan")]}
+    )
+    compile_routine(routine, FakeClock(), SequentialIdGenerator(), run_id="legacy")
+    validate_graph_routine(fixed, task_units=True)
+
+    with pytest.raises(ValueError, match=r"planner steps \(Plan\)"):
+        compile_routine(
+            routine, FakeClock(), SequentialIdGenerator(), run_id="units", task_units=True
+        )
+    with pytest.raises(ValueError, match=r"planner steps \(Plan\)"):
+        validate_graph_routine(routine, task_units=True)
 
 
 def test_delivered_members_wait_in_submitted_not_completed() -> None:
