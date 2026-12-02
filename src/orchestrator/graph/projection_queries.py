@@ -2072,6 +2072,62 @@ def exhausted_unit_summaries_view(projection: GraphProjection) -> list[dict[str,
     return summaries
 
 
+# How a past revision ended, by the reason the next one opened.
+_REVISION_OUTCOMES = {"incomplete_submission": "incomplete"}
+
+
+def task_unit_progress_view(projection: GraphProjection) -> list[dict[str, Any]]:
+    """Summarize each task unit for run summaries: its phase and attempt N of M.
+
+    A unit's region task state cannot say this. It reads `needs_revision`
+    while a later revision is building, and `pending` while the evaluators
+    judge a submitted candidate.
+    """
+    summaries: list[dict[str, Any]] = []
+    for unit_id, task in sorted(projection.tasks.items()):
+        unit = task.unit
+        if unit is None:
+            continue
+        worker = projection.nodes.get(unit.worker_node_id)
+        worker_state = worker.runtime.state if worker is not None else None
+        if unit.status == "closed":
+            phase = "completed"
+        elif unit.status == "exhausted":
+            phase = "pending_user_action"
+        elif unit.status == "escalating":
+            phase = "recovering"
+        elif worker_state == "submitted":
+            phase = "verifying"
+        elif worker_state == "failed":
+            phase = "failed"
+        elif worker_state in {"leased", "running", "suspended"} or unit.revision > 1:
+            phase = "building"
+        else:
+            phase = "pending"
+        attempts = [
+            {
+                "attempt_num": opened.revision - 1,
+                "outcome": _REVISION_OUTCOMES.get(opened.reason, "revision_needed"),
+            }
+            for opened in unit.revisions
+        ]
+        if unit.status == "closed":
+            attempts.append({"attempt_num": unit.revision, "outcome": "passed"})
+        elif unit.status in {"exhausted", "escalating"}:
+            attempts.append({"attempt_num": unit.revision, "outcome": "failed"})
+        summaries.append(
+            {
+                "unit_id": unit_id,
+                "status": unit.status,
+                "phase": phase,
+                "revision": unit.revision,
+                "revision_budget": unit.revision_budget,
+                "attempts": attempts,
+            }
+        )
+    return summaries
+
+
 def task_unit_escalation_brief_view(
     projection: GraphProjection, escalation_node_id: str
 ) -> dict[str, Any] | None:

@@ -97,6 +97,7 @@ from orchestrator.graph_runtime import (
     GraphReadModelUnavailable,
     GraphRunLifecycleService,
     GraphTaskProgressValue,
+    GraphTaskUnitProgressValue,
     GraphRunLifecycleView,
     read_graph_lifecycle_view,
     read_graph_execution_history,
@@ -426,6 +427,7 @@ def _run_to_response(
     graph_node_states: dict[str, str] | None = None,
     graph_step_summary_available: bool = True,
     graph_task_progress: dict[str, GraphTaskProgressValue] | None = None,
+    graph_unit_progress: dict[str, GraphTaskUnitProgressValue] | None = None,
 ) -> RunResponse:
     """Convert domain Run to API response."""
     # Parse routine config if available for gate information
@@ -460,6 +462,7 @@ def _run_to_response(
             run_status=graph_lifecycle.status,
             task_progress=graph_task_progress,
             available_actions=list(graph_lifecycle.available_actions),
+            unit_progress=graph_unit_progress,
         )
         if graph_step_summary_available
         else []
@@ -604,6 +607,9 @@ async def _graph_run_to_response(
         graph_task_states=task_states,
         graph_node_states=node_states,
         graph_task_progress=await service.task_progress(run.id)
+        if graph_step_summary_available
+        else {},
+        graph_unit_progress=await service.task_unit_progress(run.id)
         if graph_step_summary_available
         else {},
         graph_step_summary_available=graph_step_summary_available,
@@ -1031,9 +1037,10 @@ async def list_fleet_runs(
                 try:
                     task_states, node_states = await graph_service.summary_states(run_id)
                     progress = await graph_service.task_progress(run_id)
+                    unit_progress = await graph_service.task_unit_progress(run_id)
                     summaries_available = True
                 except GraphReadModelUnavailable:
-                    task_states, node_states, progress = {}, {}, {}
+                    task_states, node_states, progress, unit_progress = {}, {}, {}, {}
                     summaries_available = False
                 response = _run_to_response(
                     run,
@@ -1043,6 +1050,7 @@ async def list_fleet_runs(
                     graph_task_states=task_states,
                     graph_node_states=node_states,
                     graph_task_progress=progress,
+                    graph_unit_progress=unit_progress,
                     graph_step_summary_available=summaries_available,
                 ).model_copy(update={"routine_embedded": None, "status": public_status})
                 selected.append(response)

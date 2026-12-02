@@ -45,6 +45,7 @@ from orchestrator.graph_runtime.conflict_resolution import (
 from orchestrator.graph_runtime.lifecycle_service import (
     GraphRunLifecycleService,
     GraphTaskProgressValue,
+    GraphTaskUnitProgressValue,
     GraphTaskWorkValue,
     current_task_work_owners,
     GraphShutdownResumeIdentity,
@@ -318,6 +319,7 @@ __all__ = [
     "GraphConflictResolutionJobs",
     "GraphRunLifecycleService",
     "GraphTaskProgressValue",
+    "GraphTaskUnitProgressValue",
     "GraphTaskWorkValue",
     "current_task_work_owners",
     "GraphShutdownResumeIdentity",

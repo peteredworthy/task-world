@@ -106,7 +106,14 @@ async def test_an_exhausted_unit_is_offered_to_the_operator_and_extended(
     run = (await client.get(f"/api/runs/{RUN_ID}")).json()
     assert run["pending_action_type"] == "task_unit_exhausted"
     step = next(step for step in run["steps"] if step["id"] == "S-01")
-    assert step["tasks"][0]["pending_action_type"] == "task_unit_exhausted"
+    task = step["tasks"][0]
+    assert task["pending_action_type"] == "task_unit_exhausted"
+    assert (task["status"], task["current_attempt"], task["max_attempts"]) == (
+        "pending_user_action",
+        1,
+        1,
+    )
+    assert task["graph_disposition"] == "exhausted"
     pending = (await client.get(f"/api/runs/{RUN_ID}/pending-actions")).json()
     action = next(item for item in pending if item["action_type"] == "task_unit_exhausted")
     assert action["details"]["unit_id"] == unit_id
@@ -130,7 +137,14 @@ async def test_an_exhausted_unit_is_offered_to_the_operator_and_extended(
     unit = task_units_view(projection)[unit_id].unit
     assert (unit.status, unit.revision, unit.revision_budget) == ("open", 2, 3)
     assert unit.directives[0].guidance == "Fix lint first."
-    assert (await client.get(f"/api/runs/{RUN_ID}")).json()["pending_action_type"] is None
+    run = (await client.get(f"/api/runs/{RUN_ID}")).json()
+    assert run["pending_action_type"] is None
+    task = next(step for step in run["steps"] if step["id"] == "S-01")["tasks"][0]
+    # The region still reads needs_revision; the unit is revising, 2 of 3.
+    assert task["graph_state"] == "needs_revision"
+    assert (task["status"], task["current_attempt"], task["max_attempts"]) == ("building", 2, 3)
+    assert task["graph_disposition"] == "revising"
+    assert [attempt["outcome"] for attempt in task["attempts_summary"]] == ["revision_needed"]
 
 
 @pytest.mark.asyncio

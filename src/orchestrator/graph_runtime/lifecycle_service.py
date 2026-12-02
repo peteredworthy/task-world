@@ -181,6 +181,25 @@ class GraphTaskProgressValue(BaseModel):
     node_states: dict[str, str | None] = Field(default_factory=dict)
 
 
+class GraphTaskUnitProgressValue(BaseModel):
+    """A task unit's phase and attempt N of M, authoritative for its region."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+    status: Literal["open", "closed", "exhausted", "escalating"]
+    phase: Literal[
+        "pending",
+        "building",
+        "verifying",
+        "recovering",
+        "pending_user_action",
+        "completed",
+        "failed",
+    ]
+    revision: int = Field(ge=1)
+    revision_budget: int = Field(ge=1)
+    attempts: tuple[GraphTaskAttemptOutcome, ...] = ()
+
+
 class GraphShutdownResumeIdentity(BaseModel):
     """The specific canonical shutdown pause authorized for automatic continuation."""
 
@@ -656,6 +675,28 @@ class GraphRunLifecycleService:
         task_states = dict(snapshot.task_states)
         node_states = dict(snapshot.node_states)
         return task_states, node_states
+
+    async def task_unit_progress(self, run_id: str) -> dict[str, GraphTaskUnitProgressValue]:
+        """Read each task unit's phase and attempts from the current snapshot."""
+        snapshot = await GraphEventStore(self._session).read_current_projection_snapshot(run_id)
+        if snapshot is None:
+            return {}
+        units = snapshot.decisions.get("task_units", [])
+        if not isinstance(units, list):
+            return {}
+        progress: dict[str, GraphTaskUnitProgressValue] = {}
+        for raw in cast(list[Any], units):
+            if not isinstance(raw, dict):
+                continue
+            unit = cast(dict[str, Any], raw)
+            unit_id = unit.get("unit_id")
+            if not isinstance(unit_id, str):
+                continue
+            try:
+                progress[unit_id] = GraphTaskUnitProgressValue.model_validate(unit)
+            except ValidationError:
+                continue
+        return progress
 
     async def task_progress(self, run_id: str) -> dict[str, GraphTaskProgressValue]:
         """Read bounded maintained task progress; never repair or replay on an API read."""

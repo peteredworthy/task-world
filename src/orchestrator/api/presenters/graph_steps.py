@@ -5,7 +5,7 @@ from typing import Any
 from orchestrator.api.schemas.runs import AttemptOutcome, GradeSummaryItem, StepSummary, TaskSummary
 from orchestrator.config import GateType, RoutineConfig
 from orchestrator.graph import step_graph_node_id, task_region_id
-from orchestrator.graph_runtime import GraphTaskProgressValue
+from orchestrator.graph_runtime import GraphTaskProgressValue, GraphTaskUnitProgressValue
 
 
 def _task_status(state: str | None) -> str:
@@ -69,6 +69,27 @@ def _task_progress_fields(
     }
 
 
+def _task_unit_fields(unit: GraphTaskUnitProgressValue) -> dict[str, Any]:
+    """A task unit's own facts replace the region's: phase and revision N of M.
+
+    The region's task state reads `needs_revision` while a later revision
+    builds, and node attempt counters restart with each revision.
+    """
+    return {
+        "status": unit.phase,
+        "current_attempt": unit.revision,
+        "max_attempts": unit.revision_budget,
+        "graph_progress_available": True,
+        "graph_disposition": (
+            unit.status if unit.status != "open" else "revising" if unit.revision > 1 else None
+        ),
+        "attempts_summary": [
+            AttemptOutcome(attempt_num=attempt.attempt_num, outcome=attempt.outcome)
+            for attempt in unit.attempts
+        ],
+    }
+
+
 def graph_step_summaries(
     routine: RoutineConfig | None,
     *,
@@ -78,9 +99,11 @@ def graph_step_summaries(
     run_status: str,
     task_progress: dict[str, GraphTaskProgressValue] | None = None,
     available_actions: list[str] | None = None,
+    unit_progress: dict[str, GraphTaskUnitProgressValue] | None = None,
 ) -> list[StepSummary]:
     """Present routine structure with status sourced from graph projections."""
     task_progress = task_progress or {}
+    unit_progress = unit_progress or {}
     if routine is None:
         return []
     steps: list[StepSummary] = []
@@ -90,22 +113,25 @@ def graph_step_summaries(
         for task in step.tasks:
             region_id = task_region_id(step.id, task.id)
             known_regions.add(region_id)
+            fields = _task_progress_fields(
+                region_id,
+                step.id,
+                task.id,
+                task_states.get(region_id),
+                task_progress.get(region_id),
+                pending_actions,
+                available_actions,
+                task.retry.max_attempts,
+            )
+            if (unit := unit_progress.get(region_id)) is not None:
+                fields.update(_task_unit_fields(unit))
             tasks.append(
                 TaskSummary(
                     id=task.id,
                     step_id=step.id,
                     config_id=task.id,
                     title=task.title,
-                    **_task_progress_fields(
-                        region_id,
-                        step.id,
-                        task.id,
-                        task_states.get(region_id),
-                        task_progress.get(region_id),
-                        pending_actions,
-                        available_actions,
-                        task.retry.max_attempts,
-                    ),
+                    **fields,
                     grade_summary=[
                         GradeSummaryItem(
                             priority=requirement.priority.value,

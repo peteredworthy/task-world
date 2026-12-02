@@ -596,6 +596,37 @@ graphs that grow.
 5. **Cleanup.** Retire controller gap-planner creation for unit regions, and
    update the presenter.
 
+   **Status (2026-12-02): implemented** on `claude/task-revision-loop`.
+   - **Gap planners.** Retiring them for unit regions landed in slice 1
+     (`_current_failed_*_results` skip unit regions). Nothing more was needed.
+   - **Presenter.** A unit region's task state misleads. It reads
+     `needs_revision` while a later revision builds, which the summary showed
+     as `failed`. It reads `pending` while the evaluators judge a submitted
+     candidate. Node attempt counters restart with each revision, so the
+     summary also showed "attempt 1".
+     - `task_unit_progress_view` gives each unit a phase and its attempts. The
+       phases are `pending`, `building`, `verifying`, `recovering` (escalation
+       planner), `pending_user_action` (exhausted), `completed` and `failed`.
+     - Past attempts read `revision_needed` or `incomplete`. The current
+       attempt reads `passed` once closed, and `failed` once exhausted.
+     - The snapshot stores the view as `decisions.task_units`.
+       `GraphRunLifecycleService.task_unit_progress` reads it, and
+       `graph_step_summaries` uses it for unit regions.
+   - **What the run board shows.** Status is the phase, and "Attempt N of M"
+     is the revision and its budget. The disposition reads `revising` from
+     revision 2, or `escalating` or `exhausted`. Non-unit regions are
+     unchanged.
+   - **Tests.**
+     - The view through a full cycle, an incomplete attempt, and escalation
+       then exhaustion.
+     - The presenter for unit and non-unit regions.
+     - The API run response before and after an operator extend.
+     - Removing the presenter override fails the presenter and API tests.
+   - **Still open from the code map.** The driver does not yet treat a
+     quiescent graph with `submitted` members and no open decision as an I3
+     violation. The `== "completed"` audit is also still to do; the misleading
+     region task states above are one symptom of it.
+
 The exit gate for phase 1 is that the f6a543f9 shape completes end to end on a
 compiled routine.
 
