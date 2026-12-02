@@ -302,15 +302,18 @@ the operator sees a unit only after its escalation planner declines or fails.
   planner finishes. A unit escalates once; a second exhaustion goes straight
   to the operator. With no candidate snapshot there is nothing to judge, so
   the unit also goes straight to the operator.
-- **No inputs, unlike the plan above.** Binding the routine snapshot made the
-  node a decision-v1 target, and dispatch failed with defect 1's error
-  ("decision target does not declare its canonical routine snapshot input").
-  The planner now declares no inputs. Its brief comes from the projection
+- **No inputs, unlike the plan above.** A node that binds the routine
+  snapshot has its interaction contract resolved at dispatch, and that
+  requires the contract to declare the input as required. The `oversight`
+  contract does not, so dispatch failed with defect 1's error ("decision
+  target does not declare its canonical routine snapshot input"). The
+  planner now declares no inputs. Its brief comes from the projection
   (`task_unit_escalation_brief_view`): title, task context, attempts used and
   budget, and each revision's findings. Its workspace is the latest
   candidate's snapshot, set with `node_authority_changed` and
   `explicit_snapshot`, because node payloads cannot name an explicit
-  snapshot. Defect 1 itself, in controller recovery planners, is still open.
+  snapshot. Defect 1 in controller recovery planners was fixed separately;
+  see the slice list.
 - **Contract.** The `oversight` contract allows role `escalation_planner` and
   gained an optional `file_state` output. The runtime captures every
   dispatched agent's worktree boundary, and without the port the submission
@@ -570,6 +573,26 @@ graphs that grow.
    - 4c: the escalation planner. It avoids defect 1 by taking no inputs.
 
    See "Escalation" for 4b and 4c.
+
+   **Defect 1 fixed (2026-12-02).** The controller creates a gap planner
+   for a failed verification or a failed required check in a quiescent
+   legacy graph. It bound the routine snapshot and the evidence but declared
+   no `inputs`. At dispatch, `_resolve_bound_interaction_contract` refused it
+   with "decision target does not declare its canonical routine snapshot
+   input", and the run paused on a failed node. Both constructors in
+   `graph/commands/schedule.py` now declare `routine_snapshot` and
+   `verification_evidence`. The evidence schema is `VerificationReport` or
+   `CheckResult`; it is left out for a failure record, which the gap planner
+   contract's evidence port does not list.
+   - Tests: kernel tests run a compiled legacy routine to both recovery
+     planners and lease them. A graph_qualification e2e dispatches the
+     planner through the real runtime to a scripted runner. Each fails on
+     the old code, the kernel tests with defect 1's own error.
+   - Not covered: decision-v1 (reliable-plan) runs. Their gap planners come
+     from the decision macros, which already declare the inputs. A
+     controller-created planner there would now fail differently, with
+     "decision-v1 snapshot is bound to an unrecognized role/stage", because
+     it has no `gap_planning` stage. No test reaches that path.
 5. **Cleanup.** Retire controller gap-planner creation for unit regions, and
    update the presenter.
 

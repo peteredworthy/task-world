@@ -958,6 +958,31 @@ def _reliable_plan_recovery_planner_payload(
     }
 
 
+def _recovery_planner_inputs(evidence_schema: str | None) -> list[dict[str, Any]]:
+    """Declare the inputs a controller-created gap planner is bound on.
+
+    Dispatch resolves a planner's interaction contract from its routine
+    snapshot binding, and refuses a node that binds the snapshot without
+    declaring it (run f6a543f9, defect 1).
+    """
+    evidence: dict[str, Any] = {
+        "port": "verification_evidence",
+        "direction": "input",
+        "required": True,
+    }
+    if evidence_schema is not None:
+        evidence["schema"] = evidence_schema
+    return [
+        {
+            "port": "routine_snapshot",
+            "direction": "input",
+            "schema": "RoutineSnapshot",
+            "required": True,
+        },
+        evidence,
+    ]
+
+
 def _failed_check_recovery_events(
     projection: GraphProjection,
     active_lease_node_ids: list[str],
@@ -1021,6 +1046,11 @@ def _failed_check_recovery_events(
                 "recovery_reason": "failed_required_check",
                 "recovery_of_node_id": node_id,
                 "recovery_of_record_id": record_id,
+                # The contract's evidence port takes check results, not
+                # failure records, so a failure record's schema is left out.
+                "inputs": _recovery_planner_inputs(
+                    "CheckResult" if record_type == "check_result" else None
+                ),
             },
         )
         output.append(
@@ -1117,6 +1147,7 @@ def _failed_verification_recovery_events(
                 "recovery_reason": "failed_verification",
                 "recovery_of_node_id": node_id,
                 "recovery_of_record_id": record_id,
+                "inputs": _recovery_planner_inputs("VerificationReport"),
             },
         )
         output.append(

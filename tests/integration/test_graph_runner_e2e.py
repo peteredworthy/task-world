@@ -454,6 +454,27 @@ class PlannerSubmitAgent(SubmitAgent):
         )
 
 
+class RecordingPlannerAgent(PlannerSubmitAgent):
+    """A planner that records which nodes reached it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.node_ids: list[str] = []
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        self.node_ids.append(context.node_id)
+        return await super().execute(context, on_checklist_update, on_submit)
+
+
 class GradingAgent(ScriptedCloseSupport):
     def __init__(self, grade: str) -> None:
         super().__init__()
@@ -1527,6 +1548,61 @@ async def test_graph_runner_verifier_fail_needs_revision(
         region_id: "needs_revision",
         f"recovery-{region_id}": "pending",
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+async def test_graph_runner_dispatches_the_controller_recovery_planner(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+    runner_repo_template: Path,
+) -> None:
+    """Run f6a543f9, defect 1: the controller's gap planner reaches its runner.
+
+    It used to fail at dispatch with "decision target does not declare its
+    canonical routine snapshot input", which paused the run on a failed node.
+    """
+    _, session_factory = file_db
+    repo = tmp_path / "repo-recovery-planner"
+    _copy_repo(runner_repo_template, repo)
+    clock = FixedClock()
+    ids = SequentialIds()
+    run_id = "graph-runner-recovery-planner"
+    controller = await _seed_active_run(session_factory, run_id, clock, ids)
+    planner = RecordingPlannerAgent()
+    executor = GraphDispatchExecutor(
+        session_factory,
+        controller,
+        AgentFactory({"worker": SubmitAgent(), "verifier": GradingAgent("C"), "planner": planner}),
+        worktree_path=repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+    )
+    dispatcher = OutboxDispatcher(session_factory, executor, clock)
+
+    for _ in range(3):
+        await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    events = await _read_events(session_factory, run_id)
+    recovery = [
+        str(event.payload["node_id"])
+        for event in events
+        if event.event_type == "node_created"
+        and event.payload.get("recovery_reason") == "failed_verification"
+    ]
+    assert len(recovery) == 1
+    assert planner.node_ids == recovery
+    assert not [
+        event.payload
+        for event in events
+        if event.event_type in {"lease_revoked", "node_state_changed"}
+        and event.payload.get("node_id") == recovery[0]
+        and (
+            event.payload.get("trigger") == "dispatch_failed"
+            or "routine snapshot" in str(event.payload.get("reason", ""))
+        )
+    ]
+    states = node_states_view(await controller.read_projection(run_id))
+    assert states[recovery[0]] == "completed"
 
 
 @pytest.mark.asyncio

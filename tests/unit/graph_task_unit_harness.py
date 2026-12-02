@@ -26,6 +26,7 @@ from orchestrator.graph import (
     compile_routine,
     initial_projection,
     node_kinds_view,
+    node_payload_view,
     node_states_view,
     output_record_payloads_view,
     reduce_event,
@@ -79,12 +80,14 @@ class UnitRun:
     events: list[EventEnvelope] = field(default_factory=list)
     projection: GraphProjection = field(default_factory=initial_projection)
     after_command: list[Callable[[UnitRun, CommandResult], None]] = field(default_factory=list)
+    # False compiles the legacy graph: no units, controller-created recovery.
+    task_units: bool = True
     leases: dict[str, dict[str, Any]] = field(default_factory=dict)
     _snapshot_counter: int = 0
 
     def start(self) -> UnitRun:
         compiled = compile_routine(
-            self.routine, self.clock, self.ids, run_id=self.run_id, task_units=True
+            self.routine, self.clock, self.ids, run_id=self.run_id, task_units=self.task_units
         )
         self.command("seed_compiled_events", {"events": compiled})
         self.command("accept_run", {})
@@ -100,7 +103,7 @@ class UnitRun:
         )
         positioned: list[EventEnvelope] = []
         for event in emitted:
-            event = _durable(event, len(self.events))
+            event = durable_event(event, len(self.events))
             self.projection = reduce_event(self.projection, event, enforce_relationships=True)
             self.events.append(event)
             positioned.append(event)
@@ -201,27 +204,49 @@ def member_delivery_payload(
             observed_graph_position,
             [_escalation_plan_record(node_id, sequence, verdict)],
         )
-    facts = next(
-        facts
-        for facts in task_units_view(projection).values()
-        if node_id in facts.unit.member_node_ids
-    )
-    unit = facts.unit
-    current = unit.current_candidate_id
+    region_id, worker_node_id, revision, current = _member_task(projection, node_id)
     if kind == "worker":
         records = _worker_records(
-            node_id, facts.unit_id, unit.revision, lease, sequence, current, candidate_id
+            node_id, region_id, revision, lease, sequence, current, candidate_id
         )
         if incomplete_message is not None:
             records[0]["value"] = {"summary": incomplete_message, "status": "incomplete"}
     elif kind == "check":
-        records = [_check_record(node_id, facts.unit_id, current, unit.revision, lease, verdict)]
+        records = [_check_record(node_id, region_id, current, revision, lease, verdict)]
     elif kind == "verifier":
-        requirement_id = _requirement_id(projection, unit.worker_node_id)
-        records = [_verification_record(node_id, facts.unit_id, current, requirement_id, verdict)]
+        requirement_id = _requirement_id(projection, worker_node_id)
+        records = [_verification_record(node_id, region_id, current, requirement_id, verdict)]
     else:
-        raise AssertionError(f"{node_id} is not a unit member")
+        raise AssertionError(f"{node_id} is not a task member")
     return _callback_payload(node_id, lease, observed_graph_position, records)
+
+
+def _member_task(projection: GraphProjection, node_id: str) -> tuple[str, str, int, str]:
+    """Return (region, worker, revision, current candidate) for a task member.
+
+    A unit supplies them. A legacy graph has no unit: the region is the
+    node's own and the candidate is the worker's compile-time candidate.
+    """
+    facts = next(
+        (
+            facts
+            for facts in task_units_view(projection).values()
+            if node_id in facts.unit.member_node_ids
+        ),
+        None,
+    )
+    if facts is not None:
+        unit = facts.unit
+        return facts.unit_id, unit.worker_node_id, unit.revision, unit.current_candidate_id
+    region_id = str((node_payload_view(projection, node_id) or {})["task_region_id"])
+    worker_node_id = next(
+        other
+        for other, kind in node_kinds_view(projection).items()
+        if kind == "worker"
+        and (node_payload_view(projection, other) or {}).get("task_region_id") == region_id
+    )
+    worker = node_payload_view(projection, worker_node_id) or {}
+    return region_id, worker_node_id, 1, str(worker["candidate_id"])
 
 
 ESCALATION_GUIDANCE = "Implement the missing behaviour before polishing."
@@ -381,7 +406,7 @@ def _check_record(
     }
 
 
-def _durable(event: EventEnvelope, position: int) -> EventEnvelope:
+def durable_event(event: EventEnvelope, position: int) -> EventEnvelope:
     """Stamp the positions the durable event store assigns on append."""
     payload = dict(event.payload)
     if event.event_type in {"output_record_accepted", "file_state_accepted"}:
