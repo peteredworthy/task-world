@@ -39,7 +39,7 @@ from orchestrator.graph import (
     runtime_retry_is_allowed,
     leases_view,
 )
-from orchestrator.graph import TASK_REVISION_EXHAUSTED, Clock, IdGenerator
+from orchestrator.graph import TASK_REVISION_EXHAUSTED, TASK_UNIT_UNDECIDED, Clock, IdGenerator
 from orchestrator.graph_runtime import (
     GraphController,
     GraphDispatchContext,
@@ -884,6 +884,18 @@ class GraphRunDriver:
                 # A task unit spent its revisions: the operator extends it,
                 # accepts its candidate, or cancels the run.
                 await self._apply_pause(run_id, TASK_REVISION_EXHAUSTED, outcome.blocked_reason)
+            elif outcome.blocked_reason and outcome.blocked_reason.startswith(
+                f"{TASK_UNIT_UNDECIDED}:"
+            ):
+                # A kernel defect, not an operator decision: the unit's members
+                # all delivered and nothing decided it (invariant I3). Stop the
+                # run under its own reason instead of a generic quiescence.
+                logger.error(
+                    "GraphRunDriver: run %s violates task-unit invariant I3: %s",
+                    run_id,
+                    outcome.blocked_reason,
+                )
+                await self._apply_pause(run_id, TASK_UNIT_UNDECIDED, outcome.blocked_reason)
             else:
                 # A clarification callback commits its pending action and
                 # PAUSE signal atomically. The driver can reach quiescence

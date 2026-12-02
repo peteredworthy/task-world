@@ -13,6 +13,7 @@ from hypothesis.stateful import RuleBasedStateMachine, rule
 
 from orchestrator.graph import (
     TASK_REVISION_EXHAUSTED,
+    TASK_UNIT_UNDECIDED,
     FakeClock,
     SequentialIdGenerator,
     TaskUnitFacts,
@@ -24,6 +25,7 @@ from orchestrator.graph import (
     project_final_invariant_blockers,
     project_graph_outcome,
     project_graph_projection_snapshot,
+    reduce_event,
 )
 
 from tests.unit.graph_task_unit_harness import (
@@ -32,6 +34,7 @@ from tests.unit.graph_task_unit_harness import (
     UnitRun,
     Verdict,
     drive,
+    durable_event,
     rejections,
     unit_routine,
 )
@@ -203,6 +206,56 @@ def test_the_unit_waits_for_every_evaluator_before_deciding() -> None:
         "verification-verifier-s-01-t-01-candidate-s-01-t-01-1",
         "check-result-check-s-01-t-01-auto_verify-lint-candidate-s-01-t-01-1",
     }
+
+
+def test_a_unit_left_delivered_and_undecided_is_named_as_an_i3_violation() -> None:
+    # The kernel decides a unit in the command that completes it, so this
+    # state needs a defect. Simulate one by moving the evaluators to
+    # submitted outside apply_command, where no unit decision runs.
+    run = UnitRun(unit_routine(steps=2, revision_budget=3)).start()
+    _submit_worker(run)
+    template = next(e for e in reversed(run.events) if e.event_type == "node_state_changed")
+    for node_id in (S1_CHECK, S1_VERIFIER):
+        event = durable_event(
+            template.model_copy(
+                update={
+                    "event_id": f"defect-{node_id}",
+                    "payload": {"node_id": node_id, "new_state": "submitted", "trigger": "defect"},
+                }
+            ),
+            len(run.events),
+        )
+        run.projection = reduce_event(run.projection, event)
+        run.events.append(event)
+
+    snapshot = project_graph_projection_snapshot(run.events, projection=run.projection)
+    unit_id = _s1_unit(run).unit_id
+    assert snapshot.undecided_units == {unit_id: f"{S1_WORKER} at revision 1"}
+    outcome = project_graph_outcome(run.run_id, snapshot)
+    assert outcome.blocked_reason == (
+        f"{TASK_UNIT_UNDECIDED}: {unit_id} ({S1_WORKER} at revision 1)"
+    )
+
+    # A gate pending in the region is the legitimate wait for a delivered unit.
+    created = next(e for e in run.events if e.event_type == "node_created")
+    gate = durable_event(
+        created.model_copy(
+            update={
+                "event_id": "gate-s-01",
+                "payload": {
+                    "node_id": "gate-s-01-t-01",
+                    "kind": "gate",
+                    "state": "planned",
+                    "task_region_id": unit_id,
+                },
+            }
+        ),
+        len(run.events),
+    )
+    run.projection = reduce_event(run.projection, gate)
+    run.events.append(gate)
+    snapshot = project_graph_projection_snapshot(run.events, projection=run.projection)
+    assert snapshot.undecided_units == {}
 
 
 def test_exhausted_budget_holds_members_in_submitted_and_blocks_the_next_step() -> None:

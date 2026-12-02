@@ -675,6 +675,7 @@ from orchestrator.graph.payload_registry import (
 )
 from orchestrator.graph.projections import (
     TASK_REVISION_EXHAUSTED,
+    TASK_UNIT_UNDECIDED,
     ActiveLeaseWaitPlan,
     GraphProjection,
     GraphProjectionSnapshot,
@@ -1320,6 +1321,7 @@ __all__ = [
     "NodeSchedulingProjection",
     "NodeProjection",
     "TASK_REVISION_EXHAUSTED",
+    "TASK_UNIT_UNDECIDED",
     "TaskProjection",
     "TaskRevisionValue",
     "TaskUnitValue",

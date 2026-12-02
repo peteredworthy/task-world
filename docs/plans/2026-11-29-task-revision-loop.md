@@ -425,9 +425,9 @@ oracle from the RCA testing proposal.
 | [graph/commands/schedule.py](../../src/orchestrator/graph/commands/schedule.py) | Skip `_failed_verification_recovery_events` and `_failed_check_recovery_events` for declared-unit regions. |
 | [graph_runtime/dispatch.py:3998](../../src/orchestrator/graph_runtime/dispatch.py), [graph_runtime/completion.py](../../src/orchestrator/graph_runtime/completion.py) | On a clean no-submit, stage an incomplete candidate instead of requesting runner recovery. |
 | [graph_runtime/prompts.py:1475](../../src/orchestrator/graph_runtime/prompts.py) | Revision packets. |
-| [workflow/graph_driver.py](../../src/orchestrator/workflow/graph_driver.py) | Treat a quiescent graph with `submitted` members and no open revision, escalation or gate as an I3 violation, and fail loudly. |
+| [workflow/graph_driver.py](../../src/orchestrator/workflow/graph_driver.py) | Treat a quiescent graph with `submitted` members and no open revision, escalation or gate as an I3 violation, and fail loudly. Done: a typed `task_unit_undecided` pause (see the audit under slice 5). |
 | [api/presenters/graph_steps.py](../../src/orchestrator/api/presenters/graph_steps.py) | Show "revising N of M". |
-| About 70 `== "completed"` checks across 25 files | Audit where "execution finished" is meant. Unit members must also accept `submitted`. |
+| About 70 `== "completed"` checks across 25 files | Audit where "execution finished" is meant. Unit members must also accept `submitted`. Done: no phase-1 changes needed; phase-2 items listed in the audit under slice 5. |
 | Phase 2: [graph/commands/patches.py](../../src/orchestrator/graph/commands/patches.py) (`apply_patch_command`) | Emit `task_unit_declared` when an accepted patch creates a worker and evaluators sharing a task region. |
 | Phase 2: [graph/patch_validator.py:938](../../src/orchestrator/graph/patch_validator.py) | Reject patches that add executable nodes to an existing unit region. A gap planner for a unit region is never created (the unit reopens instead), so `corrective_work_region` remains for non-unit regions only. |
 | Phase 2: [graph/reliable_plan_amendment.py:464](../../src/orchestrator/graph/reliable_plan_amendment.py), [graph_runtime/horizon_templates.py:167](../../src/orchestrator/graph_runtime/horizon_templates.py) | Planner-authored work regions declare units. Corrective regions for unit failures are retired. |
@@ -622,10 +622,73 @@ graphs that grow.
      - The presenter for unit and non-unit regions.
      - The API run response before and after an operator extend.
      - Removing the presenter override fails the presenter and API tests.
-   - **Still open from the code map.** The driver does not yet treat a
-     quiescent graph with `submitted` members and no open decision as an I3
-     violation. The `== "completed"` audit is also still to do; the misleading
-     region task states above are one symptom of it.
+   - **Still open from the code map.** The I3 driver check and the
+     `== "completed"` audit. Both were done next; see below.
+
+   **The `"completed"` audit and the I3 check (2026-12-02).**
+   `src/orchestrator` has 172 `"completed"` literals. None needed changing
+   for phase 1. They fall into five groups:
+   - **Planner-built graphs.** About 70 are in the reliable-plan modules
+     (`reliable_plan_*`, the joined driver, the batch, correction and
+     verification decisions, `work_result`). Those graphs have no units until
+     phase 2.
+   - **Not node states.** About 60 are run lifecycle, outbox, Codex turn,
+     record or conflict-resolution statuses, or step summaries.
+   - **Producers.** Callbacks, record commands, boundary finalization and the
+     unit policy emit `completed`. The policy pass rewrites a unit member's
+     completion to `submitted` at the `apply_command` choke point, so no
+     producer changed.
+   - **"Accepted" checks.** These rightly exclude `submitted`:
+     - step-order state dependencies (`scheduler.py:168`, which holds the
+       next step until the unit closes and fixes defect 2)
+     - completion eligibility and final-invariant fulfillment
+     - contract fulfillment for candidate-free regions
+     - planner, gap-planner and plan-verifier states
+   - **"Execution finished" checks.** Each was checked against a `submitted`
+     member:
+     - A late callback is already rejected as stale, because the node's lease
+       is released first.
+     - Run cancel and `record_decision` never touch unit members.
+     - No edge in a compiled unit reaches a member from the retirement sweeps:
+       a check has no `check_result` out-edges, and there are no failure
+       branches.
+     - Only planner patches and gap planners reach the patch validator's
+       protected states and the gap-planner prompt's blocked list.
+   - **Region task states.** Unit regions still derive legacy states:
+     `needs_revision` while revising, and `pending` while evaluating. Run
+     summaries read the unit instead (slice 5). Nothing else is misled:
+     completion requires `accepted`, and controller recovery skips unit
+     regions.
+   - **For phase 2.** Once planner patches can reach unit regions, these must
+     treat `submitted` like `completed`:
+     - the retirement sweeps (`_retire_node_events`,
+       `_downstream_retirable_node_ids`)
+     - the patch validator's protected states (`RUNNING_STATES |
+       {"completed"}`)
+     - the gap-planner prompt's blocked list
+
+   What changed:
+   - **I3 check.** The kernel decides a unit in the command that completes
+     it. An open unit whose members are all `submitted`, with no gate pending
+     in its region, can only come from a defect. The projection snapshot
+     lists these as `undecided_units`, and the blocked reason names them as
+     `task_unit_undecided: <unit> (<worker> at revision N)`. The driver logs
+     an error and pauses with that typed reason, which counts as a
+     `system_fault`. Before, such a run paused as a generic "graph quiescent
+     with non-terminal node(s)".
+   - **Pause, not fail.** The plan said "fail loudly". A failed run cannot be
+     resumed, and a run stopped by a kernel defect may be resumable after the
+     fix, so the driver pauses under a typed reason instead.
+   - **Pause kind.** `task_revision_exhausted` now counts as `awaiting_input`
+     rather than `system_fault`, because the operator decides it.
+   - **Tests.**
+     - The invariant oracle asserts `undecided_units` is empty after every
+       command, so every unit test and the Hypothesis state machine check it.
+     - A kernel test simulates the defect and checks the reason, and that a
+       pending gate in the region is not flagged.
+     - A driver test seeds the defect and checks the typed pause.
+     - Pause-kind tests.
+     - Removing the gate exclusion or the driver mapping fails its test.
 
 The exit gate for phase 1 is that the f6a543f9 shape completes end to end on a
 compiled routine.

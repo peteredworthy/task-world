@@ -27,6 +27,7 @@ from orchestrator.graph import (
     initial_projection,
     node_kinds_view,
     node_payload_view,
+    project_graph_projection_snapshot,
     node_states_view,
     output_record_payloads_view,
     reduce_event,
@@ -546,6 +547,10 @@ class UnitInvariantOracle:
                 assert unit.revision - before.unit.revision == opened.get(unit_id, 0) <= 1, (
                     f"I6: {unit_id} moved {before.unit.revision}->{unit.revision}"
                 )
+
+        # I3 as the driver sees it: no open unit is left delivered and undecided.
+        snapshot = project_graph_projection_snapshot(run.events, projection=run.projection)
+        assert not snapshot.undecided_units, f"I3: undecided units {snapshot.undecided_units}"
 
         if not self.checked_topology and units:
             self._check_topology(run, units)

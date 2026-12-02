@@ -16,7 +16,7 @@ from httpx import AsyncClient
 from sqlalchemy import select, text as sql_text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from orchestrator.graph import task_region_id
+from orchestrator.graph import TASK_UNIT_UNDECIDED, task_region_id
 from orchestrator.artifacts import ArtifactStore, FilesystemArtifactStore
 from orchestrator.config.enums import AgentRunnerType, RunStatus
 from orchestrator.config.models import RoutineConfig
@@ -3289,6 +3289,79 @@ async def test_incompatible_saved_routine_pauses_draft_graph_run(
         run_row = await RunRepository(session).get(run_id)
     assert run_row.status == RunStatus.DRAFT
     assert await _graph_status(session_factory, run_id) == "draft"
+
+
+@pytest.mark.asyncio
+async def test_driver_pauses_with_a_typed_reason_for_an_undecided_task_unit(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    """A unit whose members all delivered, with nothing deciding it, breaks I3.
+
+    The kernel decides a unit in the command that completes it, so only a
+    defect leaves this state. The log here is written directly, as such a
+    defect would leave it. The driver must stop under the typed reason, not a
+    generic quiescence that hides the defect.
+    """
+    _, session_factory = file_db
+    repo = tmp_path / "repo-unit-undecided"
+    _init_repo(repo)
+    run_id = "graph-driver-unit-undecided"
+    await _create_graph_run(session_factory, _routine(), run_id=run_id, repo=repo)
+    seeded = [
+        _graph_event(run_id, 1, "run_lifecycle_changed", {"to_state": "active"}),
+        _graph_event(
+            run_id,
+            2,
+            "node_created",
+            {
+                "node_id": "worker-unit",
+                "kind": "worker",
+                "state": "submitted",
+                "task_region_id": "region-unit",
+            },
+        ),
+        _graph_event(
+            run_id,
+            3,
+            "node_created",
+            {
+                "node_id": "verifier-unit",
+                "kind": "verifier",
+                "state": "submitted",
+                "task_region_id": "region-unit",
+            },
+        ),
+        _graph_event(
+            run_id,
+            4,
+            "task_unit_declared",
+            {
+                "unit_id": "region-unit",
+                "task_region_id": "region-unit",
+                "worker_node_id": "worker-unit",
+                "evaluator_node_ids": ["verifier-unit"],
+                "candidate_id_prefix": "candidate-unit-",
+                "revision_budget": 3,
+                "crash_budget": 3,
+            },
+        ),
+    ]
+    async with session_factory() as session:
+        await GraphEventStore(session).append_events(run_id, 0, seeded)
+        await session.commit()
+    driver = _driver(session_factory, repo=repo, agents={}, dispatch_order=[])
+
+    outcome = await driver.run(run_id)
+
+    assert outcome.completed is False
+    assert outcome.blocked_reason == (
+        f"{TASK_UNIT_UNDECIDED}: region-unit (worker-unit at revision 1)"
+    )
+    async with session_factory() as session:
+        pending = await EventSignalTransport(create_wired_event_store_v2(session)).pending(run_id)
+    pauses = [signal for signal in pending if signal.signal_type == WorkflowSignal.PAUSE]
+    assert [signal.payload["reason"] for signal in pauses] == [TASK_UNIT_UNDECIDED]
 
 
 @pytest.mark.asyncio

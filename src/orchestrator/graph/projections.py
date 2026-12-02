@@ -489,10 +489,17 @@ class GraphProjectionSnapshot:
     # Task units that spent their revision budget, keyed by unit id, with a
     # short label for the operator.
     exhausted_units: dict[str, str] = dataclass_field(default_factory=_empty_str_dict)
+    # Open task units whose members all delivered and that nothing will decide:
+    # no failing result reopened them, nothing accepted them, and no gate is
+    # pending. The kernel decides a unit in the command that completes it, so
+    # this breaks invariant I3. Keyed by unit id, labelled with the worker.
+    undecided_units: dict[str, str] = dataclass_field(default_factory=_empty_str_dict)
 
 
 # The typed pause for a run waiting on an operator to resolve an exhausted unit.
 TASK_REVISION_EXHAUSTED = "task_revision_exhausted"
+# The typed pause for a run stopped by an undecided task unit (I3 violated).
+TASK_UNIT_UNDECIDED = "task_unit_undecided"
 
 
 @dataclass(frozen=True)
@@ -6271,7 +6278,30 @@ def project_graph_projection_snapshot(
             for unit_id, task in sorted(projection.tasks.items())
             if task.unit is not None and task.unit.status == "exhausted"
         },
+        undecided_units=_undecided_units(projection),
     )
+
+
+def _undecided_units(projection: GraphProjection) -> dict[str, str]:
+    """Return open units whose members all delivered, with no gate pending."""
+    undecided: dict[str, str] = {}
+    for unit_id, task in sorted(projection.tasks.items()):
+        unit = task.unit
+        if unit is None or unit.status != "open":
+            continue
+        members = (unit.worker_node_id, *unit.evaluator_node_ids)
+        if any(
+            (node := projection.nodes.get(member)) is None or node.runtime.state != "submitted"
+            for member in members
+        ):
+            continue
+        if not _all_configured_gates_passed(
+            projection.governance.configured_gates_by_task.get(unit_id, FrozenMap()),
+            projection.governance.gate_decisions_by_task.get(unit_id, FrozenMap()),
+        ):
+            continue
+        undecided[unit_id] = f"{unit.worker_node_id} at revision {unit.revision}"
+    return undecided
 
 
 def project_node_max_attempts(events: list[EventEnvelope] | GraphProjection) -> dict[str, int]:
@@ -6349,6 +6379,13 @@ def project_graph_blocked_reason(projection: GraphProjectionSnapshot) -> str:
             f"{unit_id} ({label})" for unit_id, label in sorted(projection.exhausted_units.items())
         ]
         return f"{TASK_REVISION_EXHAUSTED}: {', '.join(details[:3])}" + (
+            "" if len(details) <= 3 else f" (+{len(details) - 3} more)"
+        )
+    if projection.undecided_units:
+        details = [
+            f"{unit_id} ({label})" for unit_id, label in sorted(projection.undecided_units.items())
+        ]
+        return f"{TASK_UNIT_UNDECIDED}: {', '.join(details[:3])}" + (
             "" if len(details) <= 3 else f" (+{len(details) - 3} more)"
         )
     failed_nodes = sorted(
