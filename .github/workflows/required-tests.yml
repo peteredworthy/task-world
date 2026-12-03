@@ -30,7 +30,8 @@ jobs:
             checks: false
             command: make test-slow
           # A real Codex process with scripted models: task units through
-          # `codex app-server` (tier A) and the Codex CLI graph test.
+          # `codex app-server` (tier A), connected apps kept from the model,
+          # and the Codex CLI graph test.
           - name: codex-e2e
             checks: false
             codex: true

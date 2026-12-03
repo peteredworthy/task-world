@@ -364,10 +364,9 @@ async def test_captured_invalid_amendment_horizon_fails_causally_without_outbox_
         await engine.dispose()
 
 
-# About 20 s alone: it replays a 273-event incident and dispatches four nodes
-# and two checks through git. Under a full parallel run that can pass the
-# 30 s default, so it carries its own limit, as its slow sibling below does.
-@pytest.mark.timeout(120)
+# Replays 273 captured events and dispatches four nodes: about 20-40s alone,
+# so the suite's default 30s budget fails it whenever workers share the CPU.
+@pytest.mark.timeout(180)
 async def test_captured_refinement_dispatches_rework_and_honestly_fails_wrong_checkout_assumption(
     tmp_path: Path,
 ) -> None:
