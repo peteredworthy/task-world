@@ -1,0 +1,204 @@
+{
+ "model": "gpt-6.1-terra",
+ "reasoning_effort": "high",
+ "runs": [
+  {
+   "label": "B1",
+   "run_id": "47ae5322-c41f-4179-a79e-486e289244b0",
+   "server": "branch",
+   "task_units": true,
+   "status": "paused",
+   "pause_reason": "task_revision_exhausted",
+   "last_error": "task_revision_exhausted: 2ae0d317-7cef-5b7e-854a-42f8cf1a156b (worker-s-03-t-01 after 5/5 revisions)",
+   "wall_seconds": 2253.2,
+   "executions": 22,
+   "revisions_opened": 5,
+   "escalations": 1,
+   "gap_planners": 1,
+   "step_order_violations": [],
+   "input_tokens": 4746435,
+   "output_tokens": 19794,
+   "acceptance": "GardenGame npm test: 745 passed, 0 failed; npm run build: ok, 35 gardens (on a copy of the final worktree)",
+   "verifier_findings": [
+    "verifier-s-02-t-01 None B: The file exists and most criteria describe observable states or explicit commands, but the broad checks for existing puzzle mechanics, accessibility, and rebuilt output do not specify concrete checks or expected behavior.",
+    "verifier-s-03-t-01 None F: Critical feature absent in bound snapshot: Earthworks-Latest/paper-food.js still constructs seed chambers and seeds; no fallen-leaf food tests are present. Implement one/two/pile-with-number food on all stores and brown, detached falling harvest/retraction leaves landing at the awarded squares. Provide evidence of the required initial rsync and immediately empty dry-run,",
+    "verifier-s-03-t-01 None F: A suitable plan exists, but its implementation, focused checks, behavioral comparison and shipped-game inspection steps were not completed in the bound snapshot."
+   ]
+  },
+  {
+   "label": "B2-semver-on",
+   "run_id": "f1127630-b12a-4ef2-afe4-19b4b7eba358",
+   "server": "branch",
+   "task_units": true,
+   "status": "completed",
+   "pause_reason": null,
+   "last_error": null,
+   "wall_seconds": 1342.5,
+   "executions": 17,
+   "revisions_opened": 1,
+   "escalations": 0,
+   "gap_planners": 0,
+   "step_order_violations": [],
+   "input_tokens": 958414,
+   "output_tokens": 11740,
+   "acceptance": "39 passed in 0.02s",
+   "verifier_findings": [
+    "verifier-s-03-t-01 None F: Strict SemVer permits numeric identifiers of arbitrary length, but parse('1.' + '9'*5000 + '.0') raises ValueError due to Python's int conversion limit. Numeric prerelease identifiers of that length also fail during comparison via _key. Represent or convert arbitrarily long numeric identifiers without the interpreter digit limit, and add parsing and ordering tests for th"
+   ]
+  },
+  {
+   "label": "B2-slugify-on-2",
+   "run_id": "4be44b60-9af1-4e8e-a34e-21f5a8df6362",
+   "server": "branch",
+   "task_units": true,
+   "status": "completed",
+   "pause_reason": null,
+   "last_error": null,
+   "wall_seconds": 247.0,
+   "executions": 11,
+   "revisions_opened": 0,
+   "escalations": 0,
+   "gap_planners": 0,
+   "step_order_violations": [],
+   "input_tokens": 503590,
+   "output_tokens": 4670,
+   "acceptance": "24 passed in 0.01s",
+   "verifier_findings": []
+  },
+  {
+   "label": "B2-slugify-off-2",
+   "run_id": "e0a5aa93-643c-4829-858c-9ec6d168a924",
+   "server": "branch",
+   "task_units": false,
+   "status": "completed",
+   "pause_reason": null,
+   "last_error": null,
+   "wall_seconds": 246.5,
+   "executions": 11,
+   "revisions_opened": 0,
+   "escalations": 0,
+   "gap_planners": 0,
+   "step_order_violations": [],
+   "input_tokens": 484463,
+   "output_tokens": 4230,
+   "acceptance": "24 passed in 0.01s",
+   "verifier_findings": []
+  },
+  {
+   "label": "B2-durations-on-2",
+   "run_id": "97ea080b-3d08-4a79-a32c-c5a75730b9d2",
+   "server": "branch",
+   "task_units": true,
+   "status": "completed",
+   "pause_reason": null,
+   "last_error": null,
+   "wall_seconds": 676.2,
+   "executions": 12,
+   "revisions_opened": 0,
+   "escalations": 0,
+   "gap_planners": 0,
+   "step_order_violations": [],
+   "input_tokens": 570675,
+   "output_tokens": 5616,
+   "acceptance": "40 passed in 0.02s",
+   "verifier_findings": []
+  },
+  {
+   "label": "B3-durations-main-2",
+   "run_id": "25cada42-c593-4e12-95aa-605caaccefd3",
+   "server": "main + store fix",
+   "task_units": false,
+   "status": "paused",
+   "pause_reason": "graph_blocked",
+   "last_error": "graph has failed node(s): planner-recover-verification-exec-318259a7237d47c899d1ec7be38cbfc4: decision target does not declare its canonical routine snapshot input",
+   "wall_seconds": 656.0,
+   "executions": 13,
+   "revisions_opened": 0,
+   "escalations": 0,
+   "gap_planners": 1,
+   "step_order_violations": [
+    "worker-s-03-t-01 leased at 301; earlier not passed: ['verifier-s-02-t-01']"
+   ],
+   "input_tokens": 490920,
+   "output_tokens": 5799,
+   "acceptance": "40 passed in 0.02s",
+   "verifier_findings": [
+    "verifier-s-02-t-01 None F: The packet supplies only the unresolved placeholder {{context.intent}}; it provides no intent supporting the detailed duration API and behavior specified. Their traceability cannot be established, so the critical alignment requirement is unmet."
+   ]
+  },
+  {
+   "label": "B2-semver-off",
+   "run_id": "67d7e672-e3f3-4413-9425-55363af3c6e3",
+   "server": "branch",
+   "task_units": false,
+   "status": "failed",
+   "pause_reason": null,
+   "last_error": "recovery_planner_no_successor",
+   "wall_seconds": 315.2,
+   "executions": 13,
+   "revisions_opened": 0,
+   "escalations": 0,
+   "gap_planners": 1,
+   "step_order_violations": [],
+   "input_tokens": 839058,
+   "output_tokens": 8749,
+   "acceptance": "39 passed in 0.02s",
+   "verifier_findings": [
+    "verifier-s-03-t-01 None F: Strict parsing and ordering fail for valid long numeric identifiers: parse('1.' + '1'*5000 + '.0') raises Python's integer conversion ValueError, and comparing parse('1.0.0-' + '1'*5000) with another version also raises. Handle arbitrary-length core and numeric prerelease identifiers without relying on the interpreter's decimal conversion limit, including range bounds, a"
+   ]
+  },
+  {
+   "label": "B2-durations-off-3",
+   "run_id": "acbc6165-a080-47be-9e94-d57f1d8f5203",
+   "server": "branch",
+   "task_units": false,
+   "status": "failed",
+   "pause_reason": null,
+   "last_error": "recovery_planner_no_successor",
+   "wall_seconds": 254.2,
+   "executions": 13,
+   "revisions_opened": 0,
+   "escalations": 0,
+   "gap_planners": 1,
+   "step_order_violations": [],
+   "input_tokens": 772666,
+   "output_tokens": 7231,
+   "acceptance": "40 passed in 0.02s",
+   "verifier_findings": [
+    "verifier-s-03-t-01 None F: Valid compact and ISO numbers with more than 4300 digits can be rejected by Python's integer-string conversion limit even when the result is zero: parse_duration('0.' + '0' * 4301 + 's') raises ValueError. Handle long leading/trailing zero digits and fractional precision without converting the entire digit string to int; add compact and ISO regression tests. The supplied"
+   ]
+  }
+ ],
+ "superseded": [
+  {
+   "label": "B2-slugify-on",
+   "run_id": "f0d8eb47-6226-4a7e-b0fe-cc0d509398e0",
+   "reason": "S-03 crashed on the file-state envelope bug (fixed in b1d39913e)"
+  },
+  {
+   "label": "B2-slugify-off",
+   "run_id": "4c2eb681-e706-4f3c-9d12-6fe737b78578",
+   "reason": "S-03 crashed on the file-state envelope bug (fixed in b1d39913e)"
+  },
+  {
+   "label": "B2-durations-on",
+   "run_id": "db1700ef-741c-4e24-830e-e8939261d0d0",
+   "reason": "S-03 crashed on the file-state envelope bug (fixed in b1d39913e)"
+  },
+  {
+   "label": "B2-durations-off",
+   "run_id": "cec320ce-c71d-47d9-8fe1-0d3e64fe645f",
+   "reason": "S-03 crashed on the file-state envelope bug (fixed in b1d39913e)"
+  },
+  {
+   "label": "B3-durations-main",
+   "run_id": "16caf18d-cf65-468b-a9e5-0651f2badf07",
+   "reason": "main would crash on the same envelope bug; replaced by a run on main plus the store fix"
+  },
+  {
+   "label": "B2-durations-off-2",
+   "run_id": "00e2daa4-8ebb-4e90-b5dd-2ce47e8cebb2",
+   "reason": "S-02 verifier graded by requirement record id and failed with no retry (fixed in c36c849b9)"
+  }
+ ]
+}

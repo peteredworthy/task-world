@@ -1,0 +1,1 @@
+{"label": "B1", "at": "1796266193", "operator": "extend +2", "guidance": "Continue from the work already in the worktree. Finish the falling-leaf harvest transition, make the focused food tests pass, run the full test suite and the build, then call submit."}

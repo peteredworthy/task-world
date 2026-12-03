@@ -1,6 +1,6 @@
 # Task Revision Loop (Model B)
 
-Status: decisions D1–D7 settled 2026-11-30. Phase 1 code (slices 1–5, defects 1 and 3, the I3 check, the planner-step guard) implemented on branch `claude/task-revision-loop`, not merged; units are opt-in and refused on routines with planner steps. Defect 4 fixed. Tier A (a real `codex app-server` with a scripted model) passes locally and is a CI job (not yet run on Linux); its findings are fixed, the connected-apps exposure on its own branch, merged here. Tier B (live models) has not run. "Before phase 2" sets the end-to-end evidence gate.
+Status: decisions D1–D7 settled 2026-11-30. Phase 1 code (slices 1–5, defects 1, 3 and 4, the I3 check, the planner-step guard) merged into main 2026-12-03 from branch `claude/task-revision-loop`; units stay opt-in and are refused on routines with planner steps. Tier A (a real `codex app-server` with a scripted model) passes and is a CI job. Tier B (live gpt-6.1-terra) ran 2026-12-02/03: it found and fixed two bugs that main also has, units completed every B2 task where units-off failed two, and B1 stopped at the operator gate with passing tests. Results and open work are under "Before phase 2".
 Origin: RCA of run `f6a543f9` (quick-change, GardenGame, r245).
 
 ## Problem
@@ -917,6 +917,117 @@ and add the unit fields (revisions, phase, escalation) to
 - B1 completes.
 - Cost is reported against units off. Peter sets the acceptable ratio.
 
+**Tier B results (run 2026-12-02 and 2026-12-03).**
+- **Setup:**
+  - Every run used gpt-6.1-terra at high reasoning, the settings f6a543f9 used.
+  - Spark is no longer offered, so the plan's model could not be used.
+  - Each server was isolated, with its own port, database, repositories and
+    worktrees.
+  - Clarification questions got the agreed reply, "Proceed with your best
+    reading of the request."
+  - Tasks, hidden tests, harness and per-run scores are in
+    [tier-b-2026-12-02/](tier-b-2026-12-02/).
+
+**Two bugs stopped the first runs.** Both are fixed on this branch, and main
+has both.
+- **Every real implementation step crashed** (b1d39913e). A five-file, 8 KB
+  change made a 36–56 KB `file_state_accepted` event, over the 32 KiB
+  limit, which was recorded as `runner_died` until the crash budget ran out.
+  The store copied each file-state record's whole body, candidate
+  inspection included, into its nested `payload`. It now stores a
+  descriptor instead. Paths also move out by whole-record size, and the
+  inspection's encoded size is bounded. Tier A had not caught this because
+  its scripted changes were tiny.
+- **A verifier graded by requirement record id** (c36c849b9), as in
+  `requirement-s-02-t-01-r1`. The kernel refused it as a stale binding that
+  can't be corrected, and the node failed with no retry. Such an id is now
+  translated to the requirement's own id.
+
+The six runs those bugs broke are listed as superseded in `results.json`.
+The table below is from runs on the fixed code.
+
+| Task | Units | Outcome | Hidden tests | Revisions | Input tokens |
+|---|---|---|---|---|---|
+| slugify | on | completed | 24/24 | 0 | 504k |
+| slugify | off | completed | 24/24 | 0 | 484k |
+| durations | on | completed | 40/40 | 0 | 571k |
+| durations | off | **failed**, `recovery_planner_no_successor` | 40/40 | – | 773k |
+| semver-ranges | on | completed | 39/39 | 1 | 958k |
+| semver-ranges | off | **failed**, `recovery_planner_no_successor` | 39/39 | – | 839k |
+| B3 durations on main | off | **paused on a failed node** | 40/40 | – | 491k |
+| B1 fallen-leaf-food | on | operator gate after 5/5 | game: 745/745, build ok | 4 + 1 in S-02 | 4.75M |
+
+- **B2: units turn verifier failures into finished runs.**
+  - Every arm produced correct code by the hidden tests.
+  - The difference is what a failed verification does. In three of the six
+    B2 runs the implementation verifier failed correct code, and units
+    decided the outcome:
+    - **semver, units on:** revised once and completed.
+    - **semver and durations, units off:** the controller's gap planner (now
+      able to start, thanks to defect 1) classified the failure as
+      `no_gap`. The run then failed, though its code was correct.
+  - Units on: 3 of 3 completed. Units off: 1 of 3.
+  - Cost is about equal: 2.03M input tokens with units, 2.10M without.
+- **B3: the branch removes main's failures in default runs.** Main's
+  durations run showed three of f6a543f9's defects live:
+  - Its S-02 verifier saw an unrendered `{{context.intent}}` and failed the
+    criteria (defect 4).
+  - S-03 started anyway, a step-order violation (defect 2).
+  - The controller's gap planner could not start, a failed-node pause
+    (defect 1).
+
+  The same task with units off on this branch rendered the context, had no
+  step-order violation, and ended in a typed failure rather than a
+  failed-node pause. No other difference was found.
+- **B1: real progress, but it never completed.**
+  - **S-02:** revision 2 fixed a specific B-grade finding.
+  - **S-03, revisions 1–4:** each was a deliberate "not ready" hand-back,
+    because the worker would not submit while a requirement was blocked.
+    Each moved the work forward: leaf geometry, falling leaves, a motion
+    harness fix, and then all 745 tests passing.
+  - **First escalation:** the planner read three hand-backs as "the same
+    failure repeating" and paused.
+  - **Operator action:** I extended the unit by +2 (logged in
+    `operator.jsonl`).
+  - **Revision 5:** submitted. The verifier failed it on leftover, unused
+    `bowl` and `seed` helpers, saying the feature and its tests were absent.
+    Both are present.
+  - **Final code:** passes the game's 745 tests and builds 35 gardens.
+  - **Pass bar:** B1 meets "stops at the typed operator gate", but not
+    "B1 completes".
+- **Step order:** zero violations with units on.
+- **Clarifications:** nine questions, all about real gaps in the B2 specs
+  (sub-microsecond rounding, malformed ranges). Every durations and semver
+  run asked; no slugify run did.
+
+**Against the proposed bar:**
+
+| Bar item | Result |
+|---|---|
+| No untyped pause or failed node with units on | met |
+| Correctness on ≥ off | met: equal by hidden tests; run outcomes better with units on both first-fail tasks |
+| Zero step-order violations with units on | met |
+| B1 completes | not met: typed operator gate with passing tests |
+| Cost | about equal on B2; B1's 4.75M is dominated by its 76 MB worktree context |
+
+**What tier B adds to the open work:**
+- **Verifier drift (D7)** is real. Three S-03 verifiers failed correct code
+  on inputs longer than 4,300 digits, which none of the requests mentioned.
+  The B1 verifier failed revision 5 on dead code. The worker contest
+  channel, or a stricter "trace each finding to the spec" rule in the
+  verifier prompt, is now worth doing before units become the default.
+- **Escalation planners cannot see progress.** The brief for an incomplete
+  exit only says "ended without submitting". It should carry the worker's
+  final report and what changed since the previous candidate.
+- **Workers hand back "not ready" on purpose** when the Builder prompt
+  forbids submitting with a requirement blocked. Each hand-back spends a
+  revision. Either allow a partial submit that verification can judge, or
+  stop counting a hand-back with progress as a failed revision.
+- **The grade-id rejection is classified wrong.** An unrepresented
+  requirement in a verification is labelled a stale binding with no
+  correction allowed. The translation in c36c849b9 covers the case seen
+  live, but other id slips still fail the node.
+
 #### 4. Known gaps to close or accept explicitly
 
 - **Performance — fixed.** A3's event log (400 files, one attempt, about
@@ -930,8 +1041,10 @@ and add the unit fields (revisions, phase, escalation) to
   22 s, and graph qualification about 6.5 minutes instead of 9. B2 still
   reports cost per revision.
 - **Worker contest channel (D7 follow-up).** A worker cannot yet dispute a
-  finding. B2's drift count decides whether it is needed before units
-  become the default.
+  finding. Tier B counted the drift: three of the six B2 implementation
+  verifiers failed correct code on out-of-spec inputs, and B1's last
+  verdict was a false fail. Do this, or tighten the verifier's "trace to
+  the spec" rule, before units become the default.
 - **Decision-v1 controller recovery — fixed.** A controller-created gap
   planner in a reliable-plan run failed at dispatch with "decision-v1
   snapshot is bound to an unrecognized role/stage". It now gets the
@@ -959,9 +1072,14 @@ and add the unit fields (revisions, phase, escalation) to
 
 #### 5. Decisions for Peter
 
-- Merge before tier B, or run tier B from the branch and merge after?
-- After tier B passes, make units the default for fixed routines, or keep
-  them opt-in through phase 2?
+- Merge: tier B ran from the branch, and the branch merged into main
+  afterwards (2026-12-03), at Peter's request.
+- Make units the default for fixed routines, or keep them opt-in through
+  phase 2? Tier B favours units on B2, but B1 did not complete, and verifier
+  drift and the escalation brief (above) are open. Keeping them opt-in until
+  those are addressed is the cautious reading.
+- Settle the pass bar: is "stops at the typed operator gate with passing
+  tests" enough for B1, or must it complete?
 
 ### Phase 2: planner-built graphs
 
