@@ -216,6 +216,41 @@ def test_semantic_artifact_typed_payload_is_a_deterministic_owner_descriptor() -
     }
 
 
+def test_file_state_typed_payload_names_its_owner_instead_of_copying_the_body() -> None:
+    """A copy doubled every file-state event, inspection included (tier B, 2026-12-02)."""
+    record = {
+        "record_id": "file-state-1",
+        "record_type": "file_state",
+        "record_kind": "file_state",
+        "producer_node_id": "worker",
+        "port": "file_state",
+        "schema": "FileStateRecord",
+        "snapshot_id": "snap",
+        "verdict": "captured",
+        "git": {"diff_summary": {"candidate_inspection": {"text": "y" * 17_000}}},
+        "paths": [{"path": "a.py"}],
+    }
+    body = {key: record[key] for key in ("record_kind", "snapshot_id", "verdict", "git", "paths")}
+    body.pop("record_kind")
+    canonical = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+    assert store._typed_record_payload(record) == {
+        "file_state_value_owner": "event.payload",
+        "canonical_value_sha256": f"sha256:{hashlib.sha256(canonical.encode()).hexdigest()}",
+        "canonical_value_size_bytes": len(canonical.encode()),
+    }
+    historical = {**record, "payload": {"git": record["git"], "paths": record["paths"]}}
+    store._add_durable_record_base_fields(
+        SimpleNamespace(
+            event_type="file_state_accepted", timestamp=datetime(2026, 1, 1, tzinfo=UTC)
+        ),
+        historical,
+        7,
+        "run-historical",
+    )
+    assert historical["payload"] == {"git": record["git"], "paths": record["paths"]}
+
+
 def test_ordinary_and_legacy_record_payloads_keep_their_existing_shape() -> None:
     value = {"status": "passed", "stdout": "exact"}
     assert store._typed_record_payload({"record_type": "check_result", "value": value}) == value

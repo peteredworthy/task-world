@@ -19,6 +19,11 @@ from orchestrator.graph.models import FileEntry, FileStateRecord, RunnerBoundary
 MAX_INSPECTION_PATHS = 16
 MAX_INSPECTION_BLOB_BYTES = 4096
 MAX_INSPECTION_TOTAL_BYTES = 8192
+# Content is stored twice over, as base64 and as escaped UTF-8 text, so 8 KiB of
+# raw bytes can serialize far larger (control characters escape six-fold).
+# Capture also stops before the serialized content passes this many bytes,
+# keeping a file-state event inside the 32 KiB envelope.
+MAX_INSPECTION_ENCODED_BYTES = 18 * 1024
 INSPECTION_KEY = "candidate_inspection"
 
 

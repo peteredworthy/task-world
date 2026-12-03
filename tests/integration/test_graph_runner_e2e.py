@@ -1847,6 +1847,72 @@ async def test_graph_runner_renders_task_context_from_an_earlier_step_file(
     assert "{{context." not in step_two_review
 
 
+def _ordinary_change() -> dict[str, str]:
+    """About 8 KB of text in five files, the size of tier B's failed submissions."""
+    code_line = 'def part_{0}(text: str) -> str:\n    return text.replace("\\t", " ")  # é\n'
+    test_line = 'def test_part_{0}() -> None:\n    assert part_{0}("a\\tb") == "a b"\n\n'
+    prose = 'The duration parser accepts “1h30m” and ISO 8601 "PT1H30M" forms.\n'
+    return {
+        "tidbits/durations.py": "".join(code_line.format(i) for i in range(36)),
+        "tests/test_durations.py": "".join(test_line.format(i) for i in range(24)),
+        "docs/durations/intent.md": prose * 30,
+        "docs/durations/success-criteria.md": prose * 26,
+        "docs/durations/plan.md": prose * 4,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+@pytest.mark.timeout(180)
+async def test_graph_runner_accepts_an_ordinary_few_file_change(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+    runner_repo_template: Path,
+) -> None:
+    """Tier B (2026-12-02): an 8 KB, five-file change outgrew the event envelope.
+
+    The store copied each file-state record's body, candidate inspection
+    included, into its nested `payload`, so a 17 KB inspection made a 36 KB
+    event and every real implementation step crashed on submit.
+    """
+    _, session_factory = file_db
+    repo = tmp_path / "repo-ordinary-change"
+    _copy_repo(runner_repo_template, repo)
+    clock = FixedClock()
+    ids = SequentialIds()
+    run_id = "graph-runner-ordinary-change"
+    controller = await _seed_active_run(session_factory, run_id, clock, ids)
+    worker = ContextWritingWorkerAgent({"worker-step-1-task-1": _ordinary_change()})
+    executor = GraphDispatchExecutor(
+        session_factory,
+        controller,
+        AgentFactory({"worker": worker, "verifier": GradingAgent("A")}),
+        worktree_path=repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+    )
+    dispatcher = OutboxDispatcher(session_factory, executor, clock)
+
+    for _ in range(3):
+        await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    events = await _read_events(session_factory, run_id)
+    assert set(project_task_states(events).values()) == {"accepted"}
+    (file_state,) = [
+        event.payload
+        for event in events
+        if event.event_type == "file_state_accepted"
+        and event.payload.get("producer_node_id") == "worker-step-1-task-1"
+    ]
+    inspection = next(
+        value
+        for key, value in file_state["git"]["diff_summary"].items()
+        if not key.endswith("_sha256")
+    )
+    assert len([entry for entry in inspection["entries"] if entry["content_complete"]]) >= 4
+    assert file_state["payload"]["file_state_value_owner"] == "event.payload"
+    assert "git" not in file_state["payload"]
+
+
 @pytest.mark.asyncio
 @pytest.mark.graph_qualification
 @pytest.mark.timeout(180)

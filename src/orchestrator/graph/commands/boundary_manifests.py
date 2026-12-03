@@ -15,8 +15,9 @@ projection resolves references before its boundary reducers run, so kernel
 recovery logic still sees complete manifests.
 
 File-state records carry the same kind of inventory in `paths`. A record whose
-inventory would push its event towards the envelope limit is recorded the same
-way, as `file_state_paths_recorded` chunks referenced by `paths_manifest_ref`.
+inventory, or whose whole body with its candidate inspection, would push its
+event towards the envelope limit is recorded the same way, as
+`file_state_paths_recorded` chunks referenced by `paths_manifest_ref`.
 """
 
 import json
@@ -27,6 +28,7 @@ from orchestrator.graph.boundary_types import (
     MAX_BOUNDARY_MANIFEST_CHUNK_BYTES,
     MAX_INLINE_BOUNDARY_MANIFEST_BYTES,
     MAX_INLINE_FILE_STATE_PATHS_BYTES,
+    MAX_INLINE_FILE_STATE_RECORD_BYTES,
     boundary_entries_hash,
 )
 from orchestrator.graph.models import EventEnvelope, file_state_path_entry, file_state_paths_hash
@@ -106,7 +108,10 @@ def _externalize_file_state_paths(
             result.append(event)
             continue
         listed = cast(list[Any], raw_paths)
-        if not listed or _encoded_size(listed) <= MAX_INLINE_FILE_STATE_PATHS_BYTES:
+        if not listed or (
+            _encoded_size(listed) <= MAX_INLINE_FILE_STATE_PATHS_BYTES
+            and _encoded_size(event.payload) <= MAX_INLINE_FILE_STATE_RECORD_BYTES
+        ):
             result.append(event)
             continue
         entries = [file_state_path_entry(entry) for entry in listed]

@@ -13,6 +13,7 @@ from orchestrator.git import WorktreeError, prepare_snapshot
 from orchestrator.graph import (
     FileStateRecord,
     MAX_INSPECTION_BLOB_BYTES,
+    MAX_INSPECTION_ENCODED_BYTES,
     MAX_INSPECTION_PATHS,
     candidate_inspection_digest,
     candidate_inspection_from_file_state,
@@ -163,3 +164,30 @@ def test_inspection_refuses_prepared_tree_identity_mismatch(tmp_path: Path) -> N
             base_snapshot_id="b",
             worktree_path=worktree,
         )
+
+
+def test_inspection_stops_before_its_serialized_content_outgrows_the_event(
+    tmp_path: Path,
+) -> None:
+    """Control characters escape six-fold in JSON, so raw bytes alone are no bound."""
+    import json
+
+    worktree = tmp_path / "repo"
+    _init_repo(worktree)
+    baseline = capture_worktree_file_state_baseline(worktree)
+    for name in ("a.txt", "b.txt", "c.txt"):
+        (worktree / name).write_bytes(b"\x01" * 2_000)
+
+    inspection = candidate_inspection_from_file_state(_record(worktree, baseline))
+
+    assert inspection is not None
+    complete = [entry for entry in inspection.entries if entry.content_complete]
+    omitted = [entry for entry in inspection.entries if not entry.content_complete]
+    assert complete and omitted
+    assert all(entry.unavailable_reason == "content_byte_limit" for entry in omitted)
+    serialized = sum(
+        len(entry.bytes_base64 or "")
+        + len(json.dumps(entry.utf8_text, ensure_ascii=False).encode("utf-8"))
+        for entry in complete
+    )
+    assert serialized <= MAX_INSPECTION_ENCODED_BYTES

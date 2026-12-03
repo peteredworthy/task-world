@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1649,10 +1651,18 @@ async def test_append_events_adds_durable_base_fields_to_accepted_records(
     assert file_state["run_id"] == run_id
     assert file_state["created_at"] == "2026-01-01T00:00:00+00:00"
     assert file_state["graph_position"] == len(setup_events) + 2
+    # A file-state record's body stays at the top level; the base field names
+    # it rather than copying it (a copy doubled every file-state event).
+    body = json.dumps(
+        {"snapshot_id": "snapshot-1", "base_snapshot_id": "S0", "verdict": "captured"},
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode()
     assert file_state["payload"] == {
-        "snapshot_id": "snapshot-1",
-        "base_snapshot_id": "S0",
-        "verdict": "captured",
+        "file_state_value_owner": "event.payload",
+        "canonical_value_sha256": f"sha256:{hashlib.sha256(body).hexdigest()}",
+        "canonical_value_size_bytes": len(body),
     }
 
     verification = stored[2].payload

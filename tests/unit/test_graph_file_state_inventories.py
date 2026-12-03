@@ -48,7 +48,9 @@ def _paths(count: int) -> list[dict[str, Any]]:
     ]
 
 
-def _deliver_with_inventory(run: UnitRun, paths: list[dict[str, Any]]) -> CommandResult:
+def _deliver_with_inventory(
+    run: UnitRun, paths: list[dict[str, Any]], *, diff_summary: dict[str, Any] | None = None
+) -> CommandResult:
     assert run.tick() == [WORKER]
     payload = member_delivery_payload(
         run.projection,
@@ -64,6 +66,8 @@ def _deliver_with_inventory(run: UnitRun, paths: list[dict[str, Any]]) -> Comman
         if record["record_kind"] == "file_state"
     )
     file_state["paths"] = paths
+    if diff_summary is not None:
+        file_state["git"] = {"diff_summary": diff_summary}
     result = run.command("submit_callback", payload)
     assert not rejections(result), [event.payload for event in rejections(result)]
     return result
@@ -151,3 +155,19 @@ def test_a_tampered_inventory_chunk_is_rejected_on_replay() -> None:
     with pytest.raises(ProjectionReplayConflictError, match="does not match its hash"):
         for event in tampered:
             projection = reduce_event(projection, event)
+
+
+def test_a_small_inventory_moves_out_when_the_whole_record_is_large() -> None:
+    """A record carries its candidate inspection too: 60 paths plus 18 KB of
+    inspection would pass the envelope once the store adds its base fields."""
+    run = _run()
+    paths = _paths(60)
+
+    result = _deliver_with_inventory(run, paths, diff_summary={"notes": "z" * 18_000})
+
+    accepted = next(event for event in result.events if event.event_type == "file_state_accepted")
+    assert accepted.payload["paths"] == []
+    assert accepted.payload["paths_manifest_ref"]["entry_count"] == 60
+    assert len(accepted.model_dump_json().encode("utf-8")) <= MAX_EVENT_ENVELOPE_BYTES
+    record = file_state_records_view(run.projection)[_file_state_id(result)]
+    assert [entry.path for entry in record.paths] == [entry["path"] for entry in paths]

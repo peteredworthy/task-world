@@ -219,6 +219,11 @@ MAX_BOUNDARY_MANIFEST_CHUNK_BYTES = 16 * 1024
 # record would otherwise approach the envelope limit (about 100 paths), so
 # every smaller record keeps today's inline shape for all of its readers.
 MAX_INLINE_FILE_STATE_PATHS_BYTES = 20 * 1024
+# A file-state event also carries its candidate inspection, up to about 20 KiB
+# encoded. When the whole record would pass this size, its path inventory is
+# recorded apart even if the inventory alone is small, so the event stays
+# inside the 32 KiB envelope.
+MAX_INLINE_FILE_STATE_RECORD_BYTES = 24 * 1024
 
 
 def boundary_entries_hash(entries: list[Any] | tuple[Any, ...]) -> str:

@@ -2205,6 +2205,22 @@ def _record_type_for_port(port: str, payload: dict[str, Any]) -> str:
 
 
 def _typed_record_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    if payload.get("record_type") == "file_state":
+        # A file-state record keeps its body at the top level, candidate
+        # inspection included. Copying that body here doubled every file-state
+        # event, so an ordinary few-file change outgrew the envelope limit
+        # (tier B, 2026-12-02). The descriptor names the owner instead.
+        body = {
+            key: value
+            for key, value in payload.items()
+            if key not in _RECORD_PAYLOAD_BASE_FIELDS and key not in _LEGACY_RECORD_METADATA_FIELDS
+        }
+        canonical_body = _canonical_json_bytes(body)
+        return {
+            "file_state_value_owner": "event.payload",
+            "canonical_value_sha256": f"sha256:{sha256(canonical_body).hexdigest()}",
+            "canonical_value_size_bytes": len(canonical_body),
+        }
     value = payload.get("value")
     if isinstance(value, dict):
         if payload.get("record_type") == "semantic_artifact":

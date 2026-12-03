@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import os
 import shutil
 import subprocess
@@ -16,6 +17,7 @@ from orchestrator.graph import (
     FileEntry,
     FileStateClassification,
     MAX_INSPECTION_BLOB_BYTES,
+    MAX_INSPECTION_ENCODED_BYTES,
     MAX_INSPECTION_PATHS,
     MAX_INSPECTION_TOTAL_BYTES,
     inspection_path_is_eligible,
@@ -51,6 +53,7 @@ def capture_candidate_inspection(
             )
     observed: list[CandidateInspectionEntry] = []
     remaining = MAX_INSPECTION_TOTAL_BYTES
+    encoded_remaining = MAX_INSPECTION_ENCODED_BYTES
     actual_tree = (
         _git(worktree_path, ["rev-parse", "--verify", prepared.commit_sha + "^{tree}"])
         .strip()
@@ -104,11 +107,29 @@ def capture_candidate_inspection(
             )
             continue
         content = _git(worktree_path, ["cat-file", "blob", oid])
-        remaining -= len(content)
         try:
             text = content.decode("utf-8", errors="strict")
         except UnicodeDecodeError:
             text = None
+        encoded = base64.b64encode(content).decode("ascii")
+        encoded_cost = len(encoded) + (
+            len(json.dumps(text, ensure_ascii=False).encode("utf-8")) if text is not None else 0
+        )
+        if encoded_cost > encoded_remaining:
+            observed.append(
+                CandidateInspectionEntry(
+                    path=entry.path,
+                    file_type=file_type,
+                    mode=mode,
+                    blob_oid=oid,
+                    size_bytes=size,
+                    omitted_bytes=size,
+                    unavailable_reason="content_byte_limit",
+                )
+            )
+            continue
+        remaining -= len(content)
+        encoded_remaining -= encoded_cost
         observed.append(
             CandidateInspectionEntry(
                 path=entry.path,
@@ -116,7 +137,7 @@ def capture_candidate_inspection(
                 mode=mode,
                 blob_oid=oid,
                 size_bytes=size,
-                bytes_base64=base64.b64encode(content).decode("ascii"),
+                bytes_base64=encoded,
                 utf8_valid=text is not None,
                 utf8_text=text,
                 content_complete=True,
