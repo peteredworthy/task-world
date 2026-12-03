@@ -5,6 +5,7 @@
 .PHONY: test \
         test-graph-qualification \
         test-slow \
+        test-codex-e2e \
         test-ui \
         check-ui-deps \
         test-changed \
@@ -57,6 +58,14 @@ test-graph-qualification:
 		-m graph_qualification $(GRAPH_QUALIFICATION_TIMING)
 	uv run pytest --run-slow --run-e2e --timeout=180 -q --dist loadgroup \
 		-m graph_qualification --deselect=$(GRAPH_QUALIFICATION_TIMING) tests/unit tests/integration
+
+# The installed Codex CLI driven by scripted models: task units through a
+# real `codex app-server` (tier A) and the Codex CLI graph test. No paid model.
+# `codex --version` first, so a missing CLI fails here instead of skipping.
+test-codex-e2e:
+	codex --version
+	uv run pytest --run-e2e -n 0 --timeout=300 -q \
+		tests/e2e/test_codex_server_task_units.py tests/e2e/test_codex_cli_graph.py
 
 # Every other opt-in (slow/e2e) test under tests/unit and tests/integration, run
 # in parallel. Serial timing cases stay in test-graph-qualification; paid model
