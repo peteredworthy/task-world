@@ -18,6 +18,7 @@ from orchestrator.runners import (
     submission_tool_input_schema,
 )
 from orchestrator.graph import (
+    validate_graph_routine,
     Actor,
     ActorKind,
     BATCH_DECISION_SCHEMA_ID,
@@ -3552,3 +3553,12 @@ def test_decision_stage_is_effect_free_finalization_atomic_and_recovery_terminal
     terminal_attempt = execution_attempts_view(terminal_projection)["decision-execution"]
     assert terminal_attempt.state == "recovered"
     assert terminal_attempt.retry_scheduled is False
+
+
+def test_run_admission_refuses_decision_v1_on_routines_with_fixed_tasks() -> None:
+    """Compiled tasks carry no semantic stage, so decision-v1 cannot dispatch them."""
+    validate_graph_routine(_planner_routine(interaction="decision-v1"))
+    validate_graph_routine(_worker_routine())
+
+    with pytest.raises(ValueError, match=r"planner steps only.*step-1"):
+        validate_graph_routine(_worker_routine(interaction="decision-v1"))

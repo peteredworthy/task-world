@@ -121,6 +121,7 @@ def compile_routine(
 
 def validate_graph_routine(routine: RoutineConfig, *, task_units: bool = False) -> None:
     """Validate the same generated topology that seeding will accept."""
+    _validate_decision_v1_steps(routine)
     compile_routine(
         routine,
         FakeClock(),
@@ -128,6 +129,23 @@ def validate_graph_routine(routine: RoutineConfig, *, task_units: bool = False) 
         run_id="routine-validation",
         task_units=task_units,
     )
+
+
+def _validate_decision_v1_steps(routine: RoutineConfig) -> None:
+    """Refuse decision-v1 on routines with fixed tasks.
+
+    Under decision-v1, dispatch answers a node by its role and semantic stage,
+    which only planner-built nodes carry. A compiled task's worker and verifier
+    have neither, so each would fail at dispatch with "unrecognized role/stage".
+    """
+    if routine.agent_interaction_contract != "decision-v1":
+        return
+    fixed = [step.id for step in routine.steps if step.tasks]
+    if fixed:
+        raise ValueError(
+            "agent_interaction_contract decision-v1 needs planner steps only; "
+            f"these steps have fixed tasks: {', '.join(fixed)}"
+        )
 
 
 def _validate_task_unit_topology(routine: RoutineConfig) -> None:
