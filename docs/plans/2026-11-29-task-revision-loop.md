@@ -1,6 +1,6 @@
 # Task Revision Loop (Model B)
 
-Status: decisions D1–D7 settled 2026-11-30. Phase 1 code (slices 1–5, defects 1 and 3, the I3 check, the planner-step guard) implemented on branch `claude/task-revision-loop`, not merged; units are opt-in and refused on routines with planner steps. Defect 4 fixed. Tier A (a real `codex app-server` with a scripted model) passes locally and is a CI job (not yet run on Linux); its findings are fixed except the connected-apps exposure, which has its own session. Tier B (live models) has not run. "Before phase 2" sets the end-to-end evidence gate.
+Status: decisions D1–D7 settled 2026-11-30. Phase 1 code (slices 1–5, defects 1 and 3, the I3 check, the planner-step guard) implemented on branch `claude/task-revision-loop`, not merged; units are opt-in and refused on routines with planner steps. Defect 4 fixed. Tier A (a real `codex app-server` with a scripted model) passes locally and is a CI job (not yet run on Linux); its findings are fixed, the connected-apps exposure on its own branch, merged here. Tier B (live models) has not run. "Before phase 2" sets the end-to-end evidence gate.
 Origin: RCA of run `f6a543f9` (quick-change, GardenGame, r245).
 
 ## Problem
@@ -872,12 +872,15 @@ took about 4.5 minutes at first and about 2.5 after the boundary fix below.
   runs `make test-codex-e2e`. It has not yet run on a Linux runner, so its
   first run checks that Codex's Linux sandbox behaves as macOS's did here.
 
-**Found, being fixed in its own session (not on this branch):** every `codex_server` run offers the
-model the account's ChatGPT connected apps as tools (Gmail, Google Drive,
-Google Calendar, Wallet and others), because the runner copies
-`~/.codex/auth.json` and, unlike the CLI runner's preset, does not turn
-apps off. Live runs with tool access to email are a prompt-injection risk,
-so this should land before tier B.
+**Found, fixed on its own branch and merged here:** every `codex_server`
+run offered the model the account's ChatGPT connected apps as tools (Gmail,
+Google Drive, Google Calendar, Wallet and others), because the runner copies
+`~/.codex/auth.json` and, unlike the CLI runner's preset, did not turn apps
+off. Every app-server launch now passes `--disable apps`, in every
+restrictions mode. A hermetic end-to-end test
+([test_codex_server_connected_apps.py](../../tests/e2e/test_codex_server_connected_apps.py))
+gives Codex a made-up login with one app and checks the model never sees it,
+with a control run that does; `make test-codex-e2e` runs it.
 
 #### 3. Tier B: live models on fixed routines (manual, paid)
 
