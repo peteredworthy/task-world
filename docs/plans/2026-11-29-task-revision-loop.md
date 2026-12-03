@@ -1,6 +1,6 @@
 # Task Revision Loop (Model B)
 
-Status: decisions D1–D7 settled 2026-11-30. Phase 1 code (slices 1–5, defects 1 and 3, the I3 check, the planner-step guard) implemented on branch `claude/task-revision-loop`, not merged; units are opt-in and refused on routines with planner steps. Defect 4 fixed. Tier A (a real `codex app-server` with a scripted model) passes locally; tier B (live models) has not run. "Before phase 2" sets the end-to-end evidence gate.
+Status: decisions D1–D7 settled 2026-11-30. Phase 1 code (slices 1–5, defects 1 and 3, the I3 check, the planner-step guard) implemented on branch `claude/task-revision-loop`, not merged; units are opt-in and refused on routines with planner steps. Defect 4 fixed. Tier A (a real `codex app-server` with a scripted model) passes locally and is a CI job (not yet run on Linux); its findings are fixed except the connected-apps exposure, which has its own session. Tier B (live models) has not run. "Before phase 2" sets the end-to-end evidence gate.
 Origin: RCA of run `f6a543f9` (quick-change, GardenGame, r245).
 
 ## Problem
@@ -815,7 +815,7 @@ the prompts Codex actually receives, and real manifest sizes.
 
 **Done (2026-12-02): all six pass, run locally.**
 [tests/e2e/test_codex_server_task_units.py](../../tests/e2e/test_codex_server_task_units.py)
-takes about 4.5 minutes.
+took about 4.5 minutes at first and about 2.5 after the boundary fix below.
 
 - **Runner.** These tests use `codex_server`, the runner graph runs use,
   not the CLI runner named above. The CLI runner submits on any clean exit,
@@ -828,16 +828,16 @@ takes about 4.5 minutes.
   Codex runs as a real `codex app-server` process. It executes the
   script's shell commands in the run's worktree and calls the real `submit`,
   `grade` and recovery tools. Only the model's replies are scripted.
-- **How it runs.** The server runs without auth, as `scripts/serve.py` serves
-  it. Each test also fails if the driver logs a worktree-isolation breach.
-  Run them with
-  `uv run pytest tests/e2e/test_codex_server_task_units.py --run-e2e -n 0`.
+- **How it runs.** The server runs with auth on. The fixture repository does
+  not ignore `.orchestrator/`, and each test fails if the driver logs a
+  worktree-isolation breach. Run them with `make test-codex-e2e`, which
+  CI's `codex-e2e` job also runs.
 
 | | What the real process showed |
 |---|---|
 | A1 | Revision 2's prompt carries the verifier's finding. Its first `cat` shows attempt 1's file on disk. Both verifiers read the candidate they grade. Step 2's worker starts only after step 1 passes. |
 | A2 | A worker that writes a draft and ends its turn without `submit` gets revision 2, with the incomplete-exit finding, starting from the draft. The task's check runs once, on candidate 2. |
-| A3 | 400 files: the submit is staged in about 25 s, and the verifier starts about 75 s after the submit. See "Performance". |
+| A3 | 400 files: at first the submit was staged in about 25 s and the verifier started about 75 s after it (133 s in all). After the boundary fix, 2.4 s and 8 s (22 s in all). See "Performance". |
 | A4 | Two failed revisions, then the escalation planner submits `pause`. The run pauses as `task_revision_exhausted`, which is emitted twice, at exhaustion and on the decline. An API `extend` resumes the run. The operator's guidance reaches attempt 3, which passes. |
 | A5 | The `codex app-server` process is killed (SIGKILL) during revision 2. The crash retry is still "revision: attempt 2 of 3". It starts from candidate 1's files, and the killed attempt's partial file is gone. |
 | A6 | Units off: the verifier's fail reaches the controller's gap planner through a real process (defect 1), and its patch is accepted. The scripted planner proposes no work, so the run fails with `recovery_planner_no_successor` instead of stalling. |
@@ -852,28 +852,32 @@ takes about 4.5 minutes.
 - **Bridge target.** The bridge's LM Studio address can now be set through
   app state (`lmstudio_base_url`); the default is still `127.0.0.1:1234`.
 
-**Found, not fixed:**
-- **Your ChatGPT connected apps reach every `codex_server` run.** The runner
-  copies `~/.codex/auth.json` into the run's Codex home. So the model is
-  offered the account's connected apps as tools: Gmail, Google Drive, Google
-  Calendar, Wallet and others. The CLI runner's preset turns them off
-  (`--disable apps`); `codex_server` does not. Live runs with tool access
-  to email are a prompt-injection risk.
-- **The bridge fails with auth on.** Codex sends no token to
+**Found by tier A, fixed afterwards (2026-12-02):**
+- **The bridge failed with auth on.** Codex sends no token to
   `/api/agent-runners/lmstudio-codex`, so an Orchestrator served with auth
-  rejects it with 401. `scripts/serve.py` serves without auth, so local use
-  works.
-- **The escalation planner is told it is a Builder.** Its prompt opens with
-  the Builder system prompt ("implement the requirements…") before the
-  escalation instructions.
-- **The leak check flags the Orchestrator's own artifact store.** The project
-  artifact store lives in the target repository's main checkout
-  (`.orchestrator/artifacts`). A repository that does not ignore
-  `.orchestrator/` gets a "worktree-isolation breach" error after every run.
-  The tier A fixture ignores it, as task-world does.
-- **Not a CI gate.** CI excludes all of `tests/e2e/`, and its runners do not
-  install Codex. Making tier A a gate needs both changes, and a check that
-  Codex's Linux sandbox behaves as macOS's did here.
+  rejected it with 401. The bridge now has its own router outside the token
+  check and admits only clients on this host, the runner processes the
+  server starts. Remote clients are refused even with auth off.
+- **The escalation planner was told it is a Builder.** Its prompt opened
+  with the Builder system prompt ("implement the requirements…"). The
+  Builder binding still picks its model profile, but its system prompt is
+  dropped.
+- **The leak check flagged the Orchestrator's own artifact store.** The
+  project artifact store lives in the target repository's main checkout
+  (`.orchestrator/artifacts`), so a repository that did not ignore
+  `.orchestrator/` got a "worktree-isolation breach" error after every run.
+  `dirty_paths` now excludes exactly the store and its locks.
+- **Not a CI gate.** CI excluded all of `tests/e2e/` and did not install
+  Codex. A fourth required job, `codex-e2e`, now installs Codex 0.172.0 and
+  runs `make test-codex-e2e`. It has not yet run on a Linux runner, so its
+  first run checks that Codex's Linux sandbox behaves as macOS's did here.
+
+**Found, being fixed in its own session (not on this branch):** every `codex_server` run offers the
+model the account's ChatGPT connected apps as tools (Gmail, Google Drive,
+Google Calendar, Wallet and others), because the runner copies
+`~/.codex/auth.json` and, unlike the CLI runner's preset, does not turn
+apps off. Live runs with tool access to email are a prompt-injection risk,
+so this should land before tier B.
 
 #### 3. Tier B: live models on fixed routines (manual, paid)
 
@@ -912,33 +916,43 @@ and add the unit fields (revisions, phase, escalation) to
 
 #### 4. Known gaps to close or accept explicitly
 
-- **Performance.** 200 changed files take about 48 s to stage, and a
-  400-file revision cycle took 5 minutes. Every revision stages again, so
-  units multiply this. A3 and B2 measure it; fix it if it dominates.
-  A3's event log (400 files, one attempt, about 130 s in all) shows where
-  the time goes. Five steps each take 22–26 s: the worker's staging, the
-  worker's close, the verifier's baseline, the verifier's staging and the
-  verifier's close. The verifier changes nothing and still spends about
-  70 s. Each of these steps scales with the files in the worktree, not
-  with the files the node changed.
+- **Performance — fixed.** A3's event log (400 files, one attempt, about
+  130 s in all) showed five steps of 22–26 s each: the worker's staging and
+  close, and the verifier's baseline, staging and close. The verifier
+  changed nothing and still spent about 70 s. Each runner boundary
+  fingerprinted every changed path with two git processes (`ls-tree` and
+  `cat-file`), about 15 s per boundary for 400 paths. It now reads them all
+  with one `ls-tree` per batch and one `cat-file --batch`
+  (`snapshot_paths_metadata`); the fingerprints are identical. A3 now takes
+  22 s, and graph qualification about 6.5 minutes instead of 9. B2 still
+  reports cost per revision.
 - **Worker contest channel (D7 follow-up).** A worker cannot yet dispute a
   finding. B2's drift count decides whether it is needed before units
   become the default.
-- **Decision-v1 controller recovery.** A controller-created gap planner in a
-  reliable-plan run would now fail with "decision-v1 snapshot is bound to an
-  unrecognized role/stage". No test reaches it. Units are refused on those
-  routines, but this is default-run behaviour, so either test it or keep the
-  controller from creating such planners there.
-- **State machine outcomes.** The Hypothesis machine covers pass, fail and
-  early exit. The planned crash and oversized-change outcomes are not in it.
+- **Decision-v1 controller recovery — fixed.** A controller-created gap
+  planner in a reliable-plan run failed at dispatch with "decision-v1
+  snapshot is bound to an unrecognized role/stage". It now gets the
+  `gap_planning` stage and the `decision` and `classified_gap` outputs that
+  macro-built gap planners declare, and is answered as a correction
+  decision; a test lets the controller create one in a sealed reliable-plan
+  run and renders its decision packet. Separately, a routine that sets
+  decision-v1 but has fixed tasks could never dispatch them; run admission
+  now refuses it.
+- **State machine outcomes — added.** The Hypothesis machine now also crashes
+  leased nodes through the runtime's protocol (baseline, `runner_died`,
+  restore) with or without a 400-path partial change, and delivers 400-path
+  worker changes. It checks that a crash keeps the revision and the base
+  snapshot, and that large changes are chunked. About half of its 50
+  examples crash a node during a revision.
 - **CI's slow job fails on main.** Running it for defect 4 found 19
   failures. 18 fail on main too: CLI, worktree, server supervisor, outbox,
   journal, recovery-successor, submission-gate and sequential product-path
   tests, three routine-compile tests (one names `routines/per-model-yaml`,
   which has duplicate step ids) and the graph public-exports list. The 19th was this branch's: slice 4b's resolution
-  route was missing from the graph API route allow list, now fixed. The
-  slow job does not run `tests/e2e/`, so tier A is not affected; see
-  "Not a CI gate" under tier A.
+  route was missing from the graph API route allow list, now fixed. On
+  2026-12-02, after the tier A fixes, the slow job fails the same 18 and
+  nothing else. A separate session is fixing them on main. Tier A runs in
+  its own `codex-e2e` job, not this one.
 
 #### 5. Decisions for Peter
 
