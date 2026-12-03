@@ -1,5 +1,6 @@
 """Agent discovery API endpoints."""
 
+import ipaddress
 import logging
 import uuid
 from typing import Annotated, Any, cast
@@ -24,8 +25,34 @@ from orchestrator.runners.types import AgentRunnerOption
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/agent-runners", tags=["agent-runners"])
+# Served without the API token: the Codex processes that call it cannot send
+# one. It accepts only clients on this host instead, which are the runner
+# processes this server starts. Any local process can already reach LM Studio
+# directly, so this grants nothing new.
+bridge_router = APIRouter(prefix="/api/agent-runners", tags=["agent-runners"])
 
 _LM_STUDIO_BASE_URL = "http://127.0.0.1:1234"
+
+
+def require_local_client(request: Request) -> None:
+    """Refuse clients that are not on this host."""
+    host = request.client.host if request.client is not None else None
+    if host is None or not is_loopback_host(host):
+        raise HTTPException(
+            status_code=403,
+            detail="The LM Studio bridge serves only runner processes on this host",
+        )
+
+
+def is_loopback_host(host: str) -> bool:
+    """Whether a client address is this host (IPv4, IPv6 or IPv4-mapped)."""
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return host == "localhost"
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        return address.ipv4_mapped.is_loopback
+    return address.is_loopback
 
 
 def _lmstudio_base_url(request: Request) -> str:
@@ -72,11 +99,12 @@ async def _close_lmstudio_stream(response: httpx.Response, client: httpx.AsyncCl
     await client.aclose()
 
 
-@router.api_route(
+@bridge_router.api_route(
     "/lmstudio-codex/{path:path}",
     methods=["GET", "POST"],
     include_in_schema=False,
     response_model=None,
+    dependencies=[Depends(require_local_client)],
 )
 async def lmstudio_codex_compat_proxy(
     path: str, request: Request

@@ -154,3 +154,32 @@ async def test_graph_mcp_auth_rejects_invalid_token(auth_config: AuthConfig) -> 
             content="{}",
         )
         assert response.status_code == 401
+
+
+async def test_lmstudio_bridge_admits_local_runners_without_a_token(
+    client_auth: AsyncClient,
+) -> None:
+    """Codex sends no API token to the bridge; a local client still reaches it.
+
+    An unsupported bridge path answers 404 from the handler itself, so the
+    request got past auth without calling LM Studio.
+    """
+    response = await client_auth.get("/api/agent-runners/lmstudio-codex/unsupported")
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Unsupported LM Studio Codex compatibility endpoint"
+
+
+async def test_lmstudio_bridge_refuses_clients_on_other_hosts() -> None:
+    """Even served without auth, as scripts/serve.py serves it."""
+    app = create_app(db_path=":memory:")
+    await init_db(app.state.engine)
+    transport = ASGITransport(app=app, client=("203.0.113.7", 40000))  # type: ignore[arg-type]
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("/api/agent-runners/lmstudio-codex/v1/models")
+    await app.state.engine.dispose()
+    assert response.status_code == 403
+
+
+async def test_other_agent_runner_routes_still_need_a_token(client_auth: AsyncClient) -> None:
+    response = await client_auth.get("/api/agent-runners")
+    assert response.status_code == 401

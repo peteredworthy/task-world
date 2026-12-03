@@ -715,12 +715,17 @@ def _register_api_routers(app: FastAPI, require_auth: Any) -> None:
     from orchestrator.api.routers.repos import router as repos_router
     from orchestrator.api.routers.review import router as review_router
     from orchestrator.api.routers.routines import router as routines_router
-    from orchestrator.api.routers.runners import router as agent_runners_router
+    from orchestrator.api.routers.runners import (
+        bridge_router as lmstudio_bridge_router,
+        router as agent_runners_router,
+    )
     from orchestrator.api.routers.runs import router as runs_router
 
     auth_deps = [Depends(require_auth)]
     app.include_router(agents_router, dependencies=auth_deps)
     app.include_router(agent_runners_router, dependencies=auth_deps)
+    # Codex cannot send the API token; the bridge admits only local clients.
+    app.include_router(lmstudio_bridge_router)
     app.include_router(clarifications_router, dependencies=auth_deps)
     app.include_router(config_router, dependencies=auth_deps)
     app.include_router(envfiles_router, dependencies=auth_deps)

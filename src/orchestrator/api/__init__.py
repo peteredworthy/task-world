@@ -23,6 +23,7 @@ from orchestrator.api.deps import (
 )
 from orchestrator.api.metrics import PRICING, CostEstimate, estimate_cost
 from orchestrator.api.routers.model_evaluation import get_evaluation_clock
+from orchestrator.api.routers.runners import is_loopback_host
 from orchestrator.api.presenters import (
     build_expired_lease_rows as _present_expired_lease_rows,
     build_graph_health_response as _present_graph_health_response,
@@ -97,6 +98,7 @@ from orchestrator.api.schemas.tasks import (
 )
 
 __all__ = [
+    "is_loopback_host",
     "RecordGraphDecisionRequest",
     "SubmitGraphPatchRequest",
     "make_graph_runner",
