@@ -308,12 +308,25 @@ def _build_workspace_write_config_toml(
     return "\n".join(lines)
 
 
+#: Codex features every Orchestrator-launched app-server runs without.
+#:
+#: ``apps`` loads the ChatGPT account's connected apps (Gmail, Google Drive,
+#: Google Calendar, Wallet, ...) as ``mcp__codex_apps__*`` tool namespaces, and
+#: offers ``request_plugin_install``. A run works on an arbitrary repository,
+#: so a prompt-injected model would otherwise reach the operator's mail and
+#: files. Command-line overrides beat any ``config.toml``, so this holds in
+#: every restrictions mode, ``use-local`` included.
+CODEX_APP_SERVER_DISABLED_FEATURES: tuple[str, ...] = ("apps",)
+
+
 def build_codex_app_server_launch(
     local_provider: str,
     api_base_url: str | None,
 ) -> tuple[list[str], dict[str, str]]:
     """Build the app-server command and provider-specific environment."""
     argv = ["codex", "app-server"]
+    for feature in CODEX_APP_SERVER_DISABLED_FEATURES:
+        argv += ["--disable", feature]
     if local_provider != "lmstudio":
         return argv, {}
 
@@ -563,8 +576,12 @@ class CodexServerAgent:
         dynamic_tool_receipt_observer: DynamicToolReceiptObserver | None = None,
         subprocess_factory: Callable[..., Awaitable[asyncio.subprocess.Process]] | None = None,
         transport_factory: Callable[[asyncio.subprocess.Process], RealStdioTransport] | None = None,
+        codex_home_source: Path | None = None,
     ) -> None:
         self._model = model
+        # Where auth.json (and, for "use-local", config.toml) is copied from
+        # into each session's private CODEX_HOME. Defaults to ~/.codex.
+        self._codex_home_source = codex_home_source
         self._subprocess_factory = subprocess_factory or asyncio.create_subprocess_exec
         self._transport_factory = transport_factory or RealStdioTransport
         # Reasoning effort for Codex model turns. Falls back to "medium" for any
@@ -1721,6 +1738,12 @@ class CodexServerAgent:
           sandbox/approval overrides so that local configuration fully controls
           behaviour. This may result in read-only workspaces or enabled
           network access, depending on the user's own settings.
+
+        In every mode the launch argv disables
+        ``CODEX_APP_SERVER_DISABLED_FEATURES``, so the model is never offered
+        the ChatGPT account's connected apps. ``use-local`` still honours the
+        user's own sandbox settings and ``[mcp_servers]``, but the command-line
+        override beats a ``[features] apps = true`` in their config.toml.
         """
         # Create an isolated CODEX_HOME so that the subprocess cannot overwrite
         # the user's ~/.codex/auth.json.  Per codex source code, auth.json is only
@@ -1730,7 +1753,7 @@ class CodexServerAgent:
         # We copy the user's auth.json into the temp dir so the subprocess starts
         # with the same credentials (ChatGPT subscription tokens). Config
         # propagation is controlled by self._restrictions.
-        user_codex_home = Path.home() / ".codex"
+        user_codex_home = self._codex_home_source or Path.home() / ".codex"
         tmp_codex_home = Path(tempfile.mkdtemp(prefix="orchestrator-codex-"))
         if (user_codex_home / "auth.json").exists():
             shutil.copy2(user_codex_home / "auth.json", tmp_codex_home / "auth.json")

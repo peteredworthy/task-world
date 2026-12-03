@@ -138,7 +138,14 @@ def test_lmstudio_launch_uses_codex_server_provider_and_compatibility_bridge() -
         "http://127.0.0.1:8000/",
     )
 
-    assert argv == ["codex", "app-server", "-c", 'model_provider="lmstudio"']
+    assert argv == [
+        "codex",
+        "app-server",
+        "--disable",
+        "apps",
+        "-c",
+        'model_provider="lmstudio"',
+    ]
     assert environment == {
         "CODEX_OSS_BASE_URL": "http://127.0.0.1:8000/api/agent-runners/lmstudio-codex"
     }
@@ -147,8 +154,54 @@ def test_lmstudio_launch_uses_codex_server_provider_and_compatibility_bridge() -
 def test_openai_launch_does_not_override_codex_provider() -> None:
     argv, environment = build_codex_app_server_launch("openai", None)
 
-    assert argv == ["codex", "app-server"]
+    assert argv == ["codex", "app-server", "--disable", "apps"]
     assert environment == {}
+
+
+class _SpawnRecorder:
+    """Record the app-server launch, then fail it before any process starts."""
+
+    def __init__(self) -> None:
+        self.argv: tuple[str, ...] = ()
+        self.config_toml: str | None = None
+
+    async def __call__(self, *argv: str, **kwargs: Any) -> asyncio.subprocess.Process:
+        self.argv = argv
+        config = Path(kwargs["env"]["CODEX_HOME"]) / "config.toml"
+        self.config_toml = config.read_text() if config.exists() else None
+        raise OSError("launch recorded")
+
+
+@pytest.mark.parametrize("restrictions", ["managed", "none", "use-local"])
+@pytest.mark.parametrize("local_provider", ["openai", "lmstudio"])
+def test_every_app_server_launch_disables_connected_apps(
+    tmp_path: Path, restrictions: str, local_provider: str
+) -> None:
+    """Connected apps stay off even when the user's own config turns them on."""
+    codex_home = tmp_path / "codex-home"
+    codex_home.mkdir()
+    (codex_home / "config.toml").write_text("[features]\napps = true\n")
+    work = tmp_path / "work"
+    work.mkdir()
+    recorder = _SpawnRecorder()
+    agent = CodexServerAgent(
+        restrictions=restrictions,
+        local_provider=local_provider,
+        subprocess_factory=recorder,
+        codex_home_source=codex_home,
+    )
+
+    with pytest.raises(AgentNotAvailableError):
+        asyncio.run(
+            agent._spawn_transport(_ctx().model_copy(update={"working_dir": str(work)}), None)
+        )
+
+    assert recorder.argv[:4] == ("codex", "app-server", "--disable", "apps")
+    if restrictions == "use-local":
+        # The user's config is copied as-is; the argv override is what wins.
+        assert recorder.config_toml == "[features]\napps = true\n"
+    else:
+        assert recorder.config_toml is None or "apps = true" not in recorder.config_toml
 
 
 # ---------------------------------------------------------------------------

@@ -54,7 +54,8 @@ CODEX_SERVER_CONFIG: list[AgentConfigField] = [
             "'none' runs with workspace-write and network enabled. "
             "'managed' uses orchestrator-managed writable roots; network is currently enabled "
             "so package-manager caches and hook environments can refresh. "
-            "'use-local' hands control to your local Codex config.toml (may be read-only)."
+            "'use-local' hands control to your local Codex config.toml (may be read-only). "
+            "In every mode your ChatGPT connected apps are turned off for the model."
         ),
         options=["none", "managed", "use-local"],
     ),
