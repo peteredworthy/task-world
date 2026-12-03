@@ -35,14 +35,11 @@ class _EmbeddedServer(uvicorn.Server):
 async def running_graph_app(
     workspace: Path,
     install: Callable[[FastAPI, str], None],
-    *,
-    auth_disabled: bool = False,
 ) -> AsyncIterator[AsyncClient]:
     """Serve an Orchestrator for `workspace` and yield an operator client.
 
     `install(app, base_url)` runs before the server starts, so a test can add
     routes (a scripted model) and set app state that needs the server's URL.
-    `auth_disabled` matches `scripts/serve.py`, which serves without auth.
     """
     with socket.create_server(("127.0.0.1", 0)) as listener:
         port = listener.getsockname()[1]
@@ -50,7 +47,7 @@ async def running_graph_app(
         secret = secrets.token_urlsafe(32)
         app = create_app(
             db_path=str(workspace / "orchestrator.db"),
-            auth_disabled=auth_disabled,
+            auth_disabled=False,
             jwt_secret=secret,
             global_config=GlobalConfig.model_validate(
                 {

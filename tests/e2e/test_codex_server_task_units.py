@@ -1,8 +1,7 @@
 """Tier A: task units through a real `codex app-server` with a scripted model.
 
-Each test runs a fixed routine on an Orchestrator served without auth (as
-`scripts/serve.py` serves it) with the `codex_server` runner. Codex runs as a
-real process: it executes the script's shell commands in the run's worktree
+Each test runs a fixed routine on an Orchestrator served with auth on, using
+the `codex_server` runner. Codex runs as a real process: it executes the script's shell commands in the run's worktree
 and calls the real `submit`, `grade` and recovery tools. Only the model's
 replies are scripted, so no paid model is needed.
 """
@@ -69,10 +68,9 @@ def _repo(tmp_path: Path) -> None:
     repo = tmp_path / "repos" / "fixture"
     repo.mkdir(parents=True)
     _init_repo(repo)
+    # No .gitignore: the project artifact store the Orchestrator writes into
+    # this checkout's .orchestrator/ must not count as a leak.
     _commit_file(repo, "README.md", "fixture\n", "Add readme")
-    # The project artifact store lives in the main checkout's .orchestrator/,
-    # which a real target repository ignores (task-world does).
-    _commit_file(repo, ".gitignore", ".orchestrator/\n", "Ignore orchestrator state")
 
 
 @pytest.fixture(autouse=True)
@@ -170,7 +168,7 @@ async def test_a1_a_failed_verdict_is_fixed_in_place_and_the_next_step_waits(
         _task("greeting", "Write greeting.txt containing hello.", 3),
         _task("farewell", "Write farewell.txt containing bye.", 3),
     )
-    async with running_graph_app(tmp_path, model.install, auth_disabled=True) as client:
+    async with running_graph_app(tmp_path, model.install) as client:
         run_path = await _start(client, model, routine)
         run = await _settled(client, run_path)
 
@@ -243,7 +241,7 @@ async def test_a2_an_exit_without_submitting_is_revised_from_its_files_without_c
     model = ScriptedCodexModel(script)
     task = _task("notes", "Write notes.txt ending with final.", 3)
     task["auto_verify"] = {"items": [{"id": "has-final", "cmd": "grep -q final notes.txt"}]}
-    async with running_graph_app(tmp_path, model.install, auth_disabled=True) as client:
+    async with running_graph_app(tmp_path, model.install) as client:
         run_path = await _start(client, model, _routine(task))
         run = await _settled(client, run_path)
         events = await _events(client, run_path)
@@ -274,7 +272,7 @@ async def test_a3_a_four_hundred_file_change_is_staged_and_verified(tmp_path: Pa
     _repo(tmp_path)
     model = ScriptedCodexModel(script)
     routine = _routine(_task("big", "Write 400 files under big/ (see big.txt).", 3))
-    async with running_graph_app(tmp_path, model.install, auth_disabled=True) as client:
+    async with running_graph_app(tmp_path, model.install) as client:
         run_path = await _start(client, model, routine)
         run = await _settled(client, run_path, 540)
         events = await _events(client, run_path)
@@ -322,7 +320,7 @@ async def test_a4_exhaustion_escalates_pauses_and_an_operator_extension_finishes
     _repo(tmp_path)
     model = ScriptedCodexModel(script)
     routine = _routine(_task("status", "Write status.txt saying ready.", 2))
-    async with running_graph_app(tmp_path, model.install, auth_disabled=True) as client:
+    async with running_graph_app(tmp_path, model.install) as client:
         run_path = await _start(client, model, routine)
         paused = await _settled(client, run_path)
         roles_at_pause = [c.role for c in model.conversations]
@@ -388,7 +386,7 @@ async def test_a5_a_killed_revision_retries_from_the_previous_candidate(tmp_path
     _repo(tmp_path)
     model = ScriptedCodexModel(script)
     routine = _routine(_task("pair", "Write one.txt and two.txt (pair.txt task).", 3))
-    async with running_graph_app(tmp_path, model.install, auth_disabled=True) as client:
+    async with running_graph_app(tmp_path, model.install) as client:
         run_path = await _start(client, model, routine)
         run = await _settled(client, run_path)
         events = await _events(client, run_path)
@@ -432,7 +430,7 @@ async def test_a6_without_units_a_failed_verdict_reaches_the_gap_planner(tmp_pat
     _repo(tmp_path)
     model = ScriptedCodexModel(script)
     routine = _routine(_task("greeting", "Write greeting.txt containing hello.", 3))
-    async with running_graph_app(tmp_path, model.install, auth_disabled=True) as client:
+    async with running_graph_app(tmp_path, model.install) as client:
         run_path = await _start(client, model, routine, task_units=False)
         run = await _settled(client, run_path)
         events = await _events(client, run_path)
