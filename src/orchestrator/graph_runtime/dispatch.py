@@ -1128,7 +1128,14 @@ async def assemble_graph_dispatch_context(
             if agent_id is not None
             else None
         )
-        agent_system_prompt = agent_binding.agent.system_prompt if agent_binding else None
+        # The binding still chooses an escalation planner's model profile, but
+        # the Builder's system prompt ("implement the requirements…") would
+        # contradict its brief, which is to decide a task unit's next step.
+        agent_system_prompt = (
+            agent_binding.agent.system_prompt
+            if agent_binding and node_payload.get("role") != "escalation_planner"
+            else None
+        )
         effective_profile = agent_binding.effective_profile if agent_binding else None
         model_profile_defaults: dict[str, dict[str, str]] = {}
         defaults = await session.scalars(select(AgentRunnerModelProfileDefaultModel))

@@ -1985,6 +1985,10 @@ async def test_graph_runner_escalation_planner_grants_a_guided_attempt(
     assert [directive.source for directive in unit.unit.directives] == ["escalation_planner"]
     assert len(planner.prompts) == 1
     assert "Attempts used: 1 of 1." in planner.prompts[0]
+    # Workers open with the Builder's system prompt; the escalation planner,
+    # whose job is to decide the unit's next step, must not.
+    assert worker.prompts[builder][0].startswith("You are a Builder agent.")
+    assert planner.prompts[0].startswith("A task used all of its attempts")
     assert "Write the missing test before the feature." in worker.prompts[builder][1]
 
 
