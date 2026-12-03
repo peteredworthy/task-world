@@ -510,6 +510,33 @@ class GradingAgent(ScriptedCloseSupport):
         return None
 
 
+class GradingAgentByRecordId(GradingAgent):
+    """Grades requirement `req-1` by its record id, as a live verifier did."""
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        self._bind_execution(context)
+        if on_grade is not None:
+            await on_grade("requirement-step-1-task-1-req-1", "C", "first look")
+            await on_grade("requirement_requirement-step-1-task-1-req-1", self._grade, None)
+        await on_submit()
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
+
+
 class RevisingWorkerAgent(SubmitAgent):
     """Writes one file per attempt and records what each attempt started with."""
 
@@ -1845,6 +1872,50 @@ async def test_graph_runner_renders_task_context_from_an_earlier_step_file(
     step_two_review = verifier.prompts[1]
     assert f"INTENT:\n{_CONTEXT_INTENT}" in step_two_review
     assert "{{context." not in step_two_review
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+@pytest.mark.timeout(180)
+async def test_graph_runner_accepts_grades_given_by_requirement_record_id(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+    runner_repo_template: Path,
+) -> None:
+    """Tier B (2026-12-02): a verifier graded `requirement-s-02-t-01-r1`.
+
+    The kernel refused it as an unrepresented requirement and failed the node
+    with no retry, stopping a units-off run. The id names one requirement, so
+    it is graded as that requirement; the later of two grades stands.
+    """
+    _, session_factory = file_db
+    repo = tmp_path / "repo-record-id-grade"
+    _copy_repo(runner_repo_template, repo)
+    clock = FixedClock()
+    ids = SequentialIds()
+    run_id = "graph-runner-record-id-grade"
+    controller = await _seed_active_run(session_factory, run_id, clock, ids)
+    executor = GraphDispatchExecutor(
+        session_factory,
+        controller,
+        AgentFactory({"worker": SubmitAgent(), "verifier": GradingAgentByRecordId("A")}),
+        worktree_path=repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+    )
+    dispatcher = OutboxDispatcher(session_factory, executor, clock)
+
+    for _ in range(3):
+        await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    events = await _read_events(session_factory, run_id)
+    assert set(project_task_states(events).values()) == {"accepted"}
+    (report,) = [
+        event.payload
+        for event in events
+        if event.event_type == "output_record_accepted"
+        and event.payload.get("record_type") == "verification_report"
+    ]
+    assert report["value"]["grades"] == [{"requirement_id": "req-1", "grade": "A"}]
 
 
 def _ordinary_change() -> dict[str, str]:

@@ -33,6 +33,7 @@ from orchestrator.graph import (
     planner_sessions_view,
     planner_freshness_packet_view,
     planner_patch_facts_view,
+    output_record_payloads_view,
     record_payloads_view,
     ready_nodes_view,
     routine_snapshot_dynamic_feature_view,
@@ -49,6 +50,7 @@ from orchestrator.graph import (
     task_revision_feedback_view,
     task_unit_escalation_brief_view,
     task_unit_worker_candidate_view,
+    RequirementRecord,
     TaskRevisionFeedback,
 )
 from orchestrator.graph import check_command_invocation, resolve_check_command_definition
@@ -3397,6 +3399,7 @@ def _output_records_for_submit(
         ]
     if context.node_kind == "verifier":
         candidate_id = _candidate_id_for_verifier(context)
+        grades = _grades_by_requirement_id(context.graph_projection, grades)
         outcome = "passed" if _grades_pass(grades) else "failed"
         citations = _evaluated_record_citations(context)
         return [
@@ -3500,6 +3503,32 @@ def _gap_classification_record(
             "value": value,
         }
     ).model_dump(mode="json")
+
+
+def _grades_by_requirement_id(
+    projection: GraphProjection, grades: list[Any]
+) -> list[tuple[str, str, str | None]]:
+    """Grade each requirement by its own id, even when the verifier used its record id.
+
+    The verifier's prompt shows requirement records by record id
+    (`requirement-s-02-t-01-r1`, and as evidence `requirement_<record id>`).
+    A grade given that way was refused at submit as an unrepresented
+    requirement and failed the node with no retry (tier B, 2026-12-02). Such
+    an id maps to exactly one requirement, so it is translated; when that
+    makes a second grade for the same requirement, the later grade stands.
+    Ids that match nothing are kept, so the kernel's check still applies.
+    """
+    by_record_id: dict[str, str] = {}
+    for record in output_record_payloads_view(projection).values():
+        if isinstance(record, RequirementRecord):
+            by_record_id[record.record_id] = record.value.id
+            by_record_id[f"requirement_{record.record_id}"] = record.value.id
+    graded: dict[str, tuple[str, str, str | None]] = {}
+    for req_id, grade, reason in grades:
+        requirement_id = by_record_id.get(str(req_id), str(req_id))
+        graded.pop(requirement_id, None)
+        graded[requirement_id] = (requirement_id, grade, reason)
+    return list(graded.values())
 
 
 def _grades_pass(grades: list[tuple[str, str, str | None]]) -> bool:
