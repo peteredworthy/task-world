@@ -50,7 +50,7 @@ from orchestrator.git import (
     restore_paths,
     prepare_snapshot,
     publish_snapshot,
-    snapshot_path_metadata,
+    snapshot_paths_metadata,
 )
 from orchestrator.graph import (
     Actor,
@@ -5928,14 +5928,18 @@ def _capture_runner_boundary(
     )
     status = collect_worktree_status(root, policy)
     cache_roots = list(derive_cache_roots(status, cache_policy))
-    entries_by_path: dict[str, RunnerBoundaryEntry] = {}
-    for item in (*status.tracked_modified, *status.untracked, *status.ignored):
-        if any(
+    boundary_items = [
+        item
+        for item in (*status.tracked_modified, *status.untracked, *status.ignored)
+        if not any(
             item.path == cache_root.path or item.path.startswith(f"{cache_root.path}/")
             for cache_root in cache_roots
-        ):
-            continue
-        metadata = snapshot_path_metadata(root, captured, item.path)
+        )
+    ]
+    path_metadata = snapshot_paths_metadata(root, captured, [item.path for item in boundary_items])
+    entries_by_path: dict[str, RunnerBoundaryEntry] = {}
+    for item in boundary_items:
+        metadata = path_metadata[item.path]
         if metadata is None:
             file_type = "missing"
             material = b"missing"

@@ -20,6 +20,8 @@ from orchestrator.git import (
     restore,
     restore_paths,
     snapshot,
+    snapshot_path_metadata,
+    snapshot_paths_metadata,
 )
 from orchestrator.git.snapshot import (
     SnapshotRef,
@@ -869,3 +871,41 @@ def test_snapshot_force_includes_many_paths_without_arg_overflow(tmp_path: Path)
     listing = _run_git(repo, "ls-tree", "-r", "--name-only", result.commit_sha).stdout
     assert "cache/f0.txt" in listing
     assert f"cache/f{n - 1}.txt" in listing
+
+
+def test_snapshot_paths_metadata_reads_every_path_from_the_prepared_tree(tmp_path: Path) -> None:
+    """One batched read gives each path what a single-path read gives it.
+
+    A directory requested together with a file inside it still gets its own
+    tree entry, and the fingerprints are SHA-256 of the committed content,
+    never of the live worktree.
+    """
+    import hashlib
+
+    repo = _make_repo(tmp_path)
+    (repo / "docs").mkdir()
+    (repo / "docs" / "a b.txt").write_text("spaced\n")
+    (repo / "docs" / "\u00e9t\u00e9.bin").write_bytes(bytes(range(256)))
+    os.symlink("docs/a b.txt", repo / "link")
+    prepared = prepare_snapshot(repo, "metadata", snapshot_id="metadata-1")
+    (repo / "docs" / "a b.txt").write_text("changed after the snapshot\n")
+    paths = ["docs", "docs/a b.txt", "docs/\u00e9t\u00e9.bin", "link", "absent.txt"]
+
+    metadata = snapshot_paths_metadata(repo, prepared, paths)
+
+    def digest(content: bytes) -> str:
+        return f"sha256:{hashlib.sha256(content).hexdigest()}"
+
+    tree_entry = _run_git(repo, "ls-tree", prepared.commit_sha, "--", "docs").stdout.rstrip("\n")
+
+    assert {path: (m.file_type, m.fingerprint) if m else None for path, m in metadata.items()} == {
+        "docs": ("directory", digest(tree_entry.encode())),
+        "docs/a b.txt": ("file", digest(b"spaced\n")),
+        "docs/\u00e9t\u00e9.bin": ("file", digest(bytes(range(256)))),
+        "link": ("symlink", digest(b"docs/a b.txt")),
+        "absent.txt": None,
+    }
+    for path in paths:
+        assert snapshot_path_metadata(repo, prepared, path) == metadata[path]
+    with pytest.raises(WorktreeError, match="Invalid restore path"):
+        snapshot_paths_metadata(repo, prepared, ["docs/"])

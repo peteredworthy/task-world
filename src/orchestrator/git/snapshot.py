@@ -199,47 +199,99 @@ def snapshot_path_metadata(
     relative_path: str,
 ) -> SnapshotPathMetadata | None:
     """Read a literal path from an un-published prepared tree, never the live worktree."""
+    return snapshot_paths_metadata(worktree_path, prepared, [relative_path])[relative_path]
+
+
+def snapshot_paths_metadata(
+    worktree_path: str | Path,
+    prepared: PreparedSnapshot,
+    relative_paths: list[str],
+) -> dict[str, SnapshotPathMetadata | None]:
+    """Read literal paths from an un-published prepared tree, never the live worktree.
+
+    One `ls-tree` per argv-sized batch of paths and one `cat-file --batch` for
+    every blob, instead of two git processes per path: a 400-file change took
+    about 15 s per runner boundary that way. A path absent from the tree, or
+    neither a blob nor a tree, maps to None.
+    """
     path = _require_worktree_path(worktree_path)
-    relative_path = _validate_restore_path(relative_path)
+    wanted = list(dict.fromkeys(_validate_restore_path(item) for item in relative_paths))
     env = _git_env()
-    entry = _run_git(
+    listed: dict[str, tuple[str, str, str, str]] = {}
+    # `-r -t` lists a requested directory's own tree entry even when another
+    # requested path lies inside it; plain `ls-tree` would list only the child.
+    for batch in _pathspec_batches([_literal_pathspec(item) for item in wanted]):
+        output = _run_git(
+            path, ["ls-tree", "-r", "-t", "-z", prepared.commit_sha, "--", *batch], env
+        ).stdout
+        for entry in output.split("\0"):
+            header, _, tree_path = entry.partition("\t")
+            fields = header.split(" ")
+            if len(fields) == 3:
+                mode, object_type, object_id = fields
+                listed[tree_path] = (mode, object_type, object_id, entry)
+    blob_digests = _blob_sha256_digests(
         path,
-        ["ls-tree", "-z", prepared.commit_sha, "--", _literal_pathspec(relative_path)],
+        sorted({object_id for _, kind, object_id, _ in listed.values() if kind == "blob"}),
         env,
-    ).stdout.rstrip("\0")
-    if not entry:
-        return None
-    header, _, tree_path = entry.partition("\t")
-    fields = header.split(" ")
-    if len(fields) != 3 or tree_path != relative_path:
-        return None
-    mode, object_type, object_id = fields
-    if object_type == "blob":
-        # Git's text subprocess API cannot safely transport arbitrary blob bytes.
-        # Use a binary command only for the immutable object content.
-        try:
-            result = subprocess.run(
-                [_git_executable(), "cat-file", "blob", object_id],
-                cwd=path,
-                capture_output=True,
-                timeout=30,
-                env=env,
-                check=False,
+    )
+    metadata: dict[str, SnapshotPathMetadata | None] = {}
+    for relative_path in wanted:
+        found = listed.get(relative_path)
+        if found is None:
+            metadata[relative_path] = None
+            continue
+        mode, object_type, object_id, entry = found
+        if object_type == "blob":
+            metadata[relative_path] = SnapshotPathMetadata(
+                file_type="symlink" if mode == "120000" else "file",
+                fingerprint=blob_digests[object_id],
             )
-        except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
-            raise WorktreeError(f"Failed to inspect snapshot blob: {exc}") from exc
-        if result.returncode != 0:
-            raise WorktreeError("Failed to inspect snapshot blob")
-        return SnapshotPathMetadata(
-            file_type="symlink" if mode == "120000" else "file",
-            fingerprint=f"sha256:{hashlib.sha256(result.stdout).hexdigest()}",
+        elif object_type == "tree":
+            metadata[relative_path] = SnapshotPathMetadata(
+                file_type="directory",
+                fingerprint=f"sha256:{hashlib.sha256(entry.encode()).hexdigest()}",
+            )
+        else:
+            metadata[relative_path] = None
+    return metadata
+
+
+def _blob_sha256_digests(
+    worktree: Path, object_ids: list[str], env: dict[str, str]
+) -> dict[str, str]:
+    """SHA-256 of each blob's content, read through one binary `cat-file --batch`."""
+    if not object_ids:
+        return {}
+    try:
+        result = subprocess.run(
+            [_git_executable(), "cat-file", "--batch"],
+            cwd=worktree,
+            input="".join(f"{object_id}\n" for object_id in object_ids).encode("ascii"),
+            capture_output=True,
+            timeout=300,
+            env=env,
+            check=False,
         )
-    if object_type == "tree":
-        return SnapshotPathMetadata(
-            file_type="directory",
-            fingerprint=f"sha256:{hashlib.sha256(entry.encode()).hexdigest()}",
-        )
-    return None
+    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+        raise WorktreeError(f"Failed to inspect snapshot blobs: {exc}") from exc
+    if result.returncode != 0:
+        raise WorktreeError("Failed to inspect snapshot blobs")
+    output = result.stdout
+    digests: dict[str, str] = {}
+    position = 0
+    for object_id in object_ids:
+        header_end = output.find(b"\n", position)
+        header = output[position:header_end].split(b" ")
+        if header_end < 0 or len(header) != 3 or header[0].decode("ascii") != object_id:
+            raise WorktreeError(f"Failed to inspect snapshot blob {object_id}")
+        size = int(header[2])
+        content = output[header_end + 1 : header_end + 1 + size]
+        if len(content) != size:
+            raise WorktreeError(f"Snapshot blob {object_id} was truncated")
+        digests[object_id] = f"sha256:{hashlib.sha256(content).hexdigest()}"
+        position = header_end + 1 + size + 1
+    return digests
 
 
 def ensure_snapshot_ref(

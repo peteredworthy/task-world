@@ -98,6 +98,7 @@ from orchestrator.git.snapshot import (
     restore_paths,
     restore_baseline_worktree,
     snapshot_path_metadata,
+    snapshot_paths_metadata,
     snapshot,
 )
 from orchestrator.git.testing import TestRunResult, TestRunner, TestSummary
@@ -236,4 +237,5 @@ __all__ = [
     "restore_baseline_worktree",
     "snapshot",
     "snapshot_path_metadata",
+    "snapshot_paths_metadata",
 ]
