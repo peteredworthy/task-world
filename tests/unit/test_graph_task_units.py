@@ -383,6 +383,7 @@ class TaskUnitMachine(RuleBasedStateMachine):
             )
             if large_change:
                 event("large change delivered")
+                assert "file_state_paths_recorded" in {e.event_type for e in result.events}
         else:
             result = self.run.deliver(node_id, verdict=verdict)
         assert not rejections(result), [event.payload for event in rejections(result)]
@@ -404,10 +405,11 @@ class TaskUnitMachine(RuleBasedStateMachine):
             ),
             None,
         )
-        for result in self.run.crash(
-            node_id, changed_paths=LARGE_CHANGE if large_partial_change else 0
-        ):
+        results = self.run.crash(node_id, changed_paths=LARGE_CHANGE if large_partial_change else 0)
+        for result in results:
             assert not rejections(result), [event.payload for event in rejections(result)]
+        recorded = {e.event_type for result in results for e in result.events}
+        assert ("runner_boundary_manifest_recorded" in recorded) == large_partial_change
         assert node_attempts_view(self.run.projection)[node_id] == attempts + 1
         event(f"crash of a {node_kinds_view(self.run.projection)[node_id]}")
         if unit is not None and unit.revision > 1:
@@ -443,7 +445,11 @@ class TaskUnitMachine(RuleBasedStateMachine):
 
 
 TaskUnitMachine.TestCase.settings = settings(max_examples=50, stateful_step_count=30, deadline=None)
-test_task_unit_state_machine = pytest.mark.graph_qualification(TaskUnitMachine.TestCase)
+# 30-40 s with large changes and crashes; its own limit keeps a loaded
+# parallel run from tripping the 30 s default.
+test_task_unit_state_machine = pytest.mark.timeout(180)(
+    pytest.mark.graph_qualification(TaskUnitMachine.TestCase)
+)
 
 
 def test_an_incomplete_delivery_reopens_at_once_without_running_evaluators() -> None:
