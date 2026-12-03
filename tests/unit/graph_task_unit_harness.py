@@ -17,6 +17,9 @@ from typing import Any, Literal
 from orchestrator.config import RoutineConfig
 from orchestrator.graph import (
     EventEnvelope,
+    boundary_manifest_hash,
+    project_node_max_attempts,
+    recovery_proof_hash,
     FakeClock,
     GraphCommandContext,
     GraphProjection,
@@ -36,6 +39,22 @@ from orchestrator.graph import (
 
 Verdict = Literal["pass", "fail"]
 TERMINAL_UNIT_STATES = frozenset({"closed", "exhausted"})
+_TREE = "a" * 40
+_FINGERPRINT = "sha256:" + "f" * 64
+
+
+def changed_path_entries(prefix: str, count: int) -> list[dict[str, str]]:
+    """`count` new files under `prefix`, as a runner boundary manifest lists them."""
+    return [
+        {
+            "path": f"{prefix}/file-{index:04d}.txt",
+            "kind": "untracked",
+            "status": "added",
+            "fingerprint": _FINGERPRINT,
+            "file_type": "file",
+        }
+        for index in range(count)
+    ]
 
 
 def unit_routine(
@@ -144,12 +163,14 @@ class UnitRun:
         verdict: Verdict = "pass",
         candidate_id: str | None = None,
         incomplete_message: str | None = None,
+        changed_paths: int = 0,
     ) -> CommandResult:
         """Complete one leased node with scripted records.
 
         `incomplete_message` delivers a worker's unfinished work as an
         incomplete candidate, as the runtime does after a clean exit without
-        a submit.
+        a submit. `changed_paths` gives a worker's file state that many new
+        files; a few hundred is past the inline envelope limit (defect 3).
         """
         lease = self.leases.pop(node_id)
         self._snapshot_counter += 1
@@ -162,8 +183,88 @@ class UnitRun:
             observed_graph_position=len(self.events) - 1,
             candidate_id=candidate_id,
             incomplete_message=incomplete_message,
+            changed_paths=changed_paths,
         )
         return self.command("submit_callback", payload)
+
+    def crash(self, node_id: str, *, changed_paths: int = 0) -> list[CommandResult]:
+        """Kill a leased node's runner after it changed `changed_paths` files.
+
+        Runs the runtime's crash protocol: record the execution's baseline,
+        request recovery as `runner_died`, then complete the restore by
+        removing the new files. The node retries on its crash budget.
+        """
+        lease = self.leases.pop(node_id)
+        execution = {
+            "execution_id": str(lease["execution_id"]),
+            "node_id": node_id,
+            "lease_id": str(lease["lease_id"]),
+            "lease_generation": int(lease["generation"]),
+        }
+        baseline_snapshot_id = str(lease["base_snapshot_id"])
+        cache_authority = str(lease["cache_authority_hash"])
+        results = [
+            self.command(
+                "record_runner_baseline",
+                {
+                    **execution,
+                    "baseline_snapshot_id": baseline_snapshot_id,
+                    "baseline_snapshot_ref": f"refs/orchestrator/snapshots/{baseline_snapshot_id}",
+                    "baseline_commit_sha": _TREE,
+                    "baseline_tree_sha": _TREE,
+                    "entries": [],
+                    "boundary_hash": boundary_manifest_hash(_TREE, [], [], cache_authority),
+                    "cache_authority_hash": cache_authority,
+                    "cache_roots": [],
+                },
+            )
+        ]
+        final_entries = changed_path_entries(f"crash-{execution['execution_id']}", changed_paths)
+        requested = self.command(
+            "request_runner_recovery",
+            {
+                **execution,
+                "reason": "runner_died",
+                "max_attempts": project_node_max_attempts(self.projection)[node_id],
+                "retry_after_recovery": True,
+                "final_tree_sha": _TREE,
+                "boundary_hash": boundary_manifest_hash(_TREE, final_entries, [], cache_authority),
+                "boundary_entries": final_entries,
+                "cache_authority_hash": cache_authority,
+            },
+        )
+        results.append(requested)
+        request = next(
+            event.payload
+            for event in requested.events
+            if event.event_type == "runner_recovery_requested"
+        )
+        paths = [str(path) for path in request["paths"]]
+        recovery = {
+            **execution,
+            "recovery_id": str(request["recovery_id"]),
+            "baseline_snapshot_id": str(request["baseline_snapshot_id"]),
+            "baseline_tree_sha": str(request["baseline_tree_sha"]),
+        }
+        proof = recovery_proof_hash(
+            requested_paths=tuple(paths),
+            restored_paths=(),
+            removed_paths=tuple(paths),
+            **recovery,
+        )
+        results.append(
+            self.command(
+                "complete_runner_recovery",
+                {
+                    **recovery,
+                    "requested_paths": paths,
+                    "proof_hash": proof,
+                    "restored_paths": [],
+                    "removed_paths": paths,
+                },
+            )
+        )
+        return results
 
     # -- reading -----------------------------------------------------------------
 
@@ -190,6 +291,7 @@ def member_delivery_payload(
     observed_graph_position: int,
     candidate_id: str | None = None,
     incomplete_message: str | None = None,
+    changed_paths: int = 0,
 ) -> dict[str, Any]:
     """Build the submit_callback payload a unit member's runner would send.
 
@@ -210,6 +312,11 @@ def member_delivery_payload(
         records = _worker_records(
             node_id, region_id, revision, lease, sequence, current, candidate_id
         )
+        if changed_paths:
+            records[1]["paths"] = [
+                {"path": entry["path"], "status": "added"}
+                for entry in changed_path_entries(str(records[1]["record_id"]), changed_paths)
+            ]
         if incomplete_message is not None:
             records[0]["value"] = {"summary": incomplete_message, "status": "incomplete"}
     elif kind == "check":

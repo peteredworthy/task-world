@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 from hypothesis import settings
 from hypothesis import strategies as st
+from hypothesis import event
 from hypothesis.stateful import RuleBasedStateMachine, rule
 
 from orchestrator.config import StepConfig
@@ -21,6 +22,7 @@ from orchestrator.graph import (
     compile_routine,
     input_bindings_view,
     node_attempts_view,
+    project_node_max_attempts,
     node_kinds_view,
     node_payload_view,
     project_final_invariant_blockers,
@@ -339,8 +341,16 @@ def test_every_unit_closes_when_each_fails_once_then_passes() -> None:
     ] * 3
 
 
+# A few hundred changed paths is past the inline event limit (defect 3).
+LARGE_CHANGE = 400
+
+
 class TaskUnitMachine(RuleBasedStateMachine):
-    """Random evaluator verdicts over a three-step routine, oracle after every command.
+    """Random outcomes over a three-step routine, oracle after every command.
+
+    Outcomes: a pass or fail verdict, a worker that exits without submitting,
+    a worker change too large to inline, and a runner crash (with or without
+    a large partial change) while the node still has crash budget.
 
     Liveness at teardown: once every later evaluation passes, each unit closes,
     or a unit is exhausted and everything after it never started.
@@ -350,25 +360,65 @@ class TaskUnitMachine(RuleBasedStateMachine):
         super().__init__()
         self.run = _run(steps=3, revision_budget=3)
 
+    def _next_leased(self) -> str | None:
+        if not self.run.leases:
+            self.run.tick()
+        return sorted(self.run.leases)[0] if self.run.leases else None
+
     @rule(
         verdict=st.sampled_from(["pass", "fail"]),
         worker_exits_early=st.booleans(),
+        large_change=st.booleans(),
     )
-    def deliver_next(self, verdict: Verdict, worker_exits_early: bool) -> None:
-        if not self.run.leases:
-            self.run.tick()
-        if not self.run.leases:
+    def deliver_next(self, verdict: Verdict, worker_exits_early: bool, large_change: bool) -> None:
+        node_id = self._next_leased()
+        if node_id is None:
             return
-        node_id = sorted(self.run.leases)[0]
         kind = node_kinds_view(self.run.projection)[node_id]
         if kind == "worker":
             result = self.run.deliver(
                 node_id,
                 incomplete_message=("stopped before finishing" if worker_exits_early else None),
+                changed_paths=LARGE_CHANGE if large_change else 0,
             )
+            if large_change:
+                event("large change delivered")
         else:
             result = self.run.deliver(node_id, verdict=verdict)
         assert not rejections(result), [event.payload for event in rejections(result)]
+
+    @rule(large_partial_change=st.booleans())
+    def crash_next(self, large_partial_change: bool) -> None:
+        node_id = self._next_leased()
+        if node_id is None:
+            return
+        attempts = node_attempts_view(self.run.projection).get(node_id, 1)
+        if attempts >= project_node_max_attempts(self.run.projection)[node_id]:
+            return  # Out of crash budget: failing the node is not a unit outcome.
+        base = self.run.leases[node_id]["base_snapshot_id"]
+        unit = next(
+            (
+                facts.unit
+                for facts in self.run.units().values()
+                if node_id in facts.unit.member_node_ids
+            ),
+            None,
+        )
+        for result in self.run.crash(
+            node_id, changed_paths=LARGE_CHANGE if large_partial_change else 0
+        ):
+            assert not rejections(result), [event.payload for event in rejections(result)]
+        assert node_attempts_view(self.run.projection)[node_id] == attempts + 1
+        event(f"crash of a {node_kinds_view(self.run.projection)[node_id]}")
+        if unit is not None and unit.revision > 1:
+            event("crash during a revision")
+        if large_partial_change:
+            event("crash with a large partial change")
+        if unit is not None:
+            # A crash retry is the same revision, from the same base.
+            assert self.run.unit_for(node_id).unit.revision == unit.revision
+        if node_id in self.run.tick() or node_id in self.run.leases:
+            assert self.run.leases[node_id]["base_snapshot_id"] == base
 
     @rule()
     def reconcile(self) -> None:
@@ -392,7 +442,7 @@ class TaskUnitMachine(RuleBasedStateMachine):
             assert facts.member_states[facts.unit.worker_node_id] == "planned"
 
 
-TaskUnitMachine.TestCase.settings = settings(max_examples=30, stateful_step_count=30, deadline=None)
+TaskUnitMachine.TestCase.settings = settings(max_examples=50, stateful_step_count=30, deadline=None)
 test_task_unit_state_machine = pytest.mark.graph_qualification(TaskUnitMachine.TestCase)
 
 
