@@ -60,3 +60,29 @@ def test_helpers_never_raise_on_non_git_path(tmp_path: Path) -> None:
     missing = tmp_path / "not-a-repo"
     assert resolve_main_worktree(missing) is None
     assert dirty_paths(missing) == set()
+
+
+def test_the_orchestrator_artifact_store_is_not_a_leak(tmp_path: Path) -> None:
+    """The project artifact store lives in the main checkout's .orchestrator/.
+
+    A repository that does not ignore it must not report it after every run,
+    while anything else written under .orchestrator/ still counts.
+    """
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.email", "t@example.com")
+    _git(repo, "config", "user.name", "Test")
+    (repo / "seed.txt").write_text("seed\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "seed")
+    blob = repo / ".orchestrator" / "artifacts" / "sha256" / "ab" / "cdef"
+    blob.parent.mkdir(parents=True)
+    blob.write_bytes(b"artifact")
+    (repo / ".orchestrator" / ".artifact-coordination-0123abcd.lock").touch()
+
+    assert dirty_paths(repo) == set()
+
+    (repo / ".orchestrator" / "state").mkdir()
+    (repo / ".orchestrator" / "state" / "leaked.json").write_text("{}\n")
+    assert dirty_paths(repo) == {".orchestrator/"}

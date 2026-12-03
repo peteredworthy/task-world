@@ -40,14 +40,34 @@ def resolve_main_worktree(run_worktree: Path | str) -> Path | None:
     return common.parent if common.name == ".git" else None
 
 
+# The Orchestrator's own project state in a main checkout: the artifact store
+# (`.orchestrator/artifacts`) and its coordination locks. A target repository
+# that does not ignore `.orchestrator/` would otherwise show them as a leak
+# after every run. Anything else under `.orchestrator/` still counts.
+ORCHESTRATOR_STATE_PATHSPECS = (
+    ":(exclude,glob).orchestrator/artifacts/**",
+    ":(exclude,glob).orchestrator/.artifact-coordination-*.lock",
+)
+
+
 def dirty_paths(worktree: Path | str) -> set[str]:
     """Return the set of dirty (modified/added/untracked) paths in a worktree.
 
-    Empty set on any error so a guard never breaks the run it observes.
+    The Orchestrator's own state files are not counted. Empty set on any error
+    so a guard never breaks the run it observes.
     """
     try:
         proc = subprocess.run(
-            ["git", "-C", str(worktree), "status", "--porcelain"],
+            [
+                "git",
+                "-C",
+                str(worktree),
+                "status",
+                "--porcelain",
+                "--",
+                ".",
+                *ORCHESTRATOR_STATE_PATHSPECS,
+            ],
             capture_output=True,
             text=True,
             timeout=30,
