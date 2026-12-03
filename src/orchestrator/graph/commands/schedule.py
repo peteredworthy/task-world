@@ -29,6 +29,7 @@ from orchestrator.graph.command_types import Clock, IdGenerator
 from orchestrator.graph.commands.lifecycle import no_successor_recovery_failure_events
 from orchestrator.graph.event_emission import command_rejected, typed_lease_event_payload
 from orchestrator.graph.models import (
+    RoutineSnapshotRecord,
     CandidateRecord,
     CheckResultRecord,
     EdgeProjection,
@@ -983,6 +984,42 @@ def _recovery_planner_inputs(evidence_schema: str | None) -> list[dict[str, Any]
     ]
 
 
+def _decision_gap_planner_fields(projection: GraphProjection) -> dict[str, Any]:
+    """What a decision-v1 run needs on a controller-created gap planner.
+
+    Under decision-v1, dispatch answers a gap planner as a correction decision
+    only at the `gap_planning` stage with `decision` and `classified_gap`
+    outputs, as gap planners built by graph macros already declare. Without
+    them the planner fails at dispatch with "unrecognized role/stage".
+    """
+    latest = latest_routine_snapshot_record(projection)
+    record = output_record_payload_view(projection, latest.record_id) if latest else None
+    if (
+        not isinstance(record, RoutineSnapshotRecord)
+        or record.value.agent_interaction_contract != "decision-v1"
+    ):
+        return {}
+    return {
+        "semantic_stage": "gap_planning",
+        "outputs": [
+            {
+                "port": "decision",
+                "direction": "output",
+                "schema": "DecisionAnswer",
+                "record_layers": ["graph_record"],
+                "required": True,
+            },
+            {
+                "port": "classified_gap",
+                "direction": "output",
+                "schema": "GapClassification",
+                "record_layers": ["graph_record"],
+                "required": True,
+            },
+        ],
+    }
+
+
 def _failed_check_recovery_events(
     projection: GraphProjection,
     active_lease_node_ids: list[str],
@@ -1051,6 +1088,7 @@ def _failed_check_recovery_events(
                 "inputs": _recovery_planner_inputs(
                     "CheckResult" if record_type == "check_result" else None
                 ),
+                **_decision_gap_planner_fields(projection),
             },
         )
         output.append(
@@ -1148,6 +1186,7 @@ def _failed_verification_recovery_events(
                 "recovery_of_node_id": node_id,
                 "recovery_of_record_id": record_id,
                 "inputs": _recovery_planner_inputs("VerificationReport"),
+                **_decision_gap_planner_fields(projection),
             },
         )
         output.append(

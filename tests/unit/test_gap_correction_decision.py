@@ -47,6 +47,32 @@ def _correction_projection(
     scope_items: tuple[str, ...] | None = None,
     required_batch_commands: dict[str, str] | None = None,
 ):
+    return build_projection(
+        correction_world_events(
+            failed=failed,
+            check_count=check_count,
+            misbound_plan_verifier=misbound_plan_verifier,
+            scope_items=scope_items,
+            required_batch_commands=required_batch_commands,
+        )
+    )
+
+
+def correction_world_events(
+    *,
+    failed: bool = True,
+    check_count: int = 1,
+    misbound_plan_verifier: bool = False,
+    scope_items: tuple[str, ...] | None = None,
+    required_batch_commands: dict[str, str] | None = None,
+    with_gap_planner: bool = True,
+) -> list[Any]:
+    """A sealed reliable-plan run whose batch verification failed.
+
+    With `with_gap_planner`, `planner-plan` is rewired as the gap planner bound
+    to the failed report. Without it, `planner-plan` is the completed successor
+    planner and no gap planner exists yet, as when the controller must create one.
+    """
     events = decision_successor_events()
     planner = next(
         item.payload
@@ -73,6 +99,10 @@ def _correction_projection(
     for item in events:
         if item.event_type == "node_created" and item.payload.get("node_id") == "planner-plan":
             payload = dict(item.payload)
+            if not with_gap_planner:
+                payload["state"] = "completed"
+                events[events.index(item)] = item.model_copy(update={"payload": payload})
+                continue
             payload.update(
                 {
                     "role": "gap_planner",
@@ -296,38 +326,43 @@ def _correction_projection(
                 },
                 position=position + 2,
             ),
-            graph_event(
-                "edge_created",
-                {
-                    "edge_id": "gap-evidence-to-planner",
-                    "from_node_id": "verifier-batch-core",
-                    "from_port": "verification_report",
-                    "to_node_id": "planner-plan",
-                    "to_port": "verification_evidence",
-                    "required": True,
-                    "dependency_type": "input_binding",
-                    "accepted_record_selector": {
-                        "record_type": "verification_report",
-                        "schema": "VerificationReport",
-                        "outcome": "failed" if failed else "passed",
-                    },
-                },
-                position=position + 3,
-            ),
-            graph_event(
-                "input_bound",
-                {
-                    "edge_id": "gap-evidence-to-planner",
-                    "to_node_id": "planner-plan",
-                    "to_port": "verification_evidence",
-                    "record_ids": ["gap-evidence-report"],
-                    "bound_at_position": position + 4,
-                    "record_bound_positions": {"gap-evidence-report": position + 1},
-                },
-                position=position + 4,
-            ),
         ]
     )
+    if with_gap_planner:
+        events.extend(
+            [
+                graph_event(
+                    "edge_created",
+                    {
+                        "edge_id": "gap-evidence-to-planner",
+                        "from_node_id": "verifier-batch-core",
+                        "from_port": "verification_report",
+                        "to_node_id": "planner-plan",
+                        "to_port": "verification_evidence",
+                        "required": True,
+                        "dependency_type": "input_binding",
+                        "accepted_record_selector": {
+                            "record_type": "verification_report",
+                            "schema": "VerificationReport",
+                            "outcome": "failed" if failed else "passed",
+                        },
+                    },
+                    position=position + 3,
+                ),
+                graph_event(
+                    "input_bound",
+                    {
+                        "edge_id": "gap-evidence-to-planner",
+                        "to_node_id": "planner-plan",
+                        "to_port": "verification_evidence",
+                        "record_ids": ["gap-evidence-report"],
+                        "bound_at_position": position + 4,
+                        "record_bound_positions": {"gap-evidence-report": position + 1},
+                    },
+                    position=position + 4,
+                ),
+            ]
+        )
     check_node = next(
         item
         for item in events
@@ -391,7 +426,7 @@ def _correction_projection(
             payload = deepcopy(item.payload)
             payload["value"]["dynamic_feature"]["required_batch_commands"] = required_batch_commands
             events[index] = item.model_copy(update={"payload": payload})
-    return build_projection(events)
+    return events
 
 
 def test_correction_answer_schema_accepts_all_dispositions() -> None:
