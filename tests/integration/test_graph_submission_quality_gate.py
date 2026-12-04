@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import json
 import shlex
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -600,6 +602,91 @@ async def test_planner_tool_preflight_error_is_durable_invalid_plan_failure(
         assert all(lease.state != "active" for lease in leases_view(projection).values())
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(90)
+@pytest.mark.graph_qualification
+@pytest.mark.skipif(sys.platform != "darwin", reason="dependency reuse is macOS-specific")
+async def test_reused_gate_dependencies_run_isolated_python_against_exact_snapshot(
+    tmp_path: Path,
+) -> None:
+    """A reused dependency environment must not import the server's source."""
+    repo = tmp_path / "matching-project"
+    _init_repo(repo)
+    active_project = Path(sys.prefix).resolve().parent
+    if not (active_project / "pyproject.toml").is_file():
+        # The suite itself is already running inside a gate's disposable venv.
+        # Check its isolated interpreter instead of nesting a fallback gate.
+        subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                "import pathlib, orchestrator; "
+                "assert pathlib.Path(orchestrator.__file__).resolve().is_relative_to(pathlib.Path.cwd().resolve())",
+            ],
+            check=True,
+            capture_output=True,
+        )
+        return
+    for filename in ("pyproject.toml", "uv.lock"):
+        shutil.copy2(active_project / filename, repo / filename)
+    package = repo / "src" / "orchestrator"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text('VERSION = "snapshot"\n', encoding="utf-8")
+    (repo / "test_gate_probe.py").write_text(
+        "import os, pathlib, sys\n"
+        "import orchestrator\n"
+        "def test_snapshot():\n"
+        "    assert pathlib.Path(orchestrator.__file__).resolve().is_relative_to(pathlib.Path.cwd().resolve())\n"
+        "    assert pathlib.Path(sys.prefix).resolve() == pathlib.Path(os.environ['VIRTUAL_ENV']).resolve()\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "-m",
+            "snapshot",
+        ],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], cwd=repo, text=True).strip()
+    probe = (
+        "import pathlib, orchestrator; "
+        "assert pathlib.Path(orchestrator.__file__).resolve().is_relative_to(pathlib.Path.cwd().resolve()); "
+        "assert orchestrator.VERSION == 'snapshot'"
+    )
+    command = f"uv run python -I -c {shlex.quote(probe)} && uv run pytest -o addopts= -q test_gate_probe.py"
+    report = await enforce_submission_quality_gate(
+        run_id="reuse-run",
+        node_id="reuse-node",
+        execution_id="reuse-execution",
+        lease_id="reuse-lease",
+        lease_generation=1,
+        base_snapshot_id="reuse-base",
+        base_tree_sha=tree,
+        node_payload={"acceptance_commands": [command]},
+        dynamic_feature=None,
+        worktree_path=repo,
+        candidate_tree_sha=tree,
+        snapshot_commit_sha=commit,
+        resolved_commands=(
+            SubmissionGateCommand(
+                command=command, source="node_acceptance_commands", timeout_seconds=60
+            ),
+        ),
+    )
+    assert report.status == "passed"
 
 
 @pytest.mark.asyncio

@@ -463,7 +463,9 @@ def _planner_routine() -> RoutineConfig:
 def _init_repo(path: Path) -> None:
     path.mkdir()
     (path / "README.md").write_text("# tmp repo\n")
-    subprocess.run(["git", "init"], cwd=path, check=True, capture_output=True, text=True)
+    subprocess.run(
+        ["git", "init", "-b", "main"], cwd=path, check=True, capture_output=True, text=True
+    )
     subprocess.run(
         ["git", "add", "README.md"], cwd=path, check=True, capture_output=True, text=True
     )
