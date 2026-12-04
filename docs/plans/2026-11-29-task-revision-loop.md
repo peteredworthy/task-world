@@ -1217,35 +1217,26 @@ through the normal clarification flow. [Run launch record](../../.orchestrator/e
    Qualify the two-horizon path through replay and final acceptance before
    lifting the planner-step guard.
 
-   **Implemented:** External bindings are deferred until closure and backfilled
-   with accepted candidate evidence; scheduler readiness gates relevant units
-   while retaining non-unit recovery. Two-horizon reliable-plan integration
-   cases passed in unit and legacy modes, including revision, successor work,
-   final acceptance, audit, assignments and replay. The public planner-step
-   guard was lifted and new runs default to units, with explicit false retaining
-   legacy mode. The focused suite passed 118 tests; Ruff, Pyright and the graph
-   projection boundary checker passed. Frozen evaluation cases explicitly retain
-   legacy mode to preserve their sealed configuration. The final graph
-   qualification initially encountered a nested sandbox permission failure in
-   this environment. The normal submission quality gate and independent
-   verification remain outstanding.
-   Run-wide final obligations now wait even without explicit unit edges, including
-   exhausted units; bound non-unit recovery remains dispatchable for mixed
-   selectors. The continuation focused suite passed 46 tests; Ruff, Pyright and
-   the projection boundary checker passed again. On the exact candidate, host
-   `make test-graph-qualification` passed all 8 serial timing cases and 668
-   other cases, including the nested sandbox test; 105 focused tests, Ruff,
-   format, Pyright and the projection boundary checker also passed. The host
-   evidence and hash manifest are recorded in the slice plan. No projection
-   shape or reducer changed, and no paid model evaluation was launched.
-   The revised candidate adds required-check failure and revision-time patch
-   coverage through successor dispatch, final acceptance and replay, including
-   candidate, evaluator, snapshot and sealed assignment identities. Host graph
-   qualification passed 8 serial timing cases and 669 other cases on that
-   candidate; the four focused cases, Ruff, formatting, Pyright and the
-   projection boundary checker also passed. The first candidate's normal
-   submission gate passed 7,219 tests with 6 skips; the revised candidate's
-   submission gate and independent verification remain pending.
+   **Implementation and evidence.** External bindings wait for unit closure
+   and backfill the accepted candidate and its evaluator results. Run-wide
+   final obligations wait for open or exhausted units, while non-unit recovery
+   remains dispatchable for mixed selectors. The planner-step guard was lifted
+   after qualification; new planner runs default to units and explicit false
+   retains legacy mode. Frozen evaluation cases retain their sealed legacy
+   configuration.
+
+   Horizon-template and two-horizon reliable-plan tests cover a failed required
+   check, a patch accepted during revision, successor dispatch, final acceptance
+   and audit, and replay of candidate, evaluator, snapshot and sealed runner
+   identities. Host `make test-graph-qualification` passed all 8 serial timing
+   cases and 669 other cases, including the nested sandbox test. Ruff,
+   formatting, Pyright and the projection boundary checker passed. No
+   projection shape or reducer changed, and no paid model evaluation ran.
+
+   Task World run `288a881a-2c2d-428c-9b21-f6dac85aff8c` passed its revised
+   candidate's submission gate with 7,220 tests and 6 skips. An independent
+   Codex Server verifier graded all three requirements A; the accepted tree
+   was `98f791e6c255367cfefc4efab066e4cea071a381`.
 
 Each slice lands with its e2e tests in the required CI workflow.
 
