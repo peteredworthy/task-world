@@ -1087,7 +1087,7 @@ def _isolated_gate_environment(
         if not _gate_environment_key_is_process_controlled(key)
     }
     reusable_environment = _reusable_active_gate_environment(checkout)
-    virtual_environment = reusable_environment or runtime / "venv"
+    virtual_environment = runtime / "venv"
     directories = {
         "HOME": runtime / "home",
         "TMPDIR": runtime / "tmp",
@@ -1108,8 +1108,9 @@ def _isolated_gate_environment(
     }
     for path in set(directories.values()) - {virtual_environment}:
         path.mkdir(parents=True, exist_ok=True)
-    if reusable_environment is None:
-        _create_lightweight_gate_virtual_environment(virtual_environment)
+    _create_lightweight_gate_virtual_environment(virtual_environment)
+    if reusable_environment is not None:
+        _attach_read_only_gate_dependencies(virtual_environment, reusable_environment, checkout)
     environment.update({key: str(value) for key, value in directories.items()})
     environment.update(
         {
@@ -1223,6 +1224,39 @@ def _create_lightweight_gate_virtual_environment(target: Path) -> None:
         if destination.exists() or destination.is_symlink():
             destination.unlink()
         destination.symlink_to(Path(sys.executable).resolve())
+
+
+def _attach_read_only_gate_dependencies(target: Path, source: Path, checkout: Path) -> None:
+    """Use installed dependencies without importing the server's editable project.
+
+    Isolated Python ignores PYTHONPATH, so it needs a local site configuration
+    and local console-script launchers even when dependencies are reused.
+    The source environment remains protected by the gate's process sandbox.
+    """
+    version = f"python{sys.version_info.major}.{sys.version_info.minor}"
+    target_packages = target / "lib" / version / "site-packages"
+    source_packages = source / "lib" / version / "site-packages"
+    (target_packages / "00_gate_snapshot.pth").write_text(
+        f"{checkout / 'src'}\n{checkout}\n{source_packages}\n", encoding="utf-8"
+    )
+    target_bin = target / "bin"
+    source_bin = source / "bin"
+    source_shebang = f"#!{source_bin}/python".encode()
+    target_shebang = f"#!{target_bin}/python".encode()
+    for executable in source_bin.iterdir():
+        destination = target_bin / executable.name
+        if destination.exists() or destination.is_symlink():
+            continue
+        if executable.is_file() and not executable.is_symlink():
+            with executable.open("rb") as stream:
+                first_line = stream.readline()
+                if first_line.startswith(source_shebang):
+                    destination.write_bytes(
+                        target_shebang + first_line[len(source_shebang) :] + stream.read()
+                    )
+                    destination.chmod(executable.stat().st_mode)
+                    continue
+        destination.symlink_to(executable)
 
 
 def _safe_gate_path(

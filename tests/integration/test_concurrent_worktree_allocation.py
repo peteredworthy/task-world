@@ -413,7 +413,12 @@ def test_interrupted_offline_uv_environment_is_preserved_and_recreated(
         '[project]\nname = "recovery-probe"\nversion = "0.0.1"\nrequires-python = ">=3.12"\n'
     )
     (repo / ".gitignore").write_text(".venv/\n")
-    env = {**os.environ, "UV_CACHE_DIR": str(tmp_path / "uv-cache"), "UV_OFFLINE": "1"}
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"UV_PROJECT_ENVIRONMENT", "UV_NO_SYNC", "VIRTUAL_ENV"}
+    }
+    env.update({"UV_CACHE_DIR": str(tmp_path / "uv-cache"), "UV_OFFLINE": "1"})
     subprocess.run(["uv", "lock", "--offline"], cwd=repo, env=env, check=True, capture_output=True)
     subprocess.run(["git", "add", "pyproject.toml", "uv.lock", ".gitignore"], cwd=repo, check=True)
     subprocess.run(

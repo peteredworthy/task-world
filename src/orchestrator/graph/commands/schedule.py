@@ -264,6 +264,9 @@ def _apply_schedule_tick(
     for node_id, node_state in node_states_view(projection).items():
         if node_id in retiring_node_ids or node_state not in {"planned", "blocked", "ready"}:
             continue
+        if _unit_failure_gap(projection, node_id):
+            output.extend(_retire_node_events(projection, node_id, make_event))
+            continue
         node = _node_schedule_info(projection, payload, node_id)
         if (
             checkpoint_owners
@@ -1049,12 +1052,10 @@ def _failed_check_recovery_events(
         return []
     if active_lease_node_ids:
         return []
-    if any(
+    has_pending_nodes = any(
         state in {"planned", "blocked", "ready"} for state in node_states_view(projection).values()
-    ):
-        return []
-    if not any(state != "accepted" for state in task_states_view(projection).values()):
-        return []
+    )
+    has_open_tasks = any(state != "accepted" for state in task_states_view(projection).values())
 
     routine_snapshot = _latest_routine_snapshot_record(projection)
     if routine_snapshot is None:
@@ -1063,6 +1064,15 @@ def _failed_check_recovery_events(
     output: list[EventEnvelope] = []
     for failed_check in _current_failed_check_results(projection):
         if record_ids is not None and failed_check["record_id"] not in record_ids:
+            continue
+        if (has_pending_nodes or not has_open_tasks) and not _retired_gap_accepts_failure(
+            projection,
+            failed_check["node_id"],
+            "failure_record"
+            if failed_check.get("record_type") == "failure_record"
+            else "check_result",
+            failed_check["record_id"],
+        ):
             continue
         # A batch verifier that consumes this exact failed check is the
         # deterministic semantic-recovery owner.  Let it emit the joined
@@ -1084,7 +1094,12 @@ def _failed_check_recovery_events(
         source_schema = "FailureRecord" if record_type == "failure_record" else "CheckResult"
         selector: dict[str, Any] = {"record_type": record_type, "schema": source_schema}
         if record_type == "check_result":
-            selector["status"] = "failed"
+            check_record = output_record_payload_view(projection, record_id)
+            selector["status"] = (
+                check_record.value.status
+                if isinstance(check_record, CheckResultRecord)
+                else "failed"
+            )
         recovery_payload = _reliable_plan_recovery_planner_payload(
             projection,
             {
@@ -1167,8 +1182,7 @@ def _failed_verification_recovery_events(
         return []
     if active_lease_node_ids or ready_nodes_view(projection):
         return []
-    if not any(state != "accepted" for state in task_states_view(projection).values()):
-        return []
+    has_open_tasks = any(state != "accepted" for state in task_states_view(projection).values())
 
     routine_snapshot = _latest_routine_snapshot_record(projection)
     if routine_snapshot is None:
@@ -1177,6 +1191,10 @@ def _failed_verification_recovery_events(
     output: list[EventEnvelope] = []
     for verification in _current_failed_verification_results(projection):
         if record_ids is not None and verification["record_id"] not in record_ids:
+            continue
+        if not has_open_tasks and not _retired_gap_accepts_failure(
+            projection, verification["node_id"], "verification_report", verification["record_id"]
+        ):
             continue
         recovery_node_id = _failed_verification_recovery_node_id(verification)
         if recovery_node_id in node_states_view(projection):
@@ -1255,19 +1273,24 @@ def _failed_verification_recovery_events(
 
 def _current_failed_verification_results(projection: GraphProjection) -> list[dict[str, str]]:
     passed_candidates = passed_verification_candidate_ids_view(projection)
-    unit_regions = set(task_units_view(projection))
+    unit_evaluators = {
+        node_id
+        for facts in task_units_view(projection).values()
+        for node_id in facts.unit.evaluator_node_ids
+    }
     current: list[dict[str, str]] = []
     for verification in failed_verification_results_by_record_id_view(projection).values():
         verification_dict = _verification_result_dict(verification)
         if verification_dict is None:
             continue
         # A task unit revises its own worker; it never needs a recovery planner.
-        verified_region_id = verification_dict.get("task_region_id") or node_task_regions_view(
-            projection
-        ).get(verification_dict["node_id"])
-        if verified_region_id in unit_regions:
+        if verification_dict["node_id"] in unit_evaluators:
             continue
-        if verification_dict.get("candidate_id") in passed_candidates:
+        node = node_payload_view(projection, verification_dict["node_id"]) or {}
+        if (
+            node.get("semantic_stage") != "final_audit"
+            and verification_dict.get("candidate_id") in passed_candidates
+        ):
             continue
         if _superseded_by_later_regional_pass(projection, verification_dict):
             continue
@@ -1777,13 +1800,15 @@ def _unreachable_failure_branch_node_ids(
 ) -> list[str]:
     roots: list[str] = []
     for edge in edges_view(projection).values():
-        if edge.from_node_id != passed_verifier_node_id:
+        if not _edge_accepts_source(projection, edge, passed_verifier_node_id):
             continue
         if edge.from_port != "verification_report":
             continue
         if edge.to_port not in {"verification_evidence", "verification_report"}:
             continue
         if _selector_value_match(edge, "outcome") != "failed":
+            continue
+        if _has_other_failure_source(projection, edge.to_node_id, passed_verifier_node_id):
             continue
         roots.append(edge.to_node_id)
     return _downstream_retirable_node_ids(projection, roots)
@@ -1795,15 +1820,101 @@ def _unreachable_check_failure_branch_node_ids(
 ) -> list[str]:
     roots: list[str] = []
     for edge in edges_view(projection).values():
-        if edge.from_node_id != passed_check_node_id:
+        if not _edge_accepts_source(projection, edge, passed_check_node_id):
             continue
         if edge.from_port != "check_result":
             continue
         to_node_id = edge.to_node_id
         if edge.required and not _is_gap_planner(projection, to_node_id):
             continue
+        if _has_other_failure_source(projection, to_node_id, passed_check_node_id):
+            continue
         roots.append(to_node_id)
     return _downstream_retirable_node_ids(projection, roots)
+
+
+def _edge_accepts_source(projection: GraphProjection, edge: EdgeProjection, node_id: str) -> bool:
+    if edge.from_node_id == node_id:
+        return True
+    if edge.from_node_id != "*":
+        return False
+    return (
+        edge.from_node_kind is None
+        or node_kinds_view(projection).get(node_id) == edge.from_node_kind
+    ) and (
+        edge.from_node_role is None
+        or node_roles_view(projection).get(node_id) == edge.from_node_role
+    )
+
+
+def _retired_gap_accepts_failure(
+    projection: GraphProjection, source_id: str, source_port: str, record_id: str
+) -> bool:
+    """A later patch can attach failure evidence to an already retired gap.
+
+    Reconciliation must replace that continuation rather than lose the failure.
+    """
+    record = output_record_payload_view(projection, record_id)
+    if record is None:
+        return False
+    payload = record.model_dump(mode="json")
+    return any(
+        edge.from_port == source_port
+        and _edge_accepts_source(projection, edge, source_id)
+        and _is_gap_planner(projection, edge.to_node_id)
+        and node_states_view(projection).get(edge.to_node_id) == "retired"
+        and record_selector_matches(edge.accepted_record_selector, payload)
+        for edge in edges_view(projection).values()
+    )
+
+
+def _has_other_failure_source(
+    projection: GraphProjection, node_id: str, passed_source: str
+) -> bool:
+    """Keep shared recovery branches until their other sources settle."""
+    if not _is_gap_planner(projection, node_id):
+        return False
+    unit_evaluators = {
+        member
+        for facts in task_units_view(projection).values()
+        for member in facts.unit.evaluator_node_ids
+    }
+    passed_verifiers = {
+        item["node_id"] for item in _current_passed_verification_results(projection)
+    }
+    for edge in edges_view(projection).values():
+        if edge.to_node_id != node_id:
+            continue
+        if not _edge_may_supply_failure(edge):
+            continue
+        sources = (
+            [edge.from_node_id]
+            if edge.from_node_id != "*"
+            else [
+                source
+                for source, kind in node_kinds_view(projection).items()
+                if _edge_accepts_source(projection, edge, source)
+                and (
+                    (edge.from_port in {"check_result", "failure_record"} and kind == "check")
+                    or (edge.from_port == "verification_report" and kind == "verifier")
+                )
+            ]
+        )
+        for source in sources:
+            if source == passed_source or source in unit_evaluators:
+                continue
+            state = node_states_view(projection).get(source)
+            if state in {"cancelled", "retired"}:
+                continue
+            if state != "completed":
+                return True
+            if edge.from_port == "check_result":
+                result = check_results_view(projection).get(source)
+                if result is None or result.status not in {"passed", "pass", "ok"}:
+                    return True
+            elif source not in passed_verifiers:
+                return True
+    return False
 
 
 def _downstream_retirable_node_ids(
@@ -1854,6 +1965,45 @@ def _is_gap_planner(projection: GraphProjection, node_id: str) -> bool:
         node_kinds_view(projection).get(node_id) == "gap_planner"
         or node_roles_view(projection).get(node_id) == "gap_planner"
     )
+
+
+def _unit_failure_gap(projection: GraphProjection, node_id: str) -> bool:
+    if not _is_gap_planner(projection, node_id):
+        return False
+    evaluators = {
+        member
+        for facts in task_units_view(projection).values()
+        for member in facts.unit.evaluator_node_ids
+    }
+    failure_edges = [
+        edge
+        for edge in edges_view(projection).values()
+        if edge.to_node_id == node_id and _edge_may_supply_failure(edge)
+    ]
+    return bool(failure_edges) and all(edge.from_node_id in evaluators for edge in failure_edges)
+
+
+def _edge_may_supply_failure(edge: EdgeProjection) -> bool:
+    terminal = {"check_result": "status", "verification_report": "outcome"}.get(edge.from_port)
+    if terminal is None and edge.from_port != "failure_record":
+        return False
+
+    def can_match(selector: Any) -> bool:
+        if selector is None:
+            return True
+        if not isinstance(selector, dict):
+            return True
+        typed_selector = cast(dict[str, Any], selector)
+        if typed_selector.get("record_type") == "any_of":
+            options = typed_selector.get("selectors")
+            return not isinstance(options, list) or any(
+                can_match(option) for option in cast(list[Any], options)
+            )
+        if typed_selector.get("record_type") != edge.from_port:
+            return False
+        return terminal is None or typed_selector.get(terminal) != "passed"
+
+    return can_match(edge.accepted_record_selector)
 
 
 def _selector_value_match(edge: EdgeProjection, key: str) -> Any:
@@ -1916,8 +2066,9 @@ def _has_existing_failed_verification_recovery(
     verification: dict[str, str],
 ) -> bool:
     node_id = verification["node_id"]
+    record = output_record_payload_view(projection, verification["record_id"])
     for edge in edges_view(projection).values():
-        if edge.from_node_id != node_id:
+        if not _edge_accepts_source(projection, edge, node_id):
             continue
         if edge.from_port != "verification_report":
             continue
@@ -1930,9 +2081,11 @@ def _has_existing_failed_verification_recovery(
         to_node_id = edge.to_node_id
         if node_states_view(projection).get(to_node_id) in {"cancelled", "failed", "retired"}:
             continue
-        if node_kinds_view(projection).get(to_node_id) == "planner" and (
-            node_roles_view(projection).get(to_node_id) == "gap_planner"
+        if record is not None and not record_selector_matches(
+            edge.accepted_record_selector, record.model_dump(mode="json")
         ):
+            continue
+        if _is_gap_planner(projection, to_node_id):
             return True
     return False
 
@@ -1981,8 +2134,12 @@ def _current_failed_check_results(projection: GraphProjection) -> list[dict[str,
                 check_result["task_region_id"] = task_region_id
             failed.append(check_result)
     # A task unit revises its own worker; it never needs a recovery planner.
-    unit_regions = set(task_units_view(projection))
-    return [result for result in failed if result.get("task_region_id") not in unit_regions]
+    unit_evaluators = {
+        node_id
+        for facts in task_units_view(projection).values()
+        for node_id in facts.unit.evaluator_node_ids
+    }
+    return [result for result in failed if result["node_id"] not in unit_evaluators]
 
 
 def _has_existing_failed_check_recovery(
@@ -1990,11 +2147,12 @@ def _has_existing_failed_check_recovery(
     failed_check: dict[str, str],
 ) -> bool:
     node_id = failed_check["node_id"]
+    record = output_record_payload_view(projection, failed_check["record_id"])
     source_port = (
         "failure_record" if failed_check.get("record_type") == "failure_record" else "check_result"
     )
     for edge in edges_view(projection).values():
-        if edge.from_node_id != node_id:
+        if not _edge_accepts_source(projection, edge, node_id):
             continue
         if edge.from_port != source_port:
             continue
@@ -2003,9 +2161,11 @@ def _has_existing_failed_check_recovery(
         to_node_id = edge.to_node_id
         if node_states_view(projection).get(to_node_id) in {"cancelled", "failed", "retired"}:
             continue
-        if node_kinds_view(projection).get(to_node_id) == "planner" and (
-            node_roles_view(projection).get(to_node_id) == "gap_planner"
+        if record is not None and not record_selector_matches(
+            edge.accepted_record_selector, record.model_dump(mode="json")
         ):
+            continue
+        if _is_gap_planner(projection, to_node_id):
             return True
     return False
 

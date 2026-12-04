@@ -14,12 +14,14 @@ from orchestrator.graph import (
     MAX_EVENT_ENVELOPE_BYTES,
     EventEnvelope,
     ProjectionReplayConflictError,
+    boundary_manifest_hash,
     boundary_manifest_hashes_view,
     derive_recovery_paths,
     execution_attempts_view,
     projection_from_checkpoint,
     projection_to_checkpoint,
     reduce_event,
+    thaw_json,
 )
 
 from tests.unit.test_graph_runner_boundary_commands import (
@@ -137,6 +139,64 @@ def test_small_manifests_stay_inline() -> None:
     assert [event.event_type for event in baseline] == ["runner_baseline_recorded"]
     assert len(baseline[0].payload["entries"]) == 3
     assert baseline[0].payload.get("boundary_manifest_ref") is None
+
+
+@pytest.mark.graph_qualification
+def test_staging_externalizes_a_small_manifest_when_gate_evidence_fills_the_envelope() -> None:
+    projection = _reduce(_projection(), _baseline(_projection(), []))
+    entries = _entries(35)
+    witness = {
+        "schema_version": 1,
+        "run_id": "run",
+        "node_id": "node",
+        "execution_id": "exec",
+        "lease_id": "lease",
+        "lease_generation": 1,
+        "base_snapshot_id": "snap",
+        "disposition": "passed",
+        "commands": [{"stdout_tail": "a" * 13_000}],
+        "baseline": {"results": [{"stdout_tail": "b" * 13_000}]},
+        "validated_boundary": {
+            "snapshot_id": "staged",
+            "snapshot_ref": "refs/orchestrator/snapshots/staged",
+            "commit_sha": OID,
+            "tree_sha": OID,
+            "boundary_hash": boundary_manifest_hash(OID, entries),
+        },
+    }
+    events = _apply(
+        projection,
+        "stage_runner_submission",
+        {
+            "execution_id": "exec",
+            "node_id": "node",
+            "lease_id": "lease",
+            "lease_generation": 1,
+            "base_snapshot_id": "snap",
+            "observed_graph_position": 2,
+            "idempotency_key": "key",
+            "payload": {},
+            "is_mutating": False,
+            "complete_node": False,
+            "new_state": "completed",
+            "staged_snapshot_id": "staged",
+            "staged_tree_sha": OID,
+            "boundary_hash": HASH,
+            "boundary_entries": entries,
+            "validation_witness": witness,
+        },
+    )
+
+    assert all(_envelope_bytes(event) <= MAX_EVENT_ENVELOPE_BYTES for event in events)
+    staged = next(event for event in events if event.event_type == "runner_submission_staged")
+    assert staged.payload["boundary_manifest_ref"]["entry_count"] == len(entries)
+    assert staged.payload["validation_witness"] == witness
+    replayed = _reduce(projection, events)
+    attempt = execution_attempts_view(replayed)["exec"]
+    assert [entry.path for entry in attempt.staged_boundary_entries] == [
+        entry["path"] for entry in entries
+    ]
+    assert thaw_json(attempt.validation_witness) == witness
 
 
 def test_recovery_paths_from_referenced_manifests_match_inline_derivation() -> None:

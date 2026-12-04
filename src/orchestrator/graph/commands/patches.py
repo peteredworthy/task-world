@@ -60,6 +60,7 @@ from orchestrator.graph.patch_task_units import (
     PatchTaskUnitError,
     plan_patch_task_units,
     scope_run_obligations,
+    suppress_unit_failure_binding,
 )
 from orchestrator.graph.projection_models import GraphProjection
 from orchestrator.graph.projection_queries import (
@@ -1498,6 +1499,10 @@ def input_bound_events_for_edge(
             if not record_selector_matches(
                 edge_payload.get("accepted_record_selector"),
                 record_payload,
+            ):
+                continue
+            if suppress_unit_failure_binding(
+                projection, producer_node_id, typed_to_node_id, record_payload
             ):
                 continue
             binding_payload: dict[str, Any] = {

@@ -1179,16 +1179,35 @@ through the normal clarification flow. [Run launch record](../../.orchestrator/e
    into the planner-built worker path while preserving the sealed assignments
    and independent verification.
 
-   **Next work.** Make planner-built units reopen the same worker and
-   evaluators after all candidate-bound results settle, with the previous
-   candidate as the next worker base and fresh evaluator bindings. Remove the
-   unit-failure gap-planner continuation while keeping plan-correction and
-   run-wide final-audit recovery. Carry unfinished builder work, clarification,
-   operator pause, and resume through the existing checkpoint contract without
-   spending a review revision. Test the sealed runner assignments and
-   independent verifier across the reopened unit. Successor release and final
-   acceptance on the accepted candidate remain slice 8 work; keep the public
-   planner-step guard until its two-horizon qualification passes.
+   **Implementation and evidence.** Planner-built units wait for every
+   candidate-bound evaluator before reopening the same worker and evaluators
+   on the prior candidate snapshot. Evaluator bindings are refreshed, including
+   check results consumed by a verifier. Unit failures no longer feed a gap
+   planner; mixed and wildcard edges retain recovery for non-unit failures,
+   including run-wide final checks and audits. Submitted unit members cannot
+   be rewired through a wildcard edge.
+
+   Command and replay tests cover reliable-plan and horizon patches, failed
+   checks and verifiers, sibling settlement, mixed failure selectors, late
+   edges, and final audit recovery. Real runner-factory assertions preserve
+   distinct sealed worker and verifier assignments on both revisions. Runtime
+   tests cover builder checkpoints, clarification, operator pause and resume,
+   and local repair without creating a premature candidate. A staging
+   regression also covers a small changed-file manifest combined with large
+   validation evidence: the manifest is stored separately when the complete
+   event approaches the size limit, while replay retains all evidence.
+   A linked-worktree commit exposed hook Git variables reaching a
+   module-scoped repository fixture. Test setup now clears those variables at
+   session scope; a subprocess regression reproduces the hook environment.
+
+   The focused planner and boundary suite passed, as did 1,091 projection
+   closure cases, Ruff, Pyright, and the projection-boundary check. Host graph
+   qualification passed all 8 serial performance cases and 648 other cases.
+   The Task World submission gate passed 7,197 tests with 6 skips, and an
+   independent Codex Server verifier gave all three requirements A grades.
+   Successor release, accepted-evidence backfill and two-horizon qualification
+   remain slice 8 work; the public planner-step guard stays in place until that
+   qualification passes.
 
 8. **Release accepted evidence.** Gate successor planning, downstream work and
    final acceptance on closure of the relevant units. Backfill bindings from

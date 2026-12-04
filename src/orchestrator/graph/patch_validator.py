@@ -454,6 +454,30 @@ def validate_patch(
                         accepted=False,
                         rejection_reason=f"cannot rewire submitted task unit member: {endpoint}",
                     )
+            if source == "*":
+                submitted_source = next(
+                    (
+                        member
+                        for member in members
+                        if states.get(member) == "submitted"
+                        and (
+                            op.get("from_node_kind") is None
+                            or node_kinds_view(projection).get(member) == op.get("from_node_kind")
+                        )
+                        and (
+                            op.get("from_node_role") is None
+                            or node_roles_view(projection).get(member) == op.get("from_node_role")
+                        )
+                    ),
+                    None,
+                )
+                if submitted_source is not None:
+                    return PatchValidationResult(
+                        accepted=False,
+                        rejection_reason=(
+                            f"cannot rewire submitted task unit member: {submitted_source}"
+                        ),
+                    )
             if (
                 op.get("dependency_type") == "state_dependency"
                 and op.get("required", True) is not False
