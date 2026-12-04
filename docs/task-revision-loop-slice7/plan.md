@@ -124,3 +124,9 @@
 - The host independently completed `make test-graph-qualification`: 8 serial performance cases and 648 parallel cases passed (350.20 seconds for the parallel suite). The seven implementation files and boundary-manifest regression matched this checkpoint byte-for-byte. The host additionally covered two horizon failed-check parameters and real runner-factory assertions across both revisions, and retained the original stronger submission-gate integration test, restored here. Earlier interrupted attempts were progressing in the frozen-evaluation fixture with its 900-second timeout, not evidence of an xdist teardown defect.
 - The submission-envelope fix externalizes a small manifest when the complete staged event and validation evidence approach the envelope limit; its regression checks replay of both manifest and witness.
 - The public planner-step admission guard remains. Successor release, accepted-evidence backfill, two-horizon qualification and lifting the guard remain slice 8 work.
+
+## Finalization follow-up
+
+- The prior candidate passed its quality gate and independent review, but finalization failed when a module-scoped fixture inherited linked-worktree Git hook variables; the isolated run also lacked UI dependencies.
+- The permanent session-scoped test fixture clears hook Git state before module fixtures create repositories and restores it afterward. The subprocess regression `tests/integration/test_precommit_git_isolation.py` passed (1 test), exercising that environment and checking the hook repository remains clean.
+- On this baseline the host completed `make test-graph-qualification` (8 serial and 648 parallel cases passed) and all repository commit hooks, including pytest and UI tests, passed. The planner-step admission guard remains in place; normal submission and its validation gates remain required.
