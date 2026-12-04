@@ -589,6 +589,10 @@ EVENT_PAYLOAD_SPECS: MappingProxyType[str, EventPayloadSpec] = MappingProxyType(
         "task_revision_exhausted": _same(
             "task_revision_exhausted", "revision source_record_ids unit_id"
         ),
+        "task_builder_checkpointed": _same(
+            "task_builder_checkpointed",
+            "boundary_hash changed_path_count changed_paths commit_sha execution_id lease_generation lease_id node_id paused reason report revision snapshot_id snapshot_ref tree_sha unit_id",
+        ),
         "task_revision_opened": _same(
             "task_revision_opened",
             "base_candidate_id base_snapshot_id next_candidate_id reason revision source_record_ids unit_id",

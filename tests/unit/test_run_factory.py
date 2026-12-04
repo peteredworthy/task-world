@@ -97,11 +97,12 @@ def test_create_run_with_config(simple_routine: RoutineConfig) -> None:
         routine=simple_routine,
         repo_name="proj-1",
         source_branch="main",
-        config={"feature": "auth", "branch": "main"},
+        config={"feature": "auth", "branch": "main", "task_units": False},
     )
 
     assert run.config["feature"] == "auth"
     assert run.config["branch"] == "main"
+    assert run.config["task_units"] is False
 
 
 def test_create_run_with_source(simple_routine: RoutineConfig) -> None:

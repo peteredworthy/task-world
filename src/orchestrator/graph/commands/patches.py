@@ -56,6 +56,11 @@ from orchestrator.graph.patch_validator import (
     patch_node_default_kind,
     validate_patch,
 )
+from orchestrator.graph.patch_task_units import (
+    PatchTaskUnitError,
+    plan_patch_task_units,
+    scope_run_obligations,
+)
 from orchestrator.graph.projection_models import GraphProjection
 from orchestrator.graph.projection_queries import (
     accepted_record_summaries_by_id_view,
@@ -74,6 +79,7 @@ from orchestrator.graph.projection_queries import (
     planner_sessions_view,
     reliable_plan_successor_horizon_materialized,
     routine_snapshot_dynamic_feature_view,
+    routine_snapshot_task_units_enabled,
     run_state as query_run_state,
 )
 
@@ -140,6 +146,8 @@ def apply_patch_command(
             context.proposed_by_node_id,
             ops,
         )
+        if routine_snapshot_task_units_enabled(projection):
+            ops = scope_run_obligations(ops)
         patch = PatchEnvelope.model_validate(
             {
                 "patch_id": payload.patch_id,
@@ -197,6 +205,18 @@ def apply_patch_command(
                 ),
             )
         ]
+
+    declarations = []
+    if routine_snapshot_task_units_enabled(projection):
+        try:
+            patch, declarations = plan_patch_task_units(patch, projection)
+        except PatchTaskUnitError as exc:
+            return [
+                make_event(
+                    "graph_patch_rejected",
+                    _patch_rejected_payload(patch, actor_role, reason=str(exc), read_set_diff=None),
+                )
+            ]
 
     if paused_human_actor:
         repair_rejection = _paused_human_repair_rejection(
@@ -376,6 +396,10 @@ def apply_patch_command(
                 carryover_record_id=carryover_record_id,
             )
         )
+    output.extend(
+        make_event("task_unit_declared", declaration.model_dump(mode="json"))
+        for declaration in declarations
+    )
     if carryover_record_id is not None and successor_planner_node_ids:
         assert carryover_edge_payload is not None
         carryover_edge_payload["patch_id"] = patch.patch_id

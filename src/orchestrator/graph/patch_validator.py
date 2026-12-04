@@ -35,6 +35,8 @@ from orchestrator.graph.projection_queries import (
     node_task_regions_view,
     record_payloads_view,
     resource_claims_for_node,
+    task_units_view,
+    routine_snapshot_task_units_enabled,
 )
 from orchestrator.graph.projections import GraphProjection
 from orchestrator.graph.retry_policy import (
@@ -395,6 +397,107 @@ def validate_patch(
                 accepted=False,
                 rejection_reason=f"actor role {actor_role} cannot perform {op_name}",
             )
+
+    # Existing units are fixed, including executables introduced by composite
+    # patch operations. A later edge cannot silently add an evaluator outside
+    # the unit region either.
+    units = task_units_view(projection)
+    members = {
+        member_id: unit_id
+        for unit_id, facts in units.items()
+        for member_id in facts.unit.member_node_ids
+    }
+    states = node_states_view(projection)
+    for _name, _key, node in iter_patch_node_payloads(ops):
+        region_id = node.get("task_region_id")
+        if region_id in units and node.get("kind") in EXECUTABLE_NODE_KINDS:
+            return PatchValidationResult(
+                accepted=False,
+                rejection_reason=f"cannot add executable to existing task unit: {region_id}",
+            )
+    for op in ops:
+        op_name = op.get("op")
+        node_id = op.get("node_id")
+        if op_name == "retire_node" and isinstance(node_id, str):
+            region_id = node_task_regions_view(projection).get(node_id)
+            if node_id in members or (
+                region_id in units
+                and node_kinds_view(projection).get(node_id) in EXECUTABLE_NODE_KINDS
+            ):
+                return PatchValidationResult(
+                    accepted=False,
+                    rejection_reason=f"cannot retire task unit executable: {node_id}",
+                )
+        if (
+            op_name in {"set_resource_claims", "set_allowed_actions"}
+            and node_id in members
+            and states.get(node_id) == "submitted"
+        ):
+            return PatchValidationResult(
+                accepted=False,
+                rejection_reason=f"cannot change submitted task unit member: {node_id}",
+            )
+        if op_name == "create_edge":
+            source = op.get("from_node_id")
+            target = op.get("to_node_id")
+            target_kind = next(
+                (
+                    node.get("kind")
+                    for _, _, node in iter_patch_node_payloads(ops)
+                    if node.get("node_id") == target
+                ),
+                node_kinds_view(projection).get(target) if isinstance(target, str) else None,
+            )
+            for endpoint in (source, target):
+                if endpoint in members and states.get(endpoint) == "submitted":
+                    return PatchValidationResult(
+                        accepted=False,
+                        rejection_reason=f"cannot rewire submitted task unit member: {endpoint}",
+                    )
+            if (
+                op.get("dependency_type") == "state_dependency"
+                and op.get("required", True) is not False
+                and target in members
+                and (source == "*" or (source in members and members[source] == members[target]))
+            ):
+                return PatchValidationResult(
+                    accepted=False,
+                    rejection_reason="task unit members cannot depend on each other's completion",
+                )
+            if target in members and target in units[members[target]].unit.evaluator_node_ids:
+                if op.get("to_port") in {"candidate", "candidate_under_test"}:
+                    return PatchValidationResult(
+                        accepted=False,
+                        rejection_reason=f"cannot rewire task unit evaluator candidate: {target}",
+                    )
+            if (
+                routine_snapshot_task_units_enabled(projection)
+                and source == "*"
+                and op.get("from_port") == "candidate"
+                and target_kind in {"verifier", "check"}
+            ):
+                return PatchValidationResult(
+                    accepted=False,
+                    rejection_reason="candidate evaluator requires a concrete unit worker",
+                )
+            if source in members and op.get("from_port") == "candidate":
+                unit = units[members[source]].unit
+                if (
+                    source == unit.worker_node_id
+                    and target_kind in {"verifier", "check"}
+                    and target not in unit.evaluator_node_ids
+                ):
+                    return PatchValidationResult(
+                        accepted=False,
+                        rejection_reason=f"cannot add candidate evaluator to existing task unit: {source}",
+                    )
+            if target in members and op.get("from_port") == "candidate":
+                unit = units[members[target]].unit
+                if target in unit.evaluator_node_ids and source != unit.worker_node_id:
+                    return PatchValidationResult(
+                        accepted=False,
+                        rejection_reason=f"task unit evaluator cannot bind a different worker: {target}",
+                    )
 
     for op in ops:
         op_name = op["op"]

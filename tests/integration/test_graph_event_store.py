@@ -30,6 +30,7 @@ from orchestrator.graph import (
     PatchCommandContext,
     ProjectionReplayConflictError,
     SequentialIdGenerator,
+    boundary_manifest_hash,
     initial_projection,
     lifecycle_intervention_history_view,
     build_projection,
@@ -202,7 +203,7 @@ async def test_event_store_rejects_unknown_file_state_cleanup_reference(
 
 def _managed_cleanup_history(run_id: str, *, recovery: bool) -> list[EventEnvelope]:
     """Build valid boundary facts and managed cleanup facts for replay parity."""
-    from orchestrator.graph import boundary_manifest_hash, recovery_proof_hash
+    from orchestrator.graph import recovery_proof_hash
 
     entries: list[dict[str, str]] = []
     empty_hash = boundary_manifest_hash(OID, entries)
@@ -461,6 +462,24 @@ async def test_compact_readers_filter_union_fields_by_event_type_and_mode(
         "operator": "human-operator",
         "graph_position": 2,
     }
+    checkpoint_payload = {
+        "unit_id": "task-1",
+        "revision": 1,
+        "node_id": "worker-1",
+        "execution_id": "exec",
+        "lease_id": "lease",
+        "lease_generation": 1,
+        "snapshot_id": "checkpoint",
+        "snapshot_ref": "refs/orchestrator/snapshots/checkpoint",
+        "commit_sha": OID,
+        "tree_sha": OID,
+        "boundary_hash": boundary_manifest_hash(OID, [], [], None),
+        "reason": "clean_exit",
+        "report": "No progress.",
+        "changed_path_count": 0,
+        "changed_paths": [],
+        "paused": True,
+    }
     events = [
         EventEnvelope(
             event_id="lifecycle-envelope-id",
@@ -481,6 +500,16 @@ async def test_compact_readers_filter_union_fields_by_event_type_and_mode(
             actor=Actor(kind=ActorKind.HUMAN),
             timestamp=timestamp,
             payload=outbox_payload,
+        ),
+        EventEnvelope(
+            event_id="checkpoint-envelope-id",
+            run_id=run_id,
+            position=3,
+            event_type="task_builder_checkpointed",
+            schema_version=1,
+            actor=Actor(kind=ActorKind.CONTROLLER),
+            timestamp=timestamp,
+            payload=checkpoint_payload,
         ),
     ]
     async with session_factory() as session:
@@ -513,6 +542,8 @@ async def test_compact_readers_filter_union_fields_by_event_type_and_mode(
             assert compact[0].payload == expected_lifecycle
             assert compact[1].event_id == "outbox-envelope-id"
             assert compact[1].payload == expected_outbox
+            assert compact[2].payload == checkpoint_payload
+            assert compact[2].payload["paused"] is True
 
 
 async def _exercise_cleanup_replay(

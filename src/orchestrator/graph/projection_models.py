@@ -25,6 +25,7 @@ from orchestrator.config import FailureDiagnostic, SubmissionRejectionEvidence
 
 from orchestrator.graph.models import (
     AcceptedOutputRecordPayload,
+    BuilderCheckpointReason,
     RunnerBoundaryEntry,
     StoredArtifactRef,
     freeze_canonical_record,
@@ -309,6 +310,22 @@ class TaskDirectiveValue(ProjectionModel):
     position: StrictInt
 
 
+class TaskBuilderCheckpointValue(ProjectionModel):
+    revision: StrictInt = Field(ge=1)
+    execution_id: StrictStr
+    snapshot_id: StrictStr
+    reason: BuilderCheckpointReason
+    report: StrictStr
+    changed_path_count: StrictInt = Field(ge=0)
+    changed_paths: tuple[StrictStr, ...]
+    paused: StrictBool
+
+    @field_validator("changed_paths", mode="before")
+    @classmethod
+    def freeze_changed_paths(cls, value: object) -> tuple[object, ...]:
+        return _freeze_sequence(value, "builder checkpoint paths must be a sequence")
+
+
 class TaskUnitValue(ProjectionModel):
     """A worker and its evaluators that revise in place until accepted.
 
@@ -328,6 +345,7 @@ class TaskUnitValue(ProjectionModel):
     current_candidate_id: StrictStr
     accepted_candidate_id: StrictStr | None = None
     revisions: tuple[TaskRevisionValue, ...] = ()
+    builder_checkpoints: tuple[TaskBuilderCheckpointValue, ...] = ()
     exhausted_source_record_ids: tuple[StrictStr, ...] = ()
     directives: tuple[TaskDirectiveValue, ...] = ()
     accepted_by_operator: StrictBool = False
@@ -338,6 +356,7 @@ class TaskUnitValue(ProjectionModel):
     @field_validator(
         "evaluator_node_ids",
         "revisions",
+        "builder_checkpoints",
         "exhausted_source_record_ids",
         "directives",
         mode="before",
@@ -862,6 +881,7 @@ class ExecutionAttemptValue(ProjectionModel):
             "durably_staged",
             "completion_witnessed",
             "finalized_accepted",
+            "builder_checkpointed",
             "restored_unwitnessed",
             "restored_boundary_mismatch",
             "restored_artifact_missing",
@@ -918,7 +938,11 @@ class ExecutionAttemptValue(ProjectionModel):
         a completion witness is required only for the witnessed phase.
         """
         required = ["baseline_snapshot_id", "baseline_tree_sha", "baseline_boundary_hash"]
-        if self.state in {"submission_staged", "completion_witnessed", "finalized"}:
+        if self.completion_disposition == "builder_checkpointed":
+            if self.state != "finalized":
+                raise ValueError("builder checkpoint requires a closed execution")
+            required += ["final_snapshot_ref", "final_commit_sha"]
+        elif self.state in {"submission_staged", "completion_witnessed", "finalized"}:
             required += [
                 "idempotency_key",
                 "payload_hash",

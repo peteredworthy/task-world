@@ -1,6 +1,16 @@
 # Task Revision Loop (Model B)
 
-Status: decisions D1–D7 settled 2026-11-30. Phase 1 code (slices 1–5, defects 1, 3 and 4, the I3 check, the planner-step guard) merged into main 2026-12-03 from branch `claude/task-revision-loop`; units stay opt-in and are refused on routines with planner steps. Tier A (a real `codex app-server` with a scripted model) passes and is a CI job. Tier B (live gpt-6.1-terra) ran 2026-12-02/03: it found and fixed two bugs that main also has, units completed every B2 task where units-off failed two, and B1 stopped at the operator gate with passing tests. Results and open work are under "Before phase 2".
+Phase 1 merged into main on 2026-12-03. Task units are the default for new
+fixed-routine runs. Builder checkpoints preserve unfinished work within a
+review revision. Routines with planner steps remain on the existing path
+until Phase 2 supports them. Tier A drives a real `codex app-server` with a
+scripted model in CI. In Tier B, units finished all three B2 runs. The live
+GardenGame follow-up completed on 2026-12-03 with passing candidate checks and
+independent verification. [GardenGame completion evidence](#7-gardengame-live-completion-2026-12-03)
+
+The next implementation slice declares task units from accepted planner patches.
+[Phase 2](#phase-2-planner-built-graphs)
+
 Origin: RCA of run `f6a543f9` (quick-change, GardenGame, r245).
 
 ## Problem
@@ -119,40 +129,28 @@ is accepted. No special case is needed.
    written to it. Restoring to the base snapshot is therefore a no-op. The work
    continues and is not rolled back.
 
-### Incomplete submission (clean exit without submit)
+### Builder continuation and pause
 
-1. The runner returns normally (`turn/completed`, transport closed, resources
-   joined) without a successful submit and without a boundary mismatch.
-2. The runtime stages the boundary as an **incomplete candidate**
-   `candidate-<stem>-<N>` with `status: incomplete`. It uses the same
-   stage/witness/finalize path as a submit. Evaluator selectors exclude
-   incomplete candidates.
-3. In the same command, `task_revision_opened` fires with
-   `reason: incomplete_submission`:
-   - The feedback is the model's final message (bounded) plus a changed-path
-     summary.
-   - The worker goes to `ready`, with the incomplete candidate's snapshot as its
-     base.
-   - Evaluators do not run (D4). The checks are not run either; the model's
-     own note is the feedback.
-4. This replaces `_recover_after_missing_submit` for clean exits. A crash still
-   goes through runner recovery.
+1. After a clean exit without submit, an interrupted build stops at its
+   execution boundary. The runtime joins the writer and saves its worktree
+   under a private Git snapshot ref.
+2. `task_builder_checkpointed` records the snapshot, current review revision,
+   reason, bounded report and changed-path summary. The kernel closes the
+   attempt, revokes the lease and gives the same worker the checkpoint as its
+   next build base. The candidate ID, review number and crash budget stay fixed.
+3. A clean exit with changes requeues the builder. An unchanged worktree, an
+   operator pause, a clarification request or a blocked validation environment
+   suspends it. Resume returns it to planning in the same revision. A repairable
+   pre-submit check failure can requeue from its own checkpoint after a clean
+   return. A crashed runner still restores to its execution baseline.
+4. Other writers wait while the shared run worktree holds the builder's private
+   work. Review consumes a candidate only after a successful submission.
+   Escalation receives the recent builder reports and changes alongside the
+   independent review findings.
 
-As built in slice 3:
-- **The marker.** It is `CandidateValue.status = "incomplete"`, a sparse field
-  that is absent on every complete candidate.
-- **Exclusion from evaluators.** Incomplete candidates are excluded by the
-  kernel's binding rule (`_input_bound_events_for_record`), not by edge
-  selectors, so no consumer can bind one.
-- **Final message.** It is the runner's closing output, the last 2,000
-  characters of its output lines.
-- **Changed-path summary.** It is the incomplete candidate's file-state
-  inventory: the count plus the first 40 paths, excluding tool caches.
-- **Staging.** It skips the acceptance-command gate (D4). The witness carries
-  the attempt's own close request, so the standard boundary protocol holds.
-  If staging is refused, the old recovery path still applies.
-- **Verifier prompt.** The verifier gets no previous findings for an
-  incomplete revision, because nothing was reviewed.
+Slice 3 originally staged incomplete candidates and counted each clean exit
+as a review attempt. The runtime now uses checkpoints. The old event and
+candidate payloads remain valid for replaying existing runs.
 
 ### Crash, boundary mismatch, or corrupt staged artifact
 
@@ -174,6 +172,7 @@ a revision therefore keeps the previous attempt's work.
 |---|---|---|
 | `task_unit_declared` | compiler | `unit_id` (= task_region_id), `worker_node_id`, `evaluator_node_ids`, `revision_budget`, `crash_budget` |
 | `task_revision_opened` | controller, same command as the deciding record | `unit_id`, `revision` (N+1), `reason` (`failed_evaluation` / `incomplete_submission` / `escalation_directive` / `operator`), `source_record_ids`, `base_candidate_id`, `next_candidate_id` |
+| `task_builder_checkpointed` | after the runtime joins the builder | `unit_id`, `revision` (the current one), execution and snapshot identity, reason, report, changed-path summary, pause disposition |
 | `task_unit_closed` | controller, same command as region acceptance | `unit_id`, `accepted_candidate_id`, `revision` |
 | `task_revision_exhausted` | controller | `unit_id`, `revision`, `source_record_ids` |
 | `task_revision_directive_applied` | controller, on an accepted escalation directive | `unit_id`, `directive_record_id`, `budget_extension` |
@@ -218,8 +217,10 @@ those events and need no knowledge of units to stay correct.
 ## Budgets
 
 - **Revision budget:** per unit, equal to the routine's `retry.max_attempts`,
-  which restores the legacy meaning. It counts total build attempts, so
-  revision 1 is the first build. The default is 3.
+  with a default of 3. Revision 1 is the initial build. Rejection of a
+  submitted candidate uses a review revision.
+- **Builder cycles:** checkpoint events count hand-backs within the active
+  review revision. A hand-back with an unchanged worktree pauses for resume.
 - **Crash budget:** per node per revision, a system default of 3
   (`DEFAULT_EXECUTABLE_NODE_MAX_ATTEMPTS`). A crash retry never increments the
   revision count.
@@ -292,10 +293,10 @@ the operator sees a unit only after its escalation planner declines or fails.
 - **UI.** A Task-needs-a-decision dialog lists the findings and offers Extend
   (attempts plus guidance), Accept (with a confirmation dialog) and Cancel
   run (with a confirmation dialog).
-- **Run config.** `task_units: true` enables units for a real run; the
-  driver passes it to `seed_run`. It is still opt-in, and it is refused on
-  routines with planner steps until phase 2 (see the planner-step guard
-  below).
+- **Run config.** New fixed-routine runs save `task_units: true` by default.
+  API callers can explicitly send `task_units: false` in `config`. The driver
+  seeds the saved choice. Routines with planner steps still refuse `true`
+  until Phase 2.
 
 **As built: the escalation planner (slice 4c).**
 - **Creation.** The first exhaustion emits `task_revision_exhausted`, then
@@ -410,7 +411,7 @@ oracle from the RCA testing proposal.
 |---|---|
 | I1 | A unit member never leaves `completed`. |
 | I2 | A unit member is `completed` if and only if its region is `accepted`. Step-order soundness follows from this. |
-| I3 | If the latest candidate in a unit has a failed result, exactly one of these holds: a revision is open (worker `ready`, `leased` or `running`), an escalation planner is live, or a `task_revision_exhausted` operator gate is open. |
+| I3 | A failed candidate has an open revision (which may have a suspended builder checkpoint), a live escalation planner, or an open `task_revision_exhausted` operator gate. |
 | I4 | Candidate ids are unique per unit, and every evaluator record cites the unit's current candidate. |
 | I5 | Revision N+1's base snapshot is candidate N's snapshot. |
 | I6 | The revision count is at most the budget plus any extension. Crash retries never increment it. |
@@ -425,7 +426,7 @@ oracle from the RCA testing proposal.
 | [graph/projections.py](../../src/orchestrator/graph/projections.py) | Reducers for the unit events. Add incomplete candidates to snapshot authority. |
 | [graph/commands/callbacks.py](../../src/orchestrator/graph/commands/callbacks.py) (around 1374, and the check-result accept path) | After accepting an evaluator record, run the unit-outcome decision (close, reopen or exhaust) in the same command. |
 | [graph/commands/schedule.py](../../src/orchestrator/graph/commands/schedule.py) | Skip `_failed_verification_recovery_events` and `_failed_check_recovery_events` for declared-unit regions. |
-| [graph_runtime/dispatch.py:3998](../../src/orchestrator/graph_runtime/dispatch.py), [graph_runtime/completion.py](../../src/orchestrator/graph_runtime/completion.py) | On a clean no-submit, stage an incomplete candidate instead of requesting runner recovery. |
+| [graph_runtime/dispatch.py](../../src/orchestrator/graph_runtime/dispatch.py), [graph_runtime/completion.py](../../src/orchestrator/graph_runtime/completion.py) | Capture a private checkpoint for an unfinished builder after its execution is quiescent. |
 | [graph_runtime/prompts.py:1475](../../src/orchestrator/graph_runtime/prompts.py) | Revision packets. |
 | [workflow/graph_driver.py](../../src/orchestrator/workflow/graph_driver.py) | Treat a quiescent graph with `submitted` members and no open revision, escalation or gate as an I3 violation, and fail loudly. Done: a typed `task_unit_undecided` pause (see the audit under slice 5). |
 | [api/presenters/graph_steps.py](../../src/orchestrator/api/presenters/graph_steps.py) | Show "revising N of M". |
@@ -439,7 +440,9 @@ oracle from the RCA testing proposal.
 - Units exist only in runs whose compile emitted `task_unit_declared` (phase
   1), or that contain an accepted patch emitting it (phase 2).
 - Old event logs replay unchanged.
-- Runs already in flight keep the current model-A recovery path.
+- Runs keep their saved mode. Pre-existing runs without a `task_units` setting
+  use Model A. The default is applied during run creation, before any graph
+  events are written.
 
 ## Slices
 
@@ -529,10 +532,8 @@ graphs that grow.
        - Dropping crash-feedback scoping fails the prompt test.
        - Dropping the reopen's base-snapshot change fails the lineage
          assertion.
-   - **Still opt-in.** Before units become the default:
-     - audit the `== "completed"` checks
-     - slice 3 (incomplete submissions)
-     - slice 4 (typed exhaustion gate, budget split)
+   - **At this slice.** Units were opt-in while the `completed` audit,
+     incomplete submissions, typed gate and budget split were in progress.
 3. **Incomplete submission.** The runtime path for a clean no-submit. Depends on
    defect 3: boundary manifests must move out of inline event payloads,
    otherwise more than about 150 changed paths cannot be staged.
@@ -709,17 +710,18 @@ graphs that grow.
    - Fan-out tasks are not refused. Their reader and join run once, before
      the worker, and add no nodes, so a revision does not touch them.
    - Tests: a compiler test and an API admission test. Each fails without
-     the guard. Phase 2 removes the guard once planner patches declare units.
+     the guard. Keep the guard until slice 8 qualifies the two-horizon path
+     through replay and final acceptance.
 
-The exit gate for phase 1 is that the f6a543f9 shape completes end to end on a
-compiled routine. The scripted e2e test meets that only with scripted agents.
-"Before phase 2" below sets the real gate.
+The Phase 1 exit gate is end-to-end completion of the `f6a543f9` shape on a
+compiled routine with a live model. The GardenGame follow-up met the gate with
+saved builder checkpoints, a failed first review, and a passing second review.
+[GardenGame completion evidence](#7-gardengame-live-completion-2026-12-03)
 
 ### Before phase 2 (2026-12-02)
 
-The phase-1 code is complete on `claude/task-revision-loop`: slices 1–5,
-defects 1 and 3, the I3 check, and the planner-step guard. It is not merged.
-Main has not moved since the branch started, so the merge is a fast-forward.
+Phase 1 merged on 2026-12-03. The qualification below covers the compiled
+revision loop and motivates the remaining builder and verifier work.
 
 **What the current tests prove, and what they don't.** The kernel, store,
 driver and scripted e2e tests (about 50 on the unit path, all run in CI)
@@ -732,7 +734,8 @@ improves real runs:
 - what revisions cost in tokens and time
 - that default runs (units off) still behave after the merge
 
-Phase 2 starts only after the evidence below.
+The following results cover the first Tier B runs and the successful
+GardenGame follow-up.
 
 #### 1. Fix defect 4 first
 
@@ -836,7 +839,7 @@ took about 4.5 minutes at first and about 2.5 after the boundary fix below.
 | | What the real process showed |
 |---|---|
 | A1 | Revision 2's prompt carries the verifier's finding. Its first `cat` shows attempt 1's file on disk. Both verifiers read the candidate they grade. Step 2's worker starts only after step 1 passes. |
-| A2 | A worker that writes a draft and ends its turn without `submit` gets revision 2, with the incomplete-exit finding, starting from the draft. The task's check runs once, on candidate 2. |
+| A2 | Originally, the worker's unsubmitted draft opened revision 2, and the check ran on candidate 2. The checkpoint regression now expects continuation in revision 1 and one check on candidate 1. |
 | A3 | 400 files: at first the submit was staged in about 25 s and the verifier started about 75 s after it (133 s in all). After the boundary fix, 2.4 s and 8 s (22 s in all). See "Performance". |
 | A4 | Two failed revisions, then the escalation planner submits `pause`. The run pauses as `task_revision_exhausted`, which is emitted twice, at exhaustion and on the decline. An API `extend` resumes the run. The operator's guidance reaches attempt 3, which passes. |
 | A5 | The `codex app-server` process is killed (SIGKILL) during revision 2. The crash retry is still "revision: attempt 2 of 3". It starts from candidate 1's files, and the killed attempt's partial file is gone. |
@@ -887,9 +890,9 @@ with a control run that does; `make test-codex-e2e` runs it.
 A server from this branch on its own port and database, `codex_server`, and
 GPT-5.3-Codex-Spark. Each run is judged by an acceptance command
 that the verifier never sees, not by the verifier's own grade.
-- **B1, replay f6a543f9.** quick-change on the same repository and request,
-  with units on. Pass: it completes, or it stops at the typed operator gate.
-  It never ends in "graph quiescent" or a failed-node pause.
+- **B1, replay f6a543f9.** Use `quick-change` on the GardenGame leaf-food
+  request with units on. The target is a completed run. Record a typed
+  operator gate as a diagnostic outcome.
 - **B2, A/B comparison.** A small task set on fixed routines, each task run
   with units off and on, at the same commit with the same model. Include
   tasks with a strict rubric so that first attempts fail. Per run, record:
@@ -908,7 +911,7 @@ evaluation does ([dogfood-reliable-plan-evaluation.md](../dynamic-graph/dogfood-
 and add the unit fields (revisions, phase, escalation) to
 [scripts/compare_carriers.py](../../scripts/compare_carriers.py).
 
-**Proposed pass bar** (Peter to settle):
+**Proposed Tier B pass bar used in the comparison:**
 - Units on: no run ends in an untyped pause or a failed node. Every run that
   does not complete stops at the typed operator gate.
 - Correctness with units on is at least the units-off result on every task,
@@ -979,22 +982,8 @@ The table below is from runs on the fixed code.
   The same task with units off on this branch rendered the context, had no
   step-order violation, and ended in a typed failure rather than a
   failed-node pause. No other difference was found.
-- **B1: real progress, but it never completed.**
-  - **S-02:** revision 2 fixed a specific B-grade finding.
-  - **S-03, revisions 1–4:** each was a deliberate "not ready" hand-back,
-    because the worker would not submit while a requirement was blocked.
-    Each moved the work forward: leaf geometry, falling leaves, a motion
-    harness fix, and then all 745 tests passing.
-  - **First escalation:** the planner read three hand-backs as "the same
-    failure repeating" and paused.
-  - **Operator action:** I extended the unit by +2 (logged in
-    `operator.jsonl`).
-  - **Revision 5:** submitted. The verifier failed it on leftover, unused
-    `bowl` and `seed` helpers, saying the feature and its tests were absent.
-    Both are present.
-  - **Final code:** passes the game's 745 tests and builds 35 gardens.
-  - **Pass bar:** B1 meets "stops at the typed operator gate", but not
-    "B1 completes".
+- **B1:** S-02 passed on its second revision. S-03 used its whole revision
+  budget and entered `task_revision_exhausted`. See the journal trace below.
 - **Step order:** zero violations with units on.
 - **Clarifications:** nine questions, all about real gaps in the B2 specs
   (sub-microsecond rounding, malformed ranges). Every durations and semver
@@ -1007,22 +996,22 @@ The table below is from runs on the fixed code.
 | No untyped pause or failed node with units on | met |
 | Correctness on ≥ off | met: equal by hidden tests; run outcomes better with units on both first-fail tasks |
 | Zero step-order violations with units on | met |
-| B1 completes | not met: typed operator gate with passing tests |
+| B1 completes | Met in the follow-up. The initial B1 run reached the operator gate. |
 | Cost | about equal on B2; B1's 4.75M is dominated by its 76 MB worktree context |
 
 **What tier B adds to the open work:**
-- **Verifier drift (D7)** is real. Three S-03 verifiers failed correct code
-  on inputs longer than 4,300 digits, which none of the requests mentioned.
-  The B1 verifier failed revision 5 on dead code. The worker contest
-  channel, or a stricter "trace each finding to the spec" rule in the
-  verifier prompt, is now worth doing before units become the default.
+- **Verifier evidence and scope (D7).** Three B2 S-03 runs passed hidden
+  tests and failed verification on inputs longer than 4,300 digits. Keep
+  verifying findings against the requested behavior and rubric. In B1, the
+  verifier misread the code it had opened. Require evidence from the active
+  code and test contents, and report missing checks as unverified criteria.
 - **Escalation planners cannot see progress.** The brief for an incomplete
   exit only says "ended without submitting". It should carry the worker's
   final report and what changed since the previous candidate.
 - **Workers hand back "not ready" on purpose** when the Builder prompt
-  forbids submitting with a requirement blocked. Each hand-back spends a
-  revision. Either allow a partial submit that verification can judge, or
-  stop counting a hand-back with progress as a failed revision.
+  forbids submitting with a requirement blocked. Each hand-back currently
+  spends a revision. The follow-up below gives builder work and independent
+  reviews separate counters.
 - **The grade-id rejection is classified wrong.** An unrepresented
   requirement in a verification is labelled a stale binding with no
   correction allowed. The translation in c36c849b9 covers the case seen
@@ -1043,8 +1032,8 @@ The table below is from runs on the fixed code.
 - **Worker contest channel (D7 follow-up).** A worker cannot yet dispute a
   finding. Tier B counted the drift: three of the six B2 implementation
   verifiers failed correct code on out-of-spec inputs, and B1's last
-  verdict was a false fail. Do this, or tighten the verifier's "trace to
-  the spec" rule, before units become the default.
+  verdict included incorrect claims about the submitted files. Tighten evidence
+  grounding and consider a channel for builders to challenge specific findings.
 - **Decision-v1 controller recovery — fixed.** A controller-created gap
   planner in a reliable-plan run failed at dispatch with "decision-v1
   snapshot is bound to an unrecognized role/stage". It now gets the
@@ -1070,33 +1059,144 @@ The table below is from runs on the fixed code.
   nothing else. A separate session is fixing them on main. Tier A runs in
   its own `codex-e2e` job, not this one.
 
-#### 5. Decisions for Peter
+#### 5. GardenGame replay journal trace
 
-- Merge: tier B ran from the branch, and the branch merged into main
-  afterwards (2026-12-03), at Peter's request.
-- Make units the default for fixed routines, or keep them opt-in through
-  phase 2? Tier B favours units on B2, but B1 did not complete, and verifier
-  drift and the escalation brief (above) are open. Keeping them opt-in until
-  those are addressed is the cautious reading.
-- Settle the pass bar: is "stops at the typed operator gate with passing
-  tests" enough for B1, or must it complete?
+The original run `f6a543f9` paused as `graph_blocked` on a failed recovery
+planner. The `task_revision_exhausted` result belongs to B1, run `47ae5322`.
+The following positions are run-local graph event positions from B1.
+
+| S-03 event | Evidence | Effect |
+|---|---|---|
+| Revisions 1–3 | The worker saved leaf geometry, added the falling transition, and fixed the motion harness. Each turn ended before submission. | The runtime staged three incomplete candidates. The first two reopened at positions 457 and 495. The third exhausted 3/3 at 533 before any S-03 review. |
+| Escalation and extension | The planner treated the three exits as the same failure. It returned `pause` at 554. The operator extended the budget by two at 565. | S-03 reopened on the saved revision 3 snapshot. |
+| Revision 4 | The worker reported 745 passing tests, passing motion checks, and a successful build. Browser, keyboard and accessibility inspection remained blocked. `npm start` had hit an occupied port. | Its fourth incomplete candidate consumed another revision and reopened at 622. |
+| Revision 5 | The worker submitted `candidate-s-03-t-01-5` at 650. Both automated checks were file-existence checks for task documents. The verifier returned F on R1 and R3 at 701. | The verdict was S-03's first and exhausted 5/5 at 708. The one escalation had already run, so the driver paused at 712. |
+
+The verifier's lease and verdict cite the same file-state record for commit
+`bccd85452524e5bee02ac1c77beeb72eab382460`. Its log shows it opened that
+commit and read the first 80 lines of `paper-food.js`, then searched for
+seed-related terms and test filenames. The commit contains unused `bowl` and
+`seed` helpers, plus the leaf renderer, falling cut-cell geometry, and focused
+tests inside `tests/paper-food.test.cjs`. The claim that the feature and tests
+were absent was incorrect. The browser-dependent requirements still lacked
+evidence. The paused worktree retains the edits and the candidate snapshot is
+available in Git.
+
+#### 6. Builder checkpoint follow-up (2026-12-03)
+
+- **Default.** Use units for new fixed routines. Enable them by default for
+  planner-built work when that topology is supported and qualified.
+- **Builder cycles and review revisions.** A clean hand-back or a local repair
+  happens inside the current build revision. Record builder continuations
+  separately and bound automatic continuation when progress stalls. An outer
+  revision follows a submitted candidate rejected by the verifier or a required
+  check. Keep the crash-retry budget separate. Pass still closes the unit only
+  after all required evaluations settle.
+- **Pause and resume.** When the builder is genuinely blocked, finish the
+  execution boundary and preserve its checkpoint in the run's branch/worktree.
+  Expose the blocker and resume from that checkpoint in the same review
+  revision once it is resolved. A builder checkpoint is internal work state.
+  Evaluators and downstream steps receive only a submitted candidate.
+  The product-path cases cover a clarification request and an operator pausing
+  an active builder. Both resume with the saved files available.
+- **Operator authority.** The sealed reliable-plan path requires the existing
+  independent passing evidence. No new human acceptance override is needed.
+
+The compiled-path test submits only one candidate after two builder hand-backs
+in revision 1. The previous step's failed verdict still advances its own
+review revision. A separate check pauses on an unchanged worktree, fences a
+sibling writer and resumes the saved build. A rejected pre-submit check can
+also be repaired from a checkpoint in revision 1. The rejected-answer receipt
+replay applies to decision submissions, which produce those receipts.
+Projection checkpoint schema 35 retains the new builder history. Review prompts
+ask the verifier to inspect active code and test contents, and to report
+unavailable validation as missing evidence.
+
+#### 7. GardenGame live completion (2026-12-03)
+
+Run `23e38c4e-ff5f-4153-8e4e-6c63dac0076a` completed at 18:39 EST
+(23:39 UTC). The isolated `quick-change` evaluation used task units and
+GPT-6.1 Terra at high reasoning. It imported the current GardenGame files into
+the run worktree before editing and added a required check for the browser
+receipt, game tests, and build. The operator supplied browser observations
+through the normal clarification flow. [Run launch record](../../.orchestrator/evaluations/garden-leaf-live-20261203/results/runs.jsonl)
+
+- All three task units closed. S-03 saved four builder checkpoints during
+  review revision 1 and one during revision 2. The first submitted candidate
+  failed review at graph position 529. It needed evidence of the initial
+  baseline copy and dry run, and a live reduced-motion browser check. That
+  verdict opened revision 2 at position 536. The second review used the
+  archived command activity and the builder's contemporaneous report that
+  the dry run showed no differences.
+- `candidate-s-03-t-01-2` passed the required check at position 634 and earned
+  three A grades at 671. The check verified the browser receipt against the
+  submitted game files, reran all 770 game tests, and built 39 gardens. The
+  browser evidence covers the leaf rendering, harvest, keyboard controls,
+  accessibility, undo, restart, and reduced motion.
+  [Browser evidence](../../.orchestrator/evaluations/garden-leaf-live-20261203/worktrees/r1/docs/fallen-leaf-food/browser-evidence.md)
+- S-03 closed at position 678 and the run reached `completed` at 687. The run
+  branch `orchestrator/run-23e38c4e-ff5f-4153-8e4e-6c63dac0076a` finalized at
+  `7561f64df6f40776a4bc26b7e40dc8c86d166617` with the accepted Git tree
+  `e514642bbc34af4f4ed678fdea2504904c785ce6`.
 
 ### Phase 2: planner-built graphs
 
-To be refined once phase 1 is green. The known pieces:
+6. **Units from patches.** Declare a unit atomically with the accepted patch
+   that creates its worker and candidate-bound evaluators. Use that membership
+   for both reliable-plan decisions and horizon templates. The last batch
+   currently shares a region with the workflow-wide acceptance check and
+   audit. Keep those obligations at run scope. Reject patches that add or
+   retire executables within an existing unit, and protect submitted members
+   from rewiring while their outcome is pending.
 
-6. **Units from patches.** `apply_patch_command` emits `task_unit_declared`
-   for each worker/evaluator region that an accepted patch creates. The patch
-   validator enforces I7: no executable nodes are added to an existing unit.
-7. **Retire corrective regions for unit failures.** A failure in a unit
-   region reopens the unit, as in phase 1. The reliable-plan and horizon gap
-   planner paths that build `corrective_work_region` stay only for non-unit
-   regions.
-8. **Growth under the loop.**
-   - A planner that adds downstream work depends on unit completion, never on
-     `submitted`.
-   - A patch that arrives while an upstream unit is revising waits for it or
-     binds to it. It never binds to a superseded candidate.
+   **Implementation and evidence (2026-12-03).** Reliable-plan decisions and
+   horizon-template patches now use the same patch-acceptance boundary to
+   declare the worker and its candidate-bound verifier and checks. The saved
+   routine snapshot carries the mode; older snapshots with existing units
+   retain it on replay, and legacy runs without units keep the old path. The
+   declaration and the accepted patch are persisted together. Final acceptance,
+   final audit, and final invariant checks stay at run scope, including in the
+   final batch. Candidate bindings must be compatible with the worker and
+   future revisions; executable additions or retirements within an existing
+   unit and pending-member rewiring are rejected.
+
+   The real decision finalization boundary covers both unit and legacy modes.
+   SQLite controller tests accept and replay both planner paths, verify sealed
+   worker and verifier assignments, and show that a rejected mixed patch leaves
+   the graph intact. A kernel run closes a unit while the run-wide final check
+   is still pending. The expanded focused suite passed 566 tests, including 63
+   planner-unit cases. Graph qualification passed all 8 serial projection
+   timing cases and 620 other cases with local loopback access. Ruff, Pyright,
+   and the graph projection boundary check also passed. The public planner-step
+   admission guard remains in place. The saved unit-mode field changes the
+   projection checkpoint shape; schema 36 invalidates older disposable caches
+   so they rebuild from events.
+
+7. **In-place revision.** Route a unit's failed evaluation to the unit policy,
+   including where horizon templates currently build a failure-triggered gap
+   planner. Retain corrective regions for non-unit failures, including plan
+   correction and final audit. Carry the builder checkpoint and pause contract
+   into the planner-built worker path while preserving the sealed assignments
+   and independent verification.
+
+   **Next work.** Make planner-built units reopen the same worker and
+   evaluators after all candidate-bound results settle, with the previous
+   candidate as the next worker base and fresh evaluator bindings. Remove the
+   unit-failure gap-planner continuation while keeping plan-correction and
+   run-wide final-audit recovery. Carry unfinished builder work, clarification,
+   operator pause, and resume through the existing checkpoint contract without
+   spending a review revision. Test the sealed runner assignments and
+   independent verifier across the reopened unit. Successor release and final
+   acceptance on the accepted candidate remain slice 8 work; keep the public
+   planner-step guard until its two-horizon qualification passes.
+
+8. **Release accepted evidence.** Gate successor planning, downstream work and
+   final acceptance on closure of the relevant units. Backfill bindings from
+   each unit's accepted candidate and the exact results for it. Test a patch
+   arriving during a revision and a passing verdict followed by a required
+   check failure. In both cases successor work must wait for the unit to close.
+   Qualify the two-horizon path through replay and final acceptance before
+   lifting the planner-step guard.
 
 Each slice lands with its e2e tests in the required CI workflow.
 
@@ -1111,8 +1211,8 @@ Each slice lands with its e2e tests in the required CI workflow.
 - **e2e tests, required in CI:**
   - Fail once, then pass. The next step starts only after the pass, and the
     worker's attempt 2 base is candidate 1.
-  - Incomplete, then submit. Attempt 1's partial files are present when attempt
-    2 starts.
+  - Checkpoint, then submit. Partial files are present when the builder resumes
+    and the first candidate to reach review is still revision 1.
   - Exhaust, escalation directive, pass.
   - Exhaust, then the operator gate opens with its typed reason.
   - The f6a543f9 shape: S-02 verifier fails and the S-03 worker exits
@@ -1138,8 +1238,8 @@ All decided by Peter. D1 was decided on 2026-11-29 and D2–D7 on 2026-11-30.
 | D1 | Name of the delivered-but-undecided state | `submitted`. `awaiting_verdict` was too specific and `awaiting_child` was not preferred. |
 | D2 | Wait for every evaluator on candidate N, or fail fast on the first failure (revoking in-flight siblings) | **Wait for all.** One revision per candidate, with complete feedback. The worker's write claim already waits for the evaluators' read leases. |
 | D3 | Escalation: planner directive first, or straight to the operator | **Planner first, then the operator.** |
-| D4 | Should incomplete candidates run the checks for cheap feedback? | **No.** Go straight to the next attempt, using the model's own note. |
-| D5 | Budget defaults | **3 build attempts** (from `retry.max_attempts`), **3 crash retries** per node per revision, and an escalation extension of **at most 2**, once. |
+| D4 | Should unfinished builder work run evaluation checks for feedback? | **No.** Checkpoint it in the current review revision and use the builder's own report. |
+| D5 | Budget defaults | **3 review revisions** (from `retry.max_attempts`), **3 crash retries** per node per revision, and an escalation extension of **at most 2**, once. Builder hand-backs have their own count. |
 | D6 | Scope | **Compiled and planner-built graphs.** Peter's note: B is much harder, but it is the reason for this variant, because fixed graphs already build and execute with much less difficulty. Head for B, but get compiled routines working first, then build up how the graph can grow. See Slices: phase 1 then phase 2. |
 | D7 | Does the verifier on N+1 see N's findings, or get legacy fresh context only? | **Show the findings, with a full-rubric grade.** Peter's note: the prompt must encourage suitable skepticism toward previous findings, to avoid functionality creep where an attempt fails on a requirement that was never part of the original requirements. See Prompts. |
 

@@ -32,6 +32,7 @@ from orchestrator.graph.projection_queries import (
     execution_attempts_view,
     leases_view,
     node_states_view,
+    paused_task_builders_view,
     run_state as query_run_state,
 )
 
@@ -504,6 +505,14 @@ def _apply_lifecycle_command(
     )
     if command_type == "cancel":
         output.extend(_cancel_active_lease_events(projection, make_event, trigger))
+    if command_type == "resume" and next_state == "active":
+        output.extend(
+            make_event(
+                "node_state_changed",
+                {"node_id": node_id, "new_state": "planned", "trigger": "task_builder_resumed"},
+            )
+            for node_id in sorted(paused_task_builders_view(projection))
+        )
     return output
 
 

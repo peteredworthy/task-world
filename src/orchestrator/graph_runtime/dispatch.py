@@ -53,6 +53,7 @@ from orchestrator.git import (
     snapshot_paths_metadata,
 )
 from orchestrator.graph import (
+    BuilderCheckpointReason,
     Actor,
     ActorKind,
     clarification_decisions_for_task,
@@ -1076,15 +1077,15 @@ def _crash_barrier_observation(
     )
 
 
-MAX_INCOMPLETE_FINAL_MESSAGE_CHARS = 2_000
+MAX_BUILDER_REPORT_CHARS = 2_000
 
 
-def _incomplete_final_message(result: ExecutionResult) -> str:
-    """The runner's closing output, as feedback for the worker's next revision."""
+def _builder_return_report(result: ExecutionResult) -> str:
+    """Return the builder's closing output for the next execution."""
     text = "\n".join(line for line in result.output_lines if line.strip()).strip()
     if not text:
         return "The builder ended without submitting and left no final message."
-    return text[-MAX_INCOMPLETE_FINAL_MESSAGE_CHARS:]
+    return text[-MAX_BUILDER_REPORT_CHARS:]
 
 
 def _runner_close_observation_matches(
@@ -2311,7 +2312,7 @@ class _CompletionRuntimeAdapter:
         self,
         context: CompletionContext,
         *,
-        label: Literal["final", "recovery"],
+        label: Literal["final", "recovery", "checkpoint"],
         force_include_paths: list[str] | None = None,
     ) -> RunnerBoundaryCapture:
         return await self._run_boundary(
@@ -2937,6 +2938,14 @@ class GraphDispatchExecutor(SideEffectExecutor):
             for attempt in execution_attempts_view(context.graph_projection).values()
         ):
             return
+        if task_unit_worker_candidate_view(context.graph_projection, context.node_id) is not None:
+            applicability = resolve_decision_applicability(
+                context.graph_projection, context.node_id
+            )
+            if applicability is None or not is_decision_family_name(applicability.family):
+                # Fixed-routine unit builders record submission rejections in
+                # the ledger without producing protected decision receipts.
+                return
         with tempfile.TemporaryDirectory(prefix="orchestrator-decision-replay-") as temp_dir:
             engine = create_engine(Path(temp_dir) / "replay.db")
             try:
@@ -3149,6 +3158,14 @@ class GraphDispatchExecutor(SideEffectExecutor):
             }:
                 continue
             context = await self._reattached_execution_context(run_id, attempt)
+            if retry_after_recovery and await self._run_is_stopping_for_pause(run_id):
+                checkpoint_reason = (
+                    "awaiting_user_input" if reason == "awaiting_user_input" else "operator_pause"
+                )
+                if await self._checkpoint_builder(
+                    context, checkpoint_reason, reason, worktree_lock_held=False
+                ):
+                    continue
             await self._completion.request_runner_recovery(
                 context,
                 "cancelled",
@@ -3666,6 +3683,10 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 )
                 return
             if session.clarification_requested.is_set():
+                if managed and await self._checkpoint_builder(
+                    context, "awaiting_user_input", "Waiting for the clarification response."
+                ):
+                    return
                 await self._completion.request_runner_recovery(
                     context,
                     "cancelled",
@@ -3707,14 +3728,29 @@ class GraphDispatchExecutor(SideEffectExecutor):
                         else "cancelled"
                     )
                 )
+                stopping_for_pause = (
+                    reason == "cancelled" and await self._run_is_stopping_for_pause(context.run_id)
+                )
                 if decision_v1_submission_execution or session.planner_rejection_limit_exhausted:
                     retry_after_recovery = False
                 else:
                     retry_after_recovery = (
                         cancellation.retry_after_recovery if cancellation is not None else False
-                    ) or await self._run_is_stopping_for_pause(context.run_id)
-                cleanup_task = asyncio.create_task(
-                    self._completion.request_runner_recovery(
+                    ) or stopping_for_pause
+
+                async def settle_stopped_execution() -> None:
+                    clarification = session.clarification_requested.is_set()
+                    if stopping_for_pause and await self._checkpoint_builder(
+                        context,
+                        "awaiting_user_input" if clarification else "operator_pause",
+                        (
+                            "Waiting for the clarification response."
+                            if clarification
+                            else "Paused by the operator."
+                        ),
+                    ):
+                        return
+                    await self._completion.request_runner_recovery(
                         context,
                         reason,
                         error_detail=(
@@ -3725,7 +3761,8 @@ class GraphDispatchExecutor(SideEffectExecutor):
                         retry_after_recovery=retry_after_recovery,
                         worktree_lock_held=True,
                     )
-                )
+
+                cleanup_task = asyncio.create_task(settle_stopped_execution())
                 self._recovery_cleanup_tasks[context.execution_id] = cleanup_task
                 if cancellation is not None:
                     cancellation.recovery_cleanup_task = cleanup_task
@@ -3770,6 +3807,15 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     if rejection_category == "candidate_check_failed"
                     else "submission_format_rejected"
                 )
+                if recovery_reason in {"candidate_check_failed", "validation_environment_blocked"}:
+                    if await self._checkpoint_builder(
+                        context,
+                        "local_repair"
+                        if recovery_reason == "candidate_check_failed"
+                        else "validation_blocked",
+                        str(exc),
+                    ):
+                        return
                 await self._completion.request_runner_recovery(
                     context,
                     recovery_reason,
@@ -3941,6 +3987,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 context,
                 session,
                 decision_v1_submission_execution=decision_v1_submission_execution,
+                runner_returned_cleanly=result.success,
             )
             return
         if not result.success:
@@ -3949,62 +3996,36 @@ class GraphDispatchExecutor(SideEffectExecutor):
             )
             return
         if not session.submitted_callback:
-            if task_unit_worker_candidate_view(context.graph_projection, context.node_id):
-                await self._keep_incomplete_unit_work(
-                    context, session, result, reliable_plan_planner=reliable_plan_planner
-                )
-                return
-            await self._recover_after_missing_submit(context, session, reliable_plan_planner)
+            if not await self._checkpoint_builder(
+                context, "clean_exit", _builder_return_report(result)
+            ):
+                await self._recover_after_missing_submit(context, session, reliable_plan_planner)
             return
         await self._witness_and_finalize_agent_result(context, session, result, managed=managed)
 
-    async def _keep_incomplete_unit_work(
+    async def _checkpoint_builder(
         self,
         context: GraphDispatchContext,
-        session: _AgentExecutionSession,
-        result: ExecutionResult,
+        reason: BuilderCheckpointReason,
+        report: str,
         *,
-        reliable_plan_planner: bool,
-    ) -> None:
-        """Stage a task-unit worker's unfinished work instead of rolling it back.
-
-        The runner returned cleanly without submitting. Its worktree is staged
-        and finalized as an incomplete candidate through the normal boundary,
-        without the acceptance-command gate; the kernel then reopens the unit
-        with the runner's final message as feedback. If the boundary cannot be
-        staged, the existing recovery path still applies.
-        """
-        records = [dict(record) for record in _output_records_for_submit(context, [])]
-        for record in records:
-            if record.get("port") != "candidate":
-                continue
-            value = dict(cast(dict[str, Any], record.get("value") or {}))
-            value["status"] = "incomplete"
-            value["summary"] = _incomplete_final_message(result)
-            record["value"] = value
+        worktree_lock_held: bool = True,
+    ) -> bool:
+        if task_unit_worker_candidate_view(context.graph_projection, context.node_id) is None:
+            return False
         try:
-            await self._submit_callback(
-                context,
-                [],
-                output_records=cast(list[dict[str, object]], records),
-                worktree_lock_held=True,
-                quality_gate=False,
+            await self._completion.checkpoint_task_builder(
+                context, reason, report, worktree_lock_held=worktree_lock_held
             )
-        except (ValueError, CompromisedFileStateError):
-            await self._recover_after_missing_submit(context, session, reliable_plan_planner)
-            return
-        attempt = execution_attempts_view(
-            await self._controller.read_projection(context.run_id)
-        ).get(context.execution_id)
-        witnessed = await self._completion.witness_runner_completion(
-            context,
-            runner_return_kind="successful_return",
-            close_request_id=attempt.close_request_id if attempt is not None else None,
-            worktree_lock_held=True,
-        )
-        if not witnessed:
-            return
-        await self._completion.finalize_runner_execution(context, worktree_lock_held=True)
+        except (
+            ValueError,
+            CompromisedFileStateError,
+            CacheScanBudgetExceededError,
+            SnapshotPathLimitError,
+        ) as exc:
+            logger.warning("Builder checkpoint failed for %s: %s", context.execution_id, exc)
+            return False
+        return True
 
     async def _recover_after_submission_rejection(
         self,
@@ -4012,6 +4033,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         session: _AgentExecutionSession,
         *,
         decision_v1_submission_execution: bool,
+        runner_returned_cleanly: bool,
     ) -> None:
         rejection_reason: Literal[
             "validation_environment_blocked",
@@ -4037,6 +4059,18 @@ class GraphDispatchExecutor(SideEffectExecutor):
             if acknowledgement.rejection_evidence is not None
             else acknowledgement.message
         )
+        if runner_returned_cleanly and rejection_reason in {
+            "candidate_check_failed",
+            "validation_environment_blocked",
+        }:
+            if await self._checkpoint_builder(
+                context,
+                "local_repair"
+                if rejection_reason == "candidate_check_failed"
+                else "validation_blocked",
+                diagnostic,
+            ):
+                return
         await self._completion.request_runner_recovery(
             context,
             rejection_reason,
@@ -5432,6 +5466,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     "record_runner_baseline",
                     "stage_runner_submission",
                     "witness_runner_completion",
+                    "checkpoint_task_builder",
                     "finalize_runner_execution",
                     "request_runner_recovery",
                 }:
@@ -5915,7 +5950,7 @@ def _capture_runner_boundary(
         root,
         f"graph runner {label} boundary",
         snapshot_id=snapshot_id,
-        force_include_paths=(approved_ignored_paths if label == "baseline" else [])
+        force_include_paths=(approved_ignored_paths if label in {"baseline", "checkpoint"} else [])
         + (force_include_paths or []),
         # Cache-root handling is deliberately narrower than full exclusion:
         # preserve tracked source under a mixed root while dropping untracked

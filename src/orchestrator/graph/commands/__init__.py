@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from orchestrator.graph.command_types import Clock, IdGenerator
 from orchestrator.graph._error_rendering import safe_exception_reason, safe_validation_diagnostics
 from orchestrator.graph.command_models import (
+    CheckpointTaskBuilderCommand,
     AcceptRunCommand,
     AcknowledgeStartCommand,
     AgentDiedCommand,
@@ -71,6 +72,7 @@ from orchestrator.graph.commands.boundary import (
     handle_complete_runner_recovery,
     handle_complete_validation_environment_blockage_resolution,
     handle_finalize_runner_execution,
+    handle_checkpoint_task_builder,
     handle_record_decision_answer_rejection,
     handle_record_runner_baseline,
     handle_record_execution_budget_exhaustion,
@@ -154,6 +156,9 @@ COMMAND_SPECS: dict[str, CommandSpec] = {
     ),
     "witness_runner_completion": CommandSpec(
         WitnessRunnerCompletionCommand, handle_witness_runner_completion
+    ),
+    "checkpoint_task_builder": CommandSpec(
+        CheckpointTaskBuilderCommand, handle_checkpoint_task_builder
     ),
     "finalize_runner_execution": CommandSpec(
         FinalizeRunnerExecutionCommand, handle_finalize_runner_execution
