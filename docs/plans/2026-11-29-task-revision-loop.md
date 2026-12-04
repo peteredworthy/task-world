@@ -1,15 +1,22 @@
 # Task Revision Loop (Model B)
 
-Phase 1 merged into main on 2026-12-03. Task units are the default for new
-fixed-routine runs. Builder checkpoints preserve unfinished work within a
-review revision. Routines with planner steps remain on the existing path
-until Phase 2 supports them. Tier A drives a real `codex app-server` with a
-scripted model in CI. In Tier B, units finished all three B2 runs. The live
-GardenGame follow-up completed on 2026-12-03 with passing candidate checks and
-independent verification. [GardenGame completion evidence](#7-gardengame-live-completion-2026-12-03)
+All eight numbered slices have landed on main. New fixed-routine and
+planner-built runs default to task units; `task_units: false` retains the
+legacy path. Builder checkpoints preserve unfinished work within a review
+revision. Slice 8 qualified the two-horizon path and lifted the planner-step
+admission guard. Its deterministic qualification and independent Task World
+verification are recorded under [Phase 2](#phase-2-planner-built-graphs).
 
-The next implementation slice declares task units from accepted planner patches.
-[Phase 2](#phase-2-planner-built-graphs)
+Tier A drives a real `codex app-server` with a scripted model in CI. In Tier B,
+units finished all three B2 runs. The live GardenGame follow-up completed on
+2026-12-03 with passing candidate checks and independent verification.
+[GardenGame completion evidence](#7-gardengame-live-completion-2026-12-03)
+
+The remaining plan-level proof work includes a state machine that emits planner
+patches and checks the invariants on growing graphs, and the behavioral rewrite
+of the legacy verifier-failure test. These are follow-ups, not additional
+numbered slices. A separate paid model evaluation has not been run.
+The follow-on sequence is in [Growing-graph revision hardening](2026-12-04-growing-graph-revision-hardening.md).
 
 Origin: RCA of run `f6a543f9` (quick-change, GardenGame, r245).
 
@@ -1205,9 +1212,9 @@ through the normal clarification flow. [Run launch record](../../.orchestrator/e
    qualification passed all 8 serial performance cases and 648 other cases.
    The Task World submission gate passed 7,197 tests with 6 skips, and an
    independent Codex Server verifier gave all three requirements A grades.
-   Successor release, accepted-evidence backfill and two-horizon qualification
-   remain slice 8 work; the public planner-step guard stays in place until that
-   qualification passes.
+   At the end of slice 7, successor release, accepted-evidence backfill and
+   two-horizon qualification remained for slice 8; the guard was retained until
+   that qualification passed.
 
 8. **Release accepted evidence.** Gate successor planning, downstream work and
    final acceptance on closure of the relevant units. Backfill bindings from
@@ -1244,7 +1251,8 @@ Each slice lands with its e2e tests in the required CI workflow.
 
 - **Invariant oracle:** I1–I7 checked after every kernel command in the
   existing kernel test suites.
-- **Hypothesis `RuleBasedStateMachine`** over every shipped routine. For each
+- **Hypothesis `RuleBasedStateMachine`** over every shipped routine (follow-up;
+  the current machine covers a fixed three-step routine). For each
   lease, the scripted outcome is one of `pass`, `fail_grade`, `fail_check`,
   `incomplete`, `crash` or `oversized_change`. Liveness: the run completes or
   reaches a typed gate within a bounded number of steps.
@@ -1262,12 +1270,12 @@ Each slice lands with its e2e tests in the required CI workflow.
     The N+1 verdict drops it and does not fail on it.
   - A prompt-builder test asserts that the skepticism framing and the spec
     are present in both revision packets.
-- **Phase 2:** the state machine gains patch-emitting planner steps. The
+- **Phase 2 follow-up:** the state machine gains patch-emitting planner steps. The
   oracle runs I1–I7 on graphs that grow. One e2e test covers a reliable-plan
   run whose planner-built unit fails once and then passes, with no
   `corrective_work_region` created.
-- **Rewrite** `test_graph_runner_verifier_fail_needs_revision` to assert the
-  outcome instead of a region-id string.
+- **Follow-up:** rewrite `test_graph_runner_verifier_fail_needs_revision` to
+  assert the outcome instead of a region-id string.
 
 ## Decisions
 

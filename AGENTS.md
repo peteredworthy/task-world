@@ -24,7 +24,7 @@ Design documentation lives in `docs/intent/`. Implementation follows the phased 
 - `graph_runtime/lifecycle_service.py` owns graph lifecycle signal requests and run readback for API, CLI, and driver callers.
 - Graph run creation emits no legacy step/task events or rows. The run API derives `steps[].tasks[]` from the embedded routine and bounded graph snapshot in `api/presenters/graph_steps.py`.
 - Graph history uses `graph_runtime/execution_history.py` for bounded canonical runner receipts. Detail and digest share graph step summaries; activity labels use explicit ownership in `api/presenters/graph_readback.py`. Missing or truncated summaries remain unavailable; never restore legacy attempt hydration.
-- Planner patch task-unit membership and run-wide final-obligation scoping live in `graph/patch_task_units.py`; `graph/commands/patches.py` emits the declaration in the accepted patch transaction. Planner-step admission remains guarded until the two-horizon qualification in the task revision-loop plan.
+- Planner patch task-unit membership and run-wide final-obligation scoping live in `graph/patch_task_units.py`; `graph/commands/patches.py` emits the declaration in the accepted patch transaction. Planner-built runs default to task units after the two-horizon qualification in the task revision-loop plan; explicit `task_units: false` retains legacy behavior.
 
 ## Quick Navigation
 
