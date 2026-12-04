@@ -53,8 +53,8 @@ async def test_create_route_refuses_conflicting_aliases_then_preserves_legacy_po
     response = await client.post("/api/runs", json=body)
     assert response.status_code == 201, response.text
     created = response.json()
-    assert created["config"] == config
+    assert created["config"] == {**config, "task_units": True}
     readback = await client.get(f"/api/runs/{created['id']}")
     assert readback.status_code == 200
-    assert readback.json()["config"] == config
+    assert readback.json()["config"] == {**config, "task_units": True}
     assert body["config"] == config

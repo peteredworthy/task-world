@@ -108,7 +108,10 @@ from orchestrator.graph.projection_queries import (
 )
 from orchestrator.graph.commands.patches import node_created_event
 from orchestrator.graph.event_emission import command_rejected, typed_lease_event_payload
-from orchestrator.graph.patch_task_units import suppress_unit_failure_binding
+from orchestrator.graph.patch_task_units import (
+    suppress_unit_failure_binding,
+    suppress_unaccepted_unit_binding,
+)
 from orchestrator.graph.projection_models import GraphProjection
 
 GAP_CLASSIFICATION_PORTS = frozenset({"gap_plan", "gap_classification", "classified_gap"})
@@ -1932,6 +1935,10 @@ def _input_bound_events_for_record(
         if not record_selector_matches(edge.accepted_record_selector, record_payload):
             continue
         if suppress_unit_failure_binding(
+            projection, producer_node_id, edge.to_node_id, record_payload
+        ):
+            continue
+        if suppress_unaccepted_unit_binding(
             projection, producer_node_id, edge.to_node_id, record_payload
         ):
             continue

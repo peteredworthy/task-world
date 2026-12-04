@@ -10,7 +10,14 @@ from sqlalchemy import update
 
 from orchestrator.db import GraphOutboxModel, create_engine, create_session_factory, init_db
 from orchestrator.graph import (
+    Actor,
+    ActorKind,
     FakeClock,
+    input_bindings_for_node_view,
+    file_state_records_view,
+    output_record_payloads_view,
+    build_projection,
+    task_units_view,
     PatchCommandContext,
     ReliablePlanEvaluationConfig,
     SequentialIdGenerator,
@@ -20,13 +27,34 @@ from orchestrator.graph import (
     run_state,
     reliable_plan_assignment_carrier,
 )
-from orchestrator.graph_runtime import GraphController
+from orchestrator.graph_runtime import GraphController, GraphEventStore
 
 
 @pytest.mark.asyncio
+@pytest.mark.graph_qualification
 @pytest.mark.timeout(30)
-async def test_two_effectful_horizons_materialize_only_after_accepted_evidence(
+async def test_two_effectful_horizons_legacy(tmp_path: Path) -> None:
+    await _two_effectful_horizons(tmp_path, unit_mode=False)
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+@pytest.mark.timeout(30)
+async def test_two_effectful_horizons_task_units(tmp_path: Path) -> None:
+    await _two_effectful_horizons(tmp_path, unit_mode=True, failure_mode="verification")
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+@pytest.mark.timeout(30)
+async def test_two_effectful_horizons_required_check_failure(tmp_path: Path) -> None:
+    await _two_effectful_horizons(tmp_path, unit_mode=True, failure_mode="check")
+
+
+async def _two_effectful_horizons(
     tmp_path: Path,
+    unit_mode: bool,
+    failure_mode: str = "verification",
 ) -> None:
     engine = create_engine(tmp_path / "sequential-reliable-plan.db")
     sessions = create_session_factory(engine)
@@ -39,6 +67,8 @@ async def test_two_effectful_horizons_materialize_only_after_accepted_evidence(
     requirement_id = "requirement-R-1"
     plan_record_id = "accepted-plan"
     plan_report_id = "accepted-plan-report"
+    candidate_one = "candidate-batch-2" if unit_mode else "candidate-batch-1"
+    candidate_two = "candidate-batch-2-1" if unit_mode else "candidate-batch-2"
     evaluation = ReliablePlanEvaluationConfig.model_validate_json(
         Path("tests/fixtures/graph/reliable_plan_fff4f6b7.json").read_text()
     )
@@ -69,6 +99,7 @@ async def test_two_effectful_horizons_materialize_only_after_accepted_evidence(
                             "port": "snapshot",
                             "schema": "RoutineSnapshot",
                             "value": {
+                                "task_units": unit_mode,
                                 "routine_id": "sequential-reliable-plan",
                                 "name": "Sequential reliable-plan fixture",
                                 "content_hash": "sequential-fixture",
@@ -289,10 +320,116 @@ async def test_two_effectful_horizons_materialize_only_after_accepted_evidence(
             for event in replay.events
         ), [event.payload.get("reason") for event in replay.events]
 
-        position = await _accept_batch(controller, run_id, replay.projection_position, 1)
+        position = replay.projection_position
+        if unit_mode:
+            position = await _accept_batch(
+                controller,
+                run_id,
+                position,
+                1,
+                candidate_id="candidate-batch-1",
+                fail_check=failure_mode == "check",
+                fail_verification=failure_mode == "verification",
+            )
+            after_failure = await controller.read_projection(run_id)
+            assert task_units_view(after_failure)["batch-1"].unit.revision == 2
+            assert node_states_view(after_failure)["planner-h2"] not in {
+                "leased",
+                "running",
+                "completed",
+            }
+            failed_unit = task_units_view(after_failure)["batch-1"].unit
+            failure_id = (
+                "check-result-batch-1-first"
+                if failure_mode == "check"
+                else "verification-batch-1-first"
+            )
+            assert failure_id in failed_unit.revisions[-1].source_record_ids
+            assert failed_unit.revisions[-1].base_snapshot_id == "snapshot-batch-1-first"
+            assert "verification_report" not in input_bindings_for_node_view(
+                after_failure, "planner-h2"
+            )
+            patch = await controller.handle_command(
+                run_id,
+                position,
+                "submit_patch",
+                {
+                    "patch_id": "observer-during-revision",
+                    "base_graph_position": position,
+                    "ops": [
+                        {
+                            "op": "create_node",
+                            "node": {
+                                "node_id": "planner-observer",
+                                "kind": "planner",
+                                "role": "planner",
+                                "state": "planned",
+                                "base_snapshot_selection": "latest_accepted",
+                                "inputs": [
+                                    {
+                                        "port": "verification_report",
+                                        "direction": "input",
+                                        "schema": "VerificationReport",
+                                        "required": True,
+                                    }
+                                ],
+                            },
+                        },
+                        {
+                            "op": "create_edge",
+                            "edge_id": "revision-to-observer",
+                            "from_node_id": "verifier-batch-1",
+                            "from_port": "verification_report",
+                            "to_node_id": "planner-observer",
+                            "to_port": "verification_report",
+                            "required": True,
+                            "accepted_record_selector": {
+                                "record_type": "verification_report",
+                                "schema": "VerificationReport",
+                                "outcome": "passed",
+                            },
+                        },
+                    ],
+                },
+                context=PatchCommandContext(
+                    run_id=run_id,
+                    current_graph_position=position,
+                    proposed_by_node_id="planner-test",
+                    actor_role="planner",
+                    actor=Actor(kind=ActorKind.CONTROLLER),
+                ),
+            )
+            assert patch.events[0].event_type == "graph_patch_accepted", patch.events
+            position = patch.projection_position
+            during = await controller.read_projection(run_id)
+            assert not input_bindings_for_node_view(during, "planner-observer")
+        position = await _accept_batch(
+            controller,
+            run_id,
+            position,
+            1,
+            candidate_id=candidate_one,
+            attempt_number=2 if unit_mode else 1,
+            expected_base_snapshot="snapshot-batch-1-first" if unit_mode else None,
+        )
         projection = await controller.read_projection(run_id)
         assert node_states_view(projection)["verifier-batch-1"] == "completed"
         assert "worker-batch-2" not in node_states_view(projection)
+        if unit_mode:
+            assert input_bindings_for_node_view(projection, "planner-observer")[
+                "verification_report"
+            ].record_ids == ["verification-batch-1"]
+            assert input_bindings_for_node_view(projection, "planner-h2")[
+                "verification_report"
+            ].record_ids == ["verification-batch-1"]
+            records = output_record_payloads_view(projection)
+            assert records["check-result-batch-1"].candidate_id == candidate_one
+            assert records["verification-batch-1"].candidate_id == candidate_one
+            position, observer_lease = await _lease(
+                controller, run_id, position, "planner-observer"
+            )
+            assert observer_lease["base_snapshot_id"] == "snapshot-batch-1"
+            position = await _callback(controller, run_id, position, observer_lease, [])
 
         position = await _complete_without_outputs(controller, run_id, position, "planner-h2")
         horizon_two = await _submit_horizon(
@@ -309,8 +446,19 @@ async def test_two_effectful_horizons_materialize_only_after_accepted_evidence(
         projection = await controller.read_projection(run_id)
         assert node_states_view(projection)["worker-batch-1"] == "completed"
         assert node_states_view(projection)["worker-batch-2"] in {"planned", "ready"}
+        if unit_mode:
+            assert node_states_view(projection)["final-acceptance"] not in {
+                "leased",
+                "running",
+                "completed",
+            }
+            assert "verification_report_batch_2" not in input_bindings_for_node_view(
+                projection, "final-acceptance"
+            )
 
-        position = await _accept_batch(controller, run_id, horizon_two.projection_position, 2)
+        position = await _accept_batch(
+            controller, run_id, horizon_two.projection_position, 2, candidate_id=candidate_two
+        )
         position, acceptance_lease = await _lease(controller, run_id, position, "final-acceptance")
         position = await _callback(
             controller,
@@ -325,10 +473,10 @@ async def test_two_effectful_horizons_materialize_only_after_accepted_evidence(
                     "producer_node_id": "final-acceptance",
                     "port": "check_result",
                     "schema": "CheckResult",
-                    "candidate_id": "candidate-batch-2",
+                    "candidate_id": candidate_two,
                     "candidate_record_ids": [
-                        "candidate-batch-1",
-                        "candidate-batch-2",
+                        candidate_one,
+                        candidate_two,
                     ],
                     "file_state_record_ids": [
                         "file-state-batch-1",
@@ -377,10 +525,10 @@ async def test_two_effectful_horizons_materialize_only_after_accepted_evidence(
                     "producer_node_id": "final-audit",
                     "port": "verification_report",
                     "schema": "VerificationReport",
-                    "candidate_id": "candidate-batch-2",
+                    "candidate_id": candidate_two,
                     "candidate_record_ids": [
-                        "candidate-batch-1",
-                        "candidate-batch-2",
+                        candidate_one,
+                        candidate_two,
                     ],
                     "outcome": "passed",
                     "file_state_record_ids": [
@@ -411,6 +559,13 @@ async def test_two_effectful_horizons_materialize_only_after_accepted_evidence(
                 "lease_generation": gate_lease["generation"],
             },
         )
+        decision = next(
+            event.payload
+            for event in gated.events
+            if event.event_type == "output_record_accepted"
+            and event.payload.get("record_type") == "completion_decision"
+        )
+        assert decision["value"]["status"] == "passed", decision
         pending = await controller.handle_command(run_id, gated.projection_position, "complete")
         assert any(
             event.event_type == "command_rejected"
@@ -437,6 +592,46 @@ async def test_two_effectful_horizons_materialize_only_after_accepted_evidence(
         assert node_states_view(projection)["worker-batch-2"] == "completed"
         assert node_states_view(projection)["verifier-batch-2"] == "completed"
         assert run_state(projection) == "completed"
+        if unit_mode:
+            for batch in (1, 2):
+                worker = node_payload_view(projection, f"worker-batch-{batch}")
+                verifier = node_payload_view(projection, f"verifier-batch-{batch}")
+                assert worker is not None and verifier is not None
+                assert worker["reliable_plan_assignment_role"] == "implementation_worker"
+                assert verifier["reliable_plan_assignment_role"] == "verifier"
+                assert worker["runner_model_override"] != verifier["runner_model_override"]
+                assert (
+                    worker["reliable_plan_assignment_carrier"]
+                    == verifier["reliable_plan_assignment_carrier"]
+                )
+                assert worker["reliable_plan_selected_runner_type"] == "codex_server"
+                assert verifier["reliable_plan_selected_runner_type"] == "codex_server"
+            units = task_units_view(projection)
+            assert units["batch-1"].unit.revision == 2
+            assert units["batch-1"].unit.accepted_candidate_id == candidate_one
+            assert units["batch-2"].unit.accepted_candidate_id == candidate_two
+            for node_id in ("final-acceptance", "final-audit", "final-gate"):
+                final_node = node_payload_view(projection, node_id)
+                assert final_node is not None and final_node.get("task_region_id") is None
+            async with sessions() as session:
+                replayed = build_projection(await GraphEventStore(session).read_run(run_id))
+            assert task_units_view(replayed) == units
+            assert input_bindings_for_node_view(
+                replayed, "planner-observer"
+            ) == input_bindings_for_node_view(projection, "planner-observer")
+            replayed_records = output_record_payloads_view(replayed)
+            for record_id in (candidate_one, "check-result-batch-1", "verification-batch-1"):
+                assert replayed_records[record_id].record_id == record_id
+                assert replayed_records[record_id].candidate_id == candidate_one
+            assert (
+                file_state_records_view(replayed)["file-state-batch-1"].snapshot_id
+                == "snapshot-batch-1"
+            )
+            for node_id in ("worker-batch-1", "verifier-batch-1"):
+                assert node_payload_view(replayed, node_id) == node_payload_view(
+                    projection, node_id
+                )
+            assert run_state(replayed) == "completed"
     finally:
         await engine.dispose()
 
@@ -726,11 +921,27 @@ async def _submit_horizon(
     return result
 
 
-async def _accept_batch(controller: GraphController, run_id: str, position: int, batch: int) -> int:
+async def _accept_batch(
+    controller: GraphController,
+    run_id: str,
+    position: int,
+    batch: int,
+    *,
+    candidate_id: str | None = None,
+    fail_check: bool = False,
+    fail_verification: bool = False,
+    attempt_number: int = 1,
+    expected_base_snapshot: str | None = None,
+) -> int:
+    candidate_id = candidate_id or f"candidate-batch-{batch}"
+    suffix = "-first" if fail_check or fail_verification else ""
+    outcome = "failed" if fail_verification else "passed"
     worker = f"worker-batch-{batch}"
     check = f"check-batch-{batch}"
     verifier = f"verifier-batch-{batch}"
     position, worker_lease = await _lease(controller, run_id, position, worker)
+    if expected_base_snapshot is not None:
+        assert worker_lease["base_snapshot_id"] == expected_base_snapshot
     position = await _callback(
         controller,
         run_id,
@@ -738,25 +949,25 @@ async def _accept_batch(controller: GraphController, run_id: str, position: int,
         worker_lease,
         [
             {
-                "record_id": f"candidate-batch-{batch}",
+                "record_id": candidate_id,
                 "record_kind": "output",
                 "record_type": "candidate",
                 "producer_node_id": worker,
                 "port": "candidate",
                 "schema": "ImplementationCandidate",
-                "candidate_id": f"candidate-batch-{batch}",
+                "candidate_id": candidate_id,
                 "task_region_id": f"batch-{batch}",
-                "attempt_number": 1,
+                "attempt_number": attempt_number,
                 "value": {"summary": f"batch {batch} complete"},
             },
             {
-                "record_id": f"file-state-batch-{batch}",
+                "record_id": f"file-state-batch-{batch}{suffix}",
                 "record_kind": "file_state",
                 "producer_node_id": worker,
                 "port": "file_state",
                 "schema": "FileStateRecord",
-                "snapshot_id": f"snapshot-batch-{batch}",
-                "base_snapshot_id": "baseline",
+                "snapshot_id": f"snapshot-batch-{batch}{suffix}",
+                "base_snapshot_id": str(worker_lease["base_snapshot_id"]),
                 "verdict": "captured",
             },
         ],
@@ -769,25 +980,25 @@ async def _accept_batch(controller: GraphController, run_id: str, position: int,
         check_lease,
         [
             {
-                "record_id": f"check-result-batch-{batch}",
+                "record_id": f"check-result-batch-{batch}{suffix}",
                 "record_kind": "output",
                 "record_type": "check_result",
                 "producer_node_id": check,
                 "port": "check_result",
                 "schema": "CheckResult",
-                "candidate_id": f"candidate-batch-{batch}",
+                "candidate_id": candidate_id,
                 "task_region_id": f"batch-{batch}",
-                "attempt_number": 1,
+                "attempt_number": attempt_number,
                 "value": {
-                    "status": "passed",
-                    "classification": "passed",
+                    "status": "failed" if fail_check else "passed",
+                    "classification": "failed" if fail_check else "passed",
                     "command_id": f"check-batch-{batch}",
                     "command_text": "true",
                     "command": {"argv": ["true"]},
                     "worktree_path": "/worktree",
-                    "base_snapshot_id": f"snapshot-batch-{batch}",
+                    "base_snapshot_id": f"snapshot-batch-{batch}{suffix}",
                     "execution_id": str(check_lease["execution_id"]),
-                    "exit_code": 0,
+                    "exit_code": 1 if fail_check else 0,
                     "duration_ms": 1,
                     "stdout_tail": "",
                     "stderr_tail": "",
@@ -807,28 +1018,34 @@ async def _accept_batch(controller: GraphController, run_id: str, position: int,
         verifier_lease,
         [
             {
-                "record_id": f"verification-batch-{batch}",
+                "record_id": f"verification-batch-{batch}{suffix}",
                 "record_kind": "verification",
                 "record_type": "verification_report",
                 "producer_node_id": verifier,
                 "port": "verification_report",
                 "schema": "VerificationReport",
-                "candidate_id": f"candidate-batch-{batch}",
-                "candidate_record_id": f"candidate-batch-{batch}",
-                "candidate_record_ids": [f"candidate-batch-{batch}"],
-                "file_state_record_ids": [f"file-state-batch-{batch}"],
+                "candidate_id": candidate_id,
+                "candidate_record_id": candidate_id,
+                "candidate_record_ids": [candidate_id],
+                "file_state_record_ids": [f"file-state-batch-{batch}{suffix}"],
                 "task_region_id": f"batch-{batch}",
-                "outcome": "passed",
+                "outcome": outcome,
                 "evaluated_record_ids": [
-                    f"check-result-batch-{batch}",
+                    f"check-result-batch-{batch}{suffix}",
                     "requirement-R-1",
-                    f"candidate-batch-{batch}",
-                    f"file-state-batch-{batch}",
+                    candidate_id,
+                    f"file-state-batch-{batch}{suffix}",
                 ],
                 "value": {
-                    "outcome": "passed",
+                    "outcome": outcome,
                     "grades": [
-                        {"requirement_id": "R-1", "grade": "A", "reason": f"batch {batch} accepted"}
+                        {
+                            "requirement_id": "R-1",
+                            "grade": "F" if fail_verification else "A",
+                            "reason": "verification failed"
+                            if fail_verification
+                            else f"batch {batch} accepted",
+                        }
                     ],
                 },
             }

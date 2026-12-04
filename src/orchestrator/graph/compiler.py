@@ -99,11 +99,8 @@ def compile_routine(
     `task_units` declares each compiled task as a task unit that revises in
     place (docs/plans/2026-11-29-task-revision-loop.md). Run creation enables
     it by default for fixed routines and seeding passes the saved choice.
-    Routines with planner steps require planner-built unit support (phase 2).
     """
     _validate_routine_supported_semantics(routine)
-    if task_units:
-        _validate_task_unit_topology(routine)
     builder = _Compiler(
         routine,
         clock,
@@ -145,21 +142,6 @@ def _validate_decision_v1_steps(routine: RoutineConfig) -> None:
         raise ValueError(
             "agent_interaction_contract decision-v1 needs planner steps only; "
             f"these steps have fixed tasks: {', '.join(fixed)}"
-        )
-
-
-def _validate_task_unit_topology(routine: RoutineConfig) -> None:
-    """Refuse task units on routines whose graph a planner can grow.
-
-    Patches can declare units, but planner-built revisions and successor
-    acceptance are not qualified yet. Keep this admission guard through the
-    two-horizon qualification in slice 8 of the task revision loop plan.
-    """
-    planner_steps = [step.id for step in routine.steps if step.kind == "planner"]
-    if planner_steps:
-        raise ValueError(
-            "task_units is unsupported on routines with planner steps "
-            f"({', '.join(planner_steps)}): planner-built task units are not yet qualified"
         )
 
 

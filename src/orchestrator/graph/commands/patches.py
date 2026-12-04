@@ -61,6 +61,7 @@ from orchestrator.graph.patch_task_units import (
     plan_patch_task_units,
     scope_run_obligations,
     suppress_unit_failure_binding,
+    suppress_unaccepted_unit_binding,
 )
 from orchestrator.graph.projection_models import GraphProjection
 from orchestrator.graph.projection_queries import (
@@ -1466,6 +1467,8 @@ def input_bound_events_for_edge(
     projection: GraphProjection,
     edge_payload: dict[str, Any],
     make_event: Callable[[str, dict[str, Any]], EventEnvelope],
+    *,
+    producer_filter: set[str] | None = None,
 ) -> list[EventEnvelope]:
     if edge_payload.get("dependency_type", "input_binding") != "input_binding":
         return []
@@ -1485,11 +1488,13 @@ def input_bound_events_for_edge(
     typed_to_port = cast(str, to_port)
 
     output: list[EventEnvelope] = []
-    for producer_node_id in _edge_backfill_producer_node_ids(
+    for producer_node_id in edge_backfill_producer_node_ids(
         projection,
         edge_payload,
         typed_from_node_id,
     ):
+        if producer_filter is not None and producer_node_id not in producer_filter:
+            continue
         records_by_port = output_records_by_node_port_view(projection).get(producer_node_id, {})
         for record in records_by_port.get(typed_from_port, []):
             record_payload = record.model_dump(mode="json")
@@ -1502,6 +1507,10 @@ def input_bound_events_for_edge(
             ):
                 continue
             if suppress_unit_failure_binding(
+                projection, producer_node_id, typed_to_node_id, record_payload
+            ):
+                continue
+            if suppress_unaccepted_unit_binding(
                 projection, producer_node_id, typed_to_node_id, record_payload
             ):
                 continue
@@ -1548,7 +1557,7 @@ def _edge_payload_accepts_producer(
     return True
 
 
-def _edge_backfill_producer_node_ids(
+def edge_backfill_producer_node_ids(
     projection: GraphProjection,
     edge: dict[str, Any],
     from_node_id: str,

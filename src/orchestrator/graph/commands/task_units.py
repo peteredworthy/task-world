@@ -28,6 +28,7 @@ from orchestrator.graph.models import Actor, EventEnvelope
 from orchestrator.graph.projection_models import GraphProjection
 from orchestrator.graph.projection_queries import (
     TaskUnitFacts,
+    edges_view,
     node_payload_view,
     run_state,
     task_unit_member_ids_view,
@@ -91,7 +92,10 @@ def apply_task_unit_policy(
     conflict = _foreign_candidate_conflict(projection, member_units, submitted)
     if conflict is not None:
         return [command_rejected(make_event, command_type, conflict)]
-    if not any(event.event_type in _DECISION_TRIGGER_EVENT_TYPES for event in submitted):
+    if (
+        not any(event.event_type in _DECISION_TRIGGER_EVENT_TYPES for event in submitted)
+        and not closed_here
+    ):
         return submitted
 
     after = projection
@@ -102,7 +106,35 @@ def apply_task_unit_policy(
     decisions: list[EventEnvelope] = []
     for facts in task_units_view(after).values():
         decisions.extend(_unit_decision_events(facts, make_event, after))
-    return [*submitted, *decisions]
+    combined = [*submitted, *decisions]
+    closed_ids = {
+        str(event.payload.get("unit_id"))
+        for event in combined
+        if event.event_type == "task_unit_closed"
+    }
+    if closed_ids:
+        from orchestrator.graph.commands.patches import input_bound_events_for_edge
+
+        for offset, event in enumerate(decisions, start=len(submitted) + 1):
+            after = reduce_event(
+                after, event.model_copy(update={"position": current_graph_position + offset})
+            )
+        members = {
+            member
+            for unit_id, facts in task_units_view(after).items()
+            if unit_id in closed_ids
+            for member in facts.unit.member_node_ids
+        }
+        for edge in edges_view(after).values():
+            if edge.to_node_id not in members and (
+                edge.from_node_id in members or edge.from_node_id == "*"
+            ):
+                combined.extend(
+                    input_bound_events_for_edge(
+                        after, edge.model_dump(mode="json"), make_event, producer_filter=members
+                    )
+                )
+    return combined
 
 
 def _as_submission(event: EventEnvelope, member_units: Mapping[str, str]) -> EventEnvelope:

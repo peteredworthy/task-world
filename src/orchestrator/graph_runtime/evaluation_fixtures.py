@@ -288,6 +288,7 @@ def evaluation_case_config(case_id: EvaluationCaseId) -> dict[str, Any]:
     fixture = frozen_evaluation_fixture(case_id)
     card = canonical_decision_v1_model_evaluation_manifest()
     return {
+        "task_units": False,
         "feature_spec_path": "CASE_SPEC.md",
         "feature_spec_content": fixture.task,
         "acceptance_command": evaluation_check_command(case_id),

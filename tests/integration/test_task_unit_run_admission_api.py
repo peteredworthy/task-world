@@ -30,22 +30,21 @@ def _request(steps: list[dict[str, Any]], config: dict[str, Any]) -> dict[str, A
     }
 
 
-async def test_create_route_refuses_task_units_on_a_routine_with_a_planner_step(
+async def test_create_route_accepts_task_units_on_a_routine_with_a_planner_step(
     _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
 ) -> None:
     client = _shared_app_fixture[0]
 
-    refused = await client.post(
-        "/api/runs", json=_request([_BUILD_STEP, _PLANNER_STEP], {"task_units": True})
-    )
-    assert refused.status_code == 422, refused.text
-    assert "planner steps (Plan)" in refused.text
-    listing = await client.get("/api/runs")
-    assert listing.json() == {"runs": []}
-
-    legacy = await client.post("/api/runs", json=_request([_BUILD_STEP, _PLANNER_STEP], {}))
-    assert legacy.status_code == 201, legacy.text
-    assert not legacy.json()["config"].get("task_units")
+    for config, expected in [
+        ({}, True),
+        ({"task_units": True}, True),
+        ({"task_units": False}, False),
+    ]:
+        response = await client.post(
+            "/api/runs", json=_request([_BUILD_STEP, _PLANNER_STEP], config)
+        )
+        assert response.status_code == 201, response.text
+        assert response.json()["config"]["task_units"] is expected
 
 
 async def test_create_route_defaults_to_task_units_on_fixed_routines(

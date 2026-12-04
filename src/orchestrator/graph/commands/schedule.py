@@ -267,6 +267,11 @@ def _apply_schedule_tick(
         if _unit_failure_gap(projection, node_id):
             output.extend(_retire_node_events(projection, node_id, make_event))
             continue
+        if _unclosed_unit_dependency(projection, node_id):
+            _append_node_deferred_if_changed(
+                output, projection, node_id, "task_unit_not_closed", make_event
+            )
+            continue
         node = _node_schedule_info(projection, payload, node_id)
         if (
             checkpoint_owners
@@ -919,6 +924,77 @@ def _node_schedule_info(
 
 def _node_creation_position(projection: GraphProjection, node_id: str) -> int:
     return node_creation_positions_view(projection).get(node_id, 0)
+
+
+def _unclosed_unit_dependency(projection: GraphProjection, node_id: str) -> bool:
+    from orchestrator.graph.commands.patches import edge_backfill_producer_node_ids
+
+    units = task_units_view(projection)
+    node = node_payload_view(projection, node_id) or {}
+    is_unit_member = any(node_id in facts.unit.member_node_ids for facts in units.values())
+    runwide_final = (
+        node.get("kind") == "final_gate"
+        or node.get("semantic_stage") in {"final_acceptance", "final_audit", "final_gate"}
+        or (
+            node.get("kind") == "check"
+            and node.get("role") == "invariant_gate"
+            and not is_unit_member
+        )
+    )
+    if runwide_final and any(facts.unit.status != "closed" for facts in units.values()):
+        return True
+    for facts in units.values():
+        members = set(facts.unit.member_node_ids)
+        if facts.unit.status == "closed" or node_id in members:
+            continue
+        for edge in edges_view(projection).values():
+            if edge.to_node_id != node_id or not edge.required:
+                continue
+            binding = input_bindings_for_node_view(projection, node_id).get(edge.to_port)
+            if (
+                _is_gap_planner(projection, node_id)
+                and binding is not None
+                and binding.edge_id == edge.edge_id
+                and binding.binding_policy in {"bind_first", "never_rebind"}
+                and binding.record_ids
+                and all(
+                    (record := output_record_payload_view(projection, record_id)) is not None
+                    and record.producer_node_id not in members
+                    for record_id in binding.record_ids
+                )
+            ):
+                continue
+            producers = edge_backfill_producer_node_ids(
+                projection, edge.model_dump(mode="json"), edge.from_node_id
+            )
+            selector = edge.model_dump(mode="json").get("accepted_record_selector")
+            if isinstance(selector, dict):
+                selector = cast(dict[str, Any], selector)
+                record_id = selector.get("record_id")
+                if isinstance(record_id, str):
+                    record = output_record_payload_view(projection, record_id)
+                    if record is not None:
+                        producers = [record.producer_node_id]
+                if _is_gap_planner(projection, node_id):
+                    if _failure_only_selector(selector):
+                        producers = [p for p in producers if p not in facts.unit.evaluator_node_ids]
+            if members.intersection(producers):
+                return True
+    return False
+
+
+def _failure_only_selector(selector: dict[str, Any]) -> bool:
+    if selector.get("record_type") == "any_of":
+        options = selector.get("selectors")
+        return (
+            bool(options)
+            and isinstance(options, list)
+            and all(
+                isinstance(option, dict) and _failure_only_selector(cast(dict[str, Any], option))
+                for option in cast(list[Any], options)
+            )
+        )
+    return selector.get("outcome") == "failed" or selector.get("status") in {"failed", "timeout"}
 
 
 def _required_edges_for_node(projection: GraphProjection, node_id: str) -> list[InputEdgeInfo]:

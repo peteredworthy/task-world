@@ -1217,6 +1217,36 @@ through the normal clarification flow. [Run launch record](../../.orchestrator/e
    Qualify the two-horizon path through replay and final acceptance before
    lifting the planner-step guard.
 
+   **Implemented:** External bindings are deferred until closure and backfilled
+   with accepted candidate evidence; scheduler readiness gates relevant units
+   while retaining non-unit recovery. Two-horizon reliable-plan integration
+   cases passed in unit and legacy modes, including revision, successor work,
+   final acceptance, audit, assignments and replay. The public planner-step
+   guard was lifted and new runs default to units, with explicit false retaining
+   legacy mode. The focused suite passed 118 tests; Ruff, Pyright and the graph
+   projection boundary checker passed. Frozen evaluation cases explicitly retain
+   legacy mode to preserve their sealed configuration. The final graph
+   qualification initially encountered a nested sandbox permission failure in
+   this environment. The normal submission quality gate and independent
+   verification remain outstanding.
+   Run-wide final obligations now wait even without explicit unit edges, including
+   exhausted units; bound non-unit recovery remains dispatchable for mixed
+   selectors. The continuation focused suite passed 46 tests; Ruff, Pyright and
+   the projection boundary checker passed again. On the exact candidate, host
+   `make test-graph-qualification` passed all 8 serial timing cases and 668
+   other cases, including the nested sandbox test; 105 focused tests, Ruff,
+   format, Pyright and the projection boundary checker also passed. The host
+   evidence and hash manifest are recorded in the slice plan. No projection
+   shape or reducer changed, and no paid model evaluation was launched.
+   The revised candidate adds required-check failure and revision-time patch
+   coverage through successor dispatch, final acceptance and replay, including
+   candidate, evaluator, snapshot and sealed assignment identities. Host graph
+   qualification passed 8 serial timing cases and 669 other cases on that
+   candidate; the four focused cases, Ruff, formatting, Pyright and the
+   projection boundary checker also passed. The first candidate's normal
+   submission gate passed 7,219 tests with 6 skips; the revised candidate's
+   submission gate and independent verification remain pending.
+
 Each slice lands with its e2e tests in the required CI workflow.
 
 ## Tests

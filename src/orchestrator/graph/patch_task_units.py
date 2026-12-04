@@ -27,6 +27,18 @@ class PatchTaskUnitError(ValueError):
     """A patch cannot be represented as fixed candidate-bound units."""
 
 
+def suppress_unaccepted_unit_binding(
+    projection: GraphProjection, producer_node_id: str, target_node_id: str, payload: dict[str, Any]
+) -> bool:
+    """External consumers see only evidence from a closed unit's accepted revision."""
+    for facts in task_units_view(projection).values():
+        unit = facts.unit
+        if producer_node_id not in unit.member_node_ids or target_node_id in unit.member_node_ids:
+            continue
+        return unit.status != "closed" or payload.get("candidate_id") != unit.accepted_candidate_id
+    return False
+
+
 def suppress_unit_failure_binding(
     projection: GraphProjection, producer_node_id: str, target_node_id: str, payload: dict[str, Any]
 ) -> bool:

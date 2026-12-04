@@ -101,8 +101,7 @@ def test_compile_declares_one_unit_per_task_only_when_enabled() -> None:
     assert declared[0]["candidate_id_prefix"] == "candidate-s-01-t-01-"
 
 
-def test_units_are_refused_on_routines_with_a_planner_step() -> None:
-    """Planner-built work declares no units until phase 2, so the mix is refused."""
+def test_units_are_admitted_on_routines_with_a_planner_step() -> None:
     fixed = unit_routine(steps=1)
     routine = fixed.model_copy(
         update={"steps": [*fixed.steps, StepConfig(id="Plan", kind="planner", title="Plan")]}
@@ -110,12 +109,11 @@ def test_units_are_refused_on_routines_with_a_planner_step() -> None:
     compile_routine(routine, FakeClock(), SequentialIdGenerator(), run_id="legacy")
     validate_graph_routine(fixed, task_units=True)
 
-    with pytest.raises(ValueError, match=r"planner steps \(Plan\)"):
-        compile_routine(
-            routine, FakeClock(), SequentialIdGenerator(), run_id="units", task_units=True
-        )
-    with pytest.raises(ValueError, match=r"planner steps \(Plan\)"):
-        validate_graph_routine(routine, task_units=True)
+    compiled = compile_routine(
+        routine, FakeClock(), SequentialIdGenerator(), run_id="units", task_units=True
+    )
+    assert len([event for event in compiled if event.event_type == "task_unit_declared"]) == 1
+    validate_graph_routine(routine, task_units=True)
 
 
 def test_delivered_members_wait_in_submitted_not_completed() -> None:
