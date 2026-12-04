@@ -251,7 +251,8 @@ async def _exercise_runtime_check_verifier(
         utcnow=clock.now,
     )
     await worker_executor.dispatch(worker_item)
-    await worker_executor.wait_for_all(timeout_seconds=10)
+    # A timed wait is only a poll; the assertions below require settled work.
+    await worker_executor.wait_for_all()
     async with sessions() as session:
         worker_events = await GraphEventStore(session).read_run(run_id)
     worker_projection = await controller.read_projection(run_id)
@@ -352,7 +353,7 @@ async def _exercise_runtime_check_verifier(
         utcnow=clock.now,
     )
     await check_executor.dispatch(check_item)
-    await check_executor.wait_for_all(timeout_seconds=10)
+    await check_executor.wait_for_all()
 
     restarted = GraphController(
         sessions,
@@ -416,7 +417,7 @@ async def _exercise_runtime_check_verifier(
         utcnow=clock.now,
     )
     await verifier_executor.dispatch(verifier_item)
-    await verifier_executor.wait_for_all(timeout_seconds=10)
+    await verifier_executor.wait_for_all()
     final = await restarted.read_projection(run_id)
     reports = [
         record
@@ -960,7 +961,7 @@ async def _exercise_work_result_worker(
         artifact_store=(artifacts := FilesystemArtifactStore(tmp_path / "work-result-artifacts")),
     )
     await executor.dispatch(dispatch_item)
-    await executor.wait_for_all(timeout_seconds=10)
+    await executor.wait_for_all()
 
     if dispatch_recovery:
         async with sessions() as session:
@@ -1663,7 +1664,7 @@ async def _exercise_decision_dispatch_authority_revision(
         artifact_store=artifacts,
     )
     await executor.dispatch(dispatch_item)
-    await executor.wait_for_all(timeout_seconds=10)
+    await executor.wait_for_all()
 
     final = await controller.read_projection(run_id)
     decision_records = [
@@ -3753,7 +3754,7 @@ async def test_rejected_batch_dispatches_a_bounded_correction_decision(
         artifact_store=artifacts,
     )
     await executor.dispatch(dispatch_item)
-    await executor.wait_for_all(timeout_seconds=10)
+    await executor.wait_for_all()
 
     final = await controller.read_projection(run_id)
     answers = [
@@ -3901,7 +3902,7 @@ async def test_rejected_plan_repair_post_answer_mutation_publishes_no_effects(
         artifact_store=artifacts,
     )
     await executor.dispatch(dispatch_item)
-    await executor.wait_for_all(timeout_seconds=10)
+    await executor.wait_for_all()
 
     final = await controller.read_projection(run_id)
     async with sessions() as session:
@@ -4344,7 +4345,7 @@ async def _exercise_completion_witness_race(
         )
         assert any(event.event_type == "run_lifecycle_changed" for event in cancelled.events)
     boundary_observer.release_witness.set()
-    await executor.wait_for_all(timeout_seconds=10)
+    await executor.wait_for_all()
 
     async with sessions() as diagnostic_session:
         diagnostic_events = await GraphEventStore(diagnostic_session).read_run(run_id)

@@ -10,10 +10,12 @@ from pathlib import Path
 import shlex
 import signal
 import subprocess
+import sys
 from time import perf_counter
 from zipfile import ZipFile
 
 import pytest
+import yaml
 
 from orchestrator.graph import build_projection, node_payload_view
 from orchestrator.graph_runtime import (
@@ -563,6 +565,55 @@ async def test_unchanged_base_tree_failure_is_explicitly_exempted(tmp_path: Path
     assert len(baseline.failure_fingerprints) == 1
     assert report.status == "baseline_exempted"
     assert report.baseline_failure_fingerprints == baseline.failure_fingerprints
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_project_gate_reports_the_reason_for_a_failed_test(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    unit_tests = repo / "tests" / "unit"
+    unit_tests.mkdir(parents=True)
+    integration_tests = repo / "tests" / "integration"
+    integration_tests.mkdir()
+    (integration_tests / "test_smoke.py").write_text(
+        "def test_smoke():\n    pass\n", encoding="utf-8"
+    )
+    (unit_tests / "test_diagnostic.py").write_text(
+        'def test_reports_reason():\n    assert False, "distinctive gate diagnostic"\n',
+        encoding="utf-8",
+    )
+    root = Path(__file__).resolve().parents[2]
+    config = yaml.safe_load((root / ".task-world" / "config.yaml").read_text(encoding="utf-8"))
+    command = config["test_command"]
+    assert command.startswith("uv run pytest ")
+    # Use the installed test interpreter without resolving dependencies in this
+    # disposable repository; retain the project's pytest options and scope.
+    config["test_command"] = (
+        command.replace("uv run pytest ", f"{shlex.quote(sys.executable)} -m pytest ", 1) + " -n 0"
+    )
+    config_path = repo / ".task-world" / "config.yaml"
+    config_path.parent.mkdir()
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    commit, tree = _snapshot_identity(repo)
+
+    baseline = await capture_submission_gate_baseline(
+        run_id="diagnostic-run",
+        node_id="diagnostic-node",
+        execution_id="diagnostic-execution",
+        lease_id="diagnostic-lease",
+        lease_generation=1,
+        base_snapshot_id="diagnostic-snapshot",
+        base_tree_sha=tree,
+        node_payload={},
+        dynamic_feature=None,
+        worktree_path=repo,
+        snapshot_commit_sha=commit,
+    )
+
+    result = baseline.results[0]
+    assert baseline.status == "failed"
+    assert result.failed_test_ids == ("tests/unit/test_diagnostic.py::test_reports_reason",)
+    assert "distinctive gate diagnostic" in result.stdout_tail
 
 
 @pytest.mark.asyncio
