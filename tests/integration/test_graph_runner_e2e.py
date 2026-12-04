@@ -34,6 +34,8 @@ from orchestrator.graph import (
     execution_attempts_view,
     projection_from_checkpoint,
     projection_to_checkpoint,
+    project_graph_outcome,
+    project_graph_projection_snapshot,
     project_residue_report,
     project_task_states,
 )
@@ -320,7 +322,9 @@ class RejectedSubmitThenReturnAgent(SubmitAgent):
     """Receives real callback rejection feedback, then returns normally."""
 
     def __init__(self) -> None:
+        super().__init__()
         self.rejection: str | None = None
+        self.initial_readmes: list[str] = []
 
     async def execute(
         self,
@@ -332,9 +336,14 @@ class RejectedSubmitThenReturnAgent(SubmitAgent):
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        del on_output, on_grade, on_agent_metadata, on_escalation
+        readme = Path(context.working_dir, "README.md")
+        self.initial_readmes.append(readme.read_text())
+        if self.rejection is not None:
+            readme.write_text("candidate is ready\n")
+            return await super().execute(context, on_checklist_update, on_submit)
         self._bind_execution(context)
-        del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
-        Path(context.working_dir, "README.md").write_text("candidate is broken\n")
+        readme.write_text("candidate is broken\n")
         try:
             await on_submit()
         except ValueError as exc:
@@ -575,7 +584,7 @@ class RevisingWorkerAgent(SubmitAgent):
 
 
 class ScriptedUnitWorkerAgent(SubmitAgent):
-    """Per-node scripted attempts: `submit`, `exit` without submitting, or `crash`."""
+    """Scripted submissions, unfinished returns, stalls, and crashes."""
 
     def __init__(self, plan: dict[str, list[str]]) -> None:
         super().__init__()
@@ -604,11 +613,12 @@ class ScriptedUnitWorkerAgent(SubmitAgent):
         self.files_at_start.setdefault(node_id, []).append(
             sorted(path.name for path in worktree.glob(f"{prefix}*.txt"))
         )
-        (worktree / f"{prefix}{attempt}.txt").write_text(f"{node_id} attempt {attempt}\n")
         step = self._plan[node_id].pop(0)
+        if step != "stall":
+            (worktree / f"{prefix}{attempt}.txt").write_text(f"{node_id} attempt {attempt}\n")
         if step == "crash":
             raise RuntimeError(f"{node_id} attempt {attempt} crashed")
-        if step == "exit":
+        if step in {"exit", "stall"}:
             return ExecutionResult(
                 success=True,
                 output_lines=[f"{node_id} attempt {attempt}: half done, out of turns."],
@@ -1779,10 +1789,10 @@ async def test_graph_runner_unit_run_survives_a_failed_verdict_and_an_incomplete
     tmp_path: Path,
     runner_repo_template: Path,
 ) -> None:
-    """The f6a543f9 shape completes: step 1 fails review once, step 2 exits early once.
+    """The f6a543f9 shape completes after a failed review and two builder hand-backs.
 
-    Neither failure rolls work back. Each builder continues on its own work,
-    no recovery planner is created, and the run's tasks are all accepted.
+    Only the failed review spends a revision. Both builders continue on their
+    saved work and the downstream verifier sees a single submitted candidate.
     """
     _, session_factory = file_db
     repo = tmp_path / "repo-unit-shape"
@@ -1794,7 +1804,9 @@ async def test_graph_runner_unit_run_survives_a_failed_verdict_and_an_incomplete
         session_factory, run_id, clock, ids, _two_step_unit_routine(), task_units=True
     )
     step_one, step_two = "worker-step-1-task-1", "worker-step-2-task-2"
-    worker = ScriptedUnitWorkerAgent({step_one: ["submit", "submit"], step_two: ["exit", "submit"]})
+    worker = ScriptedUnitWorkerAgent(
+        {step_one: ["submit", "submit"], step_two: ["exit", "exit", "submit"]}
+    )
     verifier = SequencedGradingAgent(["C", "A", "A"])
     executor = GraphDispatchExecutor(
         session_factory,
@@ -1805,28 +1817,104 @@ async def test_graph_runner_unit_run_survives_a_failed_verdict_and_an_incomplete
     )
     dispatcher = OutboxDispatcher(session_factory, executor, clock)
 
-    for _ in range(7):
+    for _ in range(8):
         await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
 
     events = await _read_events(session_factory, run_id)
     assert set(project_task_states(events).values()) == {"accepted"}
     units = task_units_view(await controller.read_projection(run_id))
     assert sorted((facts.unit.status, facts.unit.revision) for facts in units.values()) == [
-        ("closed", 2),
+        ("closed", 1),
         ("closed", 2),
     ]
     assert worker.files_at_start[step_one] == [[], [f"{step_one}-attempt-1.txt"]]
-    assert worker.files_at_start[step_two] == [[], [f"{step_two}-attempt-1.txt"]]
+    assert worker.files_at_start[step_two] == [
+        [],
+        [f"{step_two}-attempt-1.txt"],
+        [f"{step_two}-attempt-1.txt", f"{step_two}-attempt-2.txt"],
+    ]
     retry_prompt = worker.prompts[step_two][1]
     assert "ended without submitting" in retry_prompt
     assert "half done, out of turns." in retry_prompt
+    assert [
+        event.payload["candidate_id"]
+        for event in events
+        if event.event_type == "output_record_accepted"
+        and event.payload.get("producer_node_id") == step_two
+        and event.payload.get("record_type") == "candidate"
+    ] == ["candidate-step-2-task-2-1"]
+    assert len(verifier.prompts) == 3
     event_types = [event.event_type for event in events]
     assert "runner_recovery_requested" not in event_types
+    checkpoints = [
+        event.payload for event in events if event.event_type == "task_builder_checkpointed"
+    ]
+    assert [(event["revision"], event["changed_path_count"]) for event in checkpoints] == [
+        (1, 1),
+        (1, 1),
+    ]
     assert not [
         event
         for event in events
         if event.event_type == "node_created" and event.payload.get("kind") == "planner"
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+async def test_builder_stall_holds_the_worktree_and_resumes_the_same_review_revision(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+    runner_repo_template: Path,
+) -> None:
+    _, sessions = file_db
+    repo = tmp_path / "repo-stalled-builder"
+    _copy_repo(runner_repo_template, repo)
+    clock = FixedClock()
+    routine = _two_step_unit_routine()
+    first, second = routine.steps
+    first = first.model_copy(update={"tasks": [*first.tasks, *second.tasks]})
+    routine = routine.model_copy(update={"steps": [first]})
+    run_id = "stalled-builder"
+    controller = await _seed_active_run(
+        sessions, run_id, clock, SequentialIds(), routine, task_units=True
+    )
+    builder = "worker-step-1-task-1"
+    sibling = "worker-step-1-task-2"
+    worker = ScriptedUnitWorkerAgent({builder: ["exit", "stall", "submit"], sibling: ["submit"]})
+    executor = GraphDispatchExecutor(
+        sessions,
+        controller,
+        AgentFactory({"worker": worker, "verifier": SequencedGradingAgent(["A", "A"])}),
+        worktree_path=repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+    )
+    dispatcher = OutboxDispatcher(sessions, executor, clock)
+
+    for _ in range(3):
+        await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    projection = await controller.read_projection(run_id)
+    states = node_states_view(projection)
+    assert states[builder] == "suspended"
+    assert worker.attempts == {builder: 2}
+    assert not accepted_output_records_by_node_port_view(projection).get(builder)
+    blocked = project_graph_outcome(
+        run_id, project_graph_projection_snapshot([], projection=projection)
+    ).blocked_reason
+    assert blocked and blocked.startswith("task_builder_paused:")
+    for command in ("pause", "pause", "resume", "resume"):
+        await controller.handle_command(run_id, await controller.current_position(run_id), command)
+
+    for _ in range(5):
+        await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    projection = await controller.read_projection(run_id)
+    facts = task_units_view(projection)[task_region_id("step-1", "task-1")]
+    assert (facts.unit.status, facts.unit.revision) == ("closed", 1)
+    assert worker.files_at_start[builder][-1] == [f"{builder}-attempt-1.txt"]
+    assert worker.attempts[sibling] == 1
+    assert [item.changed_path_count for item in facts.unit.builder_checkpoints] == [1, 0]
 
 
 @pytest.mark.asyncio
@@ -3145,13 +3233,8 @@ async def test_graph_runner_unsuccessful_result_recovers_staged_submission_befor
     )
 
 
-@pytest.mark.asyncio
-async def test_normal_return_after_gate_rejection_preserves_candidate_failure_without_retry(
-    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-    runner_repo_template: Path,
-) -> None:
-    _, session_factory = file_db
+@pytest.fixture
+def submission_gate_repo(tmp_path: Path, runner_repo_template: Path) -> Path:
     repo = tmp_path / "repo-rejected-submit"
     _copy_repo(runner_repo_template, repo)
     (repo / "README.md").write_text("ready\n")
@@ -3183,6 +3266,67 @@ async def test_normal_return_after_gate_rejection_preserves_candidate_failure_wi
         capture_output=True,
         text=True,
     )
+    return repo
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+async def test_unit_builder_repairs_rejected_submission_from_checkpoint(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+    submission_gate_repo: Path,
+) -> None:
+    _, sessions = file_db
+    clock = FixedClock()
+    run_id = "unit-gate-repair"
+    controller = await _seed_active_run(sessions, run_id, clock, SequentialIds(), task_units=True)
+    agent = RejectedSubmitThenReturnAgent()
+    executor = GraphDispatchExecutor(
+        sessions,
+        controller,
+        AgentFactory({"worker": agent, "verifier": GradingAgent("A")}),
+        worktree_path=submission_gate_repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+    )
+    dispatcher = OutboxDispatcher(sessions, executor, clock)
+
+    await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    assert agent.rejection is not None
+    assert '"rejection_category":"candidate_check_failed"' in agent.rejection
+    events = await _read_events(sessions, run_id)
+    (checkpoint,) = [
+        event.payload for event in events if event.event_type == "task_builder_checkpointed"
+    ]
+    assert (checkpoint["reason"], checkpoint["revision"], checkpoint["paused"]) == (
+        "local_repair",
+        1,
+        False,
+    )
+    projection = await controller.read_projection(run_id)
+    assert not accepted_output_records_by_node_port_view(projection).get("worker-step-1-task-1")
+    assert not any(event.event_type == "runner_recovery_requested" for event in events)
+
+    for _ in range(2):
+        await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    projection = await controller.read_projection(run_id)
+    unit = task_units_view(projection)[task_region_id("step-1", "task-1")].unit
+    assert (unit.status, unit.revision, unit.accepted_candidate_id) == (
+        "closed",
+        1,
+        "candidate-step-1-task-1-1",
+    )
+    assert agent.initial_readmes == ["ready\n", "candidate is broken\n"]
+
+
+@pytest.mark.asyncio
+async def test_normal_return_after_gate_rejection_preserves_candidate_failure_without_retry(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+    submission_gate_repo: Path,
+) -> None:
+    _, session_factory = file_db
     clock = FixedClock()
     ids = SequentialIds()
     run_id = "graph-runner-rejected-submit"
@@ -3192,7 +3336,7 @@ async def test_normal_return_after_gate_rejection_preserves_candidate_failure_wi
         session_factory,
         controller,
         AgentFactory({"worker": agent, "verifier": GradingAgent("A")}),
-        worktree_path=repo,
+        worktree_path=submission_gate_repo,
         artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
     )
     dispatcher = OutboxDispatcher(session_factory, executor, clock)

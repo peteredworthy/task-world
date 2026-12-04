@@ -97,9 +97,9 @@ def compile_routine(
     events are seeded.
 
     `task_units` declares each compiled task as a task unit that revises in
-    place (docs/plans/2026-11-29-task-revision-loop.md). It is opt-in, and it is
-    refused on routines with planner steps until planner-built work declares
-    units (phase 2).
+    place (docs/plans/2026-11-29-task-revision-loop.md). Run creation enables
+    it by default for fixed routines and seeding passes the saved choice.
+    Routines with planner steps require planner-built unit support (phase 2).
     """
     _validate_routine_supported_semantics(routine)
     if task_units:
@@ -151,18 +151,15 @@ def _validate_decision_v1_steps(routine: RoutineConfig) -> None:
 def _validate_task_unit_topology(routine: RoutineConfig) -> None:
     """Refuse task units on routines whose graph a planner can grow.
 
-    Planner-built work declares no units yet, and the paths a planner patch
-    reaches (the retirement sweeps, the patch validator's protected states and
-    the gap-planner prompt's blocked list) treat only `completed` as finished,
-    not a unit member's `submitted`. Until phase 2 of
-    docs/plans/2026-11-29-task-revision-loop.md, units run only on routines
-    whose topology is fixed at compile time.
+    Patches can declare units, but planner-built revisions and successor
+    acceptance are not qualified yet. Keep this admission guard through the
+    two-horizon qualification in slice 8 of the task revision loop plan.
     """
     planner_steps = [step.id for step in routine.steps if step.kind == "planner"]
     if planner_steps:
         raise ValueError(
             "task_units is unsupported on routines with planner steps "
-            f"({', '.join(planner_steps)}): planner-built work does not declare task units yet"
+            f"({', '.join(planner_steps)}): planner-built task units are not yet qualified"
         )
 
 
@@ -397,6 +394,7 @@ class _Compiler:
             "task_count": sum(len(step.tasks) for step in self._routine.steps),
             "builder_agent": self._routine.builder_agent,
             "verifier_agent": self._routine.verifier_agent,
+            "task_units": self._task_units,
             "dynamic_feature": self._dynamic_feature_inputs,
             "cache_authority_preimage": cache_authority_preimage,
             "cache_authority_hash": self._cache_authority_hash,

@@ -14,6 +14,7 @@ from typing import Any, Literal, Protocol, cast
 from orchestrator.artifacts import ArtifactIntegrityError
 from orchestrator.git import PreparedSnapshot, SnapshotPathLimitError
 from orchestrator.graph import (
+    BuilderCheckpointReason,
     DecisionSubmissionEnvelope,
     EventEnvelope,
     FileStatePolicy,
@@ -129,7 +130,7 @@ class CompletionServices(Protocol):
         self,
         context: CompletionContext,
         *,
-        label: Literal["final", "recovery"],
+        label: Literal["final", "recovery", "checkpoint"],
         force_include_paths: list[str] | None = None,
     ) -> CompletionBoundaryCapture: ...
 
@@ -447,6 +448,47 @@ class GraphCompletionCoordinator:
         if payload_hash != attempt.payload_hash or payload_size != attempt.payload_size_bytes:
             raise ArtifactIntegrityError("staged callback artifact does not match durable identity")
         return payload
+
+    async def checkpoint_task_builder(
+        self,
+        context: CompletionContext,
+        reason: BuilderCheckpointReason,
+        report: str,
+        *,
+        worktree_lock_held: bool = False,
+    ) -> None:
+        """Retain a quiesced builder's files before releasing its execution lease."""
+        if not worktree_lock_held:
+            async with self._services.worktree_execution_lock:
+                await self.checkpoint_task_builder(context, reason, report, worktree_lock_held=True)
+            return
+        await self._services.ensure_previous_writer_gone(context.run_id, context.execution_id)
+        capture = await self._services.capture_runner_boundary(context, label="checkpoint")
+        snapshot = capture.snapshot
+        await self._services.publish_snapshot(context.worktree_path, snapshot)
+        result = await self._command(
+            context.run_id,
+            "checkpoint_task_builder",
+            {
+                "execution_id": context.execution_id,
+                "node_id": context.node_id,
+                "lease_id": context.lease_id,
+                "lease_generation": context.lease_generation,
+                "final_snapshot_id": snapshot.id,
+                "final_snapshot_ref": snapshot.ref,
+                "final_commit_sha": snapshot.commit_sha,
+                "final_tree_sha": snapshot.tree_sha,
+                "boundary_hash": capture.boundary_hash,
+                "boundary_entries": capture.entries,
+                "cache_authority_hash": context.cache_authority_hash,
+                "cache_roots": capture.cache_roots,
+                "cache_status_evidence": capture.cache_status_evidence,
+                "reason": reason,
+                "report": report[-2_000:],
+            },
+        )
+        if conflict := self._services.callback_conflict_reason(result.events):
+            raise ValueError(f"builder checkpoint rejected: {conflict}")
 
     async def request_runner_recovery(
         self,

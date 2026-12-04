@@ -258,6 +258,7 @@ task-world/
 │   │   ├── reliable_plan_horizon.py # Controller-owned reliable-plan horizon construction
 │   │   ├── reliable_plan_amendment.py # Controller-owned amendment and correction construction
 │   │   ├── reliable_plan_finalization.py # Controller-owned final acceptance, audit, and gate construction
+│   │   ├── patch_task_units.py # Planner-patch unit membership, candidate bindings, and run-wide obligation scope
 │   │   ├── patch_validator.py # Ordered structural, authority, and semantic patch-validation coordinator
 │   │   ├── reliable_plan_policy.py # Pure reliable-plan topology, amendment, correction, and finalization policy
 │   │   ├── semantic_applicability.py # Fact-backed write-worker semantic classification

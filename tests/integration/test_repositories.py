@@ -214,7 +214,7 @@ async def test_factory_created_run_roundtrips(repo: RunRepository) -> None:
     assert loaded.repo_name == "proj-1"
     assert loaded.routine_id == "complete-routine"
     assert loaded.routine_sha == "deadbeef"
-    assert loaded.config == {"feature_name": "auth", "branch": "main"}
+    assert loaded.config == {"feature_name": "auth", "branch": "main", "task_units": True}
     assert loaded.steps == []
 
 

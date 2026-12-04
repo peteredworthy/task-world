@@ -41,15 +41,28 @@ def pytest_xdist_auto_num_workers(config: pytest.Config) -> int:
     return max(1, multiprocessing.cpu_count() - 2)
 
 
+_GIT_ENV_VARS = (
+    "GIT_CEILING_DIRECTORIES",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
+)
+
+
 @pytest.fixture(autouse=True, scope="session")
 def _isolate_git_session_path() -> Generator[None, None, None]:
-    """Ensure tests resolve to a real git binary instead of the wrapper.
+    """Isolate module fixtures from hook Git state and the runner wrapper.
 
     A project-installed git wrapper is present in PATH and blocks `git init` in
-    test repos during local execution. Remove it for the full test run and keep
-    standard system locations available.
+    test repos during local execution. Hook-provided Git variables must also be
+    removed before module-scoped fixtures create their disposable repositories.
     """
     previous_path = os.environ.get("PATH")
+    previous_git = {name: os.environ.pop(name, None) for name in _GIT_ENV_VARS}
     path_entries = [
         path
         for path in os.environ.get("PATH", "").split(os.pathsep)
@@ -66,6 +79,11 @@ def _isolate_git_session_path() -> Generator[None, None, None]:
             os.environ.pop("PATH", None)
         else:
             os.environ["PATH"] = previous_path
+        for name, value in previous_git.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
 
 
 @pytest.fixture(autouse=True)
@@ -77,16 +95,7 @@ def _isolate_git(tmp_path_factory: pytest.TempPathFactory) -> Generator[None, No
     into subprocess calls, causing index errors or wrong author names.
     Clearing them ensures each test's temp repo is fully self-contained.
     """
-    vars_to_restore = (
-        "GIT_CEILING_DIRECTORIES",
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_INDEX_FILE",
-        "GIT_AUTHOR_NAME",
-        "GIT_AUTHOR_EMAIL",
-        "GIT_COMMITTER_NAME",
-        "GIT_COMMITTER_EMAIL",
-    )
+    vars_to_restore = _GIT_ENV_VARS
     previous = {name: os.environ.get(name) for name in vars_to_restore}
     previous["PATH"] = os.environ.get("PATH")
     previous["ORCHESTRATOR_RUN_WORKTREE"] = os.environ.get("ORCHESTRATOR_RUN_WORKTREE")

@@ -238,6 +238,7 @@ BOOLEAN_PAYLOAD_FIELDS = frozenset(
         "is_mutating",
         "new_behavior",
         "owns_file_state_snapshot",
+        "paused",
         "rate_missing",
         "reliable_plan_one_horizon_authorized",
         "retry_after_recovery",

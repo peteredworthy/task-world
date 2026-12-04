@@ -56,20 +56,16 @@ from orchestrator.graph_runtime import lease_from_grant_payload, store
 
 
 def _bool_typed_field_names() -> set[str]:
-    """Every field name typed as ``bool`` (or ``bool | None``) anywhere in
-    the public ``orchestrator.graph`` surface.
-
-    Reflective rather than a hand list: walks every Pydantic model exported
-    from the package and inspects each field's annotation.
-    """
+    """Inspect registered event payloads and exported graph models for booleans."""
     names: set[str] = set()
-    import orchestrator.graph as graph_pkg
-
-    for attr_name in dir(graph_pkg):
-        obj = getattr(graph_pkg, attr_name)
-        if not (inspect.isclass(obj) and issubclass(obj, BaseModel) and obj is not BaseModel):
-            continue
-        for field_name, field_info in obj.model_fields.items():
+    models = set(EVENT_PAYLOAD_MODELS.values())
+    models.update(
+        model
+        for model in vars(graph_models).values()
+        if inspect.isclass(model) and issubclass(model, BaseModel) and model is not BaseModel
+    )
+    for model in models:
+        for field_name, field_info in model.model_fields.items():
             annotation = field_info.annotation
             if annotation is bool or "bool" in str(annotation).lower():
                 names.add(field_name)

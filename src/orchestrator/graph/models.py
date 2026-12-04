@@ -678,6 +678,8 @@ class RoutineSnapshotValue(StrictNestedModel):
     task_count: StrictInt = Field(ge=0)
     builder_agent: AgentId | None = None
     verifier_agent: AgentId | None = None
+    # Missing on historical runs, which retain their original non-unit mode.
+    task_units: StrictBool | None = None
     agent_interaction_contract: Literal["decision-v1"] | None = None
     dynamic_feature: dict[str, Any] | None = None
     cache_authority_preimage: str | None = None
@@ -3705,6 +3707,51 @@ TaskRevisionReason = Literal[
     "escalation_directive",
     "operator",
 ]
+
+BuilderCheckpointReason = Literal[
+    "clean_exit",
+    "operator_pause",
+    "awaiting_user_input",
+    "local_repair",
+    "validation_blocked",
+]
+
+
+class TaskBuilderCheckpointedPayload(StrictEventPayload):
+    """A stopped builder's retained worktree without a review submission."""
+
+    unit_id: StrictStr
+    revision: StrictInt = Field(ge=1)
+    node_id: StrictStr
+    execution_id: StrictStr
+    lease_id: StrictStr
+    lease_generation: StrictInt = Field(ge=0)
+    snapshot_id: StrictStr
+    snapshot_ref: StrictStr
+    commit_sha: StrictStr
+    tree_sha: StrictStr
+    boundary_hash: StrictStr
+    reason: BuilderCheckpointReason
+    report: StrictStr = Field(max_length=2_000)
+    changed_path_count: StrictInt = Field(ge=0)
+    changed_paths: list[StrictStr] = Field(max_length=12)
+    paused: StrictBool
+
+    @model_validator(mode="after")
+    def snapshot_identity_is_valid(self) -> "TaskBuilderCheckpointedPayload":
+        from orchestrator.graph.boundary_types import (
+            validate_git_oid,
+            validate_sha256,
+            validate_snapshot_ref,
+        )
+
+        validate_snapshot_ref(self.snapshot_ref, self.snapshot_id)
+        validate_git_oid(self.commit_sha)
+        validate_git_oid(self.tree_sha)
+        validate_sha256(self.boundary_hash)
+        if len(self.changed_paths) > self.changed_path_count:
+            raise ValueError("builder checkpoint changed paths exceed their count")
+        return self
 
 
 class TaskUnitDeclaredPayload(StrictEventPayload):

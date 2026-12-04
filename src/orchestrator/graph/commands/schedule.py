@@ -89,6 +89,7 @@ from orchestrator.graph.projection_queries import (
     task_region_snapshot_authority_view,
     task_states_view,
     task_units_view,
+    task_builder_workspace_owners_view,
     verifier_verdicts_view,
 )
 from orchestrator.graph.scheduler import (
@@ -259,10 +260,22 @@ def _apply_schedule_tick(
     readied_node_ids: set[str] = set()
     resolved_base_snapshot_ids: dict[str, str] = {}
     eligible_nodes: dict[str, NodeScheduleInfo] = {}
+    checkpoint_owners = task_builder_workspace_owners_view(projection)
     for node_id, node_state in node_states_view(projection).items():
         if node_id in retiring_node_ids or node_state not in {"planned", "blocked", "ready"}:
             continue
         node = _node_schedule_info(projection, payload, node_id)
+        if (
+            checkpoint_owners
+            and node_id not in checkpoint_owners
+            and any(
+                claim.scope == "repo" and claim.mode == "write" for claim in node.resource_claims
+            )
+        ):
+            _append_node_deferred_if_changed(
+                output, projection, node_id, "task_builder_owns_worktree", make_event
+            )
+            continue
         backoff_reason = _retry_backoff_deferred_reason(projection, node_id, clock.now())
         if backoff_reason is not None:
             _append_node_deferred_if_changed(
@@ -1801,6 +1814,11 @@ def _downstream_retirable_node_ids(
     seen: set[str] = set()
     output: list[str] = []
     stack = list(reversed(root_node_ids))
+    protected_members = {
+        member_id
+        for facts in task_units_view(projection).values()
+        for member_id in facts.unit.member_node_ids
+    }
     while stack:
         node_id = stack.pop()
         if node_id in seen:
@@ -1808,6 +1826,8 @@ def _downstream_retirable_node_ids(
         seen.add(node_id)
         state = node_states_view(projection).get(node_id)
         if state in terminal_states or state is None:
+            continue
+        if node_id in protected_members:
             continue
         if _is_final_invariant_check(projection, node_id):
             continue
@@ -1868,6 +1888,8 @@ def _retire_node_events(
     node_id: str,
     make_event: Callable[[str, dict[str, Any]], EventEnvelope],
 ) -> list[EventEnvelope]:
+    if any(node_id in facts.unit.member_node_ids for facts in task_units_view(projection).values()):
+        return []
     if node_states_view(projection).get(node_id) in {"completed", "failed", "cancelled", "retired"}:
         return []
     return [

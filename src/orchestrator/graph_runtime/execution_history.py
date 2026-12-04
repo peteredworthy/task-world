@@ -127,7 +127,10 @@ async def read_graph_execution_history(
             EventV2Model.event_type.label("latest_event_type"),
             EventV2Model.version.label("latest_position"),
             EventV2Model.timestamp.label("observed_at"),
-            func.json_extract(EventV2Model.payload, "$.payload.disposition").label("disposition"),
+            case(
+                (EventV2Model.event_type == "task_builder_checkpointed", "builder_checkpointed"),
+                else_=func.json_extract(EventV2Model.payload, "$.payload.disposition"),
+            ).label("disposition"),
             func.row_number()
             .over(partition_by=execution_id, order_by=EventV2Model.version.desc())
             .label("rank"),
@@ -147,6 +150,7 @@ async def read_graph_execution_history(
                     "runner_recovery_requested",
                     "runner_recovery_completed",
                     "runner_execution_finalized",
+                    "task_builder_checkpointed",
                 )
             ),
         )

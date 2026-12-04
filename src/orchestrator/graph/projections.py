@@ -91,6 +91,7 @@ from orchestrator.graph.models import (
     SupportEvidencePayload,
     RoutineSnapshotRecord,
     StoredArtifactRef,
+    TaskBuilderCheckpointedPayload,
     TaskRevisionDirectiveAppliedPayload,
     TaskRevisionEscalatedPayload,
     TaskRevisionExhaustedPayload,
@@ -144,6 +145,7 @@ from orchestrator.graph.projection_models import (
     ResourceClaimValue,
     RequirementRevisionValue,
     SupportEvidenceValue,
+    TaskBuilderCheckpointValue,
     TaskDirectiveValue,
     TaskProjection,
     TaskRevisionValue,
@@ -494,12 +496,14 @@ class GraphProjectionSnapshot:
     # pending. The kernel decides a unit in the command that completes it, so
     # this breaks invariant I3. Keyed by unit id, labelled with the worker.
     undecided_units: dict[str, str] = dataclass_field(default_factory=_empty_str_dict)
+    paused_builders: dict[str, str] = dataclass_field(default_factory=_empty_str_dict)
 
 
 # The typed pause for a run waiting on an operator to resolve an exhausted unit.
 TASK_REVISION_EXHAUSTED = "task_revision_exhausted"
 # The typed pause for a run stopped by an undecided task unit (I3 violated).
 TASK_UNIT_UNDECIDED = "task_unit_undecided"
+TASK_BUILDER_PAUSED = "task_builder_paused"
 
 
 @dataclass(frozen=True)
@@ -2824,6 +2828,8 @@ def _reduce_task_unit(state: GraphProjection, event: EventEnvelope) -> GraphProj
     emitted in the same command. These reducers own the unit record and the
     evaluator binding reset, which has no other event that can express it.
     """
+    if event.event_type == "task_builder_checkpointed":
+        return _reduce_task_builder_checkpoint(state, event)
     if event.event_type == "task_unit_declared":
         declared = TaskUnitDeclaredPayload.model_validate(event.payload)
         if declared.unit_id != declared.task_region_id:
@@ -2983,6 +2989,65 @@ def _reduce_task_unit(state: GraphProjection, event: EventEnvelope) -> GraphProj
     )
 
 
+def _reduce_task_builder_checkpoint(
+    state: GraphProjection, event: EventEnvelope
+) -> GraphProjection:
+    checkpoint = TaskBuilderCheckpointedPayload.model_validate(event.payload)
+    task, unit = _task_unit_for_event(state, checkpoint.unit_id)
+    attempts = state.execution.attempts_by_execution_id
+    attempt = attempts.get(checkpoint.execution_id)
+    lease = state.execution.leases.get(checkpoint.lease_id)
+    if (
+        unit.status != "open"
+        or unit.revision != checkpoint.revision
+        or unit.worker_node_id != checkpoint.node_id
+        or attempt is None
+        or attempt.state not in {"baseline_captured", "submission_staged", "completion_witnessed"}
+        or attempt.node_id != checkpoint.node_id
+        or attempt.lease_id != checkpoint.lease_id
+        or attempt.lease_generation != checkpoint.lease_generation
+        or lease is None
+        or lease.state != "active"
+        or lease.execution_id != checkpoint.execution_id
+    ):
+        raise ProjectionReplayConflictError(
+            "builder checkpoint conflicts with active unit execution"
+        )
+    saved = TaskBuilderCheckpointValue(
+        revision=checkpoint.revision,
+        execution_id=checkpoint.execution_id,
+        snapshot_id=checkpoint.snapshot_id,
+        reason=checkpoint.reason,
+        report=checkpoint.report,
+        changed_path_count=checkpoint.changed_path_count,
+        changed_paths=tuple(checkpoint.changed_paths),
+        paused=checkpoint.paused,
+    )
+    settled = attempt.model_copy(
+        update={
+            "state": "finalized",
+            "completion_disposition": "builder_checkpointed",
+            "final_snapshot_id": checkpoint.snapshot_id,
+            "final_snapshot_ref": checkpoint.snapshot_ref,
+            "final_commit_sha": checkpoint.commit_sha,
+            "final_tree_sha": checkpoint.tree_sha,
+            "final_boundary_hash": checkpoint.boundary_hash,
+        }
+    )
+    updated = _install_task_unit(
+        state,
+        checkpoint.unit_id,
+        task,
+        unit.model_copy(update={"builder_checkpoints": (*unit.builder_checkpoints, saved)}),
+    )
+    return _replace_projection_groups(
+        updated,
+        execution=updated.execution.model_copy(
+            update={"attempts_by_execution_id": map_set(attempts, checkpoint.execution_id, settled)}
+        ),
+    )
+
+
 def _without_worker_bindings(state: GraphProjection, unit: TaskUnitValue) -> GraphProjection:
     """Release evaluator inputs that carried the previous candidate.
 
@@ -3078,6 +3143,7 @@ def reduce_event(
     if slice_c_state is not None:
         return _finalize_projection(slice_c_state, event)
     if event.event_type in {
+        "task_builder_checkpointed",
         "task_unit_declared",
         "task_revision_opened",
         "task_unit_closed",
@@ -6209,6 +6275,8 @@ def project_graph_projection_snapshot(
     current: all scheduling facts then come directly from the projection rather
     than forcing an unbounded second history read merely for diagnostic text.
     """
+    from orchestrator.graph.projection_queries import paused_task_builders_view
+
     projection = projection if projection is not None else build_projection(events)
     node_states = project_node_states(events, projection=projection)
     active_leases = {
@@ -6279,6 +6347,10 @@ def project_graph_projection_snapshot(
             if task.unit is not None and task.unit.status == "exhausted"
         },
         undecided_units=_undecided_units(projection),
+        paused_builders={
+            node_id: checkpoint.report[:400] or checkpoint.reason
+            for node_id, checkpoint in paused_task_builders_view(projection).items()
+        },
     )
 
 
@@ -6364,6 +6436,12 @@ def project_graph_blocked_reason(projection: GraphProjectionSnapshot) -> str:
         return f"graph {projection.run_state}"
     if projection.run_state is None:
         return "graph has not started"
+    if projection.paused_builders and not projection.active_leases:
+        details = [
+            f"{node_id} ({reason})"
+            for node_id, reason in sorted(projection.paused_builders.items())[:3]
+        ]
+        return f"{TASK_BUILDER_PAUSED}: {', '.join(details)}"
     if projection.ready_nodes:
         return f"graph has ready node(s) not dispatched: {', '.join(sorted(projection.ready_nodes)[:3])}"
     if projection.active_leases:

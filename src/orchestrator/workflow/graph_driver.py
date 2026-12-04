@@ -39,7 +39,13 @@ from orchestrator.graph import (
     runtime_retry_is_allowed,
     leases_view,
 )
-from orchestrator.graph import TASK_REVISION_EXHAUSTED, TASK_UNIT_UNDECIDED, Clock, IdGenerator
+from orchestrator.graph import (
+    TASK_BUILDER_PAUSED,
+    TASK_REVISION_EXHAUSTED,
+    TASK_UNIT_UNDECIDED,
+    Clock,
+    IdGenerator,
+)
 from orchestrator.graph_runtime import (
     GraphController,
     GraphDispatchContext,
@@ -904,7 +910,12 @@ class GraphRunDriver:
                 # a fast answer where the action has cleared but the durable
                 # PAUSE -> RESUME pair is still waiting in FIFO order.
                 if not await self._has_pending_clarification_lifecycle(run_id):
-                    await self._apply_pause(run_id, "graph_blocked", outcome.blocked_reason)
+                    reason = (
+                        TASK_BUILDER_PAUSED
+                        if (outcome.blocked_reason or "").startswith(f"{TASK_BUILDER_PAUSED}:")
+                        else "graph_blocked"
+                    )
+                    await self._apply_pause(run_id, reason, outcome.blocked_reason)
 
         leaked = find_leaked_paths(
             before_dirty, await asyncio.to_thread(dirty_paths, main_worktree)

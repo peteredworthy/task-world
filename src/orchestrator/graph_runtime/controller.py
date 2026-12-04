@@ -120,6 +120,7 @@ _RUNTIME_BOUNDARY_COMMANDS = frozenset(
         "record_runner_baseline",
         "stage_runner_submission",
         "witness_runner_completion",
+        "checkpoint_task_builder",
         "finalize_runner_execution",
         "request_runner_recovery",
     }

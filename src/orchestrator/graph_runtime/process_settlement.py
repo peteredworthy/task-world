@@ -53,7 +53,9 @@ async def inspect_execution_resource_settlement(
                 EventV2Model.payload,
             ).where(
                 EventV2Model.aggregate_id == f"graph:{run_id}",
-                EventV2Model.event_type == "runner_execution_finalized",
+                EventV2Model.event_type.in_(
+                    ("runner_execution_finalized", "task_builder_checkpointed")
+                ),
             )
         )
     ).all()

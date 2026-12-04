@@ -54,6 +54,7 @@ from orchestrator.graph.projection_collections import (
     thaw_json,
 )
 from orchestrator.graph.projection_models import (
+    TaskBuilderCheckpointValue,
     ApprovalDecisionValue,
     AuthorityDecisionValue,
     ClarificationValue,
@@ -938,6 +939,15 @@ def routine_snapshot_dynamic_feature_view(
         return None
     thawed = thaw_json(dynamic_feature)
     return cast(dict[str, Any], thawed) if isinstance(thawed, dict) else None
+
+
+def routine_snapshot_task_units_enabled(projection: GraphProjection) -> bool:
+    """Read run mode, including units already declared by older compilers."""
+    latest = projection.planning.latest_routine_snapshot
+    record = projection.records.by_id.get(latest.record_id) if latest is not None else None
+    if isinstance(record, RoutineSnapshotRecord) and record.value.task_units is not None:
+        return record.value.task_units
+    return bool(task_units_view(projection))
 
 
 def planner_freshness_packet_view(projection: GraphProjection) -> dict[str, Any]:
@@ -2034,6 +2044,40 @@ def task_unit_worker_candidate_view(
     return None
 
 
+def task_builder_checkpoint_view(
+    projection: GraphProjection, node_id: str
+) -> TaskBuilderCheckpointValue | None:
+    """Return the worker's latest checkpoint in its current review revision."""
+    node = projection.nodes.get(node_id)
+    task = projection.tasks.get(node.spec.task_region_id or "") if node is not None else None
+    unit = task.unit if task is not None else None
+    if unit is None or unit.worker_node_id != node_id or not unit.builder_checkpoints:
+        return None
+    checkpoint = unit.builder_checkpoints[-1]
+    return checkpoint if checkpoint.revision == unit.revision else None
+
+
+def paused_task_builders_view(projection: GraphProjection) -> dict[str, TaskBuilderCheckpointValue]:
+    return {
+        node_id: checkpoint
+        for node_id, node in projection.nodes.items()
+        if node.runtime.state == "suspended"
+        and (checkpoint := task_builder_checkpoint_view(projection, node_id)) is not None
+        and checkpoint.paused
+    }
+
+
+def task_builder_workspace_owners_view(projection: GraphProjection) -> frozenset[str]:
+    """Keep other writers out of a shared worktree that holds an unfinished build."""
+    return frozenset(
+        node_id
+        for node_id, node in projection.nodes.items()
+        if node.spec.kind == "worker"
+        and node.runtime.state in {"planned", "ready", "leased", "running", "blocked", "suspended"}
+        and task_builder_checkpoint_view(projection, node_id) is not None
+    )
+
+
 def boundary_manifest_hashes_view(projection: GraphProjection) -> frozenset[str]:
     """Return the entries hashes of every completely recorded boundary manifest."""
     return frozenset(projection.execution.boundary_manifests)
@@ -2126,11 +2170,19 @@ def task_unit_progress_view(projection: GraphProjection) -> list[dict[str, Any]]
             phase = "pending_user_action"
         elif unit.status == "escalating":
             phase = "recovering"
+        elif worker_state == "suspended" and task_builder_checkpoint_view(
+            projection, unit.worker_node_id
+        ):
+            phase = "pending_user_action"
         elif worker_state == "submitted":
             phase = "verifying"
         elif worker_state == "failed":
             phase = "failed"
-        elif worker_state in {"leased", "running", "suspended"} or unit.revision > 1:
+        elif (
+            worker_state in {"leased", "running", "suspended"}
+            or unit.revision > 1
+            or unit.builder_checkpoints
+        ):
             phase = "building"
         else:
             phase = "pending"
@@ -2186,5 +2238,10 @@ def task_unit_escalation_brief_view(
                 for revision in unit.revisions
             ],
             "latest_findings": _unit_findings(projection, unit.exhausted_source_record_ids),
+            "builder_checkpoints": [
+                item.model_dump(mode="json", exclude={"execution_id", "snapshot_id"})
+                for item in unit.builder_checkpoints[-6:]
+            ],
+            "builder_checkpoint_count": len(unit.builder_checkpoints),
         }
     return None

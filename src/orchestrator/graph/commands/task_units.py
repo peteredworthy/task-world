@@ -10,9 +10,9 @@ of the current revision has delivered, the unit decides in the same command:
   and the evaluators return to `planned` with their candidate inputs released;
 - an evaluator failed and the budget is spent: the unit is exhausted and its
   members stay `submitted`, so nothing downstream starts;
-- the worker ended without submitting: its work was staged as an incomplete
-  candidate that no evaluator receives, and the unit reopens (or is exhausted)
-  at once, with reason `incomplete_submission`.
+
+Builder checkpoints are handled by the runner boundary. The policy still
+recognizes staged `incomplete_submission` candidates from older runs.
 
 Applying the policy at the single command choke point means no producer of a
 completion event (callbacks, runner finalization, recovery) needs to know about

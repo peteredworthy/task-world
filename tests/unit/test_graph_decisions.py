@@ -67,6 +67,7 @@ from orchestrator.graph import (
     resolve_work_result_context,
     resolve_verification_decision_context,
     semantic_schema_declarations_view,
+    task_units_view,
     work_result_schema,
     work_result_schema_sha256,
 )
@@ -3036,8 +3037,28 @@ def test_work_result_boundaries_reject_changed_read_authority(
         assert "read authority changed" in str(result[0].payload["reason"])
 
 
-def test_decision_stage_is_effect_free_finalization_atomic_and_recovery_terminal() -> None:
-    projection = _decision_successor_projection()
+@pytest.mark.graph_qualification
+@pytest.mark.parametrize("task_units", [False, True], ids=["legacy", "task-units"])
+def test_decision_stage_is_effect_free_finalization_atomic_and_recovery_terminal(
+    task_units: bool,
+) -> None:
+    events = decision_successor_events()
+    if task_units:
+        events = [
+            item.model_copy(
+                update={
+                    "payload": {
+                        **item.payload,
+                        "value": {**item.payload["value"], "task_units": True},
+                    }
+                }
+            )
+            if item.event_type == "output_record_accepted"
+            and item.payload.get("record_id") == "routine-snapshot-record"
+            else item
+            for item in events
+        ]
+    projection = build_projection(events)
     projection = reduce_event(
         projection,
         graph_event(
@@ -3463,6 +3484,32 @@ def test_decision_stage_is_effect_free_finalization_atomic_and_recovery_terminal
     )
 
     finalized_projection = _reduce_planned_events(witnessed, finalized, stage_position + 2)
+    declarations = [item for item in finalized if item.event_type == "task_unit_declared"]
+    if task_units:
+        assert len(declarations) == 1
+        units = task_units_view(finalized_projection)
+        assert len(units) == 1
+        unit = next(iter(units.values())).unit
+        assert len(unit.evaluator_node_ids) == 2
+        assert {
+            node_payload_view(finalized_projection, node_id)["kind"]
+            for node_id in unit.evaluator_node_ids
+        } == {"verifier", "check"}
+        final_nodes = {
+            node_id: node
+            for node_id in node_states_view(finalized_projection)
+            if (node := node_payload_view(finalized_projection, node_id)) is not None
+            and node.get("semantic_stage") in {"final_acceptance", "final_audit"}
+        }
+        assert {node["semantic_stage"] for node in final_nodes.values()} == {
+            "final_acceptance",
+            "final_audit",
+        }
+        for node_id, node in final_nodes.items():
+            assert node_id not in unit.evaluator_node_ids
+            assert node.get("task_region_id") != declarations[0].payload["task_region_id"]
+    else:
+        assert not declarations
     cancel_after_finalize = _apply_decision_boundary(
         finalized_projection,
         "request_runner_recovery",

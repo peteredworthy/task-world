@@ -123,6 +123,8 @@ def create_run_from_routine(
         A new Run in DRAFT status
     """
     validated_config = validate_routine_inputs(routine, config or {})
+    if all(step.kind != "planner" for step in routine.steps):
+        validated_config.setdefault("task_units", True)
     run_id = id_generator()
 
     steps = [create_step_state(step_config, id_generator) for step_config in routine.steps]

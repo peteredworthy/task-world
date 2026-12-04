@@ -25,6 +25,8 @@ from orchestrator.graph_runtime import (
     GraphDispatchContext,
     GraphDispatchExecutor,
     GraphEventStore,
+    GraphRunLifecycleService,
+    RunnerOwnedProcessRegistry,
     read_graph_lifecycle_view,
 )
 from orchestrator.runners import AgentRunner, OutputBatcher
@@ -183,10 +185,14 @@ class ClarificationAgent(OutputAgent):
         self.prompts.append(context.prompt)
         assert context.clarification_callback is not None
         if len(self.prompts) == 1:
+            (Path(context.working_dir) / "clarification-draft.txt").write_text("rough draft\n")
             await context.clarification_callback("Which audience should see the task detail?")
             return ExecutionResult(success=True, completion_cause="terminal_answer_completed")
         assert "Which audience should see the task detail?" in context.prompt
         assert "Only workspace members" in context.prompt
+        assert (
+            Path(context.working_dir) / "clarification-draft.txt"
+        ).read_text() == "rough draft\n"
         await on_submit()
         return ExecutionResult(
             success=True,
@@ -250,6 +256,38 @@ class DelayedClarificationAgent(ClarificationAgent):
             "writer remained active after callback\n"
         )
         return ExecutionResult(success=True)
+
+
+class PausedBuilderAgent(OutputAgent):
+    def __init__(self) -> None:
+        super().__init__([])
+        self.started = asyncio.Event()
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        draft = Path(context.working_dir) / "paused-draft.txt"
+        if not self.started.is_set():
+            draft.write_text("work before pause\n")
+            self.started.set()
+            await asyncio.Future[None]()
+        assert draft.read_text() == "work before pause\n"
+        return await super().execute(
+            context,
+            on_checklist_update,
+            on_submit,
+            on_output,
+            on_grade,
+            on_agent_metadata,
+            on_escalation,
+        )
 
 
 @pytest.fixture
@@ -345,6 +383,7 @@ def _driver(
     agents: dict[str, AgentRunner],
     on_agent_output: Any,
     dispatch_contexts: list[GraphDispatchContext] | None = None,
+    process_registry: RunnerOwnedProcessRegistry | None = None,
 ) -> GraphRunDriver:
     clock = FixedClock()
     ids = SequentialIds()
@@ -359,6 +398,7 @@ def _driver(
         runner_config: dict[str, Any] | None = None,
         artifact_store: Any,
         on_agent_output: Any = None,
+        process_registry: RunnerOwnedProcessRegistry | None = None,
     ) -> tuple[GraphController, GraphDispatchExecutor]:
         controller = GraphController(
             session_factory_arg, clock_arg, id_gen_arg, auto_dispatch=False
@@ -370,6 +410,7 @@ def _driver(
             worktree_path=repo,
             artifact_store=artifact_store,
             on_agent_output=on_agent_output,
+            process_registry=process_registry,
         )
         return controller, executor
 
@@ -380,6 +421,7 @@ def _driver(
         id_gen=ids,
         runtime_builder=runtime_builder,
         on_agent_output=on_agent_output,
+        process_registry=process_registry,
     )
 
 
@@ -618,9 +660,15 @@ async def test_graph_clarification_creates_pending_action_and_resumed_prompt_dec
         event
         for event in graph_events
         if event.event_type == "node_state_changed"
-        and event.payload.get("trigger") == "clarification_resume_scheduled"
+        and event.payload.get("trigger") == "task_builder_resumed"
     )
-    assert clarification_rearm.payload["attempt_number"] == 1
+    assert clarification_rearm.payload["new_state"] == "planned"
+    (checkpoint,) = [
+        event for event in graph_events if event.event_type == "task_builder_checkpointed"
+    ]
+    assert checkpoint.payload["reason"] == "awaiting_user_input"
+    assert checkpoint.payload["revision"] == 1
+    assert checkpoint.payload["changed_paths"] == ["clarification-draft.txt"]
 
 
 @pytest.mark.asyncio
@@ -646,7 +694,7 @@ async def test_clarification_recovery_waits_for_in_process_writer_exit(
         await asyncio.wait_for(worker.callback_returned.wait(), timeout=10)
         async with sessions() as session:
             events = await GraphEventStore(session).read_run(run_id)
-        assert not any(event.event_type == "runner_recovery_requested" for event in events)
+        assert not any(event.event_type == "task_builder_checkpointed" for event in events)
         assert not (repo / "late-clarification-write.txt").exists()
     finally:
         worker.release.set()
@@ -656,7 +704,70 @@ async def test_clarification_recovery_waits_for_in_process_writer_exit(
     )
     async with sessions() as session:
         events = await GraphEventStore(session).read_run(run_id)
-    assert any(event.event_type == "runner_recovery_requested" for event in events)
+    (checkpoint,) = [event for event in events if event.event_type == "task_builder_checkpointed"]
+    assert checkpoint.payload["changed_paths"] == ["late-clarification-write.txt"]
+    assert not any(event.event_type == "runner_recovery_requested" for event in events)
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+async def test_operator_pause_and_resume_preserve_the_active_build_checkpoint(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, sessions = file_db
+    repo = tmp_path / "repo-operator-paused-builder"
+    _init_repo(repo)
+    run_id = "graph-operator-paused-builder"
+    await _create_run(sessions, _routine(), run_id=run_id, repo=repo)
+    worker = PausedBuilderAgent()
+    registry = RunnerOwnedProcessRegistry()
+    driver = _driver(
+        sessions,
+        repo=repo,
+        agents={"worker": worker, "verifier": OutputAgent([], grade="A")},
+        on_agent_output=None,
+        process_registry=registry,
+    )
+
+    async def idle_graph_runner(_run_id: str) -> None:
+        return
+
+    consumer = SignalConsumer(
+        sessions,
+        _create_service,
+        graph_runner=idle_graph_runner,
+        graph_execution_quiescence_preparer=registry.prepare_run_quiescence,
+        graph_execution_quiescer=registry.quiesce_run,
+        graph_safe_effect_drainer=driver.quiesce_run,
+        graph_owner_checker=registry.has_run_owners,
+    )
+    running = asyncio.create_task(driver.run(run_id))
+    try:
+        await asyncio.wait_for(worker.started.wait(), timeout=10)
+        async with sessions() as session:
+            await GraphRunLifecycleService(session).pause_run(run_id)
+        await consumer._process_run(run_id)
+    finally:
+        if not running.done():
+            running.cancel()
+        await asyncio.gather(running, return_exceptions=True)
+
+    assert (repo / "paused-draft.txt").read_text() == "work before pause\n"
+    async with sessions() as session:
+        paused = await read_graph_lifecycle_view(session, run_id)
+        assert paused.status == "paused"
+        assert paused.pause_reason == "manual_pause"
+        await GraphRunLifecycleService(session).resume_run(run_id)
+    await consumer._process_run(run_id)
+    await driver.run(run_id)
+
+    async with sessions() as session:
+        events = await GraphEventStore(session).read_run(run_id)
+        assert (await read_graph_lifecycle_view(session, run_id)).status == "completed"
+    (checkpoint,) = [event for event in events if event.event_type == "task_builder_checkpointed"]
+    assert (checkpoint.payload["reason"], checkpoint.payload["revision"]) == ("operator_pause", 1)
+    assert not any(event.event_type == "task_revision_opened" for event in events)
 
 
 @pytest.mark.asyncio

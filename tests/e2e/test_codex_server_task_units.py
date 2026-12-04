@@ -89,7 +89,7 @@ async def _start(
     model: ScriptedCodexModel,
     routine: dict[str, Any],
     *,
-    task_units: bool = True,
+    task_units: bool | None = None,
 ) -> str:
     response = await client.post(
         "/api/runs",
@@ -97,7 +97,7 @@ async def _start(
             "repo_name": "fixture",
             "branch": "main",
             "routine_embedded": routine,
-            "config": {"task_units": task_units},
+            "config": {} if task_units is None else {"task_units": task_units},
             "agent_runner_type": "codex_server",
             "agent_runner_config": model.runner_config(),
         },
@@ -246,18 +246,49 @@ async def test_a2_an_exit_without_submitting_is_revised_from_its_files_without_c
         run = await _settled(client, run_path)
         events = await _events(client, run_path)
 
-    assert run["status"] == "completed", (run["pause_reason"], run["last_error"])
+    assert run["status"] == "completed", (
+        run["pause_reason"],
+        run["last_error"],
+        [_outputs(turn) for turn in model.conversations],
+    )
     assert [c.role for c in model.conversations] == ["worker", "worker", "verifier"]
     revision = model.conversations[1]
-    assert "revision: attempt 2 of 3" in revision.prompt
+    assert "Builder continuation in review revision 1" in revision.prompt
     assert "ended without submitting" in revision.prompt
     assert "draft" in _outputs(revision)[0]
-    # The check ran once, on candidate 2: attempt 1 never reached evaluation.
+    # The check only sees the submitted candidate for revision 1.
     check = "check-step-1-task-notes-auto_verify-has-final"
     assert len(_node_events(events, "lease_granted", check)) == 1
     (result,) = [payload for payload in _node_events(events, "output_record_accepted", check)]
-    assert result["candidate_id"] == "candidate-step-1-task-notes-2"
+    assert result["candidate_id"] == "candidate-step-1-task-notes-1"
     assert _worktree_file(tmp_path, "notes.txt") == "draft\nfinal\n"
+
+
+@pytest.mark.timeout(300)
+async def test_real_builder_stall_pauses_without_publishing_a_candidate(tmp_path: Path) -> None:
+    _repo(tmp_path)
+    model = ScriptedCodexModel(lambda _conversation: [])
+    async with running_graph_app(tmp_path, model.install) as client:
+        run_path = await _start(client, model, _routine(_task("stalled", "Write stalled.txt.", 1)))
+        run = await _settled(client, run_path)
+        events = await _events(client, run_path)
+
+    assert run["status"] == "paused", run["last_error"]
+    assert run["pause_reason"] == "task_builder_paused"
+    assert [conversation.role for conversation in model.conversations] == ["worker"]
+    (checkpoint,) = [
+        event["payload"] for event in events if event["event_type"] == "task_builder_checkpointed"
+    ]
+    assert (checkpoint["reason"], checkpoint["revision"], checkpoint["changed_path_count"]) == (
+        "clean_exit",
+        1,
+        0,
+    )
+    assert not any(
+        event["event_type"] == "output_record_accepted"
+        and event["payload"].get("record_type") == "candidate"
+        for event in events
+    )
 
 
 @pytest.mark.timeout(600)

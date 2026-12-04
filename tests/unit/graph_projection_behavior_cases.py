@@ -413,6 +413,16 @@ def _assert_event_outcome(event_type: str, before: GraphProjection, after: Graph
             ("verifier-1",),
             "candidate-1-1",
         )
+    elif event_type == "task_builder_checkpointed":
+        unit = task_units_view(after)["task-1"].unit
+        assert (unit.revision, unit.current_candidate_id) == (1, "candidate-1-1")
+        (checkpoint,) = unit.builder_checkpoints
+        assert (checkpoint.snapshot_id, checkpoint.changed_paths) == (
+            "checkpoint-1",
+            ("src/app.py",),
+        )
+        attempts = projection_to_checkpoint(after)["state"]["execution"]["attempts_by_execution_id"]
+        assert attempts["execution-1"]["completion_disposition"] == "builder_checkpointed"
     elif event_type == "task_revision_opened":
         unit = task_units_view(after)["task-1"].unit
         assert (unit.revision, unit.current_candidate_id) == (2, "candidate-1-2")
@@ -548,6 +558,7 @@ _CHANGING_QUERIES: dict[str, QueryProbe] = {
     "runner_boundary_manifest_recorded": lambda state: boundary_manifest_hashes_view(state),
     "file_state_paths_recorded": lambda state: file_state_path_manifest_hashes_view(state),
     "task_unit_declared": lambda state: task_units_view(state),
+    "task_builder_checkpointed": lambda state: task_units_view(state),
     "task_revision_opened": lambda state: task_units_view(state),
     "task_unit_closed": lambda state: task_units_view(state),
     "task_revision_exhausted": lambda state: task_units_view(state),
@@ -625,6 +636,10 @@ _REPLACED_PATHS: dict[str, tuple[ProjectionPath, ...]] = {
     "lease_expired": (("execution", "leases", "lease-1"),),
     "lease_released": (("execution", "leases", "lease-1"),),
     "task_unit_declared": (("tasks", "task-1"),),
+    "task_builder_checkpointed": (
+        ("tasks", "task-1"),
+        ("execution", "attempts_by_execution_id", "execution-1"),
+    ),
     "task_revision_opened": (("tasks", "task-1"), ("nodes", "worker-1")),
     "task_unit_closed": (("tasks", "task-1"),),
     "task_revision_exhausted": (("tasks", "task-1"),),
@@ -637,6 +652,7 @@ _SHARED_PATHS: dict[str, tuple[ProjectionPath, ...]] = {
     "runner_boundary_manifest_recorded": (("execution", "attempts_by_execution_id"),),
     "file_state_paths_recorded": (("execution", "attempts_by_execution_id"),),
     "task_unit_declared": (("nodes", "worker-1"), ("nodes", "verifier-1")),
+    "task_builder_checkpointed": (("nodes", "worker-1"), ("execution", "leases", "lease-1")),
     "task_revision_opened": (("nodes", "verifier-1"),),
     "task_unit_closed": (("nodes", "worker-1"), ("nodes", "verifier-1")),
     "task_revision_exhausted": (("nodes", "worker-1"), ("nodes", "verifier-1")),
@@ -1739,6 +1755,33 @@ def behavior_cases() -> tuple[ProjectionBehaviorCase, ...]:
                 "next_candidate_id": "candidate-1-2",
             },
             frozenset({"tasks", "nodes"}),
+        ),
+        (
+            "task_builder_checkpointed",
+            (
+                *unit_prefix,
+                _event("lease_granted", granted.payload, 3),
+                _event("runner_baseline_recorded", runner_baseline_payload, 4),
+            ),
+            {
+                "unit_id": "task-1",
+                "revision": 1,
+                "node_id": "worker-1",
+                "execution_id": "execution-1",
+                "lease_id": "lease-1",
+                "lease_generation": 1,
+                "snapshot_id": "checkpoint-1",
+                "snapshot_ref": "refs/orchestrator/snapshots/checkpoint-1",
+                "commit_sha": "b" * 40,
+                "tree_sha": _RUNNER_TREE_SHA,
+                "boundary_hash": _RUNNER_FINAL_HASH,
+                "reason": "clean_exit",
+                "report": "Still implementing the feature.",
+                "changed_path_count": 1,
+                "changed_paths": ["src/app.py"],
+                "paused": False,
+            },
+            frozenset({"tasks", "execution"}),
         ),
         (
             "task_unit_closed",

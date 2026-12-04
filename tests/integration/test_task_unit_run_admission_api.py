@@ -1,4 +1,4 @@
-"""Run creation refuses task units on routines whose graph a planner can grow."""
+"""Run creation defaults to task units for fixed routines."""
 
 from __future__ import annotations
 
@@ -45,7 +45,18 @@ async def test_create_route_refuses_task_units_on_a_routine_with_a_planner_step(
 
     legacy = await client.post("/api/runs", json=_request([_BUILD_STEP, _PLANNER_STEP], {}))
     assert legacy.status_code == 201, legacy.text
+    assert not legacy.json()["config"].get("task_units")
 
-    fixed = await client.post("/api/runs", json=_request([_BUILD_STEP], {"task_units": True}))
+
+async def test_create_route_defaults_to_task_units_on_fixed_routines(
+    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
+) -> None:
+    client = _shared_app_fixture[0]
+    fixed = await client.post("/api/runs", json=_request([_BUILD_STEP], {}))
     assert fixed.status_code == 201, fixed.text
-    assert fixed.json()["config"] == {"task_units": True}
+    run = fixed.json()
+    assert run["config"]["task_units"] is True
+
+    readback = await client.get(f"/api/runs/{run['id']}")
+    assert readback.status_code == 200, readback.text
+    assert readback.json()["config"]["task_units"] is True

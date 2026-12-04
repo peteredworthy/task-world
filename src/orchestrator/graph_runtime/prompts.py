@@ -48,6 +48,7 @@ from orchestrator.graph import (
     required_batch_commands_view,
     frozen_feature_specification,
     task_revision_feedback_view,
+    task_builder_checkpoint_view,
     task_unit_escalation_brief_view,
     task_unit_worker_candidate_view,
     RequirementRecord,
@@ -1072,6 +1073,8 @@ def _escalation_prompt(context: GraphDispatchContext) -> str:
                     {
                         "revisions": brief["revisions"],
                         "latest_findings": brief["latest_findings"],
+                        "builder_checkpoint_count": brief["builder_checkpoint_count"],
+                        "builder_checkpoints": brief["builder_checkpoints"],
                     }
                 ),
             ]
@@ -1122,6 +1125,11 @@ def _prompt_for_node(context: GraphDispatchContext) -> str:
                     ),
                     "Perform an independent review using only the exact bound candidate/artifact "
                     "and requirement evidence in the packet.",
+                    "For implementation findings, cite the requirement and the code path, test "
+                    "body, or command result you examined. Follow active callers before concluding "
+                    "a helper is in use. Search test contents for the asserted behavior. When a "
+                    "required validation could not run, identify the missing evidence and its "
+                    "prerequisite separately from any demonstrated defect.",
                     "For plan_verification, grade the plan's coverage, feasibility, obligations, "
                     "evidence, and downstream implementation plan. Do not require completed "
                     "implementation or completed downstream tests.",
@@ -1483,6 +1491,21 @@ def _worker_like_prompt(context: GraphDispatchContext) -> str:
                 "previous attempt's work is in the worktree; continue from it and address "
                 "the findings in work_contract.revision."
             )
+        if task_unit_worker_candidate_view(context.graph_projection, context.node_id) is not None:
+            required_lines.append(
+                "When a missing input or capability blocks the build, request clarification if "
+                "available and state the specific blocker. The pause retains your worktree."
+            )
+        checkpoint = task_builder_checkpoint_view(context.graph_projection, context.node_id)
+        if checkpoint is not None:
+            previous_outcome = (
+                "ended without submitting" if checkpoint.reason == "clean_exit" else "paused"
+            )
+            required_lines.append(
+                f"Builder continuation in review revision {checkpoint.revision}: the previous "
+                f"builder {previous_outcome}. Its work is in this worktree. Read the "
+                "checkpoint report in work_contract.builder_checkpoint before continuing."
+            )
         required_lines.append(
             "work_contract: "
             + _required_json_section(_worker_contract_packet(context), label="worker contract")
@@ -1633,6 +1656,14 @@ def _worker_contract_packet(context: GraphDispatchContext) -> dict[str, Any]:
     feedback = _worker_revision_feedback(context)
     if feedback is not None:
         packet["revision"] = _worker_revision_packet(feedback)
+    checkpoint = task_builder_checkpoint_view(context.graph_projection, context.node_id)
+    if checkpoint is not None:
+        packet["builder_checkpoint"] = {
+            "reason": checkpoint.reason,
+            "report": _bounded_text(checkpoint.report, max_chars=MAX_REVISION_TEXT_CHARS),
+            "changed_path_count": checkpoint.changed_path_count,
+            "changed_paths": list(checkpoint.changed_paths),
+        }
     prior_failure = _latest_same_node_failure(context, feedback)
     if prior_failure is not None:
         packet["prior_attempt_failure"] = prior_failure

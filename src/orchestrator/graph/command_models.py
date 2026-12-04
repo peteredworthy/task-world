@@ -47,6 +47,7 @@ from orchestrator.graph.cache_authority import (
     canonicalize_cache_roots,
     canonicalize_cache_status_evidence,
 )
+from orchestrator.graph.models import BuilderCheckpointReason
 from orchestrator.graph.projections import GraphProjection
 from orchestrator.state import ModelTokenUsage
 
@@ -469,7 +470,7 @@ def _validate_submission_witness(
         raise ValueError("validation_witness does not match staged boundary")
 
 
-class FinalizeRunnerExecutionCommand(StrictCommandPayload):
+class RunnerFinalBoundaryCommand(StrictCommandPayload):
     execution_id: CommandIdentifier
     node_id: CommandIdentifier
     lease_id: CommandIdentifier
@@ -485,18 +486,6 @@ class FinalizeRunnerExecutionCommand(StrictCommandPayload):
     cache_status_evidence: list[CacheStatusEvidence] = Field(
         default_factory=_empty_cache_status_evidence
     )
-    # Effectful runtime resolution supplies this transient body. It is used by
-    # the pure command kernel but removed from the finalized event payload.
-    callback_payload: dict[str, Any] | None = None
-    # Transient nested patch-read base for decision finalization. The controller
-    # loads the complete tail from this position and handlers exclude it from events.
-    decision_base_graph_position: int | None = Field(default=None, ge=0)
-    # Runtime-resolved CAS bytes for the protected decision question.  This is
-    # transient command authority and is never persisted in the final event.
-    decision_question_context: dict[str, Any] | None = None
-    # Reconstructed by the runtime from the staged worker answer and boundary.
-    # This is deliberately excluded from the finalized event payload.
-    controller_output_records: list[dict[str, Any]] | None = None
 
     @field_validator("boundary_hash")
     @classmethod
@@ -516,7 +505,7 @@ class FinalizeRunnerExecutionCommand(StrictCommandPayload):
         return _canonical_boundary_entries(value)
 
     @model_validator(mode="after")
-    def boundary_matches_manifest(self) -> FinalizeRunnerExecutionCommand:
+    def boundary_matches_manifest(self) -> RunnerFinalBoundaryCommand:
         self.cache_roots = _canonical_command_cache_roots(
             self.cache_roots, self.cache_authority_hash
         )
@@ -533,6 +522,21 @@ class FinalizeRunnerExecutionCommand(StrictCommandPayload):
         validate_snapshot_ref(self.final_snapshot_ref, self.final_snapshot_id)
         validate_git_oid(self.final_commit_sha)
         return self
+
+
+class FinalizeRunnerExecutionCommand(RunnerFinalBoundaryCommand):
+    # Runtime-resolved contents used by the kernel and excluded from the event.
+    callback_payload: dict[str, Any] | None = None
+    decision_base_graph_position: int | None = Field(default=None, ge=0)
+    decision_question_context: dict[str, Any] | None = None
+    controller_output_records: list[dict[str, Any]] | None = None
+
+
+class CheckpointTaskBuilderCommand(RunnerFinalBoundaryCommand):
+    """Close a stopped builder's lease with a private continuation snapshot."""
+
+    reason: BuilderCheckpointReason
+    report: str = Field(max_length=2_000)
 
 
 class WitnessRunnerCompletionCommand(FinalizeRunnerExecutionCommand):

@@ -201,7 +201,7 @@ steps:
 
 
 def test_runs_create_defaults_to_graph_execution_mode(runner: CliRunner) -> None:
-    """CLI creation retains the graph routine without an execution discriminator."""
+    """CLI creation embeds the graph routine and enables task units by default."""
     with runner.isolated_filesystem():
         routines_dir = Path("routines")
         routines_dir.mkdir()
@@ -237,6 +237,7 @@ def test_runs_create_defaults_to_graph_execution_mode(runner: CliRunner) -> None
         stored = asyncio.run(read_created_run())
         assert stored.routine_embedded is not None
         assert stored.routine_embedded["id"] == "cli-default-mode"
+        assert stored.config["task_units"] is True
 
 
 def test_runs_create_rejects_legacy_execution_mode(runner: CliRunner) -> None:

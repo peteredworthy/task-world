@@ -8,8 +8,13 @@ PauseKind = Literal["operator", "awaiting_input", "system_shutdown", "system_fau
 def pause_kind_for_reason(reason: str | None) -> PauseKind:
     if reason in {"manual_pause", "operator", "user_requested"}:
         return "operator"
-    # An exhausted task unit waits for the operator to extend or accept it.
-    if reason in {"awaiting_user_input", "awaiting_clarification", "task_revision_exhausted"}:
+    # Task-unit exhaustion and builder checkpoints wait for intervention.
+    if reason in {
+        "awaiting_user_input",
+        "awaiting_clarification",
+        "task_revision_exhausted",
+        "task_builder_paused",
+    }:
         return "awaiting_input"
     if reason == "server_shutdown":
         return "system_shutdown"

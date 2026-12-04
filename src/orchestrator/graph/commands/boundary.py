@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict
 from orchestrator.graph.commands.patches import apply_patch_command
 from orchestrator.graph.commands.callbacks import apply_callback_command
 from orchestrator.graph.command_models import (
+    CheckpointTaskBuilderCommand,
     CommandInvocation,
     RecordExecutionBudgetExhaustionCommand,
     CompleteValidationEnvironmentBlockageResolutionCommand,
@@ -51,6 +52,8 @@ from orchestrator.graph.projection_queries import (
     node_attempts_view,
     node_max_attempts_view,
     node_payload_view,
+    run_state,
+    task_units_view,
 )
 from orchestrator.graph.retry_policy import effective_node_attempt_number
 from orchestrator.graph.projection_queries import (
@@ -1015,6 +1018,117 @@ def handle_stage_runner_submission(
                 "close_timeout_seconds": staged["close_timeout_seconds"],
             },
         ),
+    ]
+
+
+def handle_checkpoint_task_builder(
+    invocation: CommandInvocation,
+    payload: CheckpointTaskBuilderCommand,
+) -> list[EventEnvelope]:
+    projection = invocation.projection
+    make_event = invocation.make_event
+    command = invocation.command_type
+    if reason := _authority_reason(projection, payload):
+        return _conflict(make_event, command, reason)
+    attempt = execution_attempts_view(projection).get(payload.execution_id)
+    if attempt is None or not _same_identity(attempt, payload):
+        return _conflict(make_event, command, "unknown or incompatible execution baseline")
+    worker = node_payload_view(projection, payload.node_id) or {}
+    unit_id = worker.get("task_region_id")
+    facts = task_units_view(projection).get(unit_id) if isinstance(unit_id, str) else None
+    if attempt.completion_disposition == "builder_checkpointed":
+        if (
+            attempt.final_snapshot_id == payload.final_snapshot_id
+            and attempt.final_snapshot_ref == payload.final_snapshot_ref
+            and attempt.final_commit_sha == payload.final_commit_sha
+            and attempt.final_tree_sha == payload.final_tree_sha
+            and attempt.final_boundary_hash == payload.boundary_hash
+            and facts is not None
+            and any(
+                saved.execution_id == payload.execution_id
+                and saved.reason == payload.reason
+                and saved.report == payload.report
+                for saved in facts.unit.builder_checkpoints
+            )
+        ):
+            return []
+        return _conflict(make_event, command, "builder checkpoint conflicts")
+
+    lease = lease_by_id(projection, payload.lease_id)
+    if (
+        run_state(projection) not in {"active", "pausing"}
+        or lease is None
+        or lease.state != "active"
+        or attempt.state not in {"baseline_captured", "submission_staged", "completion_witnessed"}
+        or facts is None
+        or facts.unit.status != "open"
+        or facts.unit.worker_node_id != payload.node_id
+        or (payload.reason == "clean_exit" and attempt.state != "baseline_captured")
+    ):
+        return _conflict(make_event, command, "checkpoint requires an active task builder")
+
+    baseline = {
+        entry.path: (entry.file_type, entry.fingerprint) for entry in attempt.baseline_entries
+    }
+    current = {
+        entry.path: (entry.file_type, entry.fingerprint) for entry in payload.boundary_entries
+    }
+    changed_paths = [
+        path
+        for path in sorted(baseline.keys() | current.keys())
+        if baseline.get(path) != current.get(path)
+    ]
+    paused = payload.reason not in {"clean_exit", "local_repair"} or not changed_paths
+    return [
+        make_event(
+            "task_builder_checkpointed",
+            {
+                "unit_id": facts.unit_id,
+                "revision": facts.unit.revision,
+                "node_id": payload.node_id,
+                "execution_id": payload.execution_id,
+                "lease_id": payload.lease_id,
+                "lease_generation": payload.lease_generation,
+                "snapshot_id": payload.final_snapshot_id,
+                "snapshot_ref": payload.final_snapshot_ref,
+                "commit_sha": payload.final_commit_sha,
+                "tree_sha": payload.final_tree_sha,
+                "boundary_hash": payload.boundary_hash,
+                "reason": payload.reason,
+                "report": payload.report,
+                "changed_path_count": len(changed_paths),
+                "changed_paths": [path[:300] for path in changed_paths[:12]],
+                "paused": paused,
+            },
+        ),
+        make_event(
+            "lease_revoked",
+            {
+                "lease_id": payload.lease_id,
+                "node_id": payload.node_id,
+                "generation": payload.lease_generation,
+                "execution_id": payload.execution_id,
+                "trigger": "task_builder_checkpointed",
+            },
+        ),
+        make_event(
+            "node_authority_changed",
+            {
+                "node_id": payload.node_id,
+                **facts.worker_authority_payload,
+                "base_snapshot_selection": "explicit_snapshot",
+                "base_snapshot_candidate_id": payload.final_snapshot_id,
+            },
+        ),
+        make_event(
+            "node_state_changed",
+            {
+                "node_id": payload.node_id,
+                "new_state": "suspended" if paused else "planned",
+                "trigger": "task_builder_checkpointed",
+            },
+        ),
+        *_snapshot_cleanup_events(make_event, attempt),
     ]
 
 
