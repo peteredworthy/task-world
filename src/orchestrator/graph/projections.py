@@ -2902,7 +2902,7 @@ def _reduce_task_unit(state: GraphProjection, event: EventEnvelope) -> GraphProj
                     worker.scheduling,
                 ),
             )
-        return _without_worker_bindings(updated, unit)
+        return _without_unit_bindings(updated, unit)
 
     if event.event_type == "task_unit_closed":
         closed = TaskUnitClosedPayload.model_validate(event.payload)
@@ -3048,21 +3048,24 @@ def _reduce_task_builder_checkpoint(
     )
 
 
-def _without_worker_bindings(state: GraphProjection, unit: TaskUnitValue) -> GraphProjection:
+def _without_unit_bindings(state: GraphProjection, unit: TaskUnitValue) -> GraphProjection:
     """Release evaluator inputs that carried the previous candidate.
 
-    Evaluator candidate ports bind first-wins. Clearing the bindings routed from
-    the unit worker lets the next candidate bind through the ordinary
-    `input_bound` path. Inputs from other producers stay bound.
+    Evaluators can also consume one another's results, such as a verifier's
+    mandatory check receipt. Remove records produced by any unit member so
+    the new candidate and its evaluations bind through the ordinary path.
+    Unrelated inputs, including records sharing a port, stay bound.
     """
     input_bindings = state.topology.input_bindings
     port_order = state.topology.input_binding_port_order
     changed = False
+    member_ids = {unit.worker_node_id, *unit.evaluator_node_ids}
     for evaluator_id in unit.evaluator_node_ids:
         ports = input_bindings.get(evaluator_id)
         if ports is None:
             continue
         released: list[str] = []
+        remaining = ports
         for port, binding in ports.items():
             edge = state.topology.edges.get(binding.edge_id) if binding.edge_id else None
             if edge is None:
@@ -3074,13 +3077,50 @@ def _without_worker_bindings(state: GraphProjection, unit: TaskUnitValue) -> Gra
                     ),
                     None,
                 )
-            if edge is not None and edge.from_node_id == unit.worker_node_id:
+            retained_ids = tuple(
+                record_id
+                for record_id in binding.record_ids
+                if (
+                    (record := state.records.by_id.get(record_id)) is not None
+                    and record.producer_node_id is not None
+                    and record.producer_node_id not in member_ids
+                )
+                or (
+                    (record is None or record.producer_node_id is None)
+                    and (edge is None or edge.from_node_id not in member_ids)
+                )
+            )
+            if retained_ids == binding.record_ids:
+                continue
+            changed = True
+            if not retained_ids:
                 released.append(port)
-        if not released:
+                remaining = map_delete(remaining, port)
+                continue
+            positions = binding.record_bound_positions
+            retained_positions = (
+                FrozenMap(
+                    {
+                        record_id: positions[record_id]
+                        for record_id in retained_ids
+                        if record_id in positions
+                    }
+                )
+                if positions is not None
+                else None
+            )
+            remaining = map_set(
+                remaining,
+                port,
+                binding.model_copy(
+                    update={
+                        "record_ids": retained_ids,
+                        "record_bound_positions": retained_positions,
+                    }
+                ),
+            )
+        if remaining is ports:
             continue
-        remaining = ports
-        for port in released:
-            remaining = map_delete(remaining, port)
         input_bindings = (
             map_set(input_bindings, evaluator_id, remaining)
             if remaining
@@ -3092,7 +3132,6 @@ def _without_worker_bindings(state: GraphProjection, unit: TaskUnitValue) -> Gra
             if order
             else map_delete(port_order, evaluator_id)
         )
-        changed = True
     if not changed:
         return state
     topology = state.topology.model_copy(

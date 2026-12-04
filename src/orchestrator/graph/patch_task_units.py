@@ -14,6 +14,7 @@ from orchestrator.graph.patch_validator import iter_patch_node_payloads
 from orchestrator.graph.projection_models import GraphProjection
 from orchestrator.graph.projection_queries import (
     node_kinds_view,
+    node_roles_view,
     node_task_regions_view,
     output_record_payloads_view,
     task_units_view,
@@ -24,6 +25,29 @@ from orchestrator.graph.models import CandidateRecord
 
 class PatchTaskUnitError(ValueError):
     """A patch cannot be represented as fixed candidate-bound units."""
+
+
+def suppress_unit_failure_binding(
+    projection: GraphProjection, producer_node_id: str, target_node_id: str, payload: dict[str, Any]
+) -> bool:
+    """Keep unit evaluation failures out of corrective planner inputs."""
+    if (
+        node_kinds_view(projection).get(target_node_id) != "gap_planner"
+        and node_roles_view(projection).get(target_node_id) != "gap_planner"
+    ):
+        return False
+    if not any(
+        producer_node_id in facts.unit.evaluator_node_ids
+        for facts in task_units_view(projection).values()
+    ):
+        return False
+    record_type = payload.get("record_type")
+    value = payload.get("value")
+    return (record_type == "verification_report" and payload.get("outcome") == "failed") or (
+        record_type == "check_result"
+        and isinstance(value, dict)
+        and cast(dict[str, Any], value).get("status") in {"failed", "timeout"}
+    )
 
 
 def scope_run_obligations(ops: list[dict[str, Any]]) -> list[dict[str, Any]]:

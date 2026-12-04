@@ -14,6 +14,9 @@ witnessed and finalized events of one execution share a single copy. The
 projection resolves references before its boundary reducers run, so kernel
 recovery logic still sees complete manifests.
 
+Even a small manifest is externalized when the complete event approaches the
+envelope limit, because staged events also carry validation evidence.
+
 File-state records carry the same kind of inventory in `paths`. A record whose
 inventory, or whose whole body with its candidate inspection, would push its
 event towards the envelope limit is recorded the same way, as
@@ -26,6 +29,7 @@ from typing import Any, cast
 
 from orchestrator.graph.boundary_types import (
     MAX_BOUNDARY_MANIFEST_CHUNK_BYTES,
+    MAX_EVENT_ENVELOPE_BYTES,
     MAX_INLINE_BOUNDARY_MANIFEST_BYTES,
     MAX_INLINE_FILE_STATE_PATHS_BYTES,
     MAX_INLINE_FILE_STATE_RECORD_BYTES,
@@ -39,6 +43,9 @@ from orchestrator.graph.projection_queries import (
 )
 
 EventFactory = Callable[[str, dict[str, Any]], EventEnvelope]
+
+# Persistence fills in the durable stream position after command planning.
+_DURABLE_ENVELOPE_HEADROOM_BYTES = 256
 
 BOUNDARY_MANIFEST_FIELDS = {
     "runner_baseline_recorded": "entries",
@@ -73,7 +80,11 @@ def externalize_boundary_manifests(
             result.append(event)
             continue
         listed = cast(list[dict[str, Any]], raw_entries)
-        if _encoded_size(listed) <= MAX_INLINE_BOUNDARY_MANIFEST_BYTES:
+        if (
+            _encoded_size(listed) <= MAX_INLINE_BOUNDARY_MANIFEST_BYTES
+            and len(event.model_dump_json().encode("utf-8")) + _DURABLE_ENVELOPE_HEADROOM_BYTES
+            <= MAX_EVENT_ENVELOPE_BYTES
+        ):
             result.append(event)
             continue
         entries = sorted(listed, key=lambda entry: str(entry["path"]))
