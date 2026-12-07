@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 from time import perf_counter
+from typing import Literal
 from zipfile import ZipFile
 
 import pytest
@@ -336,6 +337,23 @@ def test_source_specific_timeouts_are_validated_and_project_default_is_long(
                 dynamic_feature=None,
                 worktree_path=tmp_path,
             )
+
+
+def test_duplicate_host_validation_retains_project_authority(tmp_path: Path) -> None:
+    config_dir = tmp_path / ".task-world"
+    config_dir.mkdir()
+    (config_dir / "config.yaml").write_text(
+        'test_command: "printf host"\nhost_validation_command: "printf host"\n',
+    )
+    (command,) = resolve_submission_gate_commands(
+        node_payload={"acceptance_commands": ["printf host"]},
+        dynamic_feature=None,
+        worktree_path=tmp_path,
+    )
+    assert (command.command, command.source) == (
+        "printf host",
+        "project_host_validation_command",
+    )
 
 
 @pytest.mark.parametrize("semantic_stage", ["effectful_batch", "corrective_work"])
@@ -683,17 +701,18 @@ async def test_project_gate_reports_the_reason_for_a_failed_test(tmp_path: Path)
         encoding="utf-8",
     )
     root = Path(__file__).resolve().parents[2]
-    config = yaml.safe_load((root / ".task-world" / "config.yaml").read_text(encoding="utf-8"))
-    command = config["test_command"]
+    command = yaml.safe_load((root / ".task-world" / "config.yaml").read_text(encoding="utf-8"))[
+        "test_command"
+    ]
     assert command.startswith("uv run pytest ")
     # Use the installed test interpreter without resolving dependencies in this
     # disposable repository; retain the project's pytest options and scope.
-    config["test_command"] = (
+    test_command = (
         command.replace("uv run pytest ", f"{shlex.quote(sys.executable)} -m pytest ", 1) + " -n 0"
     )
     config_path = repo / ".task-world" / "config.yaml"
     config_path.parent.mkdir()
-    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    config_path.write_text(yaml.safe_dump({"test_command": test_command}), encoding="utf-8")
     commit, tree = _snapshot_identity(repo)
 
     baseline = await capture_submission_gate_baseline(
@@ -717,8 +736,10 @@ async def test_project_gate_reports_the_reason_for_a_failed_test(tmp_path: Path)
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["project_test_command", "project_host_validation_command"])
 async def test_unchanged_project_failure_is_typed_as_environment_blockage(
     tmp_path: Path,
+    source: Literal["project_test_command", "project_host_validation_command"],
 ) -> None:
     commit, tree = _snapshot_identity(tmp_path)
     authority = {
@@ -736,7 +757,7 @@ async def test_unchanged_project_failure_is_typed_as_environment_blockage(
                 "printf 'FAILED tests/integration/test_env.py::test_service - unavailable\\n' "
                 ">&2; exit 1"
             ),
-            source="project_test_command",
+            source=source,
         ),
     )
     baseline = await capture_submission_gate_baseline(
@@ -747,11 +768,18 @@ async def test_unchanged_project_failure_is_typed_as_environment_blockage(
         snapshot_commit_sha=commit,
         resolved_commands=commands,
     )
+    # A dedicated host validation cannot be waived by a matching fingerprint.
+    node_payload = (
+        {"accepted_baseline_failure_fingerprints": list(baseline.failure_fingerprints)}
+        if source == "project_host_validation_command"
+        else {}
+    )
+    assert baseline.failure_fingerprints
 
     with pytest.raises(SubmissionQualityGateError) as caught:
         await enforce_submission_quality_gate(
             **authority,
-            node_payload={},
+            node_payload=node_payload,
             dynamic_feature=None,
             worktree_path=tmp_path,
             baseline=baseline,

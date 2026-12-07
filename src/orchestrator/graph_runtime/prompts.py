@@ -7,7 +7,7 @@ import json
 import re
 from typing import TYPE_CHECKING, Any, cast
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from orchestrator.artifacts import ArtifactStore, StoredArtifactRef
 from orchestrator.graph import (
@@ -63,6 +63,10 @@ from orchestrator.graph import (
 from orchestrator.graph import PLANNER_OPS
 from orchestrator.graph_runtime.errors import InvalidExecutionContractError
 from orchestrator.graph_runtime.horizon_templates import horizon_region_templates
+from orchestrator.graph_runtime.submission_gate import (
+    PROJECT_HOST_VALIDATION_SOURCE,
+    SubmissionValidationWitness,
+)
 from orchestrator.graph_runtime.task_context import MAX_TASK_CONTEXT_CHARS
 
 if TYPE_CHECKING:
@@ -493,6 +497,40 @@ def _bounded_text(value: object, *, max_chars: int = MAX_GRAPH_PROMPT_FIELD_CHAR
     return f"{text[: max_chars - len(suffix)]}{suffix}"
 
 
+def _candidate_host_validation(context: GraphDispatchContext) -> dict[str, str] | None:
+    """Show the recorded host check for the exact accepted candidate snapshot."""
+    for execution_id, attempt in execution_attempts_view(context.graph_projection).items():
+        if (
+            attempt.completion_disposition != "finalized_accepted"
+            or attempt.staged_snapshot_id != context.base_snapshot_id
+            or attempt.validation_witness is None
+        ):
+            continue
+        try:
+            witness = SubmissionValidationWitness.model_validate(
+                thaw_json(attempt.validation_witness)
+            )
+        except ValidationError:
+            return None
+        if (
+            witness.run_id != context.run_id
+            or witness.execution_id != execution_id
+            or witness.validated_boundary.snapshot_id != context.base_snapshot_id
+            or witness.validated_boundary.commit_sha != attempt.staged_commit_sha
+            or witness.validated_boundary.tree_sha != attempt.staged_tree_sha
+        ):
+            return None
+        for result in witness.commands:
+            if result.source == PROJECT_HOST_VALIDATION_SOURCE:
+                return {
+                    "command": _bounded_text(result.command),
+                    "status": result.status,
+                    "snapshot_id": witness.validated_boundary.snapshot_id,
+                    "tree_sha": witness.validated_boundary.tree_sha,
+                }
+    return None
+
+
 def _verifier_packet(context: GraphDispatchContext) -> dict[str, Any]:
     node = context.node_payload
     _validate_verifier_contract(node)
@@ -516,6 +554,12 @@ def _verifier_packet(context: GraphDispatchContext) -> dict[str, Any]:
             if port == "requirement" or port.startswith("requirement_")
         ),
     )
+    candidate_evidence: dict[str, Any] = {
+        "bound_candidate_or_artifact_record_ids": candidate_record_ids,
+    }
+    host_validation = _candidate_host_validation(context)
+    if host_validation is not None:
+        candidate_evidence["host_validation"] = host_validation
     packet = {
         "node_id": context.node_id,
         "task_region_id": node.get("task_region_id", context.node_id),
@@ -527,9 +571,7 @@ def _verifier_packet(context: GraphDispatchContext) -> dict[str, Any]:
         "acceptance_obligations": _verifier_acceptance_obligations(node),
         "requirements": list(context.requirements),
         "rubric": _effective_verifier_rubric(node),
-        "candidate_evidence": {
-            "bound_candidate_or_artifact_record_ids": candidate_record_ids,
-        },
+        "candidate_evidence": candidate_evidence,
         "requirement_evidence": {
             "bound_requirement_ids": _string_list(node.get("bound_requirement_ids")),
             "resolved_requirements": list(context.requirements),
@@ -1106,6 +1148,14 @@ def _prompt_for_node(context: GraphDispatchContext) -> str:
                 )
             )
         packet = _verifier_packet(context)
+        host_validation_note = (
+            [
+                "Use the host validation receipt in candidate_evidence for that command and "
+                "snapshot. Perform the remaining independent review checks."
+            ]
+            if "host_validation" in packet["candidate_evidence"]
+            else []
+        )
         return _bounded_prompt(
             "\n".join(
                 [
@@ -1125,6 +1175,7 @@ def _prompt_for_node(context: GraphDispatchContext) -> str:
                     ),
                     "Perform an independent review using only the exact bound candidate/artifact "
                     "and requirement evidence in the packet.",
+                    *host_validation_note,
                     "For implementation findings, cite the requirement and the code path, test "
                     "body, or command result you examined. Follow active callers before concluding "
                     "a helper is in use. Search test contents for the asserted behavior. When a "
@@ -1493,10 +1544,20 @@ def _worker_like_prompt(context: GraphDispatchContext) -> str:
             )
         if task_unit_worker_candidate_view(context.graph_projection, context.node_id) is not None:
             required_lines.append(
-                "Carry the work through implementation and the required checks, then call "
-                "submit before ending. When a missing input or capability blocks the build, "
+                "Carry the work through implementation and the checks assigned to you, then call "
+                "submit before ending. When a missing input or capability blocks your work, "
                 "request clarification if available and state the specific blocker. The pause "
                 "retains your worktree."
+            )
+        if context.host_validation_command is not None:
+            required_lines.append(
+                "Task World runs this host validation command at submission against the exact "
+                "candidate snapshot.\n"
+                + json.dumps(_bounded_text(context.host_validation_command))
+                + "\nComplete your implementation and builder-owned checks, then call submit "
+                "while the server-owned check is pending. Record that check as pending until "
+                "the server returns its result. Use rejection feedback to correct the candidate "
+                "and resubmit. Request clarification for blockers outside this handoff."
             )
         checkpoint = task_builder_checkpoint_view(context.graph_projection, context.node_id)
         if checkpoint is not None:

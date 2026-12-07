@@ -866,6 +866,29 @@ def build_codex_server_prompt(
                 "- Keep responses concise. Focus on the semantic decision and accepted feedback.\n"
             )
         else:
+            if context.host_validation_command is not None:
+                completion_steps = (
+                    "3. Finish the builder-owned checks and report their results. "
+                    "Checklist updates are advisory.\n"
+                    "4. Call **submit** with the ready candidate. Task World runs the declared "
+                    "host validation before accepting it.\n\n"
+                )
+                submit_guidance = (
+                    "  Submit the ready candidate with host validation pending. "
+                    "Correct any rejection before resubmitting.\n"
+                )
+            else:
+                completion_steps = (
+                    "3. After completing each requirement, call **update_checklist** "
+                    "to mark it 'done'.\n"
+                    "4. Once ALL requirements are addressed, call **submit** to submit.\n"
+                    "5. All CRITICAL requirements must be 'done' before submission succeeds.\n\n"
+                )
+                submit_guidance = (
+                    "  Submit your work for verification by a reviewer.\n"
+                    "  Only call this after addressing all requirements.\n"
+                    "  Submission will fail if any CRITICAL requirement is not 'done'.\n"
+                )
             tool_section = (
                 "## Orchestrator Integration\n"
                 "You are connected to an orchestrator that tracks your progress. "
@@ -873,10 +896,7 @@ def build_codex_server_prompt(
                 "### Required Workflow\n"
                 "1. Read the requirements above carefully.\n"
                 f"2. {workflow_action}\n"
-                "3. After completing each requirement, call **update_checklist** "
-                "to mark it 'done'.\n"
-                "4. Once ALL requirements are addressed, call **submit** to submit.\n"
-                "5. All CRITICAL requirements must be 'done' before submission succeeds.\n\n"
+                f"{completion_steps}"
                 "### Available Callback Tools\n"
                 "- **update_checklist**(req_id, status, note?)\n"
                 "  Mark a requirement as done, blocked, or not_applicable.\n"
@@ -885,9 +905,7 @@ def build_codex_server_prompt(
                 "  - note: Optional explanation\n"
                 "  Example: update_checklist('R-01', 'done')\n\n"
                 f"{submit_instruction}\n"
-                "  Submit your work for verification by a reviewer.\n"
-                "  Only call this after addressing all requirements.\n"
-                "  Submission will fail if any CRITICAL requirement is not 'done'.\n"
+                f"{submit_guidance}"
                 f"{clarification_tool_section}\n"
                 f"{planner_tool_section}\n"
                 f"{git_section}"

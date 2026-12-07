@@ -50,6 +50,7 @@ SUBMISSION_GATE_MAX_COMMANDS = 8
 SUBMISSION_GATE_MAX_COMMAND_CHARS = 8_192
 SUBMISSION_GATE_MAX_FAILED_TEST_IDS = 64
 SUBMISSION_GATE_DIAGNOSTIC_CHARS = 2_048
+PROJECT_HOST_VALIDATION_SOURCE = "project_host_validation_command"
 SUPERVISOR_LAUNCH_ERROR_OFFSET = 1_000
 
 logger = logging.getLogger(__name__)
@@ -123,6 +124,7 @@ class SubmissionGateCommand(BaseModel):
         "node_acceptance_commands",
         "dynamic_feature_acceptance",
         "project_test_command",
+        "project_host_validation_command",
     ]
     timeout_seconds: float = Field(default=SUBMISSION_GATE_TIMEOUT_SECONDS, gt=0, le=3600)
 
@@ -145,6 +147,7 @@ class _ProjectSubmissionGateConfig(BaseModel):
     model_config = ConfigDict(extra="ignore", strict=True)
 
     test_command: str | None = None
+    host_validation_command: str | None = None
     test_command_timeout_seconds: float = Field(
         default=PROJECT_SUBMISSION_GATE_TIMEOUT_SECONDS,
         gt=0,
@@ -247,6 +250,17 @@ class SubmissionGateBaseline(BaseModel):
     status: Literal["passed", "failed", "no_configured_commands"]
     results: tuple[SubmissionGateCommandResult, ...] = ()
     failure_fingerprints: tuple[str, ...] = ()
+
+    @property
+    def host_validation_command(self) -> str | None:
+        return next(
+            (
+                result.command
+                for result in self.results
+                if result.source == PROJECT_HOST_VALIDATION_SOURCE
+            ),
+            None,
+        )
 
 
 class SubmissionGateBoundaryIdentity(BaseModel):
@@ -506,7 +520,8 @@ def resolve_submission_gate_commands(
     contract facts. Reliable-plan batch and correction workers defer the full
     dynamic acceptance command to the graph's final audit; their own commands
     and the checked-in project gate still apply. A checked-in
-    ``.task-world/config.yaml`` contributes its configured project test command.
+    ``.task-world/config.yaml`` contributes its configured project test and host
+    validation commands.
     Missing config does not invent a gate for repositories that have not
     declared one; malformed config fails closed.
     """
@@ -581,7 +596,21 @@ def resolve_submission_gate_commands(
         except ValidationError as exc:
             raise SubmissionQualityGateError(
                 "submission quality gate contract is invalid: project test command/timeout"
+                " or host validation command"
             ) from exc
+        if project_config.host_validation_command is not None:
+            # Keep the dedicated authority even when another source declares the
+            # same shell command. The handoff requires its named validation result.
+            candidates.insert(
+                0,
+                SubmissionGateCommand(
+                    command=_required_command(
+                        project_config.host_validation_command, "host_validation_command"
+                    ),
+                    source=PROJECT_HOST_VALIDATION_SOURCE,
+                    timeout_seconds=project_config.test_command_timeout_seconds,
+                ),
+            )
         project_command = parse_health_check_command(project_config.model_dump())
         if project_command is not None and project_command.strip():
             candidates.append(
@@ -614,7 +643,7 @@ def resolve_submission_gate_commands_at_snapshot(
     worktree_path: str | Path,
     snapshot_commit_sha: str,
 ) -> tuple[SubmissionGateCommand, ...]:
-    """Resolve an interrupted baseline's gate contract from its exact Git tree."""
+    """Resolve the baseline gate contract from its exact captured Git tree."""
     if not _is_git_oid(snapshot_commit_sha):
         raise SubmissionQualityGateError("gate baseline has no exact Git commit identity")
     source = Path(worktree_path)
@@ -734,7 +763,7 @@ async def enforce_submission_quality_gate(
                 if result.status != "passed":
                     fingerprint = submission_gate_failure_fingerprint(result)
                     if (
-                        result.source == "project_test_command"
+                        result.source in {"project_test_command", PROJECT_HOST_VALIDATION_SOURCE}
                         and fingerprint is not None
                         and fingerprint in baseline_failure_identities
                         and not any(
@@ -751,6 +780,7 @@ async def enforce_submission_quality_gate(
                     # authorize a baseline exemption.
                     if (
                         result.status == "failed"
+                        and result.source != PROJECT_HOST_VALIDATION_SOURCE
                         and fingerprint is not None
                         and fingerprint in baseline_fingerprints
                     ):

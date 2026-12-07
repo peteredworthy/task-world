@@ -223,6 +223,57 @@ def _node_events(
 
 
 @pytest.mark.timeout(300)
+async def test_builder_submits_with_declared_host_validation_pending(tmp_path: Path) -> None:
+    def script(conversation: Conversation) -> list[Step]:
+        if conversation.role == "worker":
+            return [
+                Shell("printf 'draft\n' > notes.txt"),
+                SUBMIT,
+                Shell("printf 'ready\n' > notes.txt"),
+                SUBMIT,
+            ]
+        return [grade("A"), SUBMIT]
+
+    _repo(tmp_path)
+    repo = tmp_path / "repos" / "fixture"
+    (repo / ".task-world").mkdir()
+    command = "grep -qx ready notes.txt"
+    _commit_file(
+        repo,
+        ".task-world/config.yaml",
+        f'test_command: null\nhost_validation_command: "{command}"\n',
+        "Delegate host validation",
+    )
+    model = ScriptedCodexModel(script)
+    routine = _routine(_task("notes", "Write notes.txt containing ready.", 2))
+    async with running_graph_app(tmp_path, model.install) as client:
+        run_path = await _start(client, model, routine)
+        run = await _settled(client, run_path)
+        events = await _events(client, run_path)
+
+    assert run["status"] == "completed", (run["pause_reason"], run["last_error"])
+    worker, verifier = model.conversations
+    assert (worker.role, verifier.role) == ("worker", "verifier")
+    assert "Task World runs this host validation command at submission" in worker.prompt
+    assert command in worker.prompt
+    assert "with host validation pending" in worker.prompt
+    assert "All CRITICAL requirements" not in worker.prompt
+    assert any("candidate_check_failed" in output for output in _outputs(worker))
+    assert not any(event["event_type"] == "clarification_requested" for event in events)
+    (staged,) = _node_events(events, "runner_submission_staged", "worker-step-1-task-notes")
+    (result,) = staged["validation_witness"]["commands"]
+    assert (result["source"], result["command"], result["status"]) == (
+        "project_host_validation_command",
+        command,
+        "passed",
+    )
+    assert '"host_validation"' in verifier.prompt
+    assert command in verifier.prompt
+    assert staged["staged_snapshot_id"] in verifier.prompt
+    assert _worktree_file(tmp_path, "notes.txt") == "ready\n"
+
+
+@pytest.mark.timeout(300)
 async def test_a2_clean_exits_continue_from_saved_files_until_submission(
     tmp_path: Path,
 ) -> None:

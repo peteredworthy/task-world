@@ -262,6 +262,7 @@ class ExecutionContext(BaseModel):
     mcp_servers: list[MCPServerConfig] | None = None
     work_mode: Literal["implementation", "oversight"] = "implementation"
     submission_contract: SubmissionContract | None = None
+    host_validation_command: str | None = None
     before_model_start: Callable[[], Awaitable[None]] | None = Field(
         default=None, exclude=True, repr=False
     )

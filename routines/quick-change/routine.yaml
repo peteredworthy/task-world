@@ -76,6 +76,7 @@ routine:
 
             Each criterion must be concrete and checkable — either by running a command,
             inspecting a file, or reading output. Where possible, describe the check explicitly.
+            Use the execution instructions to identify any checks assigned to Task World.
 
             Good examples:
             - "The `login` function validates the token signature before returning a user object"
@@ -116,7 +117,7 @@ routine:
     - id: "S-03"
       title: "Carry Out Work"
       step_context: |
-        Implement the change, then the verifier checks every success criterion.
+        Implement the change, then submit it for validation and independent verification.
         If gaps remain, the verifier fails and returns specific feedback to the builder.
       tasks:
         - id: "T-01"
@@ -142,8 +143,10 @@ routine:
                docs/{{feature}}/plan.md listing the steps you will take. Skip this for
                simple single-file changes.
             2. Carry out all changes needed to satisfy every criterion in success-criteria.md.
-            3. Self-check before submitting: go through each criterion and confirm it is met.
-               If a criterion is not yet met, keep working until it is.
+            3. Implement every criterion and complete the checks assigned to the builder.
+               If the execution instructions declare host validation, submit the ready
+               candidate with that check pending. Task World runs the declared command
+               against the candidate and returns any rejection to address before review.
           requirements:
             - id: "R1"
               desc: "Every success criterion in docs/{{feature}}/success-criteria.md is satisfied"

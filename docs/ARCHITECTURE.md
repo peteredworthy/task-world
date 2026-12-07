@@ -550,6 +550,16 @@ are canonical for baseline, failed, and successful attempts. The
 `graph_submission_gate_audits` SQL table is a disposable bounded read model keyed
 by canonical event position, not an independent source of truth.
 
+A repository can set `host_validation_command` in `.task-world/config.yaml`.
+This adds a required project command to the same gate. Task World tells the
+managed builder about the command from its durable pre-agent baseline. The
+builder completes its own checks and submits with host validation pending.
+The gate records the host result for the exact candidate tree. A failed host
+check blocks staging even when its failure also occurred at baseline. The
+verifier can use the host check receipt for the candidate snapshot it receives.
+This command covers the host tests declared by the repository. The repository
+instructions still specify any additional builder-owned checks.
+
 Submission gates and disposable semantic runner checkouts record physical
 ownership before Git prepares their workspaces. A gate's supervised command can
 start after its process receipt is committed. Ownership survives runner

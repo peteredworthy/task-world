@@ -408,7 +408,7 @@ if _SDK_AVAILABLE:
             )
             return [
                 cls(
-                    description="Submit the task for verification after completing all requirements.",
+                    description="Submit a ready candidate for workflow validation and verification.",
                     action_type=DockerOrcSubmitAction,
                     observation_type=DockerOrcSubmitObservation,
                     executor=_DockerSubmitExec(inner),

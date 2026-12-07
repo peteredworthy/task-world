@@ -486,6 +486,29 @@ def build_openhands_prompt(
             "- NEVER run bare `git diff`, `git log`, or `git show` without --no-pager."
         )
 
+    if context.host_validation_command is not None:
+        completion_steps = (
+            "3. Finish the builder-owned checks and report their results. "
+            "Checklist updates are advisory.\n"
+            "4. Call **orc_submit** with the ready candidate. Task World runs the declared "
+            "host validation before accepting it.\n\n"
+        )
+        submit_guidance = (
+            "  Submit the ready candidate with host validation pending. "
+            "Correct any rejection before resubmitting.\n\n"
+        )
+    else:
+        completion_steps = (
+            "3. After completing each requirement, call **orc_update_checklist** "
+            "to mark it 'done'.\n"
+            "4. Once ALL requirements are addressed, call **orc_submit** to submit.\n"
+            "5. All CRITICAL requirements must be 'done' before submission succeeds.\n\n"
+        )
+        submit_guidance = (
+            "  Submit your work for verification by a reviewer.\n"
+            "  Only call this after addressing all requirements.\n"
+            "  Submission will fail if any CRITICAL requirement is not 'done'.\n\n"
+        )
     return (
         f"{context.prompt}\n\n"
         f"## Requirements\n{requirements_text}\n\n"
@@ -495,10 +518,7 @@ def build_openhands_prompt(
         "### Required Workflow\n"
         "1. Read the requirements above carefully.\n"
         f"2. {workflow_action}\n"
-        "3. After completing each requirement, call **orc_update_checklist** "
-        "to mark it 'done'.\n"
-        "4. Once ALL requirements are addressed, call **orc_submit** to submit.\n"
-        "5. All CRITICAL requirements must be 'done' before submission succeeds.\n\n"
+        f"{completion_steps}"
         "### Available Tools\n"
         "- **orc_get_requirements**()\n"
         "  Returns all checklist items with their current status and grades.\n"
@@ -510,9 +530,7 @@ def build_openhands_prompt(
         "  - note: Optional explanation\n"
         "  Example: orc_update_checklist('R-01', 'done')\n\n"
         "- **orc_submit**()\n"
-        "  Submit your work for verification by a reviewer.\n"
-        "  Only call this after addressing all requirements.\n"
-        "  Submission will fail if any CRITICAL requirement is not 'done'.\n\n"
+        f"{submit_guidance}"
         "### Terminal Tips\n"
         "- ALWAYS use `git --no-pager` for every git command to avoid pager hangs.\n"
         "- For long output, pipe through `| head -80` to limit lines.\n"

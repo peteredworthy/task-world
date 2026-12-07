@@ -261,7 +261,6 @@ from orchestrator.graph_runtime.submission_gate import (
     cleanup_read_only_execution_workspace,
     prepare_read_only_execution_workspace,
     resolve_submission_gate_applicability,
-    resolve_submission_gate_commands,
     resolve_submission_gate_commands_at_snapshot,
     submission_gate_failure_fingerprint,
 )
@@ -321,6 +320,13 @@ MAX_GRAPH_JSON_SECTION_CHARS = _prompts.MAX_GRAPH_JSON_SECTION_CHARS
 DEFAULT_GAP_PLANNER_RUNTIME_DEATH_MAX_ATTEMPTS = 3
 MAX_GRAPH_PROMPT_FIELD_CHARS = _prompts.MAX_GRAPH_PROMPT_FIELD_CHARS
 DECISION_ANSWER_REJECTION_BUDGET = 2
+
+
+def _runner_prompt(context: GraphDispatchContext) -> str:
+    prompt = _prompt_for_node(context)
+    if context.agent_system_prompt:
+        return f"{context.agent_system_prompt}\n\n---\n\n{prompt}"
+    return prompt
 
 
 def _requires_submission_quality_gate(context: GraphDispatchContext) -> bool:
@@ -1058,6 +1064,8 @@ class GraphDispatchContext:
     # start reservation or physical worktree baseline. Runtime callbacks are
     # installed only on the fresh per-execution object decoded from this value.
     prepared_execution_json: str | None = None
+    # Resolved from the durable gate baseline only after worktree preparation.
+    host_validation_command: str | None = None
 
     def __post_init__(self) -> None:
         """Keep direct legacy contexts truthful while production supplies the head."""
@@ -3932,7 +3940,13 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     )
                     if _requires_submission_quality_gate(context):
                         try:
-                            await self._ensure_submission_gate_baseline(context, baseline)
+                            gate_baseline = await self._ensure_submission_gate_baseline(
+                                context, baseline
+                            )
+                            context = replace(
+                                context,
+                                host_validation_command=gate_baseline.host_validation_command,
+                            )
                             applicability = resolve_submission_gate_applicability(
                                 context.node_payload,
                                 node_id=context.node_id,
@@ -5597,12 +5611,12 @@ class GraphDispatchExecutor(SideEffectExecutor):
             prepared.graph_mcp_url = graph_mcp_url
             prepared.working_dir = working_dir or context.worktree_path
             prepared.orchestrator_base_url = self._base_url
+            if context.host_validation_command is not None:
+                prepared.host_validation_command = context.host_validation_command
+                prepared.prompt = _runner_prompt(context)
             return prepared
         node = context.node_payload
         submission_contract = _submission_contract(context)
-        prompt = _prompt_for_node(context)
-        if context.agent_system_prompt:
-            prompt = f"{context.agent_system_prompt}\n\n---\n\n{prompt}"
         reliable_plan = is_reliable_plan_planner(
             node_kind=context.node_kind, node_payload=context.node_payload
         )
@@ -5628,7 +5642,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 or str(node.get("task_id") or node.get("task_region_id") or context.node_id)
             ),
             working_dir=working_dir or context.worktree_path,
-            prompt=prompt,
+            prompt=_runner_prompt(context),
             requirements=context.requirements,
             step_id=(cast(str, node["step_id"]) if isinstance(node.get("step_id"), str) else None),
             node_id=context.node_id,
@@ -5655,6 +5669,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             mcp_servers=cast(Any, node.get("mcp_servers")),
             work_mode=_work_mode(node.get("work_mode")),
             submission_contract=submission_contract,
+            host_validation_command=context.host_validation_command,
             orchestrator_base_url=self._base_url,
         )
 
@@ -6178,10 +6193,11 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 )
             return existing
         resolved_commands = await self._run_worktree_boundary(
-            resolve_submission_gate_commands,
+            resolve_submission_gate_commands_at_snapshot,
             node_payload=context.node_payload,
             dynamic_feature=routine_snapshot_dynamic_feature_view(context.graph_projection),
             worktree_path=context.worktree_path,
+            snapshot_commit_sha=boundary.snapshot.commit_sha,
             lock_held=True,
         )
         baseline = await capture_submission_gate_baseline(

@@ -68,6 +68,16 @@ def test_manual_git_commit_prohibition_in_openhands_prompt() -> None:
     assert "auto-commits uncommitted changes" in result
 
 
+def test_runner_prompt_allows_submission_while_host_validation_is_pending() -> None:
+    context = _make_context(_shared_system_prompt())
+    context.host_validation_command = "make test-host"
+    for build_prompt in (build_codex_server_prompt, build_openhands_prompt):
+        prompt = build_prompt(context)
+        assert "Checklist updates are advisory." in prompt
+        assert "with host validation pending" in prompt
+        assert "All CRITICAL requirements" not in prompt
+
+
 def test_avoiding_loops_removed_from_openhands_builder_prompt() -> None:
     """'Avoiding Loops' section must not appear in the openhands builder prompt."""
     shared_prompt = _shared_system_prompt()

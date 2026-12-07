@@ -326,6 +326,19 @@ takes a few minutes; await the running command rather than launching
 sleep-and-log pollers. `make test-slow` runs every other opt-in slow/e2e test in
 parallel (about 8 minutes); CI runs it as a separate job.
 
+**Managed Task World checks.** When the execution prompt declares
+`make test-host` as Task World's host validation command, use
+`make test-builder` in the builder workspace. This runs the default, graph
+qualification, and UI checks assigned to the builder. The Makefile's
+`HOST_VALIDATION_TESTS` list assigns the three process tests to Task World's
+submission gate. Run the builder checks and submit the ready changes with host
+validation pending. Task World runs the declared command on the exact submitted
+snapshot and rejects a failing host check. Use the result attached to the
+candidate to report its outcome. In independent verification, use the recorded
+host result for the exact candidate and perform the remaining review checks.
+For work without this handoff, run `make test` in a host-capable environment.
+`make test` and CI continue to run the complete suite.
+
 Three strict levels:
 
 | Level | Dependencies | Speed |

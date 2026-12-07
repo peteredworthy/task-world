@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy import delete
@@ -37,11 +38,13 @@ from orchestrator.graph import (
 )
 from orchestrator.graph_runtime import (
     GraphController,
+    GraphDispatchContext,
     GraphDispatchExecutor,
     GraphEventStore,
     OutboxDispatcher,
     SelectedRunnerGraphToolCatalog,
     StaticGraphAgentFactory,
+    SubmissionGateBaseline,
     SubmissionGateCommand,
     capture_submission_gate_baseline,
     enforce_submission_quality_gate,
@@ -787,6 +790,7 @@ class CorrectingGateAgent:
 
     def __init__(self) -> None:
         self.first_rejection: str | None = None
+        self.prompt = ""
         self._active_execution_id: str | None = None
         self._close_request_id: str | None = None
 
@@ -822,6 +826,7 @@ class CorrectingGateAgent:
     ) -> ExecutionResult:
         del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
         self._active_execution_id = context.execution_id
+        self.prompt = context.prompt
         try:
             await on_submit()
         except ValueError as exc:
@@ -1293,8 +1298,9 @@ async def test_gate_rejects_before_stage_then_persists_exact_witness_after_corre
     _init_repo(repo)
     config_dir = repo / ".task-world"
     config_dir.mkdir()
-    (config_dir / "config.yaml").write_text(
-        'test_command: "grep -q ready README.md"\n',
+    config_path = config_dir / "config.yaml"
+    config_path.write_text(
+        'test_command: "test -s README.md"\nhost_validation_command: "grep -q ready README.md"\n',
         encoding="utf-8",
     )
     subprocess.run(["git", "add", ".task-world/config.yaml"], cwd=repo, check=True)
@@ -1319,9 +1325,22 @@ async def test_gate_rejects_before_stage_then_persists_exact_witness_after_corre
     run_id = "submission-gate-same-session"
     agent = CorrectingGateAgent()
 
+    class ChangingConfigExecutor(GraphDispatchExecutor):
+        async def _ensure_submission_gate_baseline(
+            self, context: GraphDispatchContext, boundary: Any
+        ) -> SubmissionGateBaseline:
+            # A checkout edit after the snapshot must leave the captured
+            # validation contract intact.
+            captured_config = config_path.read_text(encoding="utf-8")
+            config_path.write_text("test_command: null\n", encoding="utf-8")
+            try:
+                return await super()._ensure_submission_gate_baseline(context, boundary)
+            finally:
+                config_path.write_text(captured_config, encoding="utf-8")
+
     try:
         controller = await _seed_active_run(session_factory, run_id, clock, ids)
-        executor = GraphDispatchExecutor(
+        executor = ChangingConfigExecutor(
             session_factory,
             controller,
             AgentFactory({"worker": agent, "verifier": GradingAgent("A")}),
@@ -1359,8 +1378,9 @@ async def test_gate_rejects_before_stage_then_persists_exact_witness_after_corre
             "tree_sha": staged[0].payload["staged_tree_sha"],
             "boundary_hash": staged[0].payload["boundary_hash"],
         }
-        (command,) = witness["commands"]
-        assert command["source"] == "project_test_command"
+        commands = {result["source"]: result for result in witness["commands"]}
+        assert commands["project_test_command"]["status"] == "passed"
+        command = commands["project_host_validation_command"]
         assert command["timeout_seconds"] == 600
         assert command["status"] == "passed"
         assert command["exit_code"] == 0
@@ -1372,6 +1392,9 @@ async def test_gate_rejects_before_stage_then_persists_exact_witness_after_corre
         assert len(command["stderr_sha256"]) == 64
         assert witness["baseline"]["base_tree_sha"]
         assert witness["baseline"]["status"] == "failed"
+        assert "Task World runs this host validation command at submission" in agent.prompt
+        assert "grep -q ready README.md" in agent.prompt
+        assert "pending" in agent.prompt
 
         async with session_factory() as session:
             audits = await GraphSubmissionGateAuditRepository(session).list_for_run(

@@ -188,12 +188,16 @@ async def _exercise_late_receipt(
 
 
 @pytest.mark.graph_qualification
-async def test_late_receipts_preserve_staged_and_rejected_owner_authority(
+async def test_late_staged_receipt_preserves_owner_authority(
     tmp_path: Path,
 ) -> None:
-    # Staging and rejection use distinct durable owner events. Both must retain
-    # their original disposition after the same bounded-prefix replay path.
     await _exercise_late_receipt(tmp_path / "accepted", "accepted")
+
+
+@pytest.mark.graph_qualification
+async def test_late_rejected_receipt_preserves_owner_authority(
+    tmp_path: Path,
+) -> None:
     await _exercise_late_receipt(tmp_path / "rejected", "rejected")
 
 

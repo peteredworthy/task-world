@@ -3,6 +3,8 @@
 # All targets use: uv run pytest
 
 .PHONY: test \
+        test-builder \
+        test-host \
         test-graph-qualification \
         test-slow \
         test-codex-e2e \
@@ -29,10 +31,22 @@
 # Full suite
 # ---------------------------------------------------------------------------
 
+HOST_VALIDATION_TESTS = \
+	tests/unit/test_server_supervisor.py::test_reclaim_stale_child_terminates_verified_real_process_group \
+	tests/unit/test_server_supervisor.py::test_reclaim_stale_child_refuses_when_zombie_leader_has_live_group_member \
+	tests/integration/test_graph_submission_quality_gate.py::test_reused_gate_dependencies_run_isolated_python_against_exact_snapshot
+
 test: check-ui-deps
-	uv run pytest
-	$(MAKE) test-graph-qualification
+	uv run pytest $(TASK_WORLD_BUILDER_DESELECTIONS)
+	$(MAKE) test-graph-qualification TASK_WORLD_BUILDER_DESELECTIONS="$(TASK_WORLD_BUILDER_DESELECTIONS)"
 	$(MAKE) test-ui
+
+# Builder and submission gate use one list to keep the handoff exact.
+test-builder: TASK_WORLD_BUILDER_DESELECTIONS = $(addprefix --deselect=,$(HOST_VALIDATION_TESTS))
+test-builder: test
+
+test-host:
+	uv run pytest -n 0 -q $(HOST_VALIDATION_TESTS)
 
 # UI checks are required even in a fresh checkout. CI installs from the lockfile;
 # local developers get a clear failure if they have not done so yet.
@@ -57,7 +71,8 @@ test-graph-qualification:
 	uv run pytest --run-slow --run-e2e -n 0 --timeout=180 -q \
 		-m graph_qualification $(GRAPH_QUALIFICATION_TIMING)
 	uv run pytest --run-slow --run-e2e --timeout=180 -q --dist loadgroup \
-		-m graph_qualification --deselect=$(GRAPH_QUALIFICATION_TIMING) tests/unit tests/integration
+		-m graph_qualification --deselect=$(GRAPH_QUALIFICATION_TIMING) \
+		$(TASK_WORLD_BUILDER_DESELECTIONS) tests/unit tests/integration
 
 # The installed Codex CLI driven by scripted models: task units through a
 # real `codex app-server` (tier A), connected apps kept from the model, and the
