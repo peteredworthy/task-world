@@ -842,6 +842,7 @@ async def _exercise_work_result_worker(
     revise_after_answer: bool = False,
     dispatch_recovery: bool = False,
     expected_recovery_node_state: str | None = None,
+    expected_recovery_detail: str | None = None,
 ) -> None:
     worktree = tmp_path / "work-result-worktree"
     _init_repo(worktree)
@@ -1067,9 +1068,17 @@ async def _exercise_work_result_worker(
                     )
                 ).scalars()
                 assert all(row.status == "completed" for row in agent_dispatches)
-        assert next(iter(execution_attempts_view(projection).values())).state == (
-            "recovered" if dispatch_recovery else "recovery_requested"
+        assert next(iter(execution_attempts_view(projection).values())).state == "recovered"
+        requested = next(
+            event for event in events if event.event_type == "runner_recovery_requested"
         )
+        completed = next(
+            event for event in events if event.event_type == "runner_recovery_completed"
+        )
+        assert requested.position < completed.position
+        if expected_recovery_detail is not None:
+            assert expected_recovery_detail in (requested.payload.get("error_detail") or "")
+        assert not any(event.event_type == "runtime_retry_scheduled" for event in events)
         assert not decision_records
         assert not semantic_records
         assert not candidates
@@ -1244,12 +1253,13 @@ async def test_work_result_missing_required_semantic_product_is_rejected(
     await _exercise_work_result_worker(
         tmp_path=tmp_path,
         answer={"status": "ready", "summary": "The implementation is ready."},
-        expected_node_state="running",
+        expected_node_state="failed",
         expect_candidate=False,
         include_semantic_output=True,
         expect_semantic_output=False,
         expect_submission_rejection=True,
         runner_type=AgentRunnerType.CODEX_SERVER,
+        expected_recovery_detail="semantic_artifact",
     )
 
 
@@ -1278,7 +1288,7 @@ async def test_work_result_rejects_bound_authority_revision_before_staging(
     await _exercise_work_result_worker(
         tmp_path=tmp_path,
         answer={"status": "ready", "summary": "The implementation is ready."},
-        expected_node_state="running",
+        expected_node_state="failed",
         expect_candidate=False,
         include_semantic_output=False,
         expect_semantic_output=False,
@@ -2765,7 +2775,7 @@ async def _wait_for_decision_node_state(
     run_id: str,
     node_id: str,
     execution_id: str,
-    expected_attempt_state: Literal["finalized", "recovery_requested"] = "finalized",
+    expected_attempt_state: Literal["finalized", "recovered"] = "finalized",
 ) -> None:
     """Await owned drain and the caller's exact durable outcome within the test deadline."""
     # The executor's optional timeout is a liveness poll: pending tasks remain
@@ -2794,7 +2804,7 @@ async def _dispatch_named_decision_node(
     artifacts: FilesystemArtifactStore,
     registry: GraphMcpExecutionRegistry,
     runner_builder: Callable[[str], Any],
-    expected_attempt_state: Literal["finalized", "recovery_requested"] = "finalized",
+    expected_attempt_state: Literal["finalized", "recovered"] = "finalized",
 ) -> Any:
     """Dispatch one already-planned node through the production executor."""
     async with sessions() as session:
@@ -4300,6 +4310,7 @@ async def _exercise_completion_witness_race(
         del run_id, phase
         return runner
 
+    worktree_lock = asyncio.Lock()
     executor = GraphDispatchExecutor(
         sessions,
         controller,
@@ -4309,6 +4320,7 @@ async def _exercise_completion_witness_race(
         ),
         worktree_path=worktree,
         artifact_store=artifacts,
+        worktree_execution_lock=worktree_lock,
     )
     await executor.dispatch(dispatch_item)
     await asyncio.wait_for(boundary_observer.stage_committed.wait(), timeout=5)
@@ -4337,6 +4349,8 @@ async def _exercise_completion_witness_race(
     async with sessions() as session:
         witnessed_position = await GraphEventStore(session).current_position(run_id)
     if cancel_after_witness:
+        # Exercise physical restoration as well as preventing final effects.
+        (worktree / "README.md").write_text("cancelled execution residue\n", encoding="utf-8")
         cancelled = await witness_restart.handle_command(
             run_id,
             witnessed_position,
@@ -4346,6 +4360,12 @@ async def _exercise_completion_witness_race(
         assert any(event.event_type == "run_lifecycle_changed" for event in cancelled.events)
     boundary_observer.release_witness.set()
     await executor.wait_for_all()
+    assert not worktree_lock.locked()
+    if cancel_after_witness:
+        assert (worktree / "README.md").read_text(encoding="utf-8") == "decision runtime\n"
+        await OutboxDispatcher(sessions, executor, FakeClock()).dispatch_pending(
+            run_id=run_id, allowed_kinds=frozenset({"runner_recovery"})
+        )
 
     async with sessions() as diagnostic_session:
         diagnostic_events = await GraphEventStore(diagnostic_session).read_run(run_id)
@@ -4412,6 +4432,20 @@ async def _exercise_completion_witness_race(
     assert len(decision_patches) == expected_effect_count
     assert len(decision_outputs) == expected_effect_count
     assert len(terminal_transitions) == expected_effect_count
+    if cancel_after_witness:
+        assert execution_attempts_view(final_projection)[cast(str, lease.execution_id)].state == (
+            "recovered"
+        )
+        assert sum(event.event_type == "runner_recovery_completed" for event in events) == 1
+        assert not any(event.event_type == "runtime_retry_scheduled" for event in events)
+        assert (
+            sum(
+                event.event_type == "lease_revoked"
+                and event.payload.get("lease_id") == lease.lease_id
+                for event in events
+            )
+            == 1
+        )
     assert outbox
     assert {row.event_id for row in outbox}.issubset({event.event_id for event in events})
     await engine.dispose()

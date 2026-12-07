@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
 from sqlalchemy import delete
 
 from orchestrator.db import (
@@ -104,4 +105,50 @@ async def test_gate_audit_readback_recovers_from_canonical_event(
     assert baseline.id == stored.position
     assert baseline.failure_fingerprint == "fingerprint-1"
     assert page == (baseline,)
+    await engine.dispose()
+
+
+@pytest.mark.graph_qualification
+async def test_latest_gate_baseline_uses_canonical_events_when_projection_is_partial(
+    tmp_path,
+) -> None:
+    engine = create_engine(tmp_path / "partial-gate-audits.db")
+    await init_db(engine)
+    session_factory = create_session_factory(engine)
+    first = GraphSubmissionGateAudited(
+        run_id="run-1",
+        node_id="worker-1",
+        execution_id="exec-1",
+        phase="baseline",
+        base_snapshot_id="snapshot-1",
+        base_tree_sha="a" * 40,
+        status="passed",
+        report={"results": []},
+    )
+    latest = first.model_copy(update={"status": "failed"})
+    async with session_factory() as session:
+        stored = await SqliteEventStore(session).append([first, latest])
+        await GraphSubmissionGateAuditRepository(session).append(
+            canonical_position=stored[0].position,
+            run_id=first.run_id,
+            node_id=first.node_id,
+            execution_id=first.execution_id,
+            phase=first.phase,
+            base_snapshot_id=first.base_snapshot_id,
+            base_tree_sha=first.base_tree_sha,
+            candidate_tree_sha=first.candidate_tree_sha,
+            status=first.status,
+            failure_fingerprint=first.failure_fingerprint,
+            report=first.report,
+            created_at=first.timestamp,
+        )
+        await session.commit()
+
+    async with session_factory() as session:
+        baseline = await GraphSubmissionGateAuditRepository(session).latest_baseline(
+            "run-1", "exec-1"
+        )
+    assert baseline is not None
+    assert baseline.id == stored[1].position
+    assert baseline.status == "failed"
     await engine.dispose()

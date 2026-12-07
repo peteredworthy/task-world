@@ -22,6 +22,7 @@ import type {
   FileStateReportResponse,
   GraphProjectionResponse,
   GraphHealthResponse,
+  GraphRuntimeGateHealth,
   GraphTopologyResponse,
   FinalInvariantBlockersResponse,
   GraphRegionsResponse,
@@ -491,6 +492,10 @@ export const api = {
 
   getRunGraphHealth(runId: string): Promise<GraphHealthResponse> {
     return fetchApi('/api/runs/' + runId + '/graph/health');
+  },
+
+  getRunGraphRuntimeHealth(runId: string): Promise<GraphRuntimeGateHealth> {
+    return fetchApi('/api/runs/' + runId + '/graph/gate-cleanup');
   },
 
   getRunGraphTopology(

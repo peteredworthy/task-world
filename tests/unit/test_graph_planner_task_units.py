@@ -2,27 +2,47 @@
 
 from __future__ import annotations
 
+import json
 from copy import deepcopy
+from pathlib import Path
 from typing import Any
 
 import pytest
+from hypothesis import settings, strategies as st
+from hypothesis.stateful import RuleBasedStateMachine, rule
 
+from orchestrator.config import RoutineValidationError, load_routine_from_path
 from orchestrator.graph import (
+    EXECUTABLE_NODE_KINDS,
     Actor,
     ActorKind,
+    EdgeProjection,
+    GraphProjection,
     PatchCommandContext,
     apply_command,
     build_projection,
+    edges_view,
+    file_state_records_view,
     input_bindings_for_node_view,
+    input_bindings_view,
+    leases_view,
+    node_kinds_view,
     node_payload_view,
     node_states_view,
+    output_record_payloads_view,
     reduce_event,
+    task_region_snapshot_authority_view,
+    task_states_view,
     task_units_view,
+    validate_graph_routine,
 )
 from orchestrator.graph_runtime import instantiate_horizon_template
 from tests.unit.graph_task_unit_harness import (
+    CommandResult,
+    UnitInvariantOracle,
     UnitRun,
     durable_event,
+    rejections,
     unit_routine,
     _check_record,
     _callback_payload,
@@ -97,6 +117,48 @@ def _accepted(run: UnitRun, ops: list[dict[str, Any]]):
     return emitted, events, projection
 
 
+def _accepted_graph_facts(projection: GraphProjection) -> tuple[Any, ...]:
+    """All public accepted-state surfaces must survive a rejected patch unchanged."""
+    kinds = node_kinds_view(projection)
+    return (
+        kinds,
+        {node_id: node_payload_view(projection, node_id) for node_id in kinds},
+        node_states_view(projection),
+        edges_view(projection),
+        input_bindings_view(projection),
+        output_record_payloads_view(projection),
+        file_state_records_view(projection),
+        task_units_view(projection),
+        task_states_view(projection),
+        task_region_snapshot_authority_view(projection),
+        leases_view(projection),
+    )
+
+
+def _checked_patch(
+    run: UnitRun, ops: list[dict[str, Any]], *, patch_id: str, accepted: bool
+) -> list[Any]:
+    before = _accepted_graph_facts(run.projection)
+    history = tuple(run.events)
+    emitted = _submit(run, ops, patch_id)
+    assert emitted[0].event_type == (
+        "graph_patch_accepted" if accepted else "graph_patch_rejected"
+    ), emitted[0].payload
+    positioned = []
+    for item in emitted:
+        item = durable_event(item, len(run.events))
+        run.projection = reduce_event(run.projection, item, enforce_relationships=True)
+        run.events.append(item)
+        positioned.append(item)
+    for check in run.after_command:
+        check(run, CommandResult("submit_patch", positioned))
+    if not accepted:
+        assert [event.event_type for event in positioned] == ["graph_patch_rejected"]
+        assert _accepted_graph_facts(run.projection) == before
+        assert tuple(run.events[: len(history)]) == history
+    return positioned
+
+
 def test_horizon_patch_declares_worker_and_bound_evaluators_atomically_and_replays() -> None:
     run = UnitRun(unit_routine(steps=1)).start()
     emitted, events, projection = _accepted(run, _horizon_ops())
@@ -105,11 +167,129 @@ def test_horizon_patch_declares_worker_and_bound_evaluators_atomically_and_repla
     unit = task_units_view(projection)["region-new"].unit
     assert unit.worker_node_id == "worker-implementation-region-new"
     assert set(unit.evaluator_node_ids) == {"verifier-validation-region-new", "check-region-new"}
+    patch_id = emitted[0].payload["patch_id"]
+    created = {
+        event.payload["node_id"]: event.payload
+        for event in emitted
+        if event.event_type == "node_created"
+    }
+    assert set(unit.member_node_ids) <= created.keys()
+    assert all(created[node_id]["patch_id"] == patch_id for node_id in unit.member_node_ids)
+    candidate_edges = [
+        event.payload
+        for event in emitted
+        if event.event_type == "edge_created"
+        and event.payload["from_node_id"] == unit.worker_node_id
+        and event.payload["from_port"] == "candidate"
+        and event.payload["to_port"] == "candidate_under_test"
+    ]
+    assert len(candidate_edges) == len(unit.evaluator_node_ids)
+    assert {edge["to_node_id"] for edge in candidate_edges} == set(unit.evaluator_node_ids)
+    assert all(
+        edge["patch_id"] == patch_id
+        and edge["required"] is True
+        and edge["accepted_record_selector"]
+        == {"record_type": "candidate", "schema": "ImplementationCandidate"}
+        for edge in candidate_edges
+    )
     assert (
         unit.current_candidate_id
         == node_payload_view(projection, unit.worker_node_id)["candidate_id"]
     )
     assert task_units_view(build_projection(events))["region-new"].unit == unit
+
+
+@pytest.mark.parametrize(("first_verdict", "second_verdict"), [("fail", "pass"), ("pass", "fail")])
+def test_two_verifiers_wait_for_both_and_revise_if_either_fails(
+    first_verdict: str, second_verdict: str
+) -> None:
+    """One failing evaluator decides a revision regardless of delivery order."""
+    run = UnitRun(unit_routine(steps=1)).start()
+    ops = _horizon_ops()[:3]
+    second = deepcopy(ops[1])
+    second["node"]["node_id"] = "verifier-validation-second"
+    second_edge = deepcopy(ops[2])
+    second_edge["edge_id"] = "worker-to-second-verifier"
+    second_edge["to_node_id"] = "verifier-validation-second"
+    ops.extend([second, second_edge])
+    requirement = "requirement-s-01-t-01-req-1"
+    for target in (
+        "worker-implementation-region-new",
+        "verifier-validation-region-new",
+        "verifier-validation-second",
+    ):
+        ops.append(
+            {
+                "op": "create_edge",
+                "edge_id": f"requirement-{target}",
+                "from_node_id": requirement,
+                "from_port": "requirement",
+                "to_node_id": target,
+                "to_port": "requirement_1",
+            }
+        )
+    _, run.events, run.projection = _accepted(run, ops)
+    unit = run.units()["region-new"].unit
+    assert set(unit.evaluator_node_ids) == {
+        "verifier-validation-region-new",
+        "verifier-validation-second",
+    }
+    worker = unit.worker_node_id
+    first, second_id = "verifier-validation-region-new", "verifier-validation-second"
+    for _ in range(10):
+        scheduled = run.command(
+            "schedule_tick",
+            {"max_grants": 10, "lease_seconds": 600, "base_snapshot_id": "baseline"},
+        )
+        leased = []
+        for event in scheduled.events:
+            if event.event_type != "lease_granted":
+                continue
+            node_id = str(event.payload["node_id"])
+            run.leases[node_id] = dict(event.payload)
+            run.command(
+                "acknowledge_start",
+                {
+                    "node_id": node_id,
+                    "lease_id": event.payload["lease_id"],
+                    "lease_generation": event.payload["generation"],
+                    "execution_id": event.payload["execution_id"],
+                },
+            )
+            leased.append(node_id)
+        for node_id in leased:
+            if node_id not in {first, second_id}:
+                run.deliver(node_id)
+        if first in leased and second_id in leased:
+            break
+    assert first in run.leases and second_id in run.leases, (
+        run.states(),
+        [(event.event_type, event.payload) for event in run.events[-20:]],
+    )
+    assert run.states()[worker] == "submitted"
+
+    def deliver_verifier(node_id: str, verdict: str):
+        lease = run.leases.pop(node_id)
+        record = _verification_record(
+            node_id, "region-new", unit.current_candidate_id, "REQ-1", verdict
+        )
+        return run.command(
+            "submit_callback", _callback_payload(node_id, lease, len(run.events) - 1, [record])
+        )
+
+    deliver_verifier(first, first_verdict)
+    assert run.units()["region-new"].unit.revision == 1
+    assert run.units()["region-new"].unit.status == "open"
+    assert task_states_view(run.projection)["region-new"] != "accepted"
+    assert (
+        task_region_snapshot_authority_view(run.projection)["region-new"].accepted_snapshot is None
+    )
+    result = deliver_verifier(second_id, second_verdict)
+    revised = run.units()["region-new"].unit
+    assert (revised.status, revised.revision) == ("open", 2)
+    assert any(event.event_type == "task_revision_opened" for event in result.events)
+    assert not any(event.event_type == "task_unit_closed" for event in result.events)
+    assert task_units_view(build_projection(run.events))["region-new"].unit == revised
 
 
 @pytest.mark.parametrize("node_index", [0, 1, 3], ids=["worker", "verifier", "check"])
@@ -163,13 +343,8 @@ def test_unit_evaluator_requires_a_bound_current_candidate(edge_index: int, inva
         edge["dependency_type"] = "state_dependency"
     else:
         edge["to_port"] = "candidate"
-    before = run.projection
-    result = _submit(run, ops, f"reject-{invalid}-{edge_index}")
-    assert [event.event_type for event in result] == ["graph_patch_rejected"]
-    after = reduce_event(before, durable_event(result[0], len(run.events)))
-    assert after.nodes == before.nodes
-    assert after.topology == before.topology
-    assert task_units_view(after) == task_units_view(before)
+    _checked_patch(run, ops, patch_id=f"reject-{invalid}-{edge_index}", accepted=False)
+    assert build_projection(run.events) == run.projection
 
 
 @pytest.mark.parametrize("edge_index", [2, 4], ids=["verifier", "check"])
@@ -1003,6 +1178,12 @@ def test_failed_final_audit_after_unit_pass_leases_correction_and_replays(gap_ca
                         )
                         run.events.append(event)
             elif node_id == audit_id:
+                authority_before = task_region_snapshot_authority_view(run.projection)["region-new"]
+                assert task_states_view(run.projection)["region-new"] == "accepted"
+                members_before = {
+                    member: node_states_view(run.projection)[member]
+                    for member in unit.member_node_ids
+                }
                 lease = run.leases.pop(node_id)
                 report = _verification_record(
                     node_id, "region-new", unit.current_candidate_id, "REQ-1", "fail"
@@ -1012,6 +1193,14 @@ def test_failed_final_audit_after_unit_pass_leases_correction_and_replays(gap_ca
                     _callback_payload(node_id, lease, len(run.events) - 1, [report]),
                 )
                 assert any(event.event_type == "callback_accepted" for event in result.events)
+                assert task_states_view(run.projection)["region-new"] == "accepted"
+                assert task_region_snapshot_authority_view(run.projection)["region-new"] == (
+                    authority_before
+                )
+                assert {
+                    member: node_states_view(run.projection)[member]
+                    for member in unit.member_node_ids
+                } == members_before
             elif node_id.startswith("planner-recover-") or node_id == "planner-gap-region-new":
                 recovered = node_id
             else:
@@ -1261,3 +1450,493 @@ def test_rejected_patch_cannot_mutate_a_unit_or_rewire_submitted_members(mutatio
     assert after.nodes == before.nodes
     assert after.topology == before.topology
     assert task_units_view(after) == task_units_view(before)
+
+
+def test_planner_patch_runs_unit_oracle_and_replays_after_acceptance_and_rejection() -> None:
+    run = UnitRun(unit_routine(steps=1))
+    oracle = UnitInvariantOracle()
+    run.after_command.append(oracle)
+    run.start()
+    for patch_id, ops, expected in (
+        ("valid-unit", _horizon_ops(), "graph_patch_accepted"),
+        ("duplicate-unit", _horizon_ops(), "graph_patch_rejected"),
+    ):
+        before = run.projection
+        emitted = _submit(run, ops, patch_id)
+        assert emitted[0].event_type == expected
+        positioned = []
+        for item in emitted:
+            item = durable_event(item, len(run.events))
+            run.projection = reduce_event(run.projection, item, enforce_relationships=True)
+            run.events.append(item)
+            positioned.append(item)
+        oracle(run, CommandResult("submit_patch", positioned))
+        if expected == "graph_patch_rejected":
+            assert run.projection.nodes == before.nodes
+            assert run.projection.topology == before.topology
+            assert task_units_view(run.projection) == task_units_view(before)
+        assert build_projection(run.events) == run.projection
+
+
+class GrowingPatchMachine(RuleBasedStateMachine):
+    """Grow a graph through planner admission and replay every decision."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.run = UnitRun(unit_routine(steps=1))
+        self.oracle = UnitInvariantOracle()
+        self.run.after_command.append(self.oracle)
+        self.run.after_command.append(self._check_replay)
+        self.run.start()
+        self.count = 0
+        self.observer_count = 0
+
+    @staticmethod
+    def _check_replay(run: UnitRun, _result: CommandResult) -> None:
+        assert build_projection(run.events) == run.projection
+
+    def _patch(self, ops: list[dict[str, Any]], *, patch_id: str, accepted: bool) -> list[Any]:
+        return _checked_patch(self.run, ops, patch_id=patch_id, accepted=accepted)
+
+    @rule(valid=st.booleans())
+    def patch(self, valid: bool) -> None:
+        self.count += 1
+        ops = json.loads(
+            json.dumps(_horizon_ops())
+            .replace("region-new", f"region-{self.count}")
+            .replace("candidate-new", f"candidate-{self.count}")
+            .replace("worker-to-check", f"worker-to-check-{self.count}")
+        )
+        for target in (
+            f"worker-implementation-region-{self.count}",
+            f"verifier-validation-region-{self.count}",
+        ):
+            ops.append(
+                {
+                    "op": "create_edge",
+                    "edge_id": f"requirement-{target}",
+                    "from_node_id": "requirement-s-01-t-01-req-1",
+                    "from_port": "requirement",
+                    "to_node_id": target,
+                    "to_port": "requirement_1",
+                }
+            )
+        for op in ops:
+            if op.get("op") == "create_node" and op["node"].get("kind") in {"verifier", "check"}:
+                op["node"]["base_snapshot_selection"] = "candidate_under_test"
+        if not valid:
+            ops[0]["node"]["state"] = "running"
+        emitted = self._patch(ops, patch_id=f"patch-{self.count}", accepted=valid)
+        if valid:
+            declarations = [event for event in emitted if event.event_type == "task_unit_declared"]
+            assert len(declarations) == 1
+            facts = task_units_view(self.run.projection)[f"region-{self.count}"]
+            created = {
+                event.payload["node_id"] for event in emitted if event.event_type == "node_created"
+            }
+            assert set(facts.unit.member_node_ids) <= created
+
+    def successor(self, region_id: str, *, accepted: bool) -> str:
+        """Patch in a planner that consumes the accepted verifier report."""
+        self.observer_count += 1
+        node_id = f"planner-observer-{self.observer_count}"
+        edge_id = f"successor-edge-{self.observer_count}"
+        self._patch(
+            [
+                {
+                    "op": "create_node",
+                    "node": {
+                        "node_id": node_id,
+                        "kind": "planner",
+                        "role": "planner",
+                        "state": "planned",
+                        "base_snapshot_selection": "latest_accepted",
+                        "inputs": [
+                            {
+                                "port": "verification_report",
+                                "direction": "input",
+                                "schema": "VerificationReport",
+                                "required": True,
+                            }
+                        ],
+                    },
+                },
+                {
+                    "op": "create_edge",
+                    "edge_id": edge_id,
+                    "from_node_id": f"verifier-validation-{region_id}",
+                    "from_port": "verification_report",
+                    "to_node_id": node_id,
+                    "to_port": "verification_report",
+                    "required": True,
+                    "accepted_record_selector": {
+                        "record_type": "verification_report",
+                        "schema": "VerificationReport",
+                        "outcome": "passed",
+                    },
+                },
+            ],
+            patch_id=f"successor-{self.observer_count}",
+            accepted=accepted,
+        )
+        return node_id
+
+    @rule(unit_index=st.integers(min_value=1, max_value=8))
+    def patch_successor(self, unit_index: int) -> None:
+        region_id = f"region-{unit_index}"
+        if region_id not in task_units_view(self.run.projection):
+            return
+        verifier = f"verifier-validation-{region_id}"
+        self.successor(region_id, accepted=self.run.states()[verifier] != "submitted")
+
+    @rule(verdict=st.sampled_from(["pass", "fail"]))
+    def advance(self, verdict: str) -> None:
+        members = {
+            node_id
+            for facts in task_units_view(self.run.projection).values()
+            for node_id in facts.unit.member_node_ids
+        }
+        if not members.intersection(self.run.leases):
+            self.run.tick(base_snapshot_id="routine-snapshot-record")
+        leased_members = members.intersection(self.run.leases)
+        if leased_members:
+            node_id = sorted(leased_members)[0]
+            result = self.run.deliver(node_id, verdict=verdict)
+            assert not any(item.event_type.endswith("_rejected") for item in result.events)
+        assert build_projection(self.run.events) == self.run.projection
+
+
+GrowingPatchMachine.TestCase.settings = settings(
+    max_examples=10, stateful_step_count=8, deadline=None, derandomize=True
+)
+test_growing_patch_machine = GrowingPatchMachine.TestCase
+
+
+def test_growing_patch_machine_reopens_and_closes_after_check_failure() -> None:
+    machine = GrowingPatchMachine()
+    machine.patch(True)
+    machine.patch(False)
+    run = machine.run
+    for _ in range(2):
+        machine.advance("pass")
+    machine.advance("pass")
+    machine.advance("pass")
+    run.tick(base_snapshot_id="routine-snapshot-record")
+    verifier = "verifier-validation-region-1"
+    check = "check-region-1"
+    assert {verifier, check} <= run.leases.keys()
+    run.deliver(verifier, verdict="pass")
+    assert task_units_view(run.projection)["region-1"].unit.revision == 1
+    run.deliver(check, verdict="fail")
+    assert task_units_view(run.projection)["region-1"].unit.revision == 2
+    machine.patch(False)
+    for _ in range(3):
+        machine.advance("pass")
+    assert task_units_view(run.projection)["region-1"].unit.status == "closed"
+    machine.patch(True)
+    assert "region-4" in task_units_view(run.projection)
+    assert build_projection(run.events) == run.projection
+
+
+def test_growing_graph_successors_wait_for_the_revised_candidate() -> None:
+    """Patches accepted before, during, and after revision bind only accepted evidence."""
+    machine = GrowingPatchMachine()
+    machine.patch(True)
+    first_unit = "region-1"
+    first_worker = f"worker-implementation-{first_unit}"
+    verifier = f"verifier-validation-{first_unit}"
+    check = f"check-{first_unit}"
+    before = machine.successor(first_unit, accepted=True)
+    machine._patch(
+        [{"op": "retire_node", "node_id": verifier}],
+        patch_id="reject-retirement-planned",
+        accepted=False,
+    )
+    machine.patch(True)
+    run = machine.run
+    assert {"region-1", "region-2"} <= run.units().keys()
+    assert not input_bindings_for_node_view(run.projection, before)
+
+    # Drive the real scheduler until both candidate-bound evaluators have
+    # leases. Other units can finish independently while this one is pending.
+    for _ in range(30):
+        if {verifier, check} <= run.leases.keys():
+            break
+        run.tick(base_snapshot_id="routine-snapshot-record")
+        assert before not in run.leases
+        members = {node for facts in run.units().values() for node in facts.unit.member_node_ids}
+        for node in sorted(members.intersection(run.leases) - {verifier, check}):
+            assert not rejections(run.deliver(node))
+    assert {verifier, check} <= run.leases.keys()
+    first_candidate = run.units()[first_unit].unit.current_candidate_id
+    first_snapshot = run.units()[first_unit].current_candidate_snapshot_id
+    assert first_snapshot is not None
+
+    passing = run.deliver(verifier, verdict="pass")
+    assert not rejections(passing)
+    assert run.units()[first_unit].unit.revision == 1
+    assert run.states()[check] == "running"
+    machine.successor(first_unit, accepted=False)
+    machine.patch(True)  # A new independent unit can still arrive while submitted.
+    assert "region-3" in run.units()
+    run.tick(base_snapshot_id="routine-snapshot-record")
+    assert before not in run.leases
+    failure = run.deliver(check, verdict="fail")
+    opened = [event for event in failure.events if event.event_type == "task_revision_opened"]
+    assert len(opened) == 1
+    assert opened[0].payload["base_snapshot_id"] == first_snapshot
+    assert run.units()[first_unit].unit.revision == 2
+    during = machine.successor(first_unit, accepted=True)
+    machine._patch(
+        [{"op": "retire_node", "node_id": verifier}],
+        patch_id="reject-retirement-revising",
+        accepted=False,
+    )
+    assert not input_bindings_for_node_view(run.projection, before)
+    assert not input_bindings_for_node_view(run.projection, during)
+
+    revision_worker_seen = False
+    for _ in range(40):
+        if run.units()[first_unit].unit.status == "closed":
+            break
+        run.tick(base_snapshot_id="routine-snapshot-record")
+        assert before not in run.leases and during not in run.leases
+        members = {node for facts in run.units().values() for node in facts.unit.member_node_ids}
+        for node in sorted(members.intersection(run.leases)):
+            if node == first_worker:
+                revision_worker_seen = True
+                assert run.leases[node]["base_snapshot_id"] == first_snapshot
+            assert not rejections(run.deliver(node, verdict="pass"))
+    unit = run.units()[first_unit].unit
+    assert revision_worker_seen and unit.status == "closed"
+    assert unit.revision == 2
+    assert unit.accepted_candidate_id != first_candidate
+    accepted_candidate = unit.accepted_candidate_id
+    accepted_report = f"verification-{verifier}-{accepted_candidate}"
+    accepted_check = f"check-result-{check}-{accepted_candidate}"
+    records = output_record_payloads_view(run.projection)
+    assert records[accepted_report].candidate_id == accepted_candidate
+    assert records[accepted_check].candidate_id == accepted_candidate
+    for observer in (before, during):
+        binding = input_bindings_for_node_view(run.projection, observer)["verification_report"]
+        assert binding.record_ids == [accepted_report]
+    after = machine.successor(first_unit, accepted=True)
+    machine._patch(
+        [{"op": "retire_node", "node_id": verifier}],
+        patch_id="reject-retirement-closed",
+        accepted=False,
+    )
+    assert input_bindings_for_node_view(run.projection, after)[
+        "verification_report"
+    ].record_ids == [accepted_report]
+    # Binding is not enough: the real scheduler must now lease each successor
+    # against the accepted candidate's exact snapshot.
+    accepted_snapshot = run.units()[first_unit].current_candidate_snapshot_id
+    assert accepted_snapshot is not None
+    remaining = {before, during, after}
+    for _ in range(30):
+        if not remaining:
+            break
+        run.tick(base_snapshot_id="routine-snapshot-record")
+        for node in sorted(remaining.intersection(run.leases)):
+            assert run.leases[node]["base_snapshot_id"] == accepted_snapshot
+            lease = run.leases.pop(node)
+            result = run.command(
+                "submit_callback", _callback_payload(node, lease, len(run.events) - 1, [])
+            )
+            assert not rejections(result)
+            remaining.remove(node)
+        members = {node for facts in run.units().values() for node in facts.unit.member_node_ids}
+        for node in sorted(members.intersection(run.leases)):
+            assert not rejections(run.deliver(node))
+    assert not remaining
+    assert build_projection(run.events) == run.projection
+
+
+@pytest.mark.parametrize("kind", sorted(EXECUTABLE_NODE_KINDS))
+def test_unit_invariant_oracle_rejects_a_new_executable_inside_an_existing_unit(
+    kind: str,
+) -> None:
+    """Negative control: an illegal event is detected, without accepting it."""
+    machine = GrowingPatchMachine()
+    machine.patch(True)
+    before = _accepted_graph_facts(machine.run.projection)
+    history = tuple(machine.run.events)
+    forged = graph_event(
+        "node_created",
+        {"node_id": f"illegal-{kind}", "kind": kind, "task_region_id": "region-1"},
+    )
+    with pytest.raises(AssertionError, match=f"I7: illegal-{kind} created inside unit region"):
+        machine.oracle(machine.run, CommandResult("negative_control", [forged]))
+    assert _accepted_graph_facts(machine.run.projection) == before
+    assert tuple(machine.run.events) == history
+
+
+def test_unit_invariant_oracle_rejects_revision_on_the_wrong_candidate_snapshot() -> None:
+    """The opener and lease cannot agree on the same incorrect base."""
+    run = UnitRun(unit_routine(steps=1))
+    oracle = UnitInvariantOracle()
+    run.after_command.append(oracle)
+    run.start()
+    assert run.tick() == ["worker-s-01-t-01"]
+    run.deliver("worker-s-01-t-01")
+    assert set(run.tick()) == {
+        "verifier-s-01-t-01",
+        "check-s-01-t-01-auto_verify-lint",
+    }
+    run.deliver("verifier-s-01-t-01", verdict="pass")
+    previous = dict(oracle.previous)
+    result = run.deliver("check-s-01-t-01-auto_verify-lint", verdict="fail")
+    opened = next(event for event in result.events if event.event_type == "task_revision_opened")
+    forged = opened.model_copy(update={"payload": {**opened.payload, "base_snapshot_id": "wrong"}})
+    probe = UnitInvariantOracle(previous=previous)
+    with pytest.raises(AssertionError, match="I5: .*previous candidate snapshot"):
+        probe(run, CommandResult("negative_control", [forged]))
+
+
+def test_unit_invariant_oracle_rejects_wildcard_final_edge_from_nonmember() -> None:
+    """Negative control checks wildcard expansion without accepting a fake graph."""
+    edge = EdgeProjection(
+        edge_id="final-wildcard",
+        from_node_id="*",
+        from_node_kind="verifier",
+        from_node_role="verifier",
+        from_port="verification_report",
+        to_node_id="final-check",
+        to_port="verification_report",
+    )
+    facts = {
+        "regions": {"rogue-verifier": "unit-1"},
+        "kinds": {"rogue-verifier": "verifier"},
+        "roles": {"rogue-verifier": "verifier"},
+        "members": {"worker-1", "verifier-1"},
+        "unit_ids": {"unit-1"},
+        "is_step_order": False,
+    }
+    with pytest.raises(AssertionError, match="I7: edge final-wildcard.*rogue-verifier"):
+        UnitInvariantOracle._check_dependency_sources(edge, **facts)
+    facts["roles"] = {"rogue-verifier": "other-role"}
+    UnitInvariantOracle._check_dependency_sources(edge, **facts)
+
+
+def test_growing_planner_unit_exhausts_after_repeated_failed_checks() -> None:
+    machine = GrowingPatchMachine()
+    machine.patch(True)
+    run = machine.run
+    unit_id = "region-1"
+    check = f"check-{unit_id}"
+    failures = 0
+    for _ in range(60):
+        if run.units()[unit_id].unit.status == "escalating":
+            break
+        run.tick(base_snapshot_id="routine-snapshot-record")
+        members = {node for facts in run.units().values() for node in facts.unit.member_node_ids}
+        for node in sorted(members.intersection(run.leases)):
+            result = run.deliver(node, verdict="fail" if node == check else "pass")
+            assert not rejections(result)
+            failures += node == check
+    unit = run.units()[unit_id].unit
+    assert unit.status == "escalating"
+    run.tick(base_snapshot_id="routine-snapshot-record")
+    escalation = next(
+        node for node in run.leases if node_kinds_view(run.projection)[node] == "oversight"
+    )
+    assert not rejections(run.deliver(escalation, verdict="fail"))
+    unit = run.units()[unit_id].unit
+    assert unit.status == "exhausted"
+    assert failures == unit.revision_budget
+    exhausted = [
+        event.payload for event in run.events if event.event_type == "task_revision_exhausted"
+    ]
+    assert exhausted
+    assert all(event["unit_id"] == unit_id for event in exhausted)
+    assert any(
+        record_id.startswith("check-result-")
+        for event in exhausted
+        for record_id in event["source_record_ids"]
+    )
+    assert any(
+        record_id.startswith("escalation-plan-")
+        for event in exhausted
+        for record_id in event["source_record_ids"]
+    )
+
+
+def test_unit_invariant_oracle_detects_stranded_escalation_planner() -> None:
+    """Dropping the real decision event must not leave a completed planner in charge."""
+    machine = GrowingPatchMachine()
+    machine.patch(True)
+    run = machine.run
+    unit_id = "region-1"
+    check = f"check-{unit_id}"
+    for _ in range(60):
+        if run.units()[unit_id].unit.status == "escalating":
+            break
+        run.tick(base_snapshot_id="routine-snapshot-record")
+        members = {node for facts in run.units().values() for node in facts.unit.member_node_ids}
+        for node in sorted(members.intersection(run.leases)):
+            assert not rejections(run.deliver(node, verdict="fail" if node == check else "pass"))
+    assert run.units()[unit_id].unit.status == "escalating"
+    run.tick(base_snapshot_id="routine-snapshot-record")
+    planner = run.units()[unit_id].unit.escalation_node_id
+    assert planner is not None and planner in run.leases
+    before, history = run.projection, list(run.events)
+    result = run.deliver(planner, verdict="fail")
+    assert run.units()[unit_id].unit.status == "exhausted"
+    assert result.events[-1].event_type == "task_revision_exhausted"
+
+    # Negative control only: reduce the actual callback without its final
+    # decision event in a separate run. The live command remains untouched.
+    partial = result.events[:-1]
+    probe = UnitRun(run.routine, run_id=run.run_id, projection=before, events=history)
+    for event in partial:
+        probe.projection = reduce_event(probe.projection, event, enforce_relationships=True)
+        probe.events.append(event)
+    assert probe.units()[unit_id].unit.status == "escalating"
+    assert probe.states()[planner] == "completed"
+    with pytest.raises(AssertionError, match="I3: .*escalation planner"):
+        UnitInvariantOracle()(probe, CommandResult("submit_callback", partial))
+
+
+_ROUTINE_ROOT = Path(__file__).resolve().parents[2] / "routines"
+_SHIPPED_ROUTINES = sorted(
+    [
+        *_ROUTINE_ROOT.glob("*.yaml"),
+        *_ROUTINE_ROOT.glob("*.yml"),
+        *_ROUTINE_ROOT.glob("*/routine.yaml"),
+        *_ROUTINE_ROOT.glob("*/routine.yml"),
+        *_ROUTINE_ROOT.glob("_archived/*/routine.yaml"),
+        *_ROUTINE_ROOT.glob("_archived/*/routine.yml"),
+    ]
+)
+
+
+@pytest.mark.parametrize(
+    "path", _SHIPPED_ROUTINES, ids=lambda path: str(path.relative_to(_ROUTINE_ROOT))
+)
+def test_shipped_routine_shapes_accept_and_replay_growing_unit_patches(path: Path) -> None:
+    """Inventory disk candidates, including invalid files omitted by discovery."""
+    try:
+        routine = load_routine_from_path(path)
+        validate_graph_routine(routine, task_units=True)
+    except RoutineValidationError as exc:
+        # This known invalid file must not disappear from the inventory. If it
+        # is fixed, it follows the same acceptance path as every other routine.
+        assert path.relative_to(_ROUTINE_ROOT).as_posix() == "per-model-yaml/routine.yaml"
+        assert "step IDs must be unique" in str(exc)
+        return
+    except ValueError as exc:
+        # Archived legacy transition semantics are not admitted by the graph.
+        assert "_archived" in path.parts
+        assert "transitions is unsupported by graph execution" in str(exc)
+        return
+
+    run = UnitRun(routine, run_id=f"inventory-{routine.id}")
+    run.after_command.append(UnitInvariantOracle())
+    run.after_command.append(GrowingPatchMachine._check_replay)
+    run.start()
+    accepted = _checked_patch(run, _horizon_ops(), patch_id="inventory-valid", accepted=True)
+    assert any(event.event_type == "task_unit_declared" for event in accepted)
+    assert "region-new" in task_units_view(run.projection)
+    _checked_patch(run, _horizon_ops(), patch_id="inventory-duplicate", accepted=False)
+    run.tick(base_snapshot_id="routine-snapshot-record")

@@ -229,9 +229,7 @@ async def _exercise_native_discovery_repair(
             artifacts=artifacts,
             registry=GraphMcpExecutionRegistry(),
             runner_builder=lambda _execution_id: runner,
-            expected_attempt_state=(
-                "finalized" if correct_after_rejection else "recovery_requested"
-            ),
+            expected_attempt_state=("finalized" if correct_after_rejection else "recovered"),
         )
 
         def build_runner(
@@ -283,6 +281,10 @@ async def _exercise_native_discovery_repair(
             recovery_request = next(
                 event for event in events if event.event_type == "runner_recovery_requested"
             )
+            recovery_completed = next(
+                event for event in events if event.event_type == "runner_recovery_completed"
+            )
+            assert recovery_request.position < recovery_completed.position
             assert recovery_request.payload["reason"] == "submission_format_rejected"
             terminal_failure = next(
                 event

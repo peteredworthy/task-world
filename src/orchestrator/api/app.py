@@ -67,10 +67,19 @@ async def cleanup_startup_worktrees_once(
 
     from orchestrator.db import EventV2Model, RunModel, RunRepository
     from orchestrator.git import WorktreeManager, WorktreeNotFoundError
-    from orchestrator.graph_runtime import read_graph_lifecycle_view
+    from orchestrator.graph_runtime import (
+        has_unsettled_semantic_workspaces,
+        read_graph_lifecycle_view,
+    )
 
     session_factory = app.state.session_factory
     global_config = app.state.global_config
+    # Lifespan invokes this before starting the consumer, recovery, or API.
+    # Under the supported single-server deployment no new local owner can
+    # start between this check and cleanup. Query failures must abort cleanup.
+    if await has_unsettled_semantic_workspaces(session_factory):
+        logger.warning("Deferring startup worktree cleanup: a semantic workspace is unresolved")
+        return 0
     async with session_factory() as session:
         all_runs = await RunRepository(session).list_all()
     all_run_ids = {run.id for run in all_runs}
@@ -454,6 +463,7 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
         graph_execution_quiescence_preparer=graph_process_registry.prepare_run_quiescence,
         graph_execution_quiescer=graph_process_registry.quiesce_run,
         graph_safe_effect_drainer=graph_runner.quiesce_run,
+        graph_semantic_workspace_reconciler=graph_runner.reconcile_semantic_workspaces,
         graph_owner_checker=graph_process_registry.has_run_owners,
         workflow_preparer=app.state.graph_worktree_preparer.prepare,
         journal_max_bytes=app.state.global_config.journal.max_bytes,

@@ -47,6 +47,7 @@ from orchestrator.graph.cache_authority import (
     canonicalize_cache_authority,
     has_cache_authority_carrier,
 )
+from orchestrator.graph.final_audit_evidence import final_audit_check_candidate_id
 from orchestrator.graph.projection_collections import (
     FrozenJsonValue,
     FrozenMap,
@@ -238,10 +239,17 @@ def evidence_closure_for_node(
     final_audit_candidate_ids: list[str] = []
     if consumer == "final_audit":
         for record_id in _record_ids_for_binding_ports(bindings, ("dynamic_feature_acceptance",)):
-            payload = output_records.get(record_id)
-            candidate_id = payload.get("candidate_id") if payload is not None else None
-            if isinstance(candidate_id, str):
-                final_audit_candidate_ids.append(candidate_id)
+            check = output_record_payload_view(projection, record_id)
+            if not isinstance(check, CheckResultRecord):
+                raise EvidenceClosureError("final audit acceptance is not a check receipt")
+            candidate_id = final_audit_check_candidate_id(
+                check, lambda candidate: output_record_payload_view(projection, candidate)
+            )
+            if candidate_id is None:
+                raise EvidenceClosureError(
+                    "final audit acceptance has ambiguous candidate evidence"
+                )
+            final_audit_candidate_ids.append(candidate_id)
     for record_id in tuple(candidate_ids):
         payload = output_records.get(record_id)
         if payload is not None:
@@ -1352,6 +1360,19 @@ def task_region_snapshot_authority_view(
     return output
 
 
+def latest_accepted_snapshot_id(projection: GraphProjection) -> str | None:
+    """Return the most recently accepted region snapshot across the graph."""
+    accepted = [
+        item.accepted_snapshot
+        for item in task_region_snapshot_authority_view(projection).values()
+        if item.accepted_snapshot is not None
+    ]
+    if not accepted:
+        return None
+    latest = max(accepted, key=lambda item: (item.position, item.candidate_id))
+    return latest.snapshot_id
+
+
 def verifier_verdicts_view(
     projection: GraphProjection,
 ) -> dict[str, VerifierVerdictProjection]:
@@ -1833,23 +1854,6 @@ def task_units_view(projection: GraphProjection) -> dict[str, TaskUnitFacts]:
             for node_id in unit.member_node_ids
         }
         evaluator_ids = set(unit.evaluator_node_ids)
-        failing: list[str] = [
-            record_id
-            for record_id, result in sorted(
-                projection.verification.failed_results_by_record_id.items()
-            )
-            if result.node_id in evaluator_ids
-            and candidate_id in {result.candidate_id, result.candidate_record_id}
-        ]
-        for node_id in unit.evaluator_node_ids:
-            check = projection.verification.check_results_by_node.get(node_id)
-            if (
-                check is not None
-                and check.record_id is not None
-                and check.status not in {"passed", "pass", "ok"}
-                and candidate_id in check.candidate_record_ids
-            ):
-                failing.append(check.record_id)
         latest = (
             max(
                 task.candidates,
@@ -1863,10 +1867,35 @@ def task_units_view(projection: GraphProjection) -> dict[str, TaskUnitFacts]:
             if task.candidates
             else None
         )
-        snapshot = task.current_candidate_snapshot
         latest_record_id = (
             (latest.producer_record_id or latest.candidate_id) if latest is not None else None
         )
+        failing: list[str] = [
+            record_id
+            for record_id, result in sorted(
+                projection.verification.failed_results_by_record_id.items()
+            )
+            if result.node_id in evaluator_ids
+            and latest is not None
+            and latest.candidate_id == candidate_id
+            and (
+                result.candidate_record_id == latest_record_id
+                if result.candidate_record_id is not None
+                else result.candidate_id in {candidate_id, latest_record_id}
+            )
+        ]
+        for node_id in unit.evaluator_node_ids:
+            check = projection.verification.check_results_by_node.get(node_id)
+            if (
+                check is not None
+                and check.record_id is not None
+                and check.status not in {"passed", "pass", "ok"}
+                and latest is not None
+                and latest.candidate_id == candidate_id
+                and latest_record_id in check.candidate_record_ids
+            ):
+                failing.append(check.record_id)
+        snapshot = task.current_candidate_snapshot
         latest_record = (
             projection.records.by_id.get(latest_record_id) if latest_record_id is not None else None
         )

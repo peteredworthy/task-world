@@ -16,7 +16,6 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 import json
 from pathlib import Path
-import re
 import secrets
 import shlex
 import subprocess
@@ -40,14 +39,18 @@ from orchestrator.db import (
     init_db,
 )
 from orchestrator.graph import (
+    CheckResultRecord,
     FakeClock,
     MAX_EVENT_ENVELOPE_BYTES,
     ReliablePlanEvaluationConfig,
+    VerificationReportRecord,
     build_projection,
     completion_decision_passed,
     edges_view,
     effective_active_node_ids_view,
     execution_attempts_view,
+    file_state_records_view,
+    input_bindings_for_node_view,
     input_bindings_view,
     iter_final_invariant_blockers,
     leases_view,
@@ -63,6 +66,7 @@ from orchestrator.graph import (
     SequentialIdGenerator,
     task_region_snapshot_authority_view,
     task_states_view,
+    task_units_view,
 )
 from orchestrator.graph_runtime import (
     GraphController,
@@ -524,6 +528,13 @@ class _RecordingFactory:
         raise AssertionError(f"unexpected model-backed node: {context.node_kind}")
 
 
+def _scripted_decision_evidence(prompt: str, *, verifier: bool) -> dict[str, Any]:
+    """Read only the selectors offered in the rendered decision packet."""
+    marker = "Verification decision packet:\n" if verifier else "Decision packet:\n"
+    packet, _ = json.JSONDecoder().raw_decode(prompt.split(marker, maxsplit=1)[1])
+    return packet["bound_evidence"]
+
+
 class _DecisionRecordingFactory(_RecordingFactory):
     """Deterministic decision-v1 behavior for the joined production driver."""
 
@@ -531,6 +542,7 @@ class _DecisionRecordingFactory(_RecordingFactory):
         self.decision_v1 = True
         self.decision_case = case
         self.amendment_requested = False
+        self.batch_verifications: dict[str, int] = {}
         super().__init__(f"decision-{case}")
 
     def _build_runner(
@@ -553,7 +565,7 @@ class _DecisionRecordingFactory(_RecordingFactory):
             else None
         )
         return _DecisionScriptedAgent(
-            partial(self._answer, stage=stage),
+            partial(self._answer, stage=stage, batch=context.node_payload.get("declared_batch_id")),
             self.execution_contexts,
             cancel_callback=self.cancelled.set if silence_after_close is not None else None,
             silent_after_close=silence_after_close,
@@ -563,7 +575,9 @@ class _DecisionRecordingFactory(_RecordingFactory):
             close_observations=self.close_observations,
         )
 
-    async def _answer(self, context: ExecutionContext, *, stage: object) -> dict[str, Any]:
+    async def _answer(
+        self, context: ExecutionContext, *, stage: object, batch: object
+    ) -> dict[str, Any]:
         if stage == "initial_planning":
             return {
                 "decision": {
@@ -581,7 +595,7 @@ class _DecisionRecordingFactory(_RecordingFactory):
             }
         if stage == "successor_planning":
             return {"decision": self._successor_answer()}
-        if stage == "effectful_batch" and context.node_kind == "worker":
+        if stage in {"effectful_batch", "corrective_work"} and context.node_kind == "worker":
             output = Path(context.working_dir) / "docs/graph-approach/decision-smoke-output.txt"
             output.parent.mkdir(parents=True, exist_ok=True)
             prior = output.read_text(encoding="utf-8") if output.exists() else ""
@@ -593,22 +607,55 @@ class _DecisionRecordingFactory(_RecordingFactory):
                 }
             }
         if stage in {"plan_verification", "final_audit"} or context.node_kind == "verifier":
-            aliases = sorted(
-                set(re.findall(r"\bo[1-9][0-9]*\b", context.prompt)),
-                key=lambda value: int(value[1:]),
-            )
+            bound_evidence = _scripted_decision_evidence(context.prompt, verifier=True)
+            aliases = [item["alias"] for item in bound_evidence["obligations"]]
             assert aliases, context.prompt
+            fail_first_core = False
+            if (
+                self.decision_case in {"unit_revision", "mixed-recovery"}
+                and stage == "effectful_batch"
+            ):
+                count = self.batch_verifications.get(context.node_id, 0) + 1
+                self.batch_verifications[context.node_id] = count
+                fail_first_core = batch == "core" and count == 1
+            fail_first_audit = (
+                self.decision_case == "mixed-recovery"
+                and stage == "final_audit"
+                and not any(
+                    prior.node_payload.get("semantic_stage") == "gap_planning"
+                    for prior in self.contexts
+                )
+            )
+            failed = fail_first_core or fail_first_audit
             return {
                 "decision": {
                     "findings": [
                         {
                             "obligation": alias,
-                            "grade": "A",
-                            "reason": "The exact bound evidence satisfies the obligation.",
+                            "grade": "F" if failed else "A",
+                            "reason": (
+                                "The exact bound evidence fails this obligation."
+                                if failed
+                                else "The exact bound evidence satisfies the obligation."
+                            ),
                             "evidence": [],
                         }
                         for alias in aliases
                     ]
+                }
+            }
+        if stage == "gap_planning" and self.decision_case == "mixed-recovery":
+            bound_evidence = _scripted_decision_evidence(context.prompt, verifier=False)
+            evidence = sorted(bound_evidence["evidence_aliases"])
+            scope = sorted(item["alias"] for item in bound_evidence["scope_item_choices"])
+            assert evidence and scope, context.prompt
+            return {
+                "decision": {
+                    "disposition": "corrective_work",
+                    "diagnosis": "The run-wide audit rejected the first landing evidence.",
+                    "remedy": "Repair the audited output within the approved scope.",
+                    "scope_items_to_repair": scope,
+                    "evidence": evidence,
                 }
             }
         raise AssertionError(f"unexpected decision-v1 stage: {stage!r}")
@@ -629,7 +676,7 @@ class _DecisionRecordingFactory(_RecordingFactory):
                 ],
             }
         ]
-        if self.decision_case == "dependent":
+        if self.decision_case in {"dependent", "unit_revision"}:
             batches.append(
                 {
                     "key": "api",
@@ -674,6 +721,73 @@ class _DecisionRecordingFactory(_RecordingFactory):
                 },
             }
         return {"disposition": "proceed", "implementation_notes": "Execute the bound batch."}
+
+
+class _FinalAuditSourceFactory(_DecisionRecordingFactory):
+    """Introduce source drift after the final check and before auditor execution."""
+
+    def __init__(self, *, drift: bool) -> None:
+        super().__init__("one-batch")
+        self.drift = drift
+        self.audit_node_id: str | None = None
+        self.accepted_bytes: bytes | None = None
+        self.auditor_bytes: bytes | None = None
+        self.accepted_tree: str | None = None
+        self.branch_tree: str | None = None
+
+    def create_runner(self, context: GraphDispatchContext) -> AgentRunner:
+        if (
+            context.node_payload.get("semantic_stage") == "final_audit"
+            and self.audit_node_id is None
+        ):
+            projection = context.graph_projection
+            binding = input_bindings_for_node_view(projection, context.node_id)[
+                "dynamic_feature_acceptance"
+            ]
+            assert len(binding.record_ids) == 1
+            check = output_record_payloads_view(projection)[binding.record_ids[0]]
+            assert isinstance(check, CheckResultRecord)
+            assert check.value.status == check.value.classification == "passed"
+            assert check.value.execution_snapshot_id == context.base_snapshot_id
+            files = file_state_records_view(projection)
+            states = [
+                files[record_id]
+                for record_id in check.file_state_record_ids
+                if record_id in files and files[record_id].snapshot_id == context.base_snapshot_id
+            ]
+            assert len(states) == 1
+            state = states[0]
+            assert state.git is not None
+            assert state.git.commit_sha is not None
+            assert state.git.tree_sha is not None
+            expected = subprocess.run(
+                ["git", "show", f"{state.git.commit_sha}:README.md"],
+                cwd=context.worktree_path,
+                check=True,
+                capture_output=True,
+            ).stdout
+            target = Path(context.worktree_path) / "README.md"
+            assert target.read_bytes() == expected
+            self.audit_node_id = context.node_id
+            self.accepted_bytes = expected
+            self.accepted_tree = state.git.tree_sha
+            self.branch_tree = subprocess.run(
+                ["git", "rev-parse", "HEAD^{tree}"],
+                cwd=context.worktree_path,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            if self.drift:
+                target.write_bytes(expected + b"\nDRIFT AFTER FINAL CHECK\n")
+        return super().create_runner(context)
+
+    async def _answer(
+        self, context: ExecutionContext, *, stage: object, batch: object
+    ) -> dict[str, Any]:
+        if stage == "final_audit":
+            self.auditor_bytes = (Path(context.working_dir) / "README.md").read_bytes()
+        return await super()._answer(context, stage=stage, batch=batch)
 
 
 def _batch_macro(horizon: int, *, check_command: str = "true") -> dict[str, Any]:
@@ -1311,6 +1425,7 @@ async def _make_joined_harness(
     canonical_qualification: Any,
     *,
     scenario: str,
+    factory_override: _RecordingFactory | None = None,
 ) -> _JoinedHarness:
     repos = tmp_path / "repos"
     worktrees = tmp_path / "worktrees"
@@ -1366,7 +1481,9 @@ async def _make_joined_harness(
     )
     await init_db(app.state.engine)
     factory: _RecordingFactory
-    if scenario.startswith("decision-"):
+    if factory_override is not None:
+        factory = factory_override
+    elif scenario.startswith("decision-"):
         factory = _DecisionRecordingFactory(scenario.removeprefix("decision-"))
     else:
         factory = _RecordingFactory(scenario)
@@ -1447,6 +1564,76 @@ async def _make_joined_harness(
         process_registry=process_registry,
         create_service=create_service,
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+async def test_scripted_correction_uses_only_offered_aliases_from_real_prompt(
+    tmp_path: Path,
+) -> None:
+    from orchestrator.graph_runtime import render_graph_node_prompt
+    from tests.unit.test_correction_scope_selection import _context
+
+    graph_context = _context(
+        ("Inspect docs/s321/input-e321-o321.txt before the repair", "Fix the bounded output")
+    )
+    prompt = render_graph_node_prompt(graph_context)
+    evidence = json.JSONDecoder().raw_decode(prompt.split("Decision packet:\n", 1)[1])[0][
+        "bound_evidence"
+    ]
+    assert "e321" in prompt and "s321" in prompt
+    context = ExecutionContext(
+        run_id="1d99f32b-e321-45a3-8af4-7e4602939177",
+        task_id="correction",
+        working_dir=str(tmp_path),
+        prompt=prompt,
+        requirements=[],
+        node_id="planner-plan",
+        node_kind="planner",
+    )
+    answer = await _DecisionRecordingFactory("mixed-recovery")._answer(
+        context, stage="gap_planning", batch=None
+    )
+    decision = answer["decision"]
+    assert set(decision["evidence"]) == set(evidence["evidence_aliases"])
+    assert set(decision["scope_items_to_repair"]) == {
+        item["alias"] for item in evidence["scope_item_choices"]
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+async def test_scripted_verifier_uses_only_offered_obligations_from_real_prompt(
+    tmp_path: Path,
+) -> None:
+    from orchestrator.graph_runtime import render_graph_node_prompt
+    from tests.unit.test_required_verifier_task_evidence import _events
+    from tests.unit.test_verification_evidence_context import _verifier_context
+
+    prompt = render_graph_node_prompt(
+        _verifier_context(
+            _events("effectful_batch", "Inspect output o321 from run 1d99f32b-e321-45a3.")
+        )
+    )
+    evidence = json.JSONDecoder().raw_decode(prompt.split("Verification decision packet:\n", 1)[1])[
+        0
+    ]["bound_evidence"]
+    assert "o321" in prompt
+    context = ExecutionContext(
+        run_id="1d99f32b-e321-45a3-8af4-7e4602939177",
+        task_id="verifier",
+        working_dir=str(tmp_path),
+        prompt=prompt,
+        requirements=[],
+        node_id="verifier-batch",
+        node_kind="verifier",
+    )
+    answer = await _DecisionRecordingFactory("success")._answer(
+        context, stage="effectful_batch", batch="core"
+    )
+    assert {item["obligation"] for item in answer["decision"]["findings"]} == {
+        item["alias"] for item in evidence["obligations"]
+    }
 
 
 @pytest.mark.asyncio
@@ -1967,6 +2154,77 @@ async def test_api_correction_uses_exact_failure_evidence_then_completes_horizon
         await harness.close()
 
 
+async def _exercise_final_audit_source_boundary(
+    tmp_path: Path, canonical_qualification: Any, drift: bool
+) -> None:
+    """A final auditor must not inspect source changed after its passing check."""
+    factory = _FinalAuditSourceFactory(drift=drift)
+    harness = await _make_joined_harness(
+        tmp_path,
+        canonical_qualification,
+        scenario="decision-one-batch",
+        factory_override=factory,
+    )
+    try:
+        run_id = await harness.create_and_start(
+            acceptance_command="test -f docs/graph-approach/decision-smoke-output.txt",
+            hidden_oracle_command=(
+                "grep -q decision-smoke docs/graph-approach/decision-smoke-output.txt"
+            ),
+        )
+        await harness.drain_start(run_id)
+        outcome = await harness.wait_driver(run_id)
+        if drift:
+            await harness.consumer._process_run(run_id)
+        response = await harness.client.get(f"/api/runs/{run_id}")
+        assert response.status_code == 200, response.text
+        projection = await harness.controllers[-1].read_projection(run_id)
+        reports = [
+            record
+            for record in output_record_payloads_view(projection).values()
+            if isinstance(record, VerificationReportRecord)
+            and record.producer_node_id == factory.audit_node_id
+        ]
+        assert factory.audit_node_id is not None
+        assert factory.branch_tree != factory.accepted_tree
+        if drift:
+            assert factory.auditor_bytes is None
+            assert not reports
+            assert outcome is not None and outcome.completed is False
+            assert response.json()["status"] in {"paused", "failed"}
+            events = await harness.events(run_id)
+            assert "final_audit_snapshot_drift" in json.dumps(
+                [event.model_dump(mode="json") for event in events]
+            )
+        else:
+            assert factory.auditor_bytes == factory.accepted_bytes
+            assert any(report.outcome == "passed" for report in reports)
+            assert outcome is not None and outcome.completed is True
+            assert response.json()["status"] == "completed"
+    finally:
+        await harness.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(180)
+@pytest.mark.graph_qualification
+@pytest.mark.xdist_group("sequential-canonical-qualification")
+async def test_final_audit_rejects_preexisting_source_drift(
+    tmp_path: Path, canonical_qualification: Any
+) -> None:
+    await _exercise_final_audit_source_boundary(tmp_path, canonical_qualification, True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(180)
+@pytest.mark.graph_qualification
+@pytest.mark.xdist_group("sequential-canonical-qualification")
+async def test_final_audit_accepts_dirty_branch_matching_accepted_tree(
+    tmp_path: Path, canonical_qualification: Any
+) -> None:
+    await _exercise_final_audit_source_boundary(tmp_path, canonical_qualification, False)
+
+
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)
 async def test_decision_v1_one_batch_success_uses_production_driver(
@@ -2116,6 +2374,111 @@ async def test_decision_v1_one_batch_success_uses_production_driver(
         assert (checkout / "docs/graph-approach/decision-smoke-output.txt").read_text(
             encoding="utf-8"
         ).count("decision-smoke") == 1
+    finally:
+        await harness.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(180)
+@pytest.mark.graph_qualification
+@pytest.mark.xdist_group("sequential-canonical-qualification")
+async def test_decision_v1_mixed_unit_and_run_wide_recovery(
+    tmp_path: Path,
+    canonical_qualification: Any,
+) -> None:
+    harness = await _make_joined_harness(
+        tmp_path,
+        canonical_qualification,
+        scenario="decision-mixed-recovery",
+    )
+    try:
+        run_id = await harness.create_and_start(
+            acceptance_command="test -f docs/graph-approach/decision-smoke-output.txt",
+            hidden_oracle_command="grep -q decision-smoke docs/graph-approach/decision-smoke-output.txt",
+        )
+        await harness.drain_start(run_id)
+        outcome = await harness.wait_driver(run_id)
+        response = await harness.client.get(f"/api/runs/{run_id}")
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == "completed", (response.json(), outcome)
+        assert outcome.completed
+
+        events = await harness.events(run_id)
+        projection = await harness.controllers[-1].read_projection(run_id)
+        records = output_record_payloads_view(projection)
+        reports = [r for r in records.values() if isinstance(r, VerificationReportRecord)]
+        (failed_batch,) = (
+            r
+            for r in reports
+            if r.outcome == "failed"
+            and (node_payload_view(projection, r.producer_node_id) or {}).get("semantic_stage")
+            == "effectful_batch"
+        )
+        (failed_audit,) = (
+            r
+            for r in reports
+            if r.outcome == "failed"
+            and (node_payload_view(projection, r.producer_node_id) or {}).get("semantic_stage")
+            == "final_audit"
+        )
+        (reopened,) = (e for e in events if e.event_type == "task_revision_opened")
+        assert reopened.payload["source_record_ids"] == [failed_batch.record_id]
+        assert failed_audit.task_region_id not in task_units_view(projection)
+        (corrective,) = (
+            e
+            for e in events
+            if e.event_type == "node_created"
+            and e.payload.get("kind") == "worker"
+            and e.payload.get("semantic_stage") == "corrective_work"
+        )
+        assert corrective.payload["failed_verification_record_id"] == failed_audit.record_id
+        assert corrective.payload["correction_trigger"] == "failed_final_audit"
+        gap = records[corrective.payload["classified_gap_record_id"]]
+        exact_checks = set(corrective.payload["evidence_check_record_ids"])
+        assert exact_checks
+        assert all(
+            isinstance(receipt, CheckResultRecord) and receipt.value.status == "passed"
+            for receipt in (records[record_id] for record_id in exact_checks)
+        )
+        assert gap.provenance is not None
+        assert set(gap.provenance["evaluated_record_ids"]) == {
+            failed_audit.record_id,
+            *exact_checks,
+        }
+        assert corrective.payload["node_id"] in {
+            entry.node_id for entry in harness.factory.contexts
+        }
+        (replacement_audit,) = (
+            r
+            for r in reports
+            if r.outcome == "passed"
+            and (node_payload_view(projection, r.producer_node_id) or {}).get("semantic_stage")
+            == "final_audit"
+        )
+        correction_facts = next(
+            facts
+            for facts in task_units_view(projection).values()
+            if facts.unit.worker_node_id == corrective.payload["node_id"]
+        )
+        authority = task_region_snapshot_authority_view(projection)[correction_facts.unit_id]
+        assert authority.accepted_snapshot is not None
+        corrected_snapshot = authority.accepted_snapshot.snapshot_id
+        audit_lease = next(
+            lease
+            for lease in leases_view(projection).values()
+            if lease.node_id == replacement_audit.producer_node_id
+        )
+        assert audit_lease.base_snapshot_id == corrected_snapshot
+        audit_check_ids = input_bindings_for_node_view(
+            projection, replacement_audit.producer_node_id
+        )["dynamic_feature_acceptance"].record_ids
+        assert len(audit_check_ids) == 1
+        final_check = records[audit_check_ids[0]]
+        assert isinstance(final_check, CheckResultRecord)
+        assert final_check.value.execution_snapshot_id == corrected_snapshot
+        assert correction_facts.latest_candidate_record_id in replacement_audit.candidate_record_ids
+        assert final_check.record_id in replacement_audit.evaluated_record_ids
+        assert completion_decision_passed(projection)
     finally:
         await harness.close()
 

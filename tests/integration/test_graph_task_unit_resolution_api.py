@@ -97,6 +97,7 @@ async def _exhaust_first_unit(app: Any) -> str:
 
 
 @pytest.mark.asyncio
+@pytest.mark.graph_qualification
 async def test_an_exhausted_unit_is_offered_to_the_operator_and_extended(
     _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
 ) -> None:

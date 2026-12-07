@@ -37,7 +37,9 @@ from orchestrator.graph import (
     project_graph_outcome,
     project_graph_projection_snapshot,
     runtime_retry_is_allowed,
+    execution_attempts_view,
     leases_view,
+    node_states_view,
 )
 from orchestrator.graph import (
     TASK_BUILDER_PAUSED,
@@ -60,6 +62,8 @@ from orchestrator.graph_runtime import (
     MANAGED_LEASE_TTL_SECONDS,
     OutboxDispatcher,
     ProcessQuiescenceError,
+    latest_semantic_workspaces,
+    require_semantic_workspaces_settled,
     StaleProjectionError,
     build_graph_runtime,
     recover,
@@ -531,8 +535,9 @@ class GraphRunDriver:
         resume_graph_after_recovery = initial_graph_state == "resuming"
         if initial_graph_state == "completed":
             try:
+                await self.reconcile_semantic_workspaces(run_id)
                 await self._ensure_finalization_receipt(run_id)
-            except RunFinalizationError as exc:
+            except (RunFinalizationError, ProcessQuiescenceError) as exc:
                 return GraphRunOutcome(
                     run_id=run_id,
                     run_state="completed",
@@ -737,18 +742,21 @@ class GraphRunDriver:
 
         # Recover in-flight side effects only when RESUMING an already-seeded run
         # (re-armed after a restart / recoverable pause). A freshly seeded run
-        # has nothing in flight, so recovery is skipped. recover() idempotently
-        # redispatches pending outbox rows on THIS executor and reconcile_runtime
-        # converts leases whose executions are gone into agent_died so the kernel
-        # reschedules them — single executor across recovery and the drive loop.
-        # Recovery is best-effort priming: if it fails, fall through to the drive
-        # loop (its own schedule_tick/dispatch_pending redispatches pending work,
-        # and the no-progress guard handles a dead lease) rather than killing the
-        # driver task.
+        # has nothing in flight, so recovery is skipped. Defer agent dispatch
+        # until durable managed ownership is reconciled on THIS executor.
+        # Recovery is an ownership boundary: if it fails, the drive loop must
+        # not infer a missing callback and revoke a managed lease before its
+        # worktree has been recovered.
         if not is_fresh:
             try:
                 logger.info("GraphRunDriver: recovery starting for %s", run_id)
-                report = await recover(self._session_factory, dispatcher, run_id=run_id)
+                # A finalized attempt can still own a semantic checkout. Its
+                # cleanup may have spawned Git before the previous server died,
+                # so prove or retain that ownership before any outbox effect.
+                await executor.reconcile_semantic_workspaces(run_id)
+                report = await recover(
+                    self._session_factory, dispatcher, run_id=run_id, defer_agent_dispatch=True
+                )
                 logger.info("GraphRunDriver: outbox recovery complete for %s", run_id)
                 await reconcile_graph(controller, run_id=run_id)
                 logger.info("GraphRunDriver: graph reconciliation complete for %s", run_id)
@@ -770,9 +778,16 @@ class GraphRunDriver:
                     completed=False,
                     blocked_reason=str(exc),
                 )
-            except Exception:
+            except Exception as exc:
                 logger.exception(
-                    "GraphRunDriver: recovery for %s failed; proceeding to drive", run_id
+                    "GraphRunDriver: recovery for %s failed; refusing to resume dispatch", run_id
+                )
+                await self._apply_pause(run_id, "graph_recovery_failed", str(exc))
+                return GraphRunOutcome(
+                    run_id=run_id,
+                    run_state=query_run_state(await controller.read_projection(run_id)),
+                    completed=False,
+                    blocked_reason=str(exc),
                 )
 
         if resume_graph_after_recovery:
@@ -867,6 +882,9 @@ class GraphRunDriver:
                     )
             if outcome.completed:
                 try:
+                    # A released lease may still have a local semantic cleanup
+                    # owner. Join it before finalization can touch Git.
+                    await executor.wait_for_all()
                     await self._ensure_finalization_receipt(run_id)
                 except RunFinalizationError as exc:
                     reason = str(exc)
@@ -932,6 +950,38 @@ class GraphRunDriver:
             )
         return outcome
 
+    async def reconcile_semantic_workspaces(self, run_id: str) -> None:
+        """Recover ready semantic workspaces before lifecycle or Git effects."""
+        workspaces = await latest_semantic_workspaces(self._session_factory, run_id)
+        if not workspaces:
+            return
+        if any(event.state != "workspace_ready" for event in workspaces):
+            await require_semantic_workspaces_settled(
+                self._session_factory, run_id, now=self._clock.now
+            )
+        run = await self._get_run(run_id)
+        if not run.worktree_path or run.agent_runner_type is None:
+            raise ProcessQuiescenceError("semantic workspace owner has no worktree or runner")
+        try:
+            artifact_store = await self._artifact_stores.for_run(run)
+        except ArtifactRootResolutionError as exc:
+            raise ProcessQuiescenceError("semantic workspace artifact root is unavailable") from exc
+        runtime_kwargs: dict[str, Any] = {
+            "worktree_path": Path(run.worktree_path),
+            "runner_type": run.agent_runner_type,
+            "runner_config": run.agent_runner_config,
+            "artifact_store": artifact_store,
+        }
+        if self._process_registry is not None:
+            runtime_kwargs["process_registry"] = self._process_registry
+        _controller, executor = self._runtime_builder(
+            self._session_factory, self._clock, self._id_gen, **runtime_kwargs
+        )
+        await executor.reconcile_semantic_workspaces(run_id)
+        await require_semantic_workspaces_settled(
+            self._session_factory, run_id, now=self._clock.now
+        )
+
     async def quiesce_run(
         self,
         run_id: str,
@@ -939,6 +989,7 @@ class GraphRunDriver:
         retry_after_recovery: bool,
     ) -> None:
         """Drain only recovery/snapshot effects after exact runner cancellation."""
+        await self.reconcile_semantic_workspaces(run_id)
         run = await self._get_run(run_id)
         if not run.worktree_path or run.agent_runner_type is None:
             raise ValueError("graph lifecycle quiescence requires a worktree and runner")
@@ -956,6 +1007,16 @@ class GraphRunDriver:
                 active_leases = any(
                     lease.state == "active" for lease in leases_view(projection).values()
                 )
+                attempts = execution_attempts_view(projection)
+                unsettled_attempts = any(
+                    attempt.state not in {"recovered", "finalized"} for attempt in attempts.values()
+                )
+                cancelled_without_attempt = any(
+                    lease.state == "revoked"
+                    and node_states_view(projection).get(lease.node_id or "") == "cancelled"
+                    and lease.execution_id not in attempts
+                    for lease in leases_view(projection).values()
+                )
                 unresolved_effect = await session.scalar(
                     select(GraphOutboxModel.outbox_id)
                     .where(
@@ -964,7 +1025,12 @@ class GraphRunDriver:
                     )
                     .limit(1)
                 )
-            if active_leases or unresolved_effect is not None:
+            if (
+                active_leases
+                or unsettled_attempts
+                or cancelled_without_attempt
+                or unresolved_effect is not None
+            ):
                 raise
             logger.warning(
                 "GraphRunDriver: run %s has no project root; quiescence has no "
@@ -991,6 +1057,7 @@ class GraphRunDriver:
             **runtime_kwargs,
         )
         dispatcher = self._dispatcher_factory(self._session_factory, executor, self._clock)
+        await executor.reconcile_semantic_workspaces(run_id)
         await executor.request_run_quiescence_recovery(
             run_id,
             reason,

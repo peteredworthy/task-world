@@ -342,6 +342,14 @@ def activity_payload_for_mode(
         return payload
     if event_type == "agent_output":
         return _summarize_agent_output_payload(payload)
+    if event_type == "graph_submission_gate_audited" and payload.get("phase") == "gate_ownership":
+        report = payload.get("report")
+        if isinstance(report, dict):
+            typed_report = cast(dict[str, Any], report)
+            payload = {
+                **payload,
+                "report": {key: value for key, value in typed_report.items() if key != "command"},
+            }
     return {
         key: _compact_activity_value(key, value, depth=0)
         for key, value in payload.items()

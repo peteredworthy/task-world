@@ -715,11 +715,21 @@ async def test_codex_submit_repair_exhaustion_recovers_then_terminalizes(
 
         await executor.dispatch(dispatch_item)
         await executor.wait_for_all()
-        before_recovery = await controller.read_projection(run_id)
-        attempt = next(iter(execution_attempts_view(before_recovery).values()))
-        assert attempt.state == "recovery_requested"
+        # Owner teardown drains recovery before releasing its physical checkout.
+        # The durable outbox delivery below must then be an idempotent replay.
+        after_owner_exit = await controller.read_projection(run_id)
+        attempt = next(iter(execution_attempts_view(after_owner_exit).values()))
+        assert attempt.state == "recovered"
+        assert attempt.completion_disposition == "restored_unwitnessed"
         assert attempt.recovery_reason == "submission_repair_exhausted"
         assert attempt.recovery_error_detail is not None
+        assert attempt.retry_after_recovery is False
+        assert attempt.baseline_tree_sha is not None
+        assert attempt.final_tree_sha == attempt.baseline_tree_sha
+        assert attempt.baseline_boundary_hash is not None
+        assert attempt.final_boundary_hash == attempt.baseline_boundary_hash
+        assert node_states_view(after_owner_exit)[worker_id] == "failed"
+        assert leases_view(after_owner_exit)[attempt.lease_id].state == "revoked"
         assert len(attempt.decision_answer_rejections) == 2
         first_rejection, terminal_rejection = attempt.decision_answer_rejections
         assert first_rejection.rejection_evidence is not None
@@ -730,6 +740,28 @@ async def test_codex_submit_repair_exhaustion_recovers_then_terminalizes(
         assert terminal_rejection.rejection_evidence is not None
         assert "batches" in terminal_rejection.rejection_evidence.final_diagnostic
         assert not any(message.get("id") == 12 for message in transport.sent)
+
+        async with sessions() as session:
+            owner_exit_events = await GraphEventStore(session).read_run(run_id)
+        requested = next(
+            event
+            for event in owner_exit_events
+            if event.event_type == "runner_recovery_requested"
+            and event.payload.get("execution_id") == attempt.execution_id
+        )
+        restored = next(
+            event
+            for event in owner_exit_events
+            if event.event_type == "runner_recovery_completed"
+            and event.payload.get("execution_id") == attempt.execution_id
+        )
+        revoked = next(
+            event
+            for event in owner_exit_events
+            if event.event_type == "lease_revoked"
+            and event.payload.get("lease_id") == attempt.lease_id
+        )
+        assert requested.position < restored.position < revoked.position
 
         dispatcher = OutboxDispatcher(sessions, executor, clock)
         completed = await dispatcher.dispatch_pending(
@@ -745,6 +777,9 @@ async def test_codex_submit_repair_exhaustion_recovers_then_terminalizes(
         assert all(lease.state != "active" for lease in leases_view(projection).values())
         async with sessions() as session:
             events = await GraphEventStore(session).read_run(run_id)
+        assert [event.event_id for event in events] == [
+            event.event_id for event in owner_exit_events
+        ]
         terminal = next(
             event
             for event in events

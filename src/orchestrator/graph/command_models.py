@@ -840,7 +840,12 @@ class DispatchFailedCommand(StrictCommandPayload):
     execution_id: CommandIdentifier
     lease_generation: int = Field(ge=0)
     reason: str = Field(min_length=1)
-    error_class: Literal["agent_binding_missing", "invalid_execution_contract"]
+    error_class: Literal[
+        "agent_binding_missing",
+        "invalid_execution_contract",
+        "final_audit_snapshot_drift",
+        "final_audit_snapshot_unavailable",
+    ]
 
 
 class AgentDiedCommand(StrictCommandPayload):

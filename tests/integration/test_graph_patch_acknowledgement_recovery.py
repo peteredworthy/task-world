@@ -488,9 +488,9 @@ async def test_managed_capped_planner_cancels_active_transport_and_terminalizes_
         assert transport.recv_cancelled is True
         assert executor.is_running(str(dispatch_item.payload["execution_id"])) is False
 
-        before_recovery = await controller.read_projection(run_id)
-        attempt = next(iter(execution_attempts_view(before_recovery).values()))
-        assert attempt.state == "recovery_requested"
+        after_recovery = await controller.read_projection(run_id)
+        attempt = next(iter(execution_attempts_view(after_recovery).values()))
+        assert attempt.state == "recovered"
         assert attempt.recovery_reason == "invalid_planner_proposal"
         assert attempt.retry_after_recovery is False
 
@@ -501,6 +501,13 @@ async def test_managed_capped_planner_cancels_active_transport_and_terminalizes_
         assert [item.kind for item in completed] == ["runner_recovery"]
         async with sessions() as session:
             events = await GraphEventStore(session).read_run(run_id)
+        requested = next(
+            event for event in events if event.event_type == "runner_recovery_requested"
+        )
+        restored = next(
+            event for event in events if event.event_type == "runner_recovery_completed"
+        )
+        assert requested.position < restored.position
         assert any(
             event.event_type == "node_state_changed"
             and event.payload.get("node_id") == "planner-plan"

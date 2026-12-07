@@ -10,13 +10,15 @@ docs/plans/2026-11-29-task-revision-loop.md after every command.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from orchestrator.config import RoutineConfig
 from orchestrator.graph import (
+    EXECUTABLE_NODE_KINDS,
     EventEnvelope,
+    EdgeProjection,
     boundary_manifest_hash,
     project_node_max_attempts,
     recovery_proof_hash,
@@ -27,9 +29,13 @@ from orchestrator.graph import (
     TaskUnitFacts,
     apply_command,
     compile_routine,
+    exhausted_unit_summaries_view,
     initial_projection,
+    file_state_records_view,
+    input_bindings_for_node_view,
     node_kinds_view,
     node_payload_view,
+    node_roles_view,
     project_graph_projection_snapshot,
     node_states_view,
     output_record_payloads_view,
@@ -134,9 +140,12 @@ class UnitRun:
 
     # -- driving -----------------------------------------------------------------
 
-    def tick(self) -> list[str]:
+    def tick(self, *, base_snapshot_id: str | None = None) -> list[str]:
         """Grant leases and acknowledge them. Returns the newly leased node ids."""
-        result = self.command("schedule_tick", {"max_grants": 10, "lease_seconds": 600})
+        payload: dict[str, Any] = {"max_grants": 10, "lease_seconds": 600}
+        if base_snapshot_id is not None:
+            payload["base_snapshot_id"] = base_snapshot_id
+        result = self.command("schedule_tick", payload)
         leased: list[str] = []
         for event in result.events:
             if event.event_type != "lease_granted":
@@ -322,7 +331,7 @@ def member_delivery_payload(
     elif kind == "check":
         records = [_check_record(node_id, region_id, current, revision, lease, verdict)]
     elif kind == "verifier":
-        requirement_id = _requirement_id(projection, worker_node_id)
+        requirement_id = _requirement_id(projection, worker_node_id, node_id)
         records = [_verification_record(node_id, region_id, current, requirement_id, verdict)]
     else:
         raise AssertionError(f"{node_id} is not a task member")
@@ -442,7 +451,13 @@ def _worker_records(
     ]
 
 
-def _requirement_id(projection: GraphProjection, worker_node_id: str) -> str:
+def _requirement_id(projection: GraphProjection, worker_node_id: str, verifier_node_id: str) -> str:
+    records = output_record_payloads_view(projection)
+    for binding in input_bindings_for_node_view(projection, verifier_node_id).values():
+        for record_id in binding.record_ids:
+            record = records.get(record_id)
+            if record is not None and record.record_type == "requirement_record":
+                return record.value.id
     prefix = f"requirement-{worker_node_id.removeprefix('worker-')}-"
     return next(
         record.value.id
@@ -541,7 +556,7 @@ def rejections(result: CommandResult) -> list[EventEnvelope]:
 
 
 ACTIVE_STATES = frozenset({"planned", "blocked", "ready", "leased", "running", "suspended"})
-EXECUTABLE_KINDS = frozenset({"worker", "verifier", "check", "planner", "gap_planner"})
+EXECUTABLE_KINDS = EXECUTABLE_NODE_KINDS
 
 
 @dataclass
@@ -552,10 +567,16 @@ class UnitInvariantOracle:
     candidates_by_unit: dict[str, list[str]] = field(default_factory=dict)
     expected_worker_base: dict[str, str] = field(default_factory=dict)
     previous: dict[str, Any] = field(default_factory=dict)
-    checked_topology: bool = False
 
     def __call__(self, run: UnitRun, result: CommandResult) -> None:
         units = run.units()
+        snapshot = project_graph_projection_snapshot(run.events, projection=run.projection)
+        exhausted_summaries = exhausted_unit_summaries_view(run.projection)
+        exhausted_by_id = {summary["unit_id"]: summary for summary in exhausted_summaries}
+        assert len(exhausted_by_id) == len(exhausted_summaries), "I3: duplicate operator gates"
+        assert set(exhausted_by_id) == set(snapshot.exhausted_units), (
+            "I3: exhausted units and operator gate summaries disagree"
+        )
         member_unit = {
             node_id: unit_id
             for unit_id, facts in units.items()
@@ -577,6 +598,27 @@ class UnitInvariantOracle:
                 unit_id = str(payload["unit_id"])
                 opened[unit_id] = opened.get(unit_id, 0) + 1
                 base = payload.get("base_snapshot_id")
+                previous = self.previous.get(unit_id)
+                expected_base = (
+                    previous.current_candidate_snapshot_id
+                    if previous is not None
+                    and previous.unit.current_candidate_id == payload.get("base_candidate_id")
+                    else None
+                )
+                if expected_base is None:
+                    snapshots = [
+                        record.snapshot_id
+                        for record in file_state_records_view(run.projection).values()
+                        if record.producer_node_id == units[unit_id].unit.worker_node_id
+                        and record.candidate_id == payload.get("base_candidate_id")
+                        and record.snapshot_id is not None
+                    ]
+                    if snapshots:
+                        expected_base = snapshots[-1]
+                assert base == expected_base, (
+                    f"I5: {unit_id} opened on {base}, previous candidate snapshot is "
+                    f"{expected_base}"
+                )
                 if isinstance(base, str):
                     self.expected_worker_base[units[unit_id].unit.worker_node_id] = base
             if event.event_type == "lease_granted" and node_id in self.expected_worker_base:
@@ -602,8 +644,12 @@ class UnitInvariantOracle:
             ):
                 # I4: every evaluator record judges the unit's current candidate.
                 unit_id = member_unit[str(payload["producer_node_id"])]
-                current = self.previous.get(unit_id, units[unit_id]).unit.current_candidate_id
-                assert payload.get("candidate_id") == current, (
+                facts = self.previous.get(unit_id, units[unit_id])
+                current = facts.unit.current_candidate_id
+                identities = {current}
+                if facts.latest_candidate_id == current and facts.latest_candidate_record_id:
+                    identities.add(facts.latest_candidate_record_id)
+                assert payload.get("candidate_id") in identities, (
                     f"I4: {payload['producer_node_id']} judged {payload.get('candidate_id')}, "
                     f"current is {current}"
                 )
@@ -630,8 +676,8 @@ class UnitInvariantOracle:
                     f"I2: closed {unit_id} has members {states}"
                 )
                 assert facts.task_state == "accepted", f"I2: closed {unit_id} not accepted"
-            if facts.task_state == "accepted" and unit.status == "open":
-                assert not all_submitted, f"I2: {unit_id} accepted but left undecided"
+            if facts.task_state == "accepted":
+                assert unit.status == "closed", f"I2: {unit_id} accepted while {unit.status}"
             # I3: an incomplete delivery never strands the unit either.
             if (
                 facts.latest_candidate_incomplete
@@ -647,6 +693,28 @@ class UnitInvariantOracle:
                     f"I3: {unit_id} failed {facts.failing_record_ids} but was neither "
                     "reopened nor exhausted"
                 )
+            if unit.status == "escalating":
+                planner_id = unit.escalation_node_id
+                planner = node_payload_view(run.projection, planner_id) if planner_id else None
+                assert (
+                    planner is not None
+                    and planner.get("kind") == "oversight"
+                    and planner.get("role") == "escalation_planner"
+                    and planner.get("recovery_of_node_id") == unit.worker_node_id
+                    and facts.escalation_state in ACTIVE_STATES
+                ), f"I3: {unit_id} has no live escalation planner: {planner_id}"
+                assert unit_id not in exhausted_by_id, (
+                    f"I3: {unit_id} offers an operator gate while escalation is active"
+                )
+            if unit.status == "exhausted":
+                summary = exhausted_by_id.get(unit_id)
+                assert summary is not None, f"I3: {unit_id} has no exhausted operator gate"
+                assert (
+                    summary["worker_node_id"] == unit.worker_node_id
+                    and summary["revision"] == unit.revision
+                    and summary["revision_budget"] == unit.revision_budget
+                    and summary["current_candidate_id"] == unit.current_candidate_id
+                ), f"I3: {unit_id} operator gate identifies different work"
             # I6: revisions move one at a time and only through task_revision_opened.
             assert unit.revision <= unit.revision_budget, f"I6: {unit_id} over budget"
             before = self.previous.get(unit_id)
@@ -656,12 +724,10 @@ class UnitInvariantOracle:
                 )
 
         # I3 as the driver sees it: no open unit is left delivered and undecided.
-        snapshot = project_graph_projection_snapshot(run.events, projection=run.projection)
         assert not snapshot.undecided_units, f"I3: undecided units {snapshot.undecided_units}"
 
-        if not self.checked_topology and units:
+        if units:
             self._check_topology(run, units)
-            self.checked_topology = True
         self.previous = dict(units)
 
     def _evaluator_record_ids(self, run: UnitRun, units: dict[str, Any]) -> set[str]:
@@ -678,14 +744,58 @@ class UnitInvariantOracle:
         from orchestrator.graph import edges_view, node_task_regions_view
 
         regions = node_task_regions_view(run.projection)
+        kinds = node_kinds_view(run.projection)
+        roles = node_roles_view(run.projection)
         members = {node_id for facts in units.values() for node_id in facts.unit.member_node_ids}
         for edge in edges_view(run.projection).values():
-            if edge.dependency_type != "state_dependency":
+            target = node_payload_view(run.projection, edge.to_node_id) or {}
+            is_final = (
+                target.get("kind") == "final_gate"
+                or target.get("semantic_stage") in {"final_acceptance", "final_audit", "final_gate"}
+                or (target.get("kind") == "check" and target.get("role") == "invariant_gate")
+            )
+            is_step_order = edge.dependency_type == "state_dependency"
+            if not is_step_order and not is_final:
                 continue
-            # I7: step order leaves a unit only from its members.
-            if regions.get(edge.from_node_id) in units:
-                assert edge.from_node_id in members, (
-                    f"I7: step-order edge leaves unit region from non-member {edge.from_node_id}"
+            self._check_dependency_sources(
+                edge,
+                regions=regions,
+                kinds=kinds,
+                roles=roles,
+                members=members,
+                unit_ids=set(units),
+                is_step_order=is_step_order,
+            )
+
+    @staticmethod
+    def _check_dependency_sources(
+        edge: EdgeProjection,
+        *,
+        regions: Mapping[str, str],
+        kinds: Mapping[str, str],
+        roles: Mapping[str, str],
+        members: set[str],
+        unit_ids: set[str],
+        is_step_order: bool,
+    ) -> None:
+        if edge.from_node_id == "*":
+            sources = [
+                node_id
+                for node_id, kind in kinds.items()
+                if (edge.from_node_kind is None or edge.from_node_kind == kind)
+                and (edge.from_node_role is None or edge.from_node_role == roles.get(node_id))
+            ]
+        else:
+            sources = [edge.from_node_id]
+        for source in sources:
+            # Direct step-order edges retained the original strict check. For
+            # wildcard and final-check edges, requirement records and other
+            # non-executable, non-unit nodes can legitimately share a region.
+            executable = kinds.get(source) in EXECUTABLE_KINDS
+            must_be_member = executable or (is_step_order and edge.from_node_id != "*")
+            if regions.get(source) in unit_ids and must_be_member:
+                assert source in members, (
+                    f"I7: edge {edge.edge_id} leaves unit region from non-member {source}"
                 )
 
 

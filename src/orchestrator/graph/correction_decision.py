@@ -800,6 +800,7 @@ def _correction_gap_record(
     node_id: str,
     resolved: ResolvedCorrectionDecisionContext,
     record_id: str,
+    evidence_check_record_ids: tuple[str, ...],
     classification: Literal[
         "corrective_work_required",
         "no_gap",
@@ -820,7 +821,7 @@ def _correction_gap_record(
             "source": "decision-v1",
             "evaluated_record_ids": [
                 resolved.failed_verification_record_id,
-                *resolved.failed_check_record_ids,
+                *evidence_check_record_ids,
             ],
         },
         value=GapClassificationValue(
@@ -966,12 +967,7 @@ def compile_correction_decision(
         if len(leases) == 1
         else f"classified-gap-{digest[:24]}"
     )
-    gap_record = _correction_gap_record(
-        node_id=node_id,
-        resolved=resolved,
-        record_id=gap_record_id,
-        classification=classification,
-    )
+    evidence_check_record_ids = resolved.failed_check_record_ids
     if isinstance(parsed, CorrectiveWorkDecision):
         from orchestrator.graph.macros import compile_reliable_plan_correction_ops
 
@@ -1025,6 +1021,19 @@ def compile_correction_decision(
                 )
             ),
             classification_record_id=gap_record_id,
+        )
+        # The corrective patch can bind passing checks cited by a failed
+        # verifier. The durable gap must carry those exact receipts for dispatch.
+        corrective_worker = next(
+            cast(dict[str, Any], op["node"])
+            for op in ops
+            if op.get("op") == "create_node"
+            and isinstance(op.get("node"), dict)
+            and cast(dict[str, Any], op["node"]).get("kind") == "worker"
+            and cast(dict[str, Any], op["node"]).get("semantic_stage") == "corrective_work"
+        )
+        evidence_check_record_ids = tuple(
+            cast(list[str], corrective_worker["evidence_check_record_ids"])
         )
     elif isinstance(parsed, (PlanRevisionCorrectionDecision, ReplacePlanCorrectionDecision)):
         if isinstance(parsed, ReplacePlanCorrectionDecision):
@@ -1148,6 +1157,13 @@ def compile_correction_decision(
             needed_information=list(parsed.blocker.needed_information),
             evidence_record_ids=[evidence[alias] for alias in parsed.blocker.evidence],
         )
+    gap_record = _correction_gap_record(
+        node_id=node_id,
+        resolved=resolved,
+        record_id=gap_record_id,
+        classification=classification,
+        evidence_check_record_ids=evidence_check_record_ids,
+    )
     record = DecisionAnswerRecord(
         record_id=f"decision-answer-{digest[:24]}",
         record_kind="graph_record",

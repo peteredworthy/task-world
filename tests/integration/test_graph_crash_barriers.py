@@ -270,6 +270,7 @@ asyncio.run(main())
                     lease_generation=attempt.lease_generation,
                     runner_type="scripted-in-process",
                     state="non_process_exited",
+                    capability_mode="non_process_owning",
                     reason="test supervisor joined the dedicated scripted dispatch process",
                 )
             )

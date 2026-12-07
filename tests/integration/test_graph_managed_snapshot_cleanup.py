@@ -28,6 +28,7 @@ from orchestrator.graph import (
     cache_authority_binding,
     execution_attempts_view,
     lifecycle_intervention_history_view,
+    node_states_view,
     project_final_invariant_blockers,
 )
 from orchestrator.graph_runtime import (
@@ -37,6 +38,7 @@ from orchestrator.graph_runtime import (
     GraphEventStore,
     OutboxDispatcher,
     OutboxItem,
+    ProcessQuiescenceError,
     StaticGraphAgentFactory,
     recover,
     reconcile_runtime,
@@ -164,6 +166,10 @@ async def test_terminal_startup_reconciles_owned_recovery_without_agent_retry(
     _, sessions = managed_db
     fixture = await _managed_fixture(sessions, tmp_path, "terminal-cleanup", mismatch=True)
     assert fixture.recovery_item is not None
+    prior_attempt = execution_attempts_view(
+        await fixture.controller.read_projection(fixture.run_id)
+    )[fixture.execution_id]
+    assert prior_attempt.recovery_reason == "boundary_mismatch"
     await _command(fixture.controller, fixture.run_id, "cancel")
 
     report = await recover(
@@ -183,6 +189,74 @@ async def test_terminal_startup_reconciles_owned_recovery_without_agent_retry(
     )
     agent_rows = await _rows(sessions, fixture.run_id, "agent_dispatch")
     assert all(row.status == "completed" for row in agent_rows)
+    projection = await fixture.controller.read_projection(fixture.run_id)
+    assert execution_attempts_view(projection)[fixture.execution_id].state == "recovered"
+    assert node_states_view(projection)[prior_attempt.node_id] == "cancelled"
+    events = await _events(sessions, fixture.run_id)
+    assert sum(event.event_type == "runner_recovery_completed" for event in events) == 1
+    assert not any(event.event_type == "runtime_retry_scheduled" for event in events)
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_cancelled_revoked_owner_is_restored_before_quiescence(
+    managed_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
+) -> None:
+    """Restart quiescence cannot overlook an unsettled, revoked cancelled lease."""
+    _, sessions = managed_db
+    fixture = await _managed_fixture(
+        sessions, tmp_path, "cancelled-quiescence", mismatch=False, stop_after_stage=True
+    )
+    (fixture.repo / "README.md").write_text("cancelled residue\n")
+    await _command(fixture.controller, fixture.run_id, "cancel")
+    executor = _executor(sessions, fixture, tmp_path)
+
+    await executor.request_run_quiescence_recovery(
+        fixture.run_id, reason="restart cancellation", retry_after_recovery=False
+    )
+
+    projection = await fixture.controller.read_projection(fixture.run_id)
+    attempt = execution_attempts_view(projection)[fixture.execution_id]
+    assert attempt.state == "recovered"
+    assert node_states_view(projection)[attempt.node_id] == "cancelled"
+    assert (fixture.repo / "README.md").read_text() == "baseline\n"
+    events = await _events(sessions, fixture.run_id)
+    assert sum(event.event_type == "runner_recovery_completed" for event in events) == 1
+    assert not any(event.event_type == "runtime_retry_scheduled" for event in events)
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_cancelled_revoked_owner_without_stop_evidence_remains_fenced(
+    managed_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
+) -> None:
+    _, sessions = managed_db
+    fixture = await _managed_fixture(
+        sessions,
+        tmp_path,
+        "cancelled-quiescence-unknown-owner",
+        mismatch=False,
+        stop_after_stage=True,
+        record_execution_observation=False,
+    )
+    (fixture.repo / "README.md").write_text("unverified writer residue\n")
+    await _command(fixture.controller, fixture.run_id, "cancel")
+    executor = _executor(sessions, fixture, tmp_path)
+
+    with pytest.raises(ProcessQuiescenceError, match="no durable runner ownership evidence"):
+        await executor.request_run_quiescence_recovery(
+            fixture.run_id, reason="restart cancellation", retry_after_recovery=False
+        )
+
+    projection = await fixture.controller.read_projection(fixture.run_id)
+    attempt = execution_attempts_view(projection)[fixture.execution_id]
+    assert attempt.state == "submission_staged"
+    assert node_states_view(projection)[attempt.node_id] == "cancelled"
+    assert (fixture.repo / "README.md").read_text() == "unverified writer residue\n"
+    assert not any(
+        event.event_type in {"runner_recovery_requested", "runner_recovery_completed"}
+        for event in await _events(sessions, fixture.run_id)
+    )
 
 
 async def _exercise_terminal_cancellation_reconcile(
@@ -523,6 +597,7 @@ async def _managed_fixture(
     mismatch: bool,
     stop_after_baseline: bool = False,
     stop_after_stage: bool = False,
+    record_execution_observation: bool = True,
 ) -> ManagedFixture:
     repo = tmp_path / run_id
     _init_repo(repo)
@@ -579,7 +654,8 @@ async def _managed_fixture(
             str(identity["execution_id"]),
             None,
         )
-        await _record_synthetic_no_process_execution(sessions, fixture, tmp_path)
+        if record_execution_observation:
+            await _record_synthetic_no_process_execution(sessions, fixture, tmp_path)
         await _finish_snapshot_publications(sessions, fixture, tmp_path)
         return fixture
     (repo / "README.md").write_text("staged\n")
@@ -619,7 +695,8 @@ async def _managed_fixture(
             str(identity["execution_id"]),
             None,
         )
-        await _record_synthetic_no_process_execution(sessions, fixture, tmp_path)
+        if record_execution_observation:
+            await _record_synthetic_no_process_execution(sessions, fixture, tmp_path)
         await _finish_snapshot_publications(sessions, fixture, tmp_path)
         return fixture
     if mismatch:
@@ -669,7 +746,8 @@ async def _managed_fixture(
         str(identity["execution_id"]),
         recovery,
     )
-    await _record_synthetic_no_process_execution(sessions, fixture, tmp_path)
+    if record_execution_observation:
+        await _record_synthetic_no_process_execution(sessions, fixture, tmp_path)
     await _finish_snapshot_publications(sessions, fixture, tmp_path)
     return fixture
 
@@ -701,6 +779,7 @@ async def _record_synthetic_no_process_execution(
     await executor._record_runner_runtime_observation(
         context,
         runner_type=AgentRunnerType.CODEX_SERVER.value,
+        capability_mode="non_process_owning",
         identity=None,
         state="non_process_owning",
         reason="synthetic in-process fixture runner owns no operating-system process",
@@ -708,6 +787,7 @@ async def _record_synthetic_no_process_execution(
     await executor._record_runner_runtime_observation(
         context,
         runner_type=AgentRunnerType.CODEX_SERVER.value,
+        capability_mode="non_process_owning",
         identity=None,
         state="non_process_exited",
         reason="synthetic in-process fixture runner completed before recovery dispatch",

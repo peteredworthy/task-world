@@ -655,15 +655,10 @@ def _is_callback_history_event(event: EventEnvelope) -> bool:
 def _active_lease_for_node(
     leases: dict[str, dict[str, Any]], node_id: str
 ) -> dict[str, Any] | None:
-    active: dict[str, Any] | None = None
     for lease in leases.values():
-        if lease.get("node_id") != node_id:
-            continue
-        if lease.get("state") == "active":
+        if lease.get("node_id") == node_id and lease.get("state") == "active":
             return dict(lease)
-        if active is None:
-            active = dict(lease)
-    return active
+    return None
 
 
 def build_node_detail_response(
@@ -756,7 +751,11 @@ def build_node_detail_response_from_summary(
     input_ports = summary.input_ports
     output_records = summary.output_records
     file_state_records = summary.file_state_records
-    active_lease = summary.active_lease
+    active_lease = (
+        summary.active_lease
+        if summary.active_lease is not None and summary.active_lease.get("state") == "active"
+        else None
+    )
     prompt_summary = summary.prompt_summary
     candidate_collections: Any = (
         summary.read_contract.get("collections", {}) if summary.read_contract is not None else {}
@@ -775,7 +774,7 @@ def build_node_detail_response_from_summary(
                 "output_records": _pick_output_records(full_events, summary.node_id),
                 "file_state_records": _pick_file_state_records(full_events, summary.node_id),
                 "leases": summary.leases,
-                "active_lease": summary.active_lease,
+                "active_lease": active_lease,
                 "callback_history": [event.model_dump(mode="json") for event in callback_history],
                 "events": [event.model_dump(mode="json") for event in response_events],
                 "prompt_summary": summary.prompt_summary,

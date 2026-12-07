@@ -77,6 +77,7 @@ from orchestrator.graph_runtime import (
     recover,
     seed_run,
 )
+from orchestrator.graph_runtime.errors import WorktreeSettlementError
 from orchestrator.runners import (
     AgentRunnerInfo,
     ExecutionResult,
@@ -311,6 +312,23 @@ class FailingWorktreeRecoveryRestorer:
     ) -> SelectiveRestoreResult:
         del worktree_path, snapshot_id, paths, expected_tree_sha
         raise WorktreeError("concrete worktree recovery failure")
+
+
+class _RecoveryBoundaryCrash(BaseException):
+    """Simulate losing the owner after its recovery request is durable."""
+
+
+class _CrashBeforeRecoveryRestore:
+    def __call__(
+        self,
+        worktree_path: str | Path,
+        snapshot_id: str,
+        paths: list[str],
+        *,
+        expected_tree_sha: str | None = None,
+    ) -> SelectiveRestoreResult:
+        del worktree_path, snapshot_id, paths, expected_tree_sha
+        raise _RecoveryBoundaryCrash("simulated crash before recovery restore")
 
 
 class DelayedRealRecoveryRestorer:
@@ -611,6 +629,7 @@ async def test_runner_recovery_outbox_restores_selectively_is_idempotent_and_hol
         worktree_path=repo,
         artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
         worktree_execution_lock=shared_lock,
+        runner_recovery_restorer=_CrashBeforeRecoveryRestore(),
     )
     dispatcher = OutboxDispatcher(session_factory, executor, FixedClock())
     dispatched = await dispatcher.dispatch_pending(
@@ -618,7 +637,8 @@ async def test_runner_recovery_outbox_restores_selectively_is_idempotent_and_hol
     )
     assert [item.kind for item in dispatched] == ["agent_dispatch"]
     await asyncio.wait_for(runner.submission_staged.wait(), timeout=5)
-    await executor.wait_for_all(timeout_seconds=10)
+    with pytest.raises(_RecoveryBoundaryCrash):
+        await executor.wait_for_all(timeout_seconds=10)
     assert runner.submitted and runner.returned
     attempt = execution_attempts_view(await controller.read_projection("runner-recovery"))[
         execution_id
@@ -656,6 +676,19 @@ async def test_runner_recovery_outbox_restores_selectively_is_idempotent_and_hol
         and payload.get("execution_id") == execution_id
         for row in runtime_rows
     )
+    # Simulate a new process after the owner died at the restore boundary.
+    # Its new lock is the one shared with the competing checkout user.
+    assert shared_lock.locked()
+    shared_lock = asyncio.Lock()
+    executor = GraphDispatchExecutor(
+        session_factory,
+        controller,
+        PostSubmissionWriterFactory(runner),
+        worktree_path=repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+        worktree_execution_lock=shared_lock,
+    )
+    dispatcher = OutboxDispatcher(session_factory, executor, FixedClock())
     close_deliveries = await dispatcher.dispatch_pending(
         run_id="runner-recovery", allowed_kinds=frozenset({"runner_close"})
     )
@@ -1592,6 +1625,7 @@ async def _joined_boundary_mismatch_fixture(
         PostSubmissionWriterFactory(runner),
         worktree_path=repo,
         artifact_store=FilesystemArtifactStore(tmp_path / f"{run_id}-artifacts"),
+        runner_recovery_restorer=_CrashBeforeRecoveryRestore(),
     )
     dispatcher = OutboxDispatcher(session_factory, executor, FixedClock())
     dispatched = await dispatcher.dispatch_pending(
@@ -1599,13 +1633,18 @@ async def _joined_boundary_mismatch_fixture(
     )
     assert [item.kind for item in dispatched] == ["agent_dispatch"]
     await asyncio.wait_for(runner.submission_staged.wait(), timeout=5)
-    await executor.wait_for_all(timeout_seconds=10)
+    with pytest.raises((_RecoveryBoundaryCrash, WorktreeSettlementError)):
+        await executor.wait_for_all(timeout_seconds=10)
     assert runner.submitted and runner.returned
     attempt = execution_attempts_view(await controller.read_projection(run_id))[execution_id]
     assert attempt.state == "recovery_requested"
     assert attempt.runner_return_kind == "terminal_answer_completed"
     assert attempt.recovery_reason == "boundary_mismatch"
 
+    # A replacement executor owns a fresh lock after the simulated crash and
+    # redelivers the still-pending durable recovery through the real effect.
+    executor = _executor(session_factory, controller, repo, tmp_path)
+    dispatcher = OutboxDispatcher(session_factory, executor, FixedClock())
     close_items = await dispatcher.dispatch_pending(
         run_id=run_id, allowed_kinds=frozenset({"runner_close"})
     )
@@ -1838,6 +1877,7 @@ async def _record_non_process_runner(
                 lease_id=str(lease["lease_id"]),
                 lease_generation=int(lease["generation"]),
                 runner_type="scripted_in_process",
+                capability_mode="non_process_owning",
                 state="non_process_owning",
                 reason="controller-only fixture has no active external writer",
             )

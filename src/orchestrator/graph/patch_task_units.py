@@ -35,7 +35,44 @@ def suppress_unaccepted_unit_binding(
         unit = facts.unit
         if producer_node_id not in unit.member_node_ids or target_node_id in unit.member_node_ids:
             continue
-        return unit.status != "closed" or payload.get("candidate_id") != unit.accepted_candidate_id
+        if unit.status != "closed" or facts.latest_candidate_id != unit.accepted_candidate_id:
+            return True
+        record_id = facts.latest_candidate_record_id
+        records = output_record_payloads_view(projection)
+        accepted = records.get(record_id) if record_id is not None else None
+        if (
+            not isinstance(accepted, CandidateRecord)
+            or accepted.producer_node_id != unit.worker_node_id
+            or accepted.candidate_id != unit.accepted_candidate_id
+            or accepted.task_region_id not in {None, facts.unit_id}
+        ):
+            return True
+        if payload.get("record_type") == "candidate":
+            return payload.get("record_id") != accepted.record_id
+
+        candidate_id = payload.get("candidate_id")
+        if candidate_id not in {accepted.candidate_id, accepted.record_id}:
+            return True
+        # Evaluator callbacks carry citations of their actual bound candidate.
+        # Those exact records outrank the similarly named logical ID: an old
+        # record ID can equal a later revision's logical ID.
+        cited = payload.get("candidate_record_id")
+        cited_many = payload.get("candidate_record_ids")
+        cited_records = cast(list[object], cited_many) if isinstance(cited_many, list) else []
+        if isinstance(cited, str):
+            return cited != accepted.record_id or (
+                bool(cited_records) and accepted.record_id not in cited_records
+            )
+        if cited_records:
+            return cited_records != [accepted.record_id] and not (
+                candidate_id == accepted.record_id and accepted.record_id in cited_records
+            )
+        if payload.get("record_id") in accepted.file_state_record_ids:
+            return False
+        # For records without explicit citations, a colliding record ID cannot
+        # be interpreted as the current unit's logical candidate ID.
+        colliding_record = records.get(candidate_id) if isinstance(candidate_id, str) else None
+        return isinstance(colliding_record, CandidateRecord) and colliding_record != accepted
     return False
 
 

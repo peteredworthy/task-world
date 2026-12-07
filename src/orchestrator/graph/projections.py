@@ -1026,6 +1026,60 @@ def _with_derived_task_states(state: GraphProjection) -> FrozenMap[str, TaskProj
     return tasks if changed else current
 
 
+def _verification_result_belongs_to_task(
+    state: GraphProjection, task_region_id: str, result: VerificationResultValue
+) -> bool:
+    """Keep run-wide and other-region verdicts out of a task's own decision."""
+    node = state.nodes.get(result.node_id)
+    if node is not None and node.spec.dispatch_payload.get("semantic_stage") == "final_audit":
+        return False
+    task = state.tasks.get(task_region_id)
+    if task is not None and task.unit is not None:
+        return result.node_id in task.unit.evaluator_node_ids
+    if node is not None:
+        node_region = node.spec.task_region_id
+        if node_region is not None:
+            return node_region == task_region_id
+    if result.task_region_id is not None:
+        return result.task_region_id == task_region_id
+    # Older non-unit histories can omit verifier region metadata. The result
+    # retains the exact candidate record resolved when the verdict arrived;
+    # later input rebinding must not rewrite that historical ownership.
+    candidate = state.records.by_id.get(result.candidate_record_id or "")
+    if not isinstance(candidate, CandidateRecord):
+        return False
+    candidate_region = candidate.task_region_id
+    if candidate_region is None:
+        producer = state.nodes.get(candidate.producer_node_id)
+        candidate_region = producer.spec.task_region_id if producer is not None else None
+    return candidate_region == task_region_id
+
+
+def _verification_result_matches_candidate(
+    state: GraphProjection, candidate: CandidateValue, result: VerificationResultValue
+) -> bool:
+    """Use an exact producer record when a logical candidate ID was reused."""
+    if result.candidate_record_id is not None:
+        return result.candidate_record_id == (
+            candidate.producer_record_id or candidate.candidate_id
+        )
+    if (
+        candidate.producer_record_id is not None
+        and result.candidate_id == candidate.producer_record_id
+    ):
+        return True
+    if result.candidate_id != candidate.candidate_id:
+        return False
+    return (
+        sum(
+            other.candidate_id == candidate.candidate_id
+            for task in state.tasks.values()
+            for other in task.candidates
+        )
+        == 1
+    )
+
+
 def _task_snapshot_authority(
     state: GraphProjection,
     task_region_id: str,
@@ -1034,6 +1088,8 @@ def _task_snapshot_authority(
     if task is None:
         return None, None, ()
     snapshots: list[RegionSnapshotValue] = []
+    latest_candidate = _latest_candidate(task.candidates)
+    current: RegionSnapshotValue | None = None
     for candidate in task.candidates:
         file_state = next(
             (
@@ -1050,54 +1106,59 @@ def _task_snapshot_authority(
         outcome: Literal["passed", "failed"] | None = None
         verification_record_id: str | None = None
         verification_position = candidate.position
-        for record_id, result in state.verification.passed_results_by_record_id.items():
-            if result.candidate_id == candidate.candidate_id:
-                outcome = "passed"
-                verification_record_id = record_id
-                verdict = next(
-                    (
-                        value
-                        for value in state.verification.verdicts_by_node.values()
-                        if value.candidate_id == candidate.candidate_id
-                        and value.verdict == "passed"
-                    ),
-                    None,
-                )
-                verification_position = (
-                    verdict.position if verdict is not None else candidate.position
-                )
-        for record_id, result in state.verification.failed_results_by_record_id.items():
-            if result.candidate_id == candidate.candidate_id:
-                outcome = "failed"
-                verification_record_id = record_id
-                verdict = next(
-                    (
-                        value
-                        for value in state.verification.verdicts_by_node.values()
-                        if value.candidate_id == candidate.candidate_id
-                        and value.verdict == "failed"
-                    ),
-                    None,
-                )
-                verification_position = (
-                    verdict.position if verdict is not None else candidate.position
-                )
-        snapshots.append(
-            RegionSnapshotValue(
-                candidate_id=candidate.candidate_id,
-                snapshot_id=file_state.snapshot_id,
-                base_snapshot_id=file_state.base_snapshot_id,
-                file_state_record_id=file_state.record_id,
-                verification_record_id=verification_record_id,
-                verification_outcome=outcome,
-                position=verification_position,
+        passed = [
+            result
+            for result in state.verification.passed_results_by_record_id.values()
+            if _verification_result_matches_candidate(state, candidate, result)
+            and _verification_result_belongs_to_task(state, task_region_id, result)
+        ]
+        failed = [
+            result
+            for result in state.verification.failed_results_by_record_id.values()
+            if _verification_result_matches_candidate(state, candidate, result)
+            and _verification_result_belongs_to_task(state, task_region_id, result)
+        ]
+        # A failing evaluator retains precedence; deterministic ordering keeps
+        # a result's record and its own position together across checkpoint replay.
+        if failed or passed:
+            outcome = "failed" if failed else "passed"
+            result = max(
+                failed or passed,
+                key=lambda value: (
+                    value.position if value.position is not None else candidate.position,
+                    value.node_id,
+                    value.record_id,
+                ),
             )
+            verification_record_id = result.record_id
+            verification_position = (
+                result.position if result.position is not None else candidate.position
+            )
+        snapshot = RegionSnapshotValue(
+            candidate_id=candidate.candidate_id,
+            snapshot_id=file_state.snapshot_id,
+            base_snapshot_id=file_state.base_snapshot_id,
+            file_state_record_id=file_state.record_id,
+            verification_record_id=verification_record_id,
+            verification_outcome=outcome,
+            position=verification_position,
         )
+        snapshots.append(snapshot)
+        if candidate == latest_candidate:
+            current = snapshot
     ordered = tuple(sorted(snapshots, key=lambda item: (item.position, item.candidate_id)))
-    accepted_items = tuple(item for item in ordered if item.verification_outcome == "passed")
+    if task.unit is None:
+        accepted_items = tuple(item for item in ordered if item.verification_outcome == "passed")
+    else:
+        accepted_items = tuple(
+            item
+            for item in ordered
+            if task.unit.status == "closed"
+            and item.candidate_id == task.unit.accepted_candidate_id
+            and (item.verification_outcome != "failed" or task.unit.accepted_by_operator)
+        )
     rejected = tuple(item for item in ordered if item.verification_outcome == "failed")
     accepted = accepted_items[-1] if accepted_items else None
-    current = ordered[-1] if ordered else None
     return accepted, current, rejected
 
 
@@ -4577,6 +4638,7 @@ def _iter_final_invariant_blockers(
     yield from emit(_dead_required_input_blockers(projection))
     yield from emit(_impossible_input_blockers(projection))
     yield from emit(_failed_check_result_blockers(events, projection))
+    yield from emit(_failed_final_audit_blockers(projection))
     if include_completion_decision:
         yield from emit(_completion_decision_blockers(events, projection))
     yield from emit(_node_fulfillment_blockers(projection))
@@ -4621,6 +4683,369 @@ def _iter_final_invariant_blockers(
             "task_region_id": task_region_id,
             "state": task_state,
         }
+
+
+def _failed_final_audit_blockers(projection: GraphProjection) -> Iterable[FinalInvariantBlocker]:
+    """Do not turn a failed run-wide audit into a passing completion decision."""
+    for failure in projection.verification.failed_results_by_record_id.values():
+        node = projection.nodes.get(failure.node_id)
+        if node is None or node.spec.dispatch_payload.get("semantic_stage") != "final_audit":
+            continue
+        if final_audit_failure_resolved(projection, failure.record_id):
+            continue
+        yield {
+            "kind": "failed_final_audit",
+            "reason": "independent final audit did not pass",
+            "node_id": failure.node_id,
+            "state": "failed",
+            "support_ids": [failure.record_id],
+        }
+
+
+def final_audit_failure_resolved(projection: GraphProjection, failure_id: str) -> bool:
+    """Require a fresh audit of the exact accepted correction to this failure.
+
+    A later passing verifier alone is not an audit, and an unrelated passing
+    audit does not resolve this obligation. The correction must be bound to the
+    failed report and its accepted base, while the new audit must bind the
+    correction's current verification and check on its exact accepted tree.
+    """
+    records = projection.records.by_id
+    failure = records.get(failure_id)
+    failed_node = (
+        projection.nodes.get(failure.producer_node_id)
+        if isinstance(failure, VerificationReportRecord)
+        else None
+    )
+    if (
+        not isinstance(failure, VerificationReportRecord)
+        or failure.outcome != "failed"
+        or failure.graph_position is None
+        or failed_node is None
+        or failed_node.spec.dispatch_payload.get("semantic_stage") != "final_audit"
+    ):
+        return False
+    old_candidates = [
+        candidate
+        for record_id in failure.candidate_record_ids
+        if isinstance((candidate := records.get(record_id)), CandidateRecord)
+        and failure.candidate_id in {candidate.record_id, candidate.candidate_id}
+    ]
+    if len(old_candidates) != 1:
+        return False
+    old_candidate = old_candidates[0]
+    old_file_ids = set(old_candidate.file_state_record_ids)
+    if old_candidate.file_state_record_id is not None:
+        old_file_ids.add(old_candidate.file_state_record_id)
+    old_file_ids.intersection_update(failure.file_state_record_ids)
+    if len(old_file_ids) != 1:
+        return False
+    old_file_id = next(iter(old_file_ids))
+    old_file = records.get(old_file_id)
+    if (
+        not isinstance(old_file, FileStateRecord)
+        or not old_file.snapshot_id
+        or old_file.verdict != "captured"
+        or old_file.compromised
+        or old_file.superseded_pending
+        or old_file.producer_node_id != old_candidate.producer_node_id
+        or not {old_candidate.record_id, old_file_id}.issubset(failure.evaluated_record_ids)
+    ):
+        return False
+
+    failed_bindings = projection.topology.input_bindings.get(failure.producer_node_id, FrozenMap())
+    old_reports = {
+        port: binding.record_ids
+        for port, binding in failed_bindings.items()
+        if port.startswith("verification_report")
+    }
+    if not old_reports or "dynamic_feature_acceptance" not in failed_bindings:
+        return False
+    old_requirements = {
+        port: binding.record_ids
+        for port, binding in failed_bindings.items()
+        if port.startswith("requirement_")
+    }
+    for corrected in records.values():
+        if (
+            not isinstance(corrected, CandidateRecord)
+            or corrected.record_id == old_candidate.record_id
+        ):
+            continue
+        worker = projection.nodes.get(corrected.producer_node_id)
+        task = projection.tasks.get(corrected.task_region_id or "")
+        if worker is None or task is None or task.accepted_snapshot is None:
+            continue
+        spec = worker.spec.dispatch_payload
+        if (
+            worker.spec.kind != "worker"
+            or spec.get("semantic_stage") != "corrective_work"
+            or spec.get("correction_trigger") != "failed_final_audit"
+            or spec.get("failed_verification_record_id") != failure_id
+            or spec.get("failed_candidate_id") != failure.candidate_id
+            or spec.get("base_snapshot_candidate_id") != failure.candidate_id
+            or worker.runtime.state != "completed"
+        ):
+            continue
+        stamps = tuple(
+            spec.get(key)
+            for key in ("recovery_reason", "recovery_of_node_id", "recovery_of_record_id")
+        )
+        if stamps != (None, None, None) and stamps != (
+            "failed_verification",
+            failure.producer_node_id,
+            failure_id,
+        ):
+            continue
+        stamped = stamps != (None, None, None)
+        worker_bindings = projection.topology.input_bindings.get(
+            corrected.producer_node_id, FrozenMap()
+        )
+        report_binding = worker_bindings.get("verification_report")
+        gap_binding = worker_bindings.get("classified_gap")
+        check_binding = worker_bindings.get("check_result")
+        gap_id = spec.get("classified_gap_record_id")
+        gap = records.get(gap_id) if isinstance(gap_id, str) else None
+        raw_check_ids = spec.get("evidence_check_record_ids")
+        if (
+            not isinstance(raw_check_ids, tuple)
+            or not raw_check_ids
+            or not all(isinstance(item, str) for item in raw_check_ids)
+        ):
+            continue
+        check_ids = cast(tuple[str, ...], raw_check_ids)
+        raw_cited: object = (
+            (gap.provenance or {}).get("evaluated_record_ids", ())
+            if isinstance(gap, GapClassificationRecord)
+            else ()
+        )
+        if not isinstance(raw_cited, tuple):
+            continue
+        cited_items = cast(tuple[object, ...], raw_cited)
+        if not all(isinstance(item, str) for item in cited_items):
+            continue
+        cited = cast(tuple[str, ...], cited_items)
+        gap_planner = (
+            projection.nodes.get(gap.producer_node_id)
+            if isinstance(gap, GapClassificationRecord)
+            else None
+        )
+        gap_planner_bindings: FrozenMap[str, InputBindingValue] = (
+            projection.topology.input_bindings.get(
+                gap.producer_node_id, FrozenMap[str, InputBindingValue]()
+            )
+            if isinstance(gap, GapClassificationRecord)
+            else FrozenMap[str, InputBindingValue]()
+        )
+        gap_failure_binding = gap_planner_bindings.get("verification_evidence")
+        gap_region_valid = (
+            gap_planner is not None
+            and gap_planner.spec.kind == "planner"
+            and gap_planner.spec.role == "gap_planner"
+            and (
+                gap_planner.spec.dispatch_payload.get("recovery_of_record_id") is None
+                or gap_planner.spec.dispatch_payload.get("recovery_of_record_id") == failure_id
+            )
+            and (
+                gap_planner.spec.dispatch_payload.get("recovery_of_node_id") is None
+                or gap_planner.spec.dispatch_payload.get("recovery_of_node_id")
+                == failure.producer_node_id
+            )
+            and gap_failure_binding is not None
+            and gap_failure_binding.record_ids == (failure_id,)
+            and isinstance(gap, GapClassificationRecord)
+            and gap.value.task_region_id == gap_planner.spec.task_region_id
+            if stamped
+            else isinstance(gap, GapClassificationRecord)
+            and gap.value.task_region_id == old_candidate.task_region_id
+        )
+        if (
+            report_binding is None
+            or report_binding.record_ids != (failure_id,)
+            or not isinstance(gap, GapClassificationRecord)
+            or gap_binding is None
+            or gap_binding.record_ids != (gap.record_id,)
+            or gap.value.classification != "corrective_work_required"
+            or not gap_region_valid
+            or check_binding is None
+            or not check_binding.record_ids
+            or (
+                not set(check_binding.record_ids).issubset(check_ids)
+                if stamped
+                else set(check_binding.record_ids) != set(check_ids)
+            )
+            or not {failure_id, *check_ids}.issubset(cited)
+        ):
+            continue
+        if any(
+            not isinstance((check := records.get(check_id)), CheckResultRecord)
+            or check.value.status != "passed"
+            or check.value.classification != "passed"
+            or check_id not in failure.evaluated_record_ids
+            or old_candidate.record_id not in check.candidate_record_ids
+            or old_file_id not in check.file_state_record_ids
+            for check_id in check_ids
+        ):
+            continue
+
+        accepted = task.accepted_snapshot
+        newest = _latest_candidate(task.candidates)
+        corrected_file = records.get(accepted.file_state_record_id)
+        worker_provenance = corrected.provenance or {}
+        worker_lease_id = worker_provenance.get("producer_lease_id")
+        worker_lease = (
+            projection.execution.leases.get(worker_lease_id)
+            if isinstance(worker_lease_id, str)
+            else None
+        )
+        if (
+            task.state != "accepted"
+            or task.unit is None
+            or task.unit.status != "closed"
+            or task.unit.worker_node_id != corrected.producer_node_id
+            or task.unit.accepted_candidate_id != corrected.candidate_id
+            or newest is None
+            or newest.producer_record_id != corrected.record_id
+            or accepted.candidate_id != corrected.candidate_id
+            or accepted.verification_outcome != "passed"
+            or not isinstance(corrected_file, FileStateRecord)
+            or corrected_file.record_id not in corrected.file_state_record_ids
+            or corrected_file.producer_node_id != corrected.producer_node_id
+            or corrected_file.base_snapshot_id != old_file.snapshot_id
+            or corrected_file.snapshot_id != accepted.snapshot_id
+            or corrected_file.verdict != "captured"
+            or corrected_file.compromised
+            or corrected_file.superseded_pending
+            or worker_lease is None
+            or worker_lease.node_id != corrected.producer_node_id
+            or worker_lease.base_snapshot_id != old_file.snapshot_id
+        ):
+            continue
+        accepted_report = records.get(accepted.verification_record_id or "")
+        if (
+            not isinstance(accepted_report, VerificationReportRecord)
+            or accepted_report.outcome != "passed"
+        ):
+            continue
+        if _replacement_audit_binds_correction(
+            projection,
+            failure,
+            corrected,
+            corrected_file,
+            accepted_report,
+            old_candidate.record_id,
+            old_reports,
+            old_requirements,
+        ):
+            return True
+    return False
+
+
+def _replacement_audit_binds_correction(
+    projection: GraphProjection,
+    failure: VerificationReportRecord,
+    corrected: CandidateRecord,
+    corrected_file: FileStateRecord,
+    accepted_report: VerificationReportRecord,
+    old_candidate_id: str,
+    old_reports: dict[str, tuple[str, ...]],
+    old_requirements: dict[str, tuple[str, ...]],
+) -> bool:
+    records = projection.records.by_id
+    for result in projection.verification.passed_results_by_record_id.values():
+        audit = records.get(result.record_id)
+        if not isinstance(audit, VerificationReportRecord) or audit.outcome != "passed":
+            continue
+        node = projection.nodes.get(audit.producer_node_id)
+        if (
+            node is None
+            or node.spec.kind != "verifier"
+            or node.spec.dispatch_payload.get("semantic_stage") != "final_audit"
+            or node.runtime.state != "completed"
+            or audit.producer_node_id
+            in {failure.producer_node_id, accepted_report.producer_node_id}
+            or audit.graph_position is None
+            or failure.graph_position is None
+            or audit.graph_position <= failure.graph_position
+            or audit.candidate_record_id != corrected.record_id
+            or corrected.record_id not in audit.candidate_record_ids
+            or corrected_file.record_id not in audit.file_state_record_ids
+            or not {corrected.record_id, corrected_file.record_id}.issubset(
+                audit.evaluated_record_ids
+            )
+        ):
+            continue
+        leases = [
+            lease
+            for lease in projection.execution.leases.values()
+            if lease.node_id == audit.producer_node_id
+            and lease.grant_position is not None
+            and lease.grant_position <= audit.graph_position
+        ]
+        if not leases:
+            continue
+        lease = max(leases, key=lambda item: item.grant_position or 0)
+        if lease.state != "released" or lease.base_snapshot_id != corrected_file.snapshot_id:
+            continue
+        bindings = projection.topology.input_bindings.get(audit.producer_node_id, FrozenMap())
+        reports = {
+            port: binding.record_ids
+            for port, binding in bindings.items()
+            if port.startswith("verification_report")
+        }
+        requirements = {
+            port: binding.record_ids
+            for port, binding in bindings.items()
+            if port.startswith("requirement_")
+        }
+        if set(reports) != set(old_reports) or requirements != old_requirements:
+            continue
+        valid_reports = True
+        for port, old_ids in old_reports.items():
+            expected = tuple(
+                accepted_report.record_id
+                if isinstance((old := records.get(record_id)), VerificationReportRecord)
+                and old_candidate_id in old.candidate_record_ids
+                else record_id
+                for record_id in old_ids
+            )
+            if reports[port] != expected:
+                valid_reports = False
+                break
+        if not valid_reports:
+            continue
+        check_binding = bindings.get("dynamic_feature_acceptance")
+        if check_binding is None or len(check_binding.record_ids) != 1:
+            continue
+        check = records.get(check_binding.record_ids[0])
+        if (
+            not isinstance(check, CheckResultRecord)
+            or check.value.status != "passed"
+            or check.value.classification != "passed"
+            or corrected.record_id not in check.candidate_record_ids
+            or corrected_file.record_id not in check.file_state_record_ids
+            or (check.value.execution_snapshot_id or check.value.base_snapshot_id)
+            != corrected_file.snapshot_id
+        ):
+            continue
+        direct_evidence = {
+            record_id
+            for port, binding in bindings.items()
+            if port.startswith(("verification_report", "requirement_"))
+            or port == "dynamic_feature_acceptance"
+            for record_id in binding.record_ids
+        }
+        if not direct_evidence.issubset(audit.evaluated_record_ids):
+            continue
+        if any(
+            binding.bound_at_position > (lease.grant_position or 0)
+            for port, binding in bindings.items()
+            if port.startswith(("verification_report", "requirement_"))
+            or port == "dynamic_feature_acceptance"
+        ):
+            continue
+        return True
+    return False
 
 
 def _node_fulfillment_blockers(projection: GraphProjection) -> Iterable[FinalInvariantBlocker]:
@@ -7204,8 +7629,10 @@ def _derive_task_states(state: GraphProjection) -> dict[str, str]:
         gates_passed = _all_configured_gates_passed(configured_gates, gate_decisions)
         invalid_block = state.verification.invalid_test_blocks_by_task.get(task_region_id)
 
-        verifier_passed = _verifier_requirement_passed(state, task_region_id, candidate_id)
-        verdict = _verifier_verdict_for_candidate(state, candidate_id)
+        verifier_passed = _verifier_requirement_passed(state, task_region_id, latest_candidate)
+        verdict = _verifier_verdict_for_candidate(
+            state, candidate_id, task_region_id=task_region_id, candidate=latest_candidate
+        )
         file_state_accepted = _task_file_state_accepted(state, task_region_id, candidate_id)
         checks_passed = _required_checks_passed(state, task_region_id)
         verifier_failure_superseded = _failed_verification_recovery_superseded(
@@ -7304,7 +7731,9 @@ def _apply_accepted_corrective_recovery_regions(
         candidate = _latest_candidate(task.candidates)
         if candidate is None:
             continue
-        candidate_record = state.records.by_id.get(candidate.candidate_id)
+        candidate_record = state.records.by_id.get(
+            candidate.producer_record_id or candidate.candidate_id
+        )
         if not isinstance(candidate_record, CandidateRecord):
             continue
         worker = state.nodes.get(candidate_record.producer_node_id)
@@ -7475,9 +7904,39 @@ def _final_invariant_node_passed(state: GraphProjection, node_id: str) -> bool:
 def _verifier_requirement_passed(
     state: GraphProjection,
     task_region_id: str,
-    candidate_id: str,
+    candidate: CandidateValue,
 ) -> bool:
-    verdict = _verifier_verdict_for_candidate(state, candidate_id)
+    candidate_id = candidate.candidate_id
+    task = state.tasks.get(task_region_id)
+    if task is not None and task.unit is not None:
+        verifier_ids = [
+            node_id
+            for node_id in task.unit.evaluator_node_ids
+            if (node := state.nodes.get(node_id)) is not None and node.spec.kind == "verifier"
+        ]
+        for node_id in verifier_ids:
+            verdict = state.verification.verdicts_by_node.get(node_id)
+            if verdict is None or verdict.verdict != "passed":
+                return False
+            if not any(
+                result.node_id == node_id
+                and result.position == verdict.position
+                and result.candidate_id
+                in {
+                    candidate_id,
+                    candidate.producer_record_id,
+                }
+                and (
+                    candidate.producer_record_id is None
+                    or result.candidate_record_id == candidate.producer_record_id
+                )
+                for result in state.verification.passed_results_by_record_id.values()
+            ):
+                return False
+        return True
+    verdict = _verifier_verdict_for_candidate(
+        state, candidate_id, task_region_id=task_region_id, candidate=candidate
+    )
     if verdict is not None:
         if verdict.verdict == "failed" and _failed_verification_recovery_superseded(
             state,
@@ -7563,7 +8022,7 @@ def _check_result_cites_latest_candidate(
     result: CheckResultValue,
     latest_candidate: CandidateValue,
 ) -> bool:
-    candidate_id = latest_candidate.candidate_id
+    candidate_id = latest_candidate.producer_record_id or latest_candidate.candidate_id
     candidate_record_ids = result.candidate_record_ids
     if candidate_id not in candidate_record_ids:
         return False
@@ -7664,7 +8123,9 @@ def _accepted_candidate_supersedes_region(
             continue
         if task.state == "accepted":
             return True
-        verdict = _verifier_verdict_for_candidate(state, candidate.candidate_id)
+        verdict = _verifier_verdict_for_candidate(
+            state, candidate.candidate_id, task_region_id=task_region_id, candidate=candidate
+        )
         if verdict is None or verdict.verdict != "passed":
             continue
         configured = state.governance.configured_gates_by_task.get(task_region_id, FrozenMap())
@@ -7767,16 +8228,22 @@ def _latest_candidate(candidates: tuple[CandidateValue, ...]) -> CandidateValue 
 
 
 def _verifier_verdict_for_candidate(
-    state: GraphProjection, candidate_id: str
+    state: GraphProjection,
+    candidate_id: str,
+    *,
+    task_region_id: str | None = None,
+    candidate: CandidateValue | None = None,
 ) -> VerifierVerdictValue | None:
     """Resolve duplicate candidate verdicts in a stable event-position/node-id order."""
-    candidates = [
-        candidate
-        for task in state.tasks.values()
-        for candidate in task.candidates
-        if candidate_id in {candidate.candidate_id, candidate.producer_record_id}
-    ]
-    candidate = candidates[0] if len(candidates) == 1 else None
+    if candidate is None:
+        candidates = [
+            item
+            for region_id, task in state.tasks.items()
+            if task_region_id is None or region_id == task_region_id
+            for item in task.candidates
+            if candidate_id in {item.candidate_id, item.producer_record_id}
+        ]
+        candidate = candidates[0] if len(candidates) == 1 else None
     identities = {candidate_id}
     if candidate is not None and candidate.producer_record_id is not None:
         identities.add(candidate.producer_record_id)
@@ -7789,6 +8256,15 @@ def _verifier_verdict_for_candidate(
         for node_id, verdict in state.verification.verdicts_by_node.items()
         if verdict.candidate_id in identities
         and (
+            task_region_id is None
+            or any(
+                result.node_id == node_id
+                and result.position == verdict.position
+                and _verification_result_belongs_to_task(state, task_region_id, result)
+                for result in results
+            )
+        )
+        and (
             candidate is None
             or candidate.producer_record_id is None
             or any(
@@ -7800,7 +8276,14 @@ def _verifier_verdict_for_candidate(
         )
     ]
     if matching:
+        task = state.tasks.get(task_region_id) if task_region_id is not None else None
+        if task is not None and task.unit is not None:
+            failed = [item for item in matching if item[1].verdict == "failed"]
+            if failed:
+                return max(failed, key=lambda item: (item[1].position, item[0]))[1]
         return max(matching, key=lambda item: (item[1].position, item[0]))[1]
+    if task_region_id is not None:
+        return None
     if candidate is not None and candidate.producer_record_id is not None:
         return None
     if candidate_id in state.verification.failed_candidate_ids:
@@ -7836,7 +8319,9 @@ def _replacement_verification_passed(
     block_position = invalid_block.position
     task = state.tasks.get(task_region_id)
     for candidate in task.candidates if task is not None else ():
-        verdict = _verifier_verdict_for_candidate(state, candidate.candidate_id)
+        verdict = _verifier_verdict_for_candidate(
+            state, candidate.candidate_id, task_region_id=task_region_id, candidate=candidate
+        )
         if (
             verdict is not None
             and verdict.verdict == "passed"

@@ -285,10 +285,7 @@ function makeNodeDetail(runId: string): NodeDetailResponse {
         patch_bundle_id: 'patch-1',
       },
     ],
-    active_lease: {
-      lease_id: 'lease-expired',
-      state: 'expired',
-    },
+    active_lease: null,
     callback_history: [
       {
         event_id: 'evt-lease-expired',
@@ -431,6 +428,7 @@ describe('S3 graph diagnostics hidden oracle', () => {
     expect(screen.getByText('candidate_under_test')).toBeInTheDocument();
     expect(screen.getByText('verification-failed')).toBeInTheDocument();
     expect(screen.getByText(/patch-1/)).toBeInTheDocument();
+    expect(screen.getByText('no active lease')).toBeInTheDocument();
     expect(screen.getByText('lease_expired')).toBeInTheDocument();
     expect(screen.queryByText(RAW_SENTINEL)).not.toBeInTheDocument();
   });

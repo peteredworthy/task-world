@@ -4,6 +4,7 @@ import asyncio
 import logging
 import threading
 from pathlib import Path
+from types import TracebackType
 from typing import Any
 
 from sqlalchemy import event, inspect, select, text
@@ -109,6 +110,27 @@ class _ResilientAsyncSession(AsyncSession):
     Catching both ``OperationalError`` and ``CancelledError`` here silences
     these harmless but noisy warnings.
     """
+
+    async def __aexit__(
+        self,
+        type_: type[BaseException] | None,
+        value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        # SQLAlchemy shields close() from cancellation but lets the session
+        # owner leave immediately if cancellation arrives during that shield.
+        # A pending rollback can still own SQLite's writer at that point. Join
+        # it before handing ownership back, then preserve cancellation.
+        close_task = asyncio.create_task(self.close())
+        interrupted = False
+        while not close_task.done():
+            try:
+                await asyncio.shield(close_task)
+            except asyncio.CancelledError:
+                interrupted = True
+        close_task.result()
+        if interrupted:
+            raise asyncio.CancelledError
 
     async def close(self) -> None:
         try:

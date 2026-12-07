@@ -35,6 +35,10 @@ def _empty_owned_attempts() -> list[dict[str, object]]:
     return []
 
 
+def _empty_outbox_items() -> list[OutboxItem]:
+    return []
+
+
 @dataclass(frozen=True)
 class RecoveryReport:
     """Bounded startup reconciliation result.
@@ -55,6 +59,8 @@ class RecoveryReport:
     has_more: bool = False
     next_run_id: str | None = None
     pending_items_truncated: bool = False
+    agent_dispatch_deferred: bool = False
+    deferred_dispatches: list[OutboxItem] = field(default_factory=_empty_outbox_items)
 
 
 async def recover(
@@ -65,8 +71,14 @@ async def recover(
     maintenance: bool = False,
     after_run_id: str | None = None,
     limit: int = RECOVERY_MAINTENANCE_RUN_PAGE_LIMIT,
+    defer_agent_dispatch: bool = False,
 ) -> RecoveryReport:
-    """Rebuild one run, or one explicitly requested bounded maintenance page."""
+    """Rebuild one run, or one explicitly requested bounded maintenance page.
+
+    Live-run callers must defer agent dispatch until they reconcile managed
+    ownership. The production driver sets ``defer_agent_dispatch=True``;
+    callers using the default are responsible for ordering dispatch safely.
+    """
     if run_id is not None and (maintenance or after_run_id is not None):
         raise ValueError("single-run recovery cannot use maintenance pagination")
     if run_id is None and not maintenance:
@@ -139,6 +151,9 @@ async def recover(
     redispatched: list[OutboxItem] = []
     pending_items_truncated = False
     for current_run_id in run_ids:
+        # No pending snapshot or runner-recovery effect may touch Git until a
+        # previous semantic workspace has physically settled or been fenced.
+        await dispatcher.reconcile_semantic_workspaces(current_run_id)
         after_outbox_id: int | None = None
         while True:
             requeued_batch = await dispatcher.requeue_failed_snapshot_cleanups_for_startup(
@@ -169,7 +184,9 @@ async def recover(
                 # In particular, it never redelivers agent_dispatch.
                 allowed_kinds=(
                     _SAFE_PRE_RESUME_EFFECTS
-                    if current_run_id in terminal_run_ids or current_run_id in paused_run_ids
+                    if defer_agent_dispatch
+                    or current_run_id in terminal_run_ids
+                    or current_run_id in paused_run_ids
                     else None
                 ),
             )
@@ -185,6 +202,12 @@ async def recover(
         has_more=has_more,
         next_run_id=next_run_id,
         pending_items_truncated=pending_items_truncated,
+        agent_dispatch_deferred=defer_agent_dispatch,
+        deferred_dispatches=(
+            [item for item in pending_before if item.kind == "agent_dispatch"]
+            if defer_agent_dispatch
+            else []
+        ),
     )
 
 

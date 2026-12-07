@@ -343,6 +343,7 @@ async def run_frozen_evaluation_api_probe(root: Path) -> FrozenEvaluationProbeRe
         graph_execution_quiescence_preparer=registry.prepare_run_quiescence,
         graph_execution_quiescer=registry.quiesce_run,
         graph_safe_effect_drainer=driver.quiesce_run,
+        graph_semantic_workspace_reconciler=driver.reconcile_semantic_workspaces,
         graph_owner_checker=registry.has_run_owners,
         workflow_preparer=app.state.graph_worktree_preparer.prepare,
         liveness_clock=clock,

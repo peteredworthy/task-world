@@ -21,6 +21,10 @@ class SnapshotPathLimitError(WorktreeError):
         )
 
 
+class SnapshotSubmoduleUnsupportedError(WorktreeError):
+    """A snapshot contains a nested worktree without a verification contract."""
+
+
 class WorktreeExistsError(WorktreeError):
     def __init__(self, run_id: str, path: str) -> None:
         self.run_id = run_id

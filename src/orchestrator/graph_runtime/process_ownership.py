@@ -44,6 +44,7 @@ class ExecutionCancellation:
     recovery_cleanup_task: asyncio.Task[None] | None = None
     quiescence_requested: bool = False
     runner_cancel_task: asyncio.Future[None] | None = None
+    runner_returned_success: bool | None = None
     budget_exhaustion_reason: str | None = None
     resource_settlement: GraphRunnerResourceSettlement | None = None
 
@@ -256,6 +257,11 @@ class RunnerOwnedProcessRegistry:
                 or cancel_task.exception() is not None
             ):
                 return
+        if task.done() and not task.cancelled() and task.exception() is not None:
+            # A wrapper error is not proof that a preparation process or
+            # runner-owned descendant stopped. Retain the exact owner so a
+            # lifecycle handoff cannot restore or reassign its worktree.
+            return
         if (
             existing is not None
             and existing[1] is task
@@ -389,6 +395,12 @@ class RunnerOwnedProcessRegistry:
             cancel_task.cancelled() or cancel_task.exception() is not None
         ):
             raise ProcessQuiescenceError(f"runner cancellation failed for execution {execution_id}")
+        if not task.cancelled():
+            error = task.exception()
+            if error is not None:
+                raise ProcessQuiescenceError(
+                    f"execution {execution_id} owner failed before quiescence: {error}"
+                ) from error
         if self._tasks.get(execution_id) == owner:
             self._tasks.pop(execution_id, None)
         if interrupted:

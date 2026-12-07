@@ -39,6 +39,7 @@ from orchestrator.graph_runtime.process_ownership import (
     read_runner_process_identity,
     signal_exact_runner_process,
 )
+from orchestrator.graph_runtime.errors import WorktreeSettlementError
 from orchestrator.graph import (
     FailureRecord,
     execution_attempts_view,
@@ -1508,7 +1509,7 @@ async def test_missing_close_capability_fails_preflight_before_runner_work(
 
 
 @pytest.mark.asyncio
-async def test_lost_close_ack_leaves_staged_attempt_in_bounded_recovery(
+async def test_lost_close_ack_restores_staged_attempt_without_finalization(
     tmp_path: Path,
 ) -> None:
     engine = create_engine(tmp_path / "graph-lost-close-ack.db")
@@ -1552,7 +1553,7 @@ async def test_lost_close_ack_leaves_staged_attempt_in_bounded_recovery(
         projection = await controller.read_projection(run_id)
         attempt = next(iter(execution_attempts_view(projection).values()))
         events = await _events(session_factory, run_id)
-        assert attempt.state == "recovery_requested"
+        assert attempt.state == "recovered"
         assert attempt.close_request_id is not None
         assert [request.close_request_id for request in agent.close_requests] == [
             attempt.close_request_id
@@ -1563,6 +1564,13 @@ async def test_lost_close_ack_leaves_staged_attempt_in_bounded_recovery(
             and event.payload.get("execution_id") == attempt.execution_id
             for event in events
         )
+        requested = next(
+            event for event in events if event.event_type == "runner_recovery_requested"
+        )
+        completed = next(
+            event for event in events if event.event_type == "runner_recovery_completed"
+        )
+        assert requested.position < completed.position
         assert not any(
             event.event_type in {"runner_completion_witnessed", "runner_execution_finalized"}
             and event.payload.get("execution_id") == attempt.execution_id
@@ -1892,8 +1900,9 @@ async def test_started_consumer_periodically_converges_orphan_to_observable_paus
         await engine.dispose()
 
 
+@pytest.mark.graph_qualification
 @pytest.mark.asyncio
-async def test_reconciliation_rearms_real_driver_and_revokes_missing_execution_lease(
+async def test_reconciliation_rearms_real_driver_and_quarantines_ambiguous_execution(
     tmp_path: Path,
 ) -> None:
     """The periodic primitive reaches the real driver recovery path, not a proxy."""
@@ -1926,10 +1935,15 @@ async def test_reconciliation_rearms_real_driver_and_revokes_missing_execution_l
         async def graph_runner(received_run_id: str) -> None:
             await driver.run(received_run_id)
 
+        process_registry = RunnerOwnedProcessRegistry()
         consumer = SignalConsumer(
             session_factory,
             create_service,
             graph_runner=graph_runner,
+            graph_execution_quiescence_preparer=process_registry.prepare_run_quiescence,
+            graph_execution_quiescer=process_registry.quiesce_run,
+            graph_safe_effect_drainer=driver.quiesce_run,
+            graph_owner_checker=process_registry.has_run_owners,
         )
         result = await consumer.reconcile_graph_liveness_once()
         assert result.rearmed_run_ids == (run_id,)
@@ -1941,16 +1955,157 @@ async def test_reconciliation_rearms_real_driver_and_revokes_missing_execution_l
             run = await WorkflowService(session).get_run(run_id)
             view = await read_graph_lifecycle_view(session, run_id)
         assert run.status == RunStatus.DRAFT
-        assert view.status == "paused"
-        assert any(
-            event.event_type == "lease_revoked"
-            and event.payload.get("reason") == "runtime_process_missing_after_restart"
+        assert view.status == "stopping"
+        assert view.pending_stop
+        projection = await GraphController(
+            session_factory, FixedClock(), SequentialIds(), auto_dispatch=False
+        ).read_projection(run_id)
+        assert any(lease.state == "active" for lease in leases_view(projection).values())
+        assert not any(
+            event.event_type in {"lease_revoked", "agent_died", "runtime_retry_scheduled"}
             for event in events
         )
-        assert any(event.event_type == "agent_died" for event in events)
+        assert "ownership evidence" in (view.last_error or "")
         assert dispatch_order == []
     finally:
         await engine.dispose()
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_cancelled_redelivery_waiter_does_not_revoke_ambiguous_prior_dispatch(
+    tmp_path: Path,
+) -> None:
+    class ObservedLock(asyncio.Lock):
+        def __init__(self) -> None:
+            super().__init__()
+            self.waiting = asyncio.Event()
+
+        async def acquire(self) -> bool:
+            self.waiting.set()
+            return await super().acquire()
+
+    engine = create_engine(tmp_path / "ambiguous-cancelled-waiter.db")
+    await init_db(engine)
+    session_factory = create_session_factory(engine)
+    repo = tmp_path / "ambiguous-cancelled-waiter"
+    _init_repo(repo)
+    run_id = "ambiguous-cancelled-waiter"
+    worktree_lock = ObservedLock()
+    await worktree_lock.acquire()
+    worktree_lock.waiting.clear()
+    try:
+        await _create_graph_run(session_factory, _graph_routine(), run_id=run_id, repo=repo)
+        await _seed_active_worker_lease(session_factory, run_id=run_id)
+        controller = GraphController(
+            session_factory, FixedClock(), SequentialIds(), auto_dispatch=False
+        )
+        projection = await controller.read_projection(run_id)
+        lease = next(lease for lease in leases_view(projection).values() if lease.state == "active")
+        assert (
+            lease.node_id is not None
+            and lease.execution_id is not None
+            and lease.generation is not None
+        )
+        executor = GraphDispatchExecutor(
+            session_factory,
+            controller,
+            GraphAgentFactory({"worker": SubmitAgent(), "verifier": GradingAgent("A")}),
+            worktree_path=repo,
+            artifact_store=FilesystemArtifactStore(tmp_path / "waiter-artifacts"),
+            worktree_execution_lock=worktree_lock,
+        )
+        dispatcher = OutboxDispatcher(session_factory, executor, FixedClock())
+        item = await dispatcher.agent_dispatch_item(
+            run_id=run_id,
+            node_id=lease.node_id,
+            lease_id=lease.lease_id,
+            execution_id=lease.execution_id,
+            generation=lease.generation,
+        )
+        assert item is not None and item.status == "completed"
+        await executor.dispatch(item)
+        await asyncio.wait_for(worktree_lock.waiting.wait(), timeout=5)
+        executor.cancel_all()
+        await asyncio.sleep(0.05)
+        projection = await controller.read_projection(run_id)
+        assert leases_view(projection)[lease.lease_id].state == "active"
+        assert executor.is_running(lease.execution_id)
+        assert not any(
+            event.event_type == "agent_died" for event in await _events(session_factory, run_id)
+        )
+
+        worktree_lock.release()
+        with pytest.raises(WorktreeSettlementError, match="cancelled waiter"):
+            await executor.wait_for_all()
+        assert worktree_lock.locked()
+    finally:
+        if worktree_lock.locked():
+            worktree_lock.release()
+        await engine.dispose()
+
+
+async def _exercise_never_claimed_dispatch_quiescence(
+    tmp_path: Path, *, pre_cancelled: bool
+) -> None:
+    engine = create_engine(tmp_path / "never-claimed-quiescence.db")
+    await init_db(engine)
+    session_factory = create_session_factory(engine)
+    repo = tmp_path / "never-claimed-repo"
+    _init_repo(repo)
+    run_id = "never-claimed-quiescence"
+    dispatch_order: list[str] = []
+    try:
+        await _create_graph_run(session_factory, _graph_routine(), run_id=run_id, repo=repo)
+        controller = await _seed_active_run(
+            session_factory, run_id, FixedClock(), SequentialIds(), routine=_graph_routine()
+        )
+        scheduled = await controller.handle_command(
+            run_id, await controller.current_position(run_id), "schedule_tick", {"max_grants": 1}
+        )
+        dispatch = next(item for item in scheduled.outbox_items if item.kind == "agent_dispatch")
+        assert dispatch.status == "pending" and dispatch.attempts == 0
+        driver = _build_driver(
+            session_factory,
+            repo=repo,
+            agents={"worker": SubmitAgent(), "verifier": GradingAgent("A")},
+            dispatch_order=dispatch_order,
+        )
+        if pre_cancelled:
+            await controller.handle_command(
+                run_id, await controller.current_position(run_id), "cancel"
+            )
+
+        await driver.quiesce_run(run_id, reason="operator cancellation", retry_after_recovery=False)
+
+        projection = await controller.read_projection(run_id)
+        assert leases_view(projection)[str(dispatch.payload["lease_id"])].state == "revoked"
+        assert not execution_attempts_view(projection)
+        assert (
+            any(
+                event.event_type == "agent_died" for event in await _events(session_factory, run_id)
+            )
+            is not pre_cancelled
+        )
+        assert dispatch_order == []
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_quiescence_revokes_never_claimed_dispatch_without_starting_runner(
+    tmp_path: Path,
+) -> None:
+    await _exercise_never_claimed_dispatch_quiescence(tmp_path, pre_cancelled=False)
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_quiescence_accepts_already_cancelled_never_claimed_dispatch(
+    tmp_path: Path,
+) -> None:
+    await _exercise_never_claimed_dispatch_quiescence(tmp_path, pre_cancelled=True)
 
 
 @pytest.mark.asyncio

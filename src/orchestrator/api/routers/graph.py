@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi import Path as ApiPath
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -67,6 +68,9 @@ from orchestrator.api.schemas.graph import (
     SchedulerBlockedNodeResponse as _SchedulerBlockedNodeResponse,
     SchedulerViewResponseBody as _SchedulerViewResponseBody,
     GraphHealthResponse,
+    GraphGateCleanupIssueResponse,
+    GraphGateCleanupStatusResponse,
+    GraphSemanticWorkspaceIssueResponse,
     GraphRuntimeHealthResponse,
     ResolveValidationEnvironmentBlockageRequest,
     ResolveValidationEnvironmentBlockageResponse,
@@ -103,6 +107,7 @@ from orchestrator.graph import (
     project_node_states,
     project_ready_nodes,
     project_run_state,
+    run_state as graph_run_state,
     project_task_states,
 )
 from orchestrator.graph_runtime import (
@@ -124,7 +129,11 @@ from orchestrator.graph_runtime.store import (
     GRAPH_FIXED_VIEW_ITEMS,
 )
 from orchestrator.state import RunNotFoundError
-from orchestrator.workflow import GraphRunnerRuntimeObserved, InvalidTransitionError
+from orchestrator.workflow import (
+    GraphRunnerRuntimeObserved,
+    GraphSemanticWorkspaceObserved,
+    InvalidTransitionError,
+)
 
 # Historical imports are part of the router compatibility surface used by
 # read-contract callers, even though presentation now lives in presenters.
@@ -140,6 +149,8 @@ router = APIRouter(prefix="/api/runs", tags=["graph"])
 
 DEFAULT_GRAPH_EVENT_LIMIT = 50
 MAX_GRAPH_EVENT_LIMIT = 100
+GATE_CLEANUP_HISTORY_LIMIT = 256
+SEMANTIC_WORKSPACE_ISSUE_LIMIT = 20
 DEFAULT_FILE_STATE_PAGE_LIMIT = 20
 MAX_FILE_STATE_PAGE_LIMIT = 100
 DEFAULT_FILE_STATE_PATH_LIMIT = 50
@@ -904,6 +915,207 @@ async def get_graph_crash_barrier_status(
     return CrashBarrierStatusResponse(run_id=run_id, enabled=True, state=readback)
 
 
+async def _read_gate_cleanup_status(
+    session: AsyncSession,
+    run_id: str,
+    active_execution_owners: dict[str, str | None],
+    active_semantic_owners: set[tuple[str, str, str, int]],
+    paused: bool,
+) -> GraphGateCleanupStatusResponse:
+    cleanup_issue_payload: dict[str, Any] | None = None
+    cleanup_issue_status: Literal["complete", "partial"] = "complete"
+    # The aggregate index bounds the work, including for runs without an
+    # active lease: a semantic workspace can outlive its finalized attempt.
+    tail = list(
+        await session.execute(
+            select(EventV2Model.event_type, EventV2Model.payload)
+            .where(EventV2Model.aggregate_id == run_id)
+            .order_by(EventV2Model.position.desc())
+            .limit(GATE_CLEANUP_HISTORY_LIMIT + 1)
+        )
+    )
+    seen_executions: set[str] = set()
+    semantic_seen: dict[str, tuple[str, str, str, int, str, str]] = {}
+    semantic_issues: list[GraphSemanticWorkspaceIssueResponse] = []
+    semantic_status: Literal["complete", "partial"] = (
+        "partial" if len(tail) > GATE_CLEANUP_HISTORY_LIMIT else "complete"
+    )
+    for event_type, raw_payload in tail[:GATE_CLEANUP_HISTORY_LIMIT]:
+        if event_type == "graph_semantic_workspace_observed":
+            try:
+                workspace = GraphSemanticWorkspaceObserved.model_validate_json(raw_payload)
+            except ValidationError:
+                semantic_status = "partial"
+                continue
+            if workspace.run_id != run_id:
+                semantic_status = "partial"
+                continue
+            identity = (
+                workspace.node_id,
+                workspace.execution_id,
+                workspace.lease_id,
+                workspace.lease_generation,
+                workspace.workspace_root,
+                workspace.checkout,
+            )
+            previous_identity = semantic_seen.get(workspace.ownership_id)
+            if previous_identity is not None:
+                if previous_identity != identity:
+                    semantic_status = "partial"
+                continue
+            semantic_seen[workspace.ownership_id] = identity
+            owner = (
+                workspace.node_id,
+                workspace.execution_id,
+                workspace.lease_id,
+                workspace.lease_generation,
+            )
+            if workspace.state == "workspace_settled" or (
+                owner in active_semantic_owners
+                and not paused
+                and not workspace.operator_attention_required
+            ):
+                continue
+            if len(semantic_issues) >= SEMANTIC_WORKSPACE_ISSUE_LIMIT:
+                semantic_status = "partial"
+                continue
+            semantic_issues.append(
+                GraphSemanticWorkspaceIssueResponse(
+                    node_id=workspace.node_id,
+                    execution_id=workspace.execution_id,
+                    lease_id=workspace.lease_id,
+                    lease_generation=workspace.lease_generation,
+                    ownership_id=workspace.ownership_id,
+                    state=workspace.state,
+                    workspace_root=workspace.workspace_root,
+                    checkout=workspace.checkout,
+                    reason=workspace.reason
+                    or "Agent workspace ownership or cleanup has not been confirmed.",
+                )
+            )
+            continue
+        if event_type != "graph_submission_gate_audited" or not active_execution_owners:
+            continue
+        candidate = json.loads(raw_payload)
+        execution_id = candidate.get("execution_id")
+        if (
+            candidate.get("phase") != "gate_ownership"
+            or not isinstance(execution_id, str)
+            or execution_id not in active_execution_owners
+            or execution_id in seen_executions
+            or active_execution_owners.get(execution_id) != candidate.get("node_id")
+        ):
+            continue
+        seen_executions.add(execution_id)
+        status = candidate.get("status")
+        report = candidate.get("report")
+        attention = (
+            isinstance(report, dict)
+            and cast(dict[str, Any], report).get("operator_attention_required") is True
+        )
+        if cleanup_issue_payload is None and (
+            status == "cleanup_denied"
+            or (status in {"workspace_preparing", "workspace_cleanup"} and (paused or attention))
+        ):
+            cleanup_issue_payload = candidate
+    if len(tail) > GATE_CLEANUP_HISTORY_LIMIT and len(seen_executions) < len(
+        active_execution_owners
+    ):
+        cleanup_issue_status = "partial"
+    cleanup_issue: GraphGateCleanupIssueResponse | None = None
+    if cleanup_issue_payload is not None:
+        report = cleanup_issue_payload.get("report")
+        if isinstance(report, dict):
+            report = cast(dict[str, Any], report)
+            phase = report.get("phase")
+            issue_state = cast(
+                Literal["cleanup_denied", "workspace_preparing", "workspace_cleanup"],
+                cleanup_issue_payload["status"],
+            )
+            raw_reason = report.get("reason")
+            raw_group_id = report.get("process_group_id")
+            raw_checkout = report.get("checkout")
+            if issue_state == "workspace_preparing":
+                reason = (
+                    "Temporary workspace preparation did not finish safely; "
+                    "Git or hook processes may still be running."
+                )
+            elif issue_state == "workspace_cleanup":
+                reason = (
+                    "Temporary workspace cleanup did not finish safely; "
+                    "Git or hook processes may still be running."
+                )
+            else:
+                reason = (
+                    raw_reason[:1_000]
+                    if isinstance(raw_reason, str) and raw_reason
+                    else "Permission to stop the validation process was denied."
+                )
+            cleanup_issue = GraphGateCleanupIssueResponse(
+                node_id=cleanup_issue_payload["node_id"],
+                execution_id=cleanup_issue_payload["execution_id"],
+                phase=phase if phase in {"baseline", "submission"} else None,
+                state=issue_state,
+                reason=reason,
+                process_group_id=(
+                    raw_group_id
+                    if issue_state == "cleanup_denied"
+                    and isinstance(raw_group_id, int)
+                    and not isinstance(raw_group_id, bool)
+                    and raw_group_id > 0
+                    else None
+                ),
+                checkout=raw_checkout[:4_096] if isinstance(raw_checkout, str) else None,
+            )
+    return GraphGateCleanupStatusResponse(
+        gate_cleanup_issue=cleanup_issue,
+        gate_cleanup_issue_status=cleanup_issue_status,
+        semantic_workspace_issues=semantic_issues,
+        semantic_workspace_issue_status=semantic_status,
+    )
+
+
+@router.get("/{run_id}/graph/gate-cleanup", response_model=GraphGateCleanupStatusResponse)
+async def get_graph_gate_cleanup(
+    run_id: str,
+    graph_store: GraphEventStore = Depends(get_graph_store),
+    service: Any = Depends(get_workflow_service),
+    session_factory: async_sessionmaker[AsyncSession] = Depends(get_session_factory),
+) -> GraphGateCleanupStatusResponse:
+    """Read current gate attention with a bounded canonical event tail."""
+    try:
+        await service.get_run(run_id)
+    except RunNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Run not found") from exc
+    try:
+        checkpoint = await graph_store.read_current_projection_view(run_id)
+    except GraphReadModelUnavailable as error:
+        _raise_read_model_unavailable(error)
+    leases = leases_view(checkpoint.projection) if checkpoint is not None else {}
+    active_execution_owners = {
+        lease.execution_id: lease.node_id
+        for lease in leases.values()
+        if lease.state in {"active", "suspended"} and lease.execution_id is not None
+    }
+    active_semantic_owners = {
+        (lease.node_id, lease.execution_id, lease.lease_id, lease.generation)
+        for lease in leases.values()
+        if lease.state == "active"
+        and lease.node_id is not None
+        and lease.execution_id is not None
+        and lease.generation is not None
+    }
+    paused = checkpoint is not None and graph_run_state(checkpoint.projection) in {
+        "pausing",
+        "paused",
+        "stopping",
+    }
+    async with session_factory() as session:
+        return await _read_gate_cleanup_status(
+            session, run_id, active_execution_owners, active_semantic_owners, paused
+        )
+
+
 @router.get("/{run_id}/graph/runtime-health", response_model=GraphRuntimeHealthResponse)
 async def get_graph_runtime_health(
     run_id: str,
@@ -985,6 +1197,27 @@ async def get_graph_runtime_health(
                 .order_by(EventV2Model.position.desc())
                 .limit(21)
             )
+        )
+        active_execution_owners = {
+            lease.execution_id: lease.node_id
+            for lease in leases.values()
+            if lease.state in {"active", "suspended"} and lease.execution_id is not None
+        }
+        active_semantic_owners = {
+            (lease.node_id, lease.execution_id, lease.lease_id, lease.generation)
+            for lease in leases.values()
+            if lease.state == "active"
+            and lease.node_id is not None
+            and lease.execution_id is not None
+            and lease.generation is not None
+        }
+        cleanup_status = await _read_gate_cleanup_status(
+            session,
+            run_id,
+            active_execution_owners,
+            active_semantic_owners,
+            checkpoint is not None
+            and graph_run_state(checkpoint.projection) in {"pausing", "paused", "stopping"},
         )
     audit_rows: list[dict[str, Any]] = []
     for audit in audits:
@@ -1101,6 +1334,10 @@ async def get_graph_runtime_health(
         dispositions=disposition_counts,
         gate_audits=audit_rows,
         next_gate_audit_cursor=(audits[-1].id if len(audits) == gate_limit else None),
+        gate_cleanup_issue=cleanup_status.gate_cleanup_issue,
+        gate_cleanup_issue_status=cleanup_status.gate_cleanup_issue_status,
+        semantic_workspace_issues=cleanup_status.semantic_workspace_issues,
+        semantic_workspace_issue_status=cleanup_status.semantic_workspace_issue_status,
     )
 
 

@@ -25,7 +25,11 @@ from orchestrator.git import (
     get_head_commit,
     get_head_tree,
 )
-from orchestrator.graph_runtime import graph_aggregate_id
+from orchestrator.graph_runtime import (
+    ProcessQuiescenceError,
+    graph_aggregate_id,
+    require_semantic_workspaces_settled,
+)
 from orchestrator.workflow import (
     CompleteRunWorktreeCommitCommand,
     FailRunWorktreeCommitCommand,
@@ -112,6 +116,10 @@ class GraphRunFinalizer:
         await self._mutations.run(worktree_path, _owned)
 
     async def ensure_receipt(self, run_id: str) -> None:
+        try:
+            await require_semantic_workspaces_settled(self._session_factory, run_id)
+        except ProcessQuiescenceError as exc:
+            raise RunFinalizationError(run_id, str(exc)) from exc
         async with self._session_factory() as session:
             run = await RunRepository(session).get(run_id)
             worktree_path = run.worktree_path

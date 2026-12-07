@@ -195,7 +195,7 @@ def _unit_decision_events(
         )
     if any(state != "submitted" for state in facts.member_states.values()):
         return []
-    if facts.task_state == "accepted":
+    if facts.task_state == "accepted" and not facts.failing_record_ids:
         return _close_events(facts, make_event)
     if not facts.failing_record_ids:
         # Delivered but undecided, for example while a human gate is pending.

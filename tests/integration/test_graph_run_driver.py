@@ -13,8 +13,9 @@ from typing import Any
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select, text as sql_text
+from sqlalchemy import event, select, text as sql_text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.util import await_only
 
 from orchestrator.graph import TASK_UNIT_UNDECIDED, task_region_id
 from orchestrator.artifacts import ArtifactStore, FilesystemArtifactStore
@@ -949,6 +950,7 @@ async def test_driver_mismatched_cache_authority_does_not_consume_sole_grant(
     class PauseAfterScheduling(OutboxDispatcher):
         async def dispatch_pending(
             self,
+            limit: int | None = None,
             *,
             run_id: str | None = None,
             allowed_kinds: frozenset[str] | None = None,
@@ -958,7 +960,9 @@ async def test_driver_mismatched_cache_authority_does_not_consume_sole_grant(
                 if any(event.event_type == "lease_granted" for event in stored):
                     scheduled.set()
                     await release_dispatch.wait()
-            return await super().dispatch_pending(run_id=run_id, allowed_kinds=allowed_kinds)
+            return await super().dispatch_pending(
+                limit=limit, run_id=run_id, allowed_kinds=allowed_kinds
+            )
 
     driver = _driver(
         session_factory,
@@ -2635,6 +2639,177 @@ async def test_evaluation_timely_submit_cannot_finalize_after_turn_expiry(
 
 
 @pytest.mark.graph_qualification
+async def test_deadline_cancellation_joins_witness_transaction_rollback(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    """A second deadline cancellation cannot leave a witness writer behind."""
+    engine, sessions = file_db
+    repo = tmp_path / "deadline-writer-rollback"
+    _init_repo(repo)
+    clock = FixedClock()
+    ids = SequentialIds()
+    rollback_started = asyncio.Event()
+    release_rollback = asyncio.Event()
+    rollback_finished = asyncio.Event()
+    witness_returned = asyncio.Event()
+    owners: list[asyncio.Task[Any]] = []
+
+    def mark_witness_write(
+        connection: Any,
+        _cursor: Any,
+        statement: str,
+        _parameters: Any,
+        execution_context: Any,
+        _executemany: bool,
+    ) -> None:
+        if statement.lstrip().upper().startswith("INSERT INTO EVENTS_V2") and any(
+            row.get("event_type") == "runner_completion_witnessed"
+            for row in execution_context.compiled_parameters
+        ):
+            connection.info["deadline_witness_write"] = True
+
+    def hold_witness_rollback(connection: Any) -> None:
+        if connection.info.pop("deadline_witness_write", False):
+            rollback_started.set()
+            clock.advance(181)
+            await_only(release_rollback.wait())
+            rollback_finished.set()
+
+    event.listen(engine.sync_engine, "before_cursor_execute", mark_witness_write)
+    event.listen(engine.sync_engine, "rollback", hold_witness_rollback)
+
+    class TrackedController(GraphController):
+        async def _handle_command(
+            self,
+            run_id: str,
+            expected_position: int,
+            command_type: str,
+            payload: dict[str, object] | None = None,
+            *,
+            context: Any = None,
+        ) -> Any:
+            try:
+                return await super()._handle_command(
+                    run_id, expected_position, command_type, payload, context=context
+                )
+            finally:
+                if command_type == "witness_runner_completion":
+                    witness_returned.set()
+
+    async def cancel_witness_before_commit(
+        stage: str, _run_id: str, command_type: str, _events: tuple[EventEnvelope, ...]
+    ) -> None:
+        if stage == "before_commit" and command_type == "witness_runner_completion":
+            owner = asyncio.current_task()
+            assert owner is not None
+            owners.append(owner)
+            raise asyncio.CancelledError
+
+    async def advance_clock(seconds: float) -> None:
+        clock.advance(seconds)
+
+    dispatched: list[str] = []
+
+    def runtime_builder(
+        session_factory_arg: async_sessionmaker[AsyncSession],
+        clock_arg: Any,
+        id_gen_arg: Any,
+        *,
+        worktree_path: str | Path,
+        runner_type: AgentRunnerType,
+        runner_config: dict[str, Any] | None = None,
+        artifact_store: ArtifactStore,
+    ) -> tuple[GraphController, GraphDispatchExecutor]:
+        controller = TrackedController(
+            session_factory_arg,
+            clock_arg,
+            id_gen_arg,
+            auto_dispatch=False,
+            command_commit_observer=cancel_witness_before_commit,
+        )
+        executor = GraphDispatchExecutor(
+            session_factory_arg,
+            controller,
+            AgentFactory({"worker": SubmitAgent(), "verifier": GradingAgent("pass")}, dispatched),
+            worktree_path=repo,
+            artifact_store=artifact_store,
+        )
+        return controller, executor
+
+    run_id = "deadline-witness-rollback"
+    await _create_graph_run(
+        sessions,
+        _routine(),
+        run_id=run_id,
+        repo=repo,
+        config={
+            "graph_execution_budget": {
+                "max_runner_starts": 16,
+                "max_rejected_answers": 32,
+                "max_execution_rejected_answers": 2,
+                "max_execution_wall_seconds": 180,
+                "max_run_wall_seconds": 2880,
+                "max_executions_per_node": 1,
+            }
+        },
+    )
+    driver = GraphRunDriver(
+        sessions,
+        _create_service,
+        clock=clock,
+        id_gen=ids,
+        runtime_builder=runtime_builder,
+        sleep=advance_clock,
+    )
+    task = asyncio.create_task(driver.run(run_id))
+    try:
+        await asyncio.wait_for(rollback_started.wait(), 20)
+
+        async def wait_for_deadline_cancel() -> None:
+            while not owners or not owners[0].cancelling():
+                await asyncio.sleep(0.01)
+
+        await asyncio.wait_for(wait_for_deadline_cancel(), 5)
+        await asyncio.sleep(0.1)
+        assert not rollback_finished.is_set()
+        # A second external cancellation must not abandon the same rollback.
+        owners[0].cancel()
+        await asyncio.sleep(0.1)
+        assert not witness_returned.is_set(), (
+            "the controller must keep owning the writer until rollback completes"
+        )
+    finally:
+        release_rollback.set()
+        try:
+            outcome = await asyncio.wait_for(asyncio.shield(task), 20)
+        finally:
+            if not task.done():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            event.remove(engine.sync_engine, "before_cursor_execute", mark_witness_write)
+            event.remove(engine.sync_engine, "rollback", hold_witness_rollback)
+
+    assert rollback_finished.is_set()
+    assert not outcome.completed
+    assert "graph_execution_budget_exhausted" in (outcome.blocked_reason or "")
+    assert dispatched == ["worker"]
+    events = await _events(sessions, run_id)
+    assert not any(
+        item.event_type in {"runner_completion_witnessed", "runner_execution_finalized"}
+        for item in events
+    )
+    assert any(item.event_type == "runner_recovery_completed" for item in events)
+    assert project_graph_projection_snapshot(events).active_leases == {}
+    async with sessions() as session:
+        stored = await create_wired_event_store_v2(session).get_stream(run_id)
+    assert any(
+        item.event_type == "agent_error" and "graph_execution_budget_exhausted" in item.payload
+        for item in stored
+    )
+
+
+@pytest.mark.graph_qualification
 async def test_evaluation_deadline_keeps_stubborn_child_owned_until_cancel_finishes(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
@@ -3229,7 +3404,8 @@ async def test_evaluation_restart_cannot_replay_one_execution_as_another_model_s
         crash_barrier=CrashBeforeExecute(),
     )
     await first.dispatch(item)
-    await first.wait_for_all(timeout_seconds=10)
+    with pytest.raises(ProcessLookupError, match="disposable server stopped after baseline commit"):
+        await first.wait_for_all(timeout_seconds=10)
     before = await controller.read_projection(run_id)
     original = next(iter(execution_attempts_view(before).values()))
     assert original.state == "baseline_captured"
@@ -3265,8 +3441,10 @@ async def test_evaluation_restart_cannot_replay_one_execution_as_another_model_s
     events = await _events(sessions, run_id)
     assert sum(event.event_type == "runner_baseline_recorded" for event in events) == 1
     after = execution_attempts_view(await controller.read_projection(run_id))[original.execution_id]
-    assert after.state == "recovery_requested"
+    assert after.state == "recovered"
     assert after.retry_after_recovery is False
+    assert sum(event.event_type == "runner_recovery_requested" for event in events) == 1
+    assert sum(event.event_type == "runner_recovery_completed" for event in events) == 1
 
 
 @pytest.mark.asyncio

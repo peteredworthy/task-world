@@ -9,7 +9,7 @@ import { WebSocketProvider } from '../../context/WebSocketContext';
 import { ReviewMergeProvider } from '../../context/ReviewMergeContext';
 import { useReviewMerge } from '../../context/useReviewMerge';
 import { useWebSocketStatus } from '../../hooks/useWebSocketStatus';
-import { useGraphEvents, useGraphProjection } from '../../hooks/useApi';
+import { useGraphEvents, useGraphProjection, useGraphRuntimeHealth } from '../../hooks/useApi';
 import { RunStatusBadge } from '../StatusBadge';
 import { ConnectionIndicator } from '../ConnectionIndicator';
 import { GraphIndicator } from '../GraphIndicator';
@@ -28,6 +28,8 @@ import { getPauseReasonMessage } from '../../lib/pauseReason';
 import { isRunStuck } from '../../lib/runStuck';
 import { ApiError } from '../../api/client';
 import { RunEvidenceDigest } from './RunEvidenceDigest';
+import { GateCleanupNotice } from './GateCleanupNotice';
+import { SemanticWorkspaceNotice } from './SemanticWorkspaceNotice';
 import { ReviewMergeTab } from '../review/ReviewMergeTab';
 import { ModelCostBreakdown } from '../detail/ModelCostBreakdown';
 import { RunTraceExplorer } from '../detail/RunTraceExplorer';
@@ -137,6 +139,13 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
   const [approvalReviewAction, setApprovalReviewAction] = useState<PendingAction | null>(null);
   const autoOpenedRef = useRef<string | null>(null);
   const { data: graphProjection } = useGraphProjection(run?.id);
+  const showGateHealth = run?.is_graph_backed === true;
+  const {
+    data: runtimeHealth,
+    isPending: isGateHealthPending,
+    isFetching: isGateHealthFetching,
+    isError: isGateHealthError,
+  } = useGraphRuntimeHealth(run?.id, showGateHealth);
   const {
     events: graphEvents,
     hasNextPage: hasMoreGraphEvents,
@@ -625,6 +634,25 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
 
           {run.env_file_specs && run.env_file_specs.length > 0 && (
             <EnvFilesPanel runId={run.id} />
+          )}
+
+          {showGateHealth && (
+            <GateCleanupNotice
+              issue={runtimeHealth?.gate_cleanup_issue ?? null}
+              status={runtimeHealth?.gate_cleanup_issue_status}
+              isPending={isGateHealthPending}
+              isFetching={isGateHealthFetching}
+              isError={isGateHealthError}
+            />
+          )}
+          {showGateHealth && (
+            <SemanticWorkspaceNotice
+              issues={runtimeHealth?.semantic_workspace_issues ?? []}
+              status={runtimeHealth?.semantic_workspace_issue_status}
+              isPending={isGateHealthPending}
+              isFetching={isGateHealthFetching}
+              isError={isGateHealthError}
+            />
           )}
 
           {/* Agent error banner — shown when run paused/failed due to agent error */}

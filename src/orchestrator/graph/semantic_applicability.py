@@ -103,14 +103,40 @@ def correction_superseded_task_region_id(
     failed_region_id = (
         failed.task_region_id if failed is not None else None
     ) or failed_verifier.get("task_region_id")
-    failed_candidate = next(
-        (
+    # A report can name the exact immutable record rather than its logical
+    # candidate ID. Prefer that exact record; otherwise a logical ID is safe
+    # only when the report's citations identify one candidate unambiguously.
+    exact_candidate = records.get(failed_candidate_id)
+    if isinstance(exact_candidate, CandidateRecord):
+        failed_candidate = exact_candidate
+    else:
+        matching_candidates = [
             record
             for record in records.values()
-            if isinstance(record, CandidateRecord) and record.candidate_id == failed_candidate_id
-        ),
-        None,
-    )
+            if isinstance(record, CandidateRecord)
+            and record.candidate_id == failed_candidate_id
+            and (not report.candidate_record_ids or record.record_id in report.candidate_record_ids)
+            and (
+                report.candidate_record_id is None or report.candidate_record_id == record.record_id
+            )
+        ]
+        failed_candidate = matching_candidates[0] if len(matching_candidates) == 1 else None
+    if failed_candidate is not None and (
+        (
+            report.candidate_record_id is not None
+            and report.candidate_record_id != failed_candidate.record_id
+        )
+        or (
+            report.candidate_record_ids
+            and failed_candidate.record_id not in report.candidate_record_ids
+        )
+        or (
+            failed is not None
+            and failed.candidate_record_id is not None
+            and failed.candidate_record_id != failed_candidate.record_id
+        )
+    ):
+        return None
     if failed_candidate is not None and correction_trigger in {
         "failed_final_acceptance",
         "failed_final_audit",
@@ -148,7 +174,10 @@ def correction_superseded_task_region_id(
         return None
     latest = max(candidates, key=lambda candidate: (candidate.attempt_number, candidate.position))
     verdict = verifier_verdicts_view(projection).get(failed_candidate_id)
-    if latest.candidate_id != failed_candidate_id:
+    latest_record_id = (latest.model_extra or {}).get("producer_record_id")
+    if latest.candidate_id != failed_candidate.candidate_id or (
+        latest_record_id is not None and latest_record_id != failed_candidate.record_id
+    ):
         return None
     if correction_trigger == "failed_batch" and (verdict is None or verdict.verdict != "failed"):
         return None
@@ -299,8 +328,10 @@ def _plan_lineage_is_declared(
         record = previous
 
 
-def accepted_declared_batch_ids(projection: GraphProjection) -> set[str]:
-    """Return effective declared batches while retaining independently verified authority."""
+def effective_implementation_plan_records(
+    projection: GraphProjection,
+) -> dict[str, SemanticArtifactRecord]:
+    """Exclude superseded unverified proposals while retaining verified plans."""
     plans = accepted_implementation_plan_records(projection)
     verified_plan_ids = {
         report.candidate_id
@@ -326,10 +357,17 @@ def accepted_declared_batch_ids(projection: GraphProjection) -> set[str]:
         and prior_id in record.value.source_record_ids
         and prior_id not in verified_plan_ids
     }
+    return {
+        record_id: record
+        for record_id, record in plans.items()
+        if record_id not in superseded_proposal_ids
+    }
+
+
+def accepted_declared_batch_ids(projection: GraphProjection) -> set[str]:
+    """Return effective declared batches while retaining independently verified authority."""
     batch_ids: set[str] = set()
-    for record_id, record in plans.items():
-        if record_id in superseded_proposal_ids:
-            continue
+    for record in effective_implementation_plan_records(projection).values():
         try:
             batch_ids.update(declared_plan_batch_ids(record))
         except ValueError:

@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 import json
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.db.orm.models import (
@@ -160,7 +160,7 @@ class GraphRuntimeSupervisionRepository:
 
 
 class GraphSubmissionGateAuditRepository:
-    """Project canonical gate-audit events into a bounded query table."""
+    """Persist gate audit projections and read authoritative gate results."""
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -205,28 +205,19 @@ class GraphSubmissionGateAuditRepository:
     async def latest_baseline(
         self, run_id: str, execution_id: str
     ) -> GraphSubmissionGateAuditRecord | None:
-        row = await self._session.scalar(
-            select(GraphSubmissionGateAuditModel)
-            .where(
-                GraphSubmissionGateAuditModel.run_id == run_id,
-                GraphSubmissionGateAuditModel.execution_id == execution_id,
-                GraphSubmissionGateAuditModel.phase == "baseline",
-            )
-            .order_by(GraphSubmissionGateAuditModel.id.desc())
-            .limit(1)
-        )
-        if row is not None:
-            return _audit_record(row)
         event = await self._session.scalar(
             select(EventV2Model)
-            .where(
-                EventV2Model.aggregate_id == run_id,
-                EventV2Model.event_type == "graph_submission_gate_audited",
-                func.json_extract(EventV2Model.payload, "$.execution_id") == execution_id,
-                func.json_extract(EventV2Model.payload, "$.phase") == "baseline",
+            .from_statement(
+                text(
+                    "SELECT * FROM events_v2 INDEXED BY idx_events_v2_aggregate "
+                    "WHERE aggregate_id = :run_id "
+                    "AND event_type = 'graph_submission_gate_audited' "
+                    "AND json_extract(payload, '$.execution_id') = :execution_id "
+                    "AND json_extract(payload, '$.phase') = 'baseline' "
+                    "ORDER BY position DESC LIMIT 1"
+                )
             )
-            .order_by(EventV2Model.position.desc())
-            .limit(1)
+            .params(run_id=run_id, execution_id=execution_id)
         )
         if event is None:
             return None
@@ -238,31 +229,29 @@ class GraphSubmissionGateAuditRepository:
     async def list_for_run(
         self, run_id: str, *, after_id: int = 0, limit: int = 20
     ) -> tuple[GraphSubmissionGateAuditRecord, ...]:
+        """Page gate results; ownership receipts remain available in activity.
+
+        The disposable projection has no completeness checkpoint, so read the
+        canonical events even if some projected rows exist. This on-demand
+        historical query scans this run's events until a page is found; the
+        separate gate-cleanup dashboard endpoint uses a bounded event tail.
+        """
         if limit < 1 or limit > 100:
             raise ValueError("limit must be between 1 and 100")
-        rows = list(
-            await self._session.scalars(
-                select(GraphSubmissionGateAuditModel)
-                .where(
-                    GraphSubmissionGateAuditModel.run_id == run_id,
-                    GraphSubmissionGateAuditModel.id > after_id,
-                )
-                .order_by(GraphSubmissionGateAuditModel.id)
-                .limit(limit + 1)
-            )
-        )
-        if rows:
-            return tuple(_audit_record(row) for row in rows[:limit])
         events = list(
             await self._session.scalars(
                 select(EventV2Model)
-                .where(
-                    EventV2Model.aggregate_id == run_id,
-                    EventV2Model.event_type == "graph_submission_gate_audited",
-                    EventV2Model.position > after_id,
+                .from_statement(
+                    text(
+                        "SELECT * FROM events_v2 INDEXED BY idx_events_v2_aggregate "
+                        "WHERE aggregate_id = :run_id "
+                        "AND position > :after_id "
+                        "AND event_type = 'graph_submission_gate_audited' "
+                        "AND json_extract(payload, '$.phase') != 'gate_ownership' "
+                        "ORDER BY position LIMIT :limit"
+                    )
                 )
-                .order_by(EventV2Model.position)
-                .limit(limit)
+                .params(run_id=run_id, after_id=after_id, limit=limit)
             )
         )
         return tuple(_audit_record_from_event(event) for event in events)

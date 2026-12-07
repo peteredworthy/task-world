@@ -6,6 +6,7 @@ import json
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
+import shlex
 import shutil
 import sqlite3
 import subprocess
@@ -18,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.artifacts import FilesystemArtifactStore
 from orchestrator.config.enums import AgentRunnerType
-from orchestrator.db import create_engine, create_session_factory
+from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.graph import (
     apply_command,
     Actor,
@@ -42,11 +43,13 @@ from orchestrator.graph_runtime import (
     GraphDispatchContext,
     GraphDispatchExecutor,
     GraphController,
+    GraphEventStore,
     StaticGraphAgentFactory,
     execute_check_workspace,
 )
 from orchestrator.graph_runtime.dispatch import (
     DEFAULT_GAP_PLANNER_RUNTIME_DEATH_MAX_ATTEMPTS,
+    _accepted_snapshot_git_identity,
     _callback_conflict_reason,
     _callback_has_stale_rejection,
     _bound_file_state_snapshot,
@@ -63,6 +66,7 @@ from orchestrator.graph_runtime.dispatch import (
 )
 from orchestrator.graph_runtime.graph_mcp_registry import GraphMcpExecutionRegistry
 from orchestrator.graph_runtime.general_submission import _is_callback_conflict
+from orchestrator.graph_runtime.process_ownership import ExecutionCancellation
 from orchestrator.runners.types import (
     AgentMetadataCallback,
     AgentRunnerInfo,
@@ -1223,7 +1227,14 @@ class RecordingExecutor(GraphDispatchExecutor):
     async def _agent_died(self, context: GraphDispatchContext, reason: str) -> None:
         self.failures.append(reason)
 
-    async def _invalid_execution_contract(self, context: GraphDispatchContext, reason: str) -> None:
+    async def _invalid_execution_contract(
+        self,
+        context: GraphDispatchContext,
+        reason: str,
+        *,
+        cancellation: ExecutionCancellation | None = None,
+    ) -> None:
+        del context, cancellation
         self.failures.append(reason)
 
     async def _dispatch_failed(
@@ -3514,7 +3525,28 @@ def test_verifier_submit_inherits_file_state_citations_from_candidate_record() -
 
 @pytest.mark.asyncio
 async def test_execute_check_command_records_real_process_success(tmp_path: Path) -> None:
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / "candidate.txt").write_text("accepted\n", encoding="utf-8")
+    captured = snapshot(tmp_path, "candidate snapshot")
     graph_events = [
+        _event(
+            "file_state_accepted",
+            {
+                "record_id": "file-state-1",
+                "record_kind": "file_state",
+                "producer_node_id": "worker-1",
+                "port": "file_state",
+                "schema": "FileStateRecord",
+                "snapshot_id": captured.id,
+                "git": {
+                    "ref": captured.ref,
+                    "commit_sha": captured.commit_sha,
+                    "tree_sha": captured.tree_sha,
+                },
+                "verdict": "captured",
+            },
+            1,
+        ),
         _event(
             "input_bound",
             {
@@ -3522,7 +3554,7 @@ async def test_execute_check_command_records_real_process_success(tmp_path: Path
                 "to_port": "candidate_under_test",
                 "record_ids": ["candidate-1"],
             },
-            1,
+            2,
         ),
         _event(
             "input_bound",
@@ -3531,7 +3563,7 @@ async def test_execute_check_command_records_real_process_success(tmp_path: Path
                 "to_port": "file_state",
                 "record_ids": ["file-state-1"],
             },
-            2,
+            3,
         ),
     ]
     context = _context(
@@ -3728,7 +3760,7 @@ async def test_execute_check_command_runs_against_bound_file_state_snapshot(
         check=True,
     )
     subprocess.run(["git", "update-ref", snap.ref, "HEAD"], cwd=repo, check=True)
-    with pytest.raises(ValueError, match="no longer names the accepted commit"):
+    with pytest.raises(ValueError, match="does not name the accepted commit"):
         await _execute_check_command(
             claimed_context, FilesystemArtifactStore(tmp_path / "tampered-artifacts")
         )
@@ -3969,6 +4001,7 @@ async def test_snapshot_dependency_setup_failure_preserves_child_success(tmp_pat
             timeout_seconds=5,
             snapshot_id=snap.id,
             snapshot_ref=snap.ref,
+            expected_commit_sha=snap.commit_sha,
         ),
         FilesystemArtifactStore(tmp_path / "artifacts"),
     )
@@ -4017,6 +4050,7 @@ async def test_snapshot_yarn_or_pnpm_check_does_not_require_npm_lockfile(tmp_pat
                 timeout_seconds=5,
                 snapshot_id=captured.id,
                 snapshot_ref=captured.ref,
+                expected_commit_sha=captured.commit_sha,
             ),
             FilesystemArtifactStore(tmp_path / f"artifacts-{manager}"),
         )
@@ -4039,7 +4073,7 @@ async def test_snapshot_pnpm_check_uses_candidate_pnpm_lockfile(tmp_path: Path) 
         encoding="utf-8",
     )
     (repo / "pnpm-lock.yaml").write_text(
-        "lockfileVersion: '9.0'\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\nimporters:\n  .: {}\n",
+        "lockfileVersion: '9.0'\n\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\n\nimporters:\n\n  .: {}\n",
         encoding="utf-8",
     )
     subprocess.run(["git", "add", "package.json", "pnpm-lock.yaml"], cwd=repo, check=True)
@@ -4070,6 +4104,7 @@ async def test_snapshot_pnpm_check_uses_candidate_pnpm_lockfile(tmp_path: Path) 
             timeout_seconds=30,
             snapshot_id=captured.id,
             snapshot_ref=captured.ref,
+            expected_commit_sha=captured.commit_sha,
         ),
         FilesystemArtifactStore(tmp_path / "artifacts"),
     )
@@ -4124,20 +4159,27 @@ async def test_check_workspace_cancellation_drains_process_and_cleans_snapshot(
         check=True,
     )
     captured = snapshot(repo, "candidate snapshot")
+    started = tmp_path / "check-started"
+    command = f"touch {shlex.quote(str(started))}; sleep 60"
     request = CheckWorkspaceExecutionRequest(
         source_worktree_path=str(repo),
-        invocation="sleep 60",
-        command_text="sleep 60",
+        invocation=command,
+        command_text=command,
         shell=True,
         timeout_seconds=120,
         snapshot_id=captured.id,
         snapshot_ref=captured.ref,
+        expected_commit_sha=captured.commit_sha,
     )
 
     task = asyncio.create_task(
         execute_check_workspace(request, FilesystemArtifactStore(tmp_path / "artifacts"))
     )
-    await asyncio.sleep(0.05)
+    async with asyncio.timeout(10):
+        while not started.exists():
+            if task.done():
+                await task
+            await asyncio.sleep(0.01)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
@@ -4346,10 +4388,64 @@ async def test_dynamic_acceptance_runs_mechanically_despite_passed_verification(
     assert record["evaluated_record_ids"] == ["verification-1", "candidate-1"]
 
 
+def test_bound_check_rejects_a_file_state_without_git_identity(tmp_path: Path) -> None:
+    graph_events = [
+        _event(
+            "node_created",
+            {"node_id": "check-1", "kind": "check", "state": "planned"},
+            1,
+        ),
+        _event(
+            "file_state_accepted",
+            {
+                "record_id": "file-state-1",
+                "record_kind": "file_state",
+                "record_type": "file_state",
+                "producer_node_id": "worker-1",
+                "port": "file_state",
+                "schema": "FileStateRecord",
+                "snapshot_id": "snapshot-1",
+                "verdict": "captured",
+            },
+            2,
+        ),
+        _event(
+            "input_bound",
+            {"to_node_id": "check-1", "to_port": "file_state", "record_ids": ["file-state-1"]},
+            3,
+        ),
+    ]
+    context = _context(
+        node_id="check-1", node_kind="check", worktree_path=str(tmp_path), graph_events=graph_events
+    )
+    with pytest.raises(CheckCommandBindingError, match="snapshot"):
+        _bound_file_state_snapshot(context)
+
+
 @pytest.mark.asyncio
 async def test_execute_check_command_cites_bound_verification_and_region_file_state(
     tmp_path: Path,
 ) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    (repo / "value.txt").write_text("accepted\n", encoding="utf-8")
+    subprocess.run(["git", "add", "value.txt"], cwd=repo, check=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "-qm",
+            "fixture",
+        ],
+        cwd=repo,
+        check=True,
+    )
+    captured = snapshot(repo, "cited snapshot")
     graph_events = [
         _event(
             "node_created",
@@ -4401,9 +4497,14 @@ async def test_execute_check_command_cites_bound_verification_and_region_file_st
                 "producer_node_id": "worker-1",
                 "port": "file_state",
                 "schema": "FileStateRecord",
-                "snapshot_id": "snapshot-1",
+                "snapshot_id": captured.id,
                 "base_snapshot_id": "routine-snapshot",
                 "task_region_id": "task-1",
+                "git": {
+                    "ref": captured.ref,
+                    "commit_sha": captured.commit_sha,
+                    "tree_sha": captured.tree_sha,
+                },
                 "verdict": "captured",
             },
             4,
@@ -4422,7 +4523,7 @@ async def test_execute_check_command_cites_bound_verification_and_region_file_st
     context = _context(
         node_id="check-1",
         node_kind="check",
-        worktree_path=str(tmp_path),
+        worktree_path=str(repo),
         graph_events=graph_events,
         node_payload={
             "task_region_id": "task-1",
@@ -4450,8 +4551,26 @@ async def test_execute_check_command_cites_bound_verification_and_region_file_st
     ]
 
 
-def test_final_acceptance_snapshot_rejects_stale_receipt_basis_after_correction() -> None:
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+async def test_final_acceptance_snapshot_rejects_stale_receipt_basis_after_correction(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "acceptance-repo"
+    repo.mkdir()
+    subprocess.run(["git", "init"], cwd=repo, capture_output=True, text=True, check=True)
+    (repo / "candidate.txt").write_text("original", encoding="utf-8")
+    original_snapshot = snapshot(repo, "original candidate")
+    (repo / "candidate.txt").write_text("corrected", encoding="utf-8")
+    corrected_snapshot = snapshot(repo, "corrected candidate")
+    check_started = tmp_path / "check-started"
+    queued_command = {
+        "id": "acceptance",
+        "argv": ["sh", "-c", f"printf started > {shlex.quote(str(check_started))}"],
+        "timeout_seconds": 5,
+    }
     events = [
+        _event("run_lifecycle_changed", {"to_state": "active"}, 0),
         _event(
             "node_created",
             {
@@ -4485,6 +4604,7 @@ def test_final_acceptance_snapshot_rejects_stale_receipt_basis_after_correction(
                 "task_region_id": "batch-1",
                 "semantic_stage": "final_acceptance",
                 "command_binding": "dynamic_feature_acceptance",
+                "command_definition": queued_command,
             },
             3,
         ),
@@ -4497,10 +4617,14 @@ def test_final_acceptance_snapshot_rejects_stale_receipt_basis_after_correction(
                 "producer_node_id": "worker-a",
                 "port": "file_state",
                 "schema": "FileStateRecord",
-                "snapshot_id": "snapshot-a",
+                "snapshot_id": original_snapshot.id,
                 "candidate_id": "candidate-a",
                 "task_region_id": "batch-1",
-                "git": {"ref": "refs/orchestrator/snapshots/a"},
+                "git": {
+                    "ref": original_snapshot.ref,
+                    "commit_sha": original_snapshot.commit_sha,
+                    "tree_sha": original_snapshot.tree_sha,
+                },
                 "verdict": "captured",
             },
             4,
@@ -4542,6 +4666,7 @@ def test_final_acceptance_snapshot_rejects_stale_receipt_basis_after_correction(
         _event(
             "input_bound",
             {
+                "edge_id": "verifier-a-to-final",
                 "to_node_id": "final-acceptance",
                 "to_port": "verification_report_batch_1",
                 "record_ids": ["report-a"],
@@ -4599,6 +4724,7 @@ def test_final_acceptance_snapshot_rejects_stale_receipt_basis_after_correction(
         _event(
             "input_bound",
             {
+                "edge_id": "check-a-to-verifier-a",
                 "to_node_id": "verifier-a",
                 "to_port": "check_result_1",
                 "record_ids": ["check-a-result"],
@@ -4606,20 +4732,85 @@ def test_final_acceptance_snapshot_rejects_stale_receipt_basis_after_correction(
             12,
         ),
     ]
-    context_a = _context(
-        node_id="final-acceptance",
-        node_kind="check",
-        node_payload={
-            "task_region_id": "batch-1",
-            "semantic_stage": "final_acceptance",
-            "command_binding": "dynamic_feature_acceptance",
-        },
-        graph_projection=_project(events),
+    context_a = replace(
+        _context(
+            node_id="final-acceptance",
+            node_kind="check",
+            worktree_path=str(repo),
+            node_payload={
+                "task_region_id": "batch-1",
+                "semantic_stage": "final_acceptance",
+                "command_binding": "dynamic_feature_acceptance",
+                "command_definition": queued_command,
+            },
+            graph_projection=_project(events),
+        ),
+        base_snapshot_id=original_snapshot.id,
     )
     assert _bound_file_state_snapshot(context_a) == (
-        "snapshot-a",
-        "refs/orchestrator/snapshots/a",
+        original_snapshot.id,
+        original_snapshot.ref,
     )
+    assert _accepted_snapshot_git_identity(
+        context_a, (original_snapshot.id, original_snapshot.ref)
+    ) == (original_snapshot.commit_sha, original_snapshot.tree_sha)
+    assert (
+        _accepted_snapshot_git_identity(
+            context_a, (original_snapshot.id, "refs/orchestrator/snapshots/wrong")
+        )
+        is None
+    )
+    for missing in ("commit_sha", "tree_sha"):
+        missing_identity_events = []
+        for event in events:
+            if (
+                event.event_type == "file_state_accepted"
+                and event.payload.get("record_id") == "file-a"
+            ):
+                payload = dict(event.payload)
+                git = dict(cast(dict[str, Any], payload["git"]))
+                git.pop(missing)
+                payload["git"] = git
+                event = event.model_copy(update={"payload": payload})
+            missing_identity_events.append(event)
+        missing_identity_events.append(
+            _event(
+                "lease_granted",
+                {
+                    "lease_id": "lease-1",
+                    "node_id": "final-acceptance",
+                    "generation": 1,
+                    "execution_id": "exec-1",
+                    "base_snapshot_id": original_snapshot.id,
+                },
+                13,
+            )
+        )
+        missing_context = replace(
+            context_a,
+            node_payload={
+                **context_a.node_payload,
+                "command_definition": {"id": "acceptance", "cmd": "true", "timeout_seconds": 5},
+            },
+            graph_projection=_project(missing_identity_events),
+        )
+        with pytest.raises(CheckCommandBindingError, match="accepted commit identity"):
+            await _execute_check_command(
+                missing_context, FilesystemArtifactStore(tmp_path / f"artifacts-{missing}")
+            )
+    failed_report_events = []
+    for event in events:
+        if (
+            event.event_type == "output_record_accepted"
+            and event.payload.get("record_id") == "report-a"
+        ):
+            payload = dict(event.payload)
+            payload.update({"outcome": "failed", "value": {"outcome": "failed"}})
+            event = event.model_copy(update={"payload": payload})
+        failed_report_events.append(event)
+    failed_report_context = replace(context_a, graph_projection=_project(failed_report_events))
+    with pytest.raises(ValueError, match="exact passing batch verification reports"):
+        _bound_file_state_snapshot(failed_report_context)
     unbound_context = replace(
         context_a,
         graph_projection=_project(
@@ -4697,10 +4888,14 @@ def test_final_acceptance_snapshot_rejects_stale_receipt_basis_after_correction(
                 "producer_node_id": "worker-b",
                 "port": "file_state",
                 "schema": "FileStateRecord",
-                "snapshot_id": "snapshot-b",
+                "snapshot_id": corrected_snapshot.id,
                 "candidate_id": "candidate-b",
                 "task_region_id": "correction-b",
-                "git": {"ref": "refs/orchestrator/snapshots/b"},
+                "git": {
+                    "ref": corrected_snapshot.ref,
+                    "commit_sha": corrected_snapshot.commit_sha,
+                    "tree_sha": corrected_snapshot.tree_sha,
+                },
                 "verdict": "captured",
             },
             22,
@@ -4791,6 +4986,7 @@ def test_final_acceptance_snapshot_rejects_stale_receipt_basis_after_correction(
         _event(
             "input_bound",
             {
+                "edge_id": "check-b-to-verifier-b",
                 "to_node_id": "verifier-b",
                 "to_port": "check_result_1",
                 "record_ids": ["check-b-result"],
@@ -4805,6 +5001,7 @@ def test_final_acceptance_snapshot_rejects_stale_receipt_basis_after_correction(
     rebound = _event(
         "input_bound",
         {
+            "edge_id": "verifier-b-to-final",
             "to_node_id": "final-acceptance",
             "to_port": "verification_report_batch_1",
             "record_ids": ["report-b"],
@@ -4812,14 +5009,185 @@ def test_final_acceptance_snapshot_rejects_stale_receipt_basis_after_correction(
         },
         30,
     )
-    corrected_context = replace(
-        context_a,
-        graph_projection=_project([*events, *correction_events, rebound]),
+    engine = create_engine(tmp_path / "correction-authority.db")
+    await init_db(engine)
+    sessions = create_session_factory(engine)
+    controller = GraphController(
+        sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
     )
-    assert _bound_file_state_snapshot(corrected_context) == (
-        "snapshot-b",
-        "refs/orchestrator/snapshots/b",
-    )
+
+    async def schedule_graph(run_id: str, facts: list[EventEnvelope]) -> list[EventEnvelope]:
+        async with sessions() as session:
+            await GraphEventStore(session).append_events(run_id, 0, facts)
+            await session.commit()
+        result = await controller.handle_command(
+            run_id,
+            await controller.current_position(run_id),
+            "schedule_tick",
+            {"base_snapshot_id": "routine-snapshot", "max_grants": 1},
+        )
+        return result.events
+
+    try:
+        # Store accepts only causal histories: each referenced check record
+        # must already exist when its verification report is persisted.
+        initial_report = next(
+            event
+            for event in events
+            if event.event_type == "output_record_accepted"
+            and event.payload.get("record_id") == "report-a"
+        )
+        initial_binding = next(
+            event
+            for event in events
+            if event.event_type == "input_bound"
+            and event.payload.get("to_node_id") == "final-acceptance"
+        )
+        initial_edge = _event(
+            "edge_created",
+            {
+                "edge_id": "verifier-a-to-final",
+                "from_node_id": "verifier-a",
+                "from_port": "verification_report",
+                "to_node_id": "final-acceptance",
+                "to_port": "verification_report_batch_1",
+            },
+            13,
+        )
+        ordered_events = [
+            event for event in events if event not in (initial_report, initial_binding)
+        ] + [initial_report, initial_edge, initial_binding]
+        correction_report = next(
+            event
+            for event in correction_events
+            if event.event_type == "output_record_accepted"
+            and event.payload.get("record_id") == "report-b"
+        )
+        correction_edge = _event(
+            "edge_created",
+            {
+                "edge_id": "verifier-b-to-final",
+                "from_node_id": "verifier-b",
+                "from_port": "verification_report",
+                "to_node_id": "final-acceptance",
+                "to_port": "verification_report_batch_1",
+                "binding_policy": "bind_latest",
+            },
+            31,
+        )
+        ordered_corrections = [
+            event for event in correction_events if event != correction_report
+        ] + [correction_report, correction_edge]
+        # Missing and stale report bindings must never gain a lease.
+        missing_events = [event for event in ordered_events if event != initial_binding]
+        for variant_id, facts, expected_reason in (
+            (
+                "missing-report",
+                missing_events,
+                "missing_required_input:verification_report_batch_1",
+            ),
+            (
+                "stale-report",
+                [*ordered_events, *ordered_corrections],
+                "missing_or_inconsistent_final_acceptance_snapshot_evidence",
+            ),
+        ):
+            rejected = await schedule_graph(variant_id, facts)
+            assert not any(event.event_type == "lease_granted" for event in rejected)
+            assert any(
+                event.event_type == "node_deferred"
+                and event.payload.get("node_id") == "final-acceptance"
+                and event.payload.get("reason") == expected_reason
+                for event in rejected
+            ), [(event.event_type, event.payload) for event in rejected]
+
+        # The controller accepts a lease on A before a later correction binds B.
+        scheduled = await schedule_graph("run-1", ordered_events)
+        original_lease = next(
+            event
+            for event in scheduled
+            if event.event_type == "lease_granted"
+            and event.payload.get("node_id") == "final-acceptance"
+        )
+        assert original_lease.payload["base_snapshot_id"] == original_snapshot.id
+        assert original_lease.payload["resource_claims"] == []
+        queued_context = replace(
+            context_a,
+            graph_projection=await controller.read_projection("run-1"),
+            graph_events=[*ordered_events, *scheduled],
+            lease_id=str(original_lease.payload["lease_id"]),
+            lease_generation=int(original_lease.payload["generation"]),
+            execution_id=str(original_lease.payload["execution_id"]),
+        )
+        lock = asyncio.Lock()
+        await lock.acquire()
+        executor = GraphDispatchExecutor(
+            sessions,
+            controller,
+            StaticGraphAgentFactory(AgentRunnerType.CODEX_SERVER),
+            worktree_path=repo,
+            artifact_store=FilesystemArtifactStore(tmp_path / "queued-check-artifacts"),
+            worktree_execution_lock=lock,
+        )
+        queued_check = asyncio.create_task(executor._run_check_serialized(queued_context))
+        try:
+            await asyncio.sleep(0)
+            assert not queued_check.done()
+            async with sessions() as session:
+                await GraphEventStore(session).append_events(
+                    "run-1",
+                    await controller.current_position("run-1"),
+                    [*ordered_corrections, rebound],
+                )
+                await session.commit()
+            corrected_context = replace(
+                queued_context,
+                graph_projection=await controller.read_projection("run-1"),
+                graph_events=[*ordered_events, *scheduled, *ordered_corrections, rebound],
+                node_payload={
+                    **context_a.node_payload,
+                    "command_definition": {
+                        "id": "acceptance",
+                        "argv": ["sh", "-c", 'test "$(cat candidate.txt)" = corrected'],
+                        "timeout_seconds": 5,
+                    },
+                },
+            )
+            assert _bound_file_state_snapshot(corrected_context) == (
+                corrected_snapshot.id,
+                corrected_snapshot.ref,
+            )
+            with pytest.raises(CheckCommandBindingError, match="leased snapshot read"):
+                await _execute_check_command(
+                    corrected_context,
+                    FilesystemArtifactStore(tmp_path / "changed-authority-artifacts"),
+                )
+            # A conflicting outbox context cannot claim B while the exact lease
+            # persisted by the scheduler still authorizes A.
+            conflicting_context = replace(corrected_context, base_snapshot_id=corrected_snapshot.id)
+            with pytest.raises(CheckCommandBindingError, match="active lease identity"):
+                await _execute_check_command(
+                    conflicting_context,
+                    FilesystemArtifactStore(tmp_path / "conflicting-lease-artifacts"),
+                )
+        finally:
+            lock.release()
+            await queued_check
+        assert not check_started.exists()
+        async with sessions() as session:
+            observed = await GraphEventStore(session).read_run_light("run-1")
+        assert any(
+            event.event_type == "agent_died"
+            and "leased snapshot read" in str(event.payload.get("reason"))
+            for event in observed
+        )
+        assert any(
+            event.event_type == "lease_revoked"
+            and event.payload.get("lease_id") == original_lease.payload["lease_id"]
+            for event in observed
+        )
+    finally:
+        await engine.dispose()
 
 
 @pytest.mark.asyncio

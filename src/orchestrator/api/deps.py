@@ -432,9 +432,11 @@ class GraphRunnerCallbacks:
         self,
         run: Callable[[str], Awaitable[None]],
         quiesce_run: Callable[[str, str, bool], Awaitable[None]],
+        reconcile_semantic_workspaces: Callable[[str], Awaitable[None]],
     ) -> None:
         self._run = run
         self._quiesce_run = quiesce_run
+        self._reconcile_semantic_workspaces = reconcile_semantic_workspaces
 
     async def __call__(self, run_id: str) -> None:
         await self._run(run_id)
@@ -446,6 +448,9 @@ class GraphRunnerCallbacks:
         retry_after_recovery: bool,
     ) -> None:
         await self._quiesce_run(run_id, reason, retry_after_recovery)
+
+    async def reconcile_semantic_workspaces(self, run_id: str) -> None:
+        await self._reconcile_semantic_workspaces(run_id)
 
 
 def make_graph_runner(
@@ -540,4 +545,7 @@ def make_graph_runner(
         await _driver().quiesce_run(run_id, reason, retry_after_recovery)
         await output_batcher.flush_immediate()
 
-    return GraphRunnerCallbacks(_run, _quiesce_run)
+    async def _reconcile_semantic_workspaces(run_id: str) -> None:
+        await _driver().reconcile_semantic_workspaces(run_id)
+
+    return GraphRunnerCallbacks(_run, _quiesce_run, _reconcile_semantic_workspaces)

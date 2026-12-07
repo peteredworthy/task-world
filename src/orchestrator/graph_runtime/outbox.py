@@ -223,6 +223,12 @@ class OutboxDispatcher:
         self._retry_cap_seconds = retry_cap_seconds
         self._retry_jitter_seconds = retry_jitter_seconds
 
+    async def reconcile_semantic_workspaces(self, run_id: str) -> None:
+        """Fence a prior semantic checkout before restart side effects."""
+        reconcile = getattr(self._executor, "reconcile_semantic_workspaces", None)
+        if reconcile is not None:
+            await reconcile(run_id)
+
     async def dispatch_pending(
         self,
         limit: int | None = None,
@@ -448,6 +454,19 @@ class OutboxDispatcher:
             result = await session.execute(stmt)
             return [_to_item(row) for row in result.scalars()]
 
+    async def agent_dispatch_item(
+        self, *, run_id: str, node_id: str, lease_id: str, execution_id: str, generation: int
+    ) -> OutboxItem | None:
+        """Read the durable dispatch identity without claiming it."""
+        return await agent_dispatch_outbox_item(
+            self._session_factory,
+            run_id=run_id,
+            node_id=node_id,
+            lease_id=lease_id,
+            execution_id=execution_id,
+            generation=generation,
+        )
+
     async def has_pending_items_after(
         self,
         outbox_id: int,
@@ -642,6 +661,62 @@ def _to_item(row: GraphOutboxModel) -> OutboxItem:
         next_attempt_at=row.next_attempt_at,
         last_error=row.last_error,
     )
+
+
+async def runner_recovery_outbox_item(
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    run_id: str,
+    execution_id: str,
+    recovery_id: str,
+) -> OutboxItem | None:
+    """Read the exact durable recovery intent without claiming or acknowledging it."""
+    async with session_factory() as session:
+        rows = list(
+            await session.scalars(
+                select(GraphOutboxModel)
+                .where(
+                    GraphOutboxModel.run_id == run_id,
+                    GraphOutboxModel.kind == "runner_recovery",
+                    func.json_extract(GraphOutboxModel.payload, "$.execution_id") == execution_id,
+                    func.json_extract(GraphOutboxModel.payload, "$.recovery_id") == recovery_id,
+                )
+                .limit(2)
+            )
+        )
+        if len(rows) > 1:
+            raise OutboxAppendError("runner recovery has multiple durable outbox intents")
+        return _to_item(rows[0]) if rows else None
+
+
+async def agent_dispatch_outbox_item(
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    run_id: str,
+    node_id: str,
+    lease_id: str,
+    execution_id: str,
+    generation: int,
+) -> OutboxItem | None:
+    """Read exact dispatch history, including rows whose delivery was attempted."""
+    async with session_factory() as session:
+        rows = list(
+            await session.scalars(
+                select(GraphOutboxModel)
+                .where(
+                    GraphOutboxModel.run_id == run_id,
+                    GraphOutboxModel.kind == "agent_dispatch",
+                    func.json_extract(GraphOutboxModel.payload, "$.node_id") == node_id,
+                    func.json_extract(GraphOutboxModel.payload, "$.lease_id") == lease_id,
+                    func.json_extract(GraphOutboxModel.payload, "$.execution_id") == execution_id,
+                    func.json_extract(GraphOutboxModel.payload, "$.generation") == generation,
+                )
+                .limit(2)
+            )
+        )
+        if len(rows) > 1:
+            raise OutboxAppendError("execution has multiple dispatch intents")
+        return _to_item(rows[0]) if rows else None
 
 
 def _stable_jitter_seconds(event_id: str, attempts: int, *, max_seconds: float) -> float:

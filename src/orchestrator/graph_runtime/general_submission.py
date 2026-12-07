@@ -45,6 +45,7 @@ from orchestrator.graph_runtime.file_state import (
     capture_file_state_boundary,
     file_state_output_record,
 )
+from orchestrator.graph_runtime.gate_ownership import GateOwnership
 from orchestrator.graph_runtime.submission_gate import (
     SubmissionGateBaseline,
     SubmissionGateCommandResult,
@@ -156,6 +157,9 @@ class GeneralSubmissionRuntime(Protocol):
     async def load_submission_gate_baseline(
         self, context: GeneralSubmissionContext
     ) -> SubmissionGateBaseline: ...
+    def submission_gate_ownership(
+        self, context: GeneralSubmissionContext, *, base_tree_sha: str, candidate_tree_sha: str
+    ) -> GateOwnership: ...
     async def persist_submission_gate_failure(
         self,
         context: GeneralSubmissionContext,
@@ -373,6 +377,11 @@ class GeneralSubmissionOrchestrator:
                     candidate_tree_sha=staged.snapshot.tree_sha,
                     snapshot_commit_sha=staged.snapshot.commit_sha,
                     resolved_commands=submission_gate_commands_from_baseline(baseline),
+                    ownership=self.runtime.submission_gate_ownership(
+                        context,
+                        base_tree_sha=baseline.base_tree_sha,
+                        candidate_tree_sha=staged.snapshot.tree_sha,
+                    ),
                 )
             except SubmissionQualityGateError as exc:
                 setattr(

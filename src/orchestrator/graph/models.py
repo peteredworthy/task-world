@@ -896,6 +896,7 @@ class VerificationResultProjection(GraphBaseModel):
     node_id: str
     record_id: str
     candidate_id: str | None = None
+    candidate_record_id: str | None = None
     task_region_id: str | None = None
 
 

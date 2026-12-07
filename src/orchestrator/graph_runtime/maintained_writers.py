@@ -872,13 +872,10 @@ def _lease_granted_updates(
 
 
 def _selected_lease(leases: list[dict[str, Any]]) -> dict[str, Any] | None:
-    fallback: dict[str, Any] | None = None
     for lease in leases:
         if lease.get("state") == "active":
             return dict(lease)
-        if fallback is None:
-            fallback = dict(lease)
-    return fallback
+    return None
 
 
 def _input_bound_edge_ids_needing_ports(events: list[EventEnvelope]) -> set[str]:

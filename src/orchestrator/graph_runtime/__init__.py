@@ -19,6 +19,14 @@ if TYPE_CHECKING:
 
 
 from orchestrator.graph_runtime.controller import GraphCommandResult, GraphController
+from orchestrator.graph_runtime.semantic_workspace_ownership import (
+    SEMANTIC_WORKSPACE_OWNER_LIMIT,
+    SemanticWorkspaceOwnership,
+    latest_semantic_workspace,
+    latest_semantic_workspaces,
+    has_unsettled_semantic_workspaces,
+    require_semantic_workspaces_settled,
+)
 from orchestrator.graph_runtime.rejection_prefix import (
     MAX_DECISION_PREFIX_ENCODED_BYTES,
     MAX_DECISION_PREFIX_EVENTS,
@@ -303,6 +311,12 @@ from orchestrator.graph_runtime.runner_recovery import (
 )
 
 __all__ = [
+    "SEMANTIC_WORKSPACE_OWNER_LIMIT",
+    "SemanticWorkspaceOwnership",
+    "latest_semantic_workspace",
+    "latest_semantic_workspaces",
+    "has_unsettled_semantic_workspaces",
+    "require_semantic_workspaces_settled",
     "observe_reported_runner_process",
     "stop_reported_runner_process",
     "RunnerProcessIdentity",

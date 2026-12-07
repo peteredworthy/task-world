@@ -21,7 +21,7 @@ function recordTitle(record: Record<string, unknown>): string {
 
 function leaseBadge(detail: NodeDetailResponse): string {
   const lease = detail.active_lease;
-  if (!lease) return 'no lease';
+  if (!lease) return 'no active lease';
   return `${valueText(lease.state)} ${valueText(lease.lease_id)}`;
 }
 
@@ -165,7 +165,7 @@ export function NodeDetailPanel({ runId, nodeId, onClose }: NodeDetailPanelProps
             <SummaryRow label="kind" value={detail.kind} />
             <SummaryRow label="role" value={detail.role} />
             <SummaryRow label="state" value={detail.state} />
-            <SummaryRow label="lease" value={leaseBadge(detail)} />
+            <SummaryRow label="active lease" value={leaseBadge(detail)} />
           </dl>
           <InputsSection detail={detail} />
           <RecordsSection title="Outputs" records={detail.output_records} runId={runId} />

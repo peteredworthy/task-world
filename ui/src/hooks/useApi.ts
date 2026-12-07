@@ -14,6 +14,7 @@ import type {
   FileStateReportResponse,
   SchedulerViewResponse,
   GraphHealthResponse,
+  GraphRuntimeGateHealth,
   GraphTopologyResponse,
   FinalInvariantBlockersResponse,
   GraphRegionsResponse,
@@ -247,6 +248,16 @@ export function useGraphHealth(runId: string | undefined, enabled = true) {
     queryFn: () => api.getRunGraphHealth(runId!),
     enabled: enabled && !!runId,
     staleTime: 5000,
+  });
+}
+
+export function useGraphRuntimeHealth(runId: string | undefined, enabled = true) {
+  return useQuery<GraphRuntimeGateHealth>({
+    queryKey: ['graphRuntimeHealth', runId],
+    queryFn: () => api.getRunGraphRuntimeHealth(runId!),
+    enabled: enabled && !!runId,
+    refetchInterval: 10000,
+    retry: retryGraphRead,
   });
 }
 

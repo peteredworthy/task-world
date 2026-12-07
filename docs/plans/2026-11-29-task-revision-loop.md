@@ -12,11 +12,16 @@ units finished all three B2 runs. The live GardenGame follow-up completed on
 2026-12-03 with passing candidate checks and independent verification.
 [GardenGame completion evidence](#7-gardengame-live-completion-2026-12-03)
 
-The remaining plan-level proof work includes a state machine that emits planner
-patches and checks the invariants on growing graphs, and the behavioral rewrite
-of the legacy verifier-failure test. These are follow-ups, not additional
-numbered slices. A separate paid model evaluation has not been run.
-The follow-on sequence is in [Growing-graph revision hardening](2026-12-04-growing-graph-revision-hardening.md).
+The follow-on candidate now includes a state machine that emits planner
+patches and checks the invariants on growing graphs, a behavioral legacy
+recovery test, and joined product-path revision and mixed-recovery cases.
+These are follow-ups, not additional numbered slices. Task World verification
+found an evaluator snapshot identity defect. That fix, the partial-receipt
+compatibility fix and a cancellation-safe session teardown passed independent
+validation and the required gates. The evidence, routine inventory and
+remaining limitations are in
+[Growing-graph revision hardening](2026-12-04-growing-graph-revision-hardening.md).
+A separate paid model evaluation has not been run.
 
 Origin: RCA of run `f6a543f9` (quick-change, GardenGame, r245).
 

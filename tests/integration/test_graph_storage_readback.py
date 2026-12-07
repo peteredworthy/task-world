@@ -59,6 +59,7 @@ CURRENT_VIEW_PATHS = (
     "graph",
     "graph/scheduler",
     "graph/decisions",
+    "graph/gate-cleanup",
     "graph/runtime-health",
     "graph/topology",
     "graph/final-blockers",

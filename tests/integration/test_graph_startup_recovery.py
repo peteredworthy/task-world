@@ -19,7 +19,6 @@ from fastapi import FastAPI
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from orchestrator.graph import task_region_id
 from orchestrator.api import (
     GraphArchivalMaintenanceCursor,
     advance_graph_archival_maintenance_once,
@@ -33,19 +32,21 @@ from orchestrator.db import (
     GraphProjectionCheckpointModel,
     GraphArchivalViewCheckpointModel,
     RunModel,
+    create_wired_event_store_v2,
 )
 from orchestrator.graph import (
-    FailureRecord,
     ProjectionReplayConflictError,
-    RecoveryPlanRecord,
     leases_view,
-    node_states_view,
     project_run_state,
-    project_task_states,
 )
-from orchestrator.graph_runtime import GraphController, GraphDispatchExecutor, seed_run
+from orchestrator.graph_runtime import (
+    GraphController,
+    GraphDispatchExecutor,
+    read_graph_lifecycle_view,
+    seed_run,
+)
 from orchestrator.runners import AgentRunner
-from orchestrator.workflow import SignalConsumer
+from orchestrator.workflow import EventSignalTransport, SignalConsumer, WorkflowSignal
 
 # Reuse the driver-test harness (real SQLite tmp-file DB, real git repo,
 # hand-written agents, real build via GraphController/GraphDispatchExecutor).
@@ -217,31 +218,24 @@ async def _seed_active_worker_lease(
 
 @pytest.mark.graph_qualification
 @pytest.mark.asyncio
-async def test_resume_blocks_dead_lease_until_recovery_is_differentiated(
+async def test_resume_blocks_ambiguous_lease_without_ownership_evidence(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],  # noqa: F811
     tmp_path: Path,
 ) -> None:
-    """A restart revokes a dead lease without repeating an identical attempt.
-
-    The durable failure and recovery-plan records keep the node recoverable,
-    but a health fact or changed recovery action must differentiate the retry
-    before another runner can be dispatched.
-    """
+    """An acknowledged prior dispatch without stop evidence retains its lease."""
     _, session_factory = file_db
     repo = tmp_path / "repo-dead-lease"
     _init_repo(repo)
     run_id = "graph-recover-dead-lease"
     await _create_graph_run(session_factory, _routine(), run_id=run_id, repo=repo)
 
-    # Simulate a process restart after the scheduler granted a worker lease but
-    # before any in-process executor is alive to acknowledge or submit it.
+    # Simulate a restart after start acknowledgement but without a durable
+    # managed baseline or process observation.
     await _seed_active_worker_lease(session_factory, run_id=run_id)
     events_after_first = await _events(session_factory, run_id)
     assert project_run_state(events_after_first) != "completed"
 
-    # "Restart": fresh driver/runtime over the same DB. recover()+reconcile in
-    # run() must classify the missing runtime and revoke its lease, but must not
-    # hand the same work straight back to an indistinguishable runner attempt.
+    # The replacement cannot infer that the previous process is gone.
     order2: list[str] = []
     driver2 = _build_driver(
         session_factory,
@@ -256,56 +250,22 @@ async def test_resume_blocks_dead_lease_until_recovery_is_differentiated(
     projection = await GraphController(
         session_factory, FixedClock(), SequentialIds(), auto_dispatch=False
     ).read_projection(run_id)
-    recovery_required_failures = [
-        event
-        for event in events
-        if event.event_type == "output_record_accepted"
-        and event.payload.get("record_type") == "failure_record"
-        and isinstance(event.payload.get("value"), dict)
-        and event.payload["value"].get("error_class") == "runtime_death_recovery_required"
-    ]
-    assert len(recovery_required_failures) == 1, [
-        (event.event_type, event.payload) for event in events
-    ]
-    failure = FailureRecord.model_validate(recovery_required_failures[0].payload)
-    recovery = RecoveryPlanRecord.model_validate(
-        next(
-            event.payload
-            for event in events
-            if event.event_type == "output_record_accepted"
-            and event.payload.get("record_type") == "recovery_plan"
-        )
-    )
-
-    assert project_task_states(events) == {task_region_id("step-1", "task-1"): "pending"}
     assert project_run_state(events) == "active"
     assert outcome2.completed is False
-    assert await _graph_status(session_factory, run_id) == "stopping"
+    assert "ambiguous prior dispatch" in (outcome2.blocked_reason or "")
     assert await _run_status(session_factory, run_id) == RunStatus.DRAFT
     assert order2 == []
     assert "runtime_retry_scheduled" not in event_types
-    assert any(
-        event.event_type == "lease_revoked"
-        and event.payload.get("reason") == "runtime_process_missing_after_restart"
-        for event in events
-    )
-    assert all(lease.state == "revoked" for lease in leases_view(projection).values())
-    assert node_states_view(projection)[failure.value.failed_node_id] == "blocked"
-    assert failure.value.failure_class == "infrastructure_failure"
-    assert failure.value.retryable is True
-    assert failure.value.reason == "runtime_process_missing_after_restart"
-    assert recovery.producer_node_id == failure.value.failed_node_id
-    assert recovery.value.action == "pause"
-    assert recovery.value.retry_basis == "no_differentiating_action"
-    assert recovery.value.retry_base_snapshot_id == "routine-snapshot"
-
-    # The driver records durable pause intent; the consumer applies graph
-    # lifecycle only after quiescence, without changing the legacy row.
-    consumer = SignalConsumer(session_factory, _create_service)
-    await consumer._process_run(run_id)
-    assert await _graph_status(session_factory, run_id) == "paused"
-    assert project_run_state(await _events(session_factory, run_id)) == "paused"
-    assert await _run_status(session_factory, run_id) == RunStatus.DRAFT
+    assert "agent_died" not in event_types
+    assert "lease_revoked" not in event_types
+    assert any(lease.state == "active" for lease in leases_view(projection).values())
+    async with session_factory() as session:
+        lifecycle = await read_graph_lifecycle_view(session, run_id)
+        pending = await EventSignalTransport(create_wired_event_store_v2(session)).pending(run_id)
+    assert lifecycle.status == "stopping"
+    pause = next(item for item in pending if item.signal_type == WorkflowSignal.PAUSE)
+    assert pause.payload["reason"] == "graph_writer_not_quiescent"
+    assert "ambiguous prior dispatch" in pause.payload["error_detail"]
 
 
 @pytest.mark.graph_qualification

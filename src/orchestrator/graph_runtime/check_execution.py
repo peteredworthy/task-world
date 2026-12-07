@@ -8,16 +8,17 @@ output evidence, and teardown used between those two graph boundaries.
 from __future__ import annotations
 
 import asyncio
+import errno
 import hashlib
 import json
 import os
 import re
 import shlex
 import shutil
-import signal
+import stat
 import subprocess
 import tempfile
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
@@ -25,13 +26,45 @@ from typing import Any, Literal, cast
 
 from orchestrator.artifacts import ArtifactStore
 from orchestrator.graph import StoredArtifactRef
+from orchestrator.graph_runtime.errors import WorktreeSettlementError
+from orchestrator.graph_runtime.snapshot_checkout import (
+    SnapshotCheckoutError,
+    read_snapshot_git_records,
+    snapshot_git_command,
+    snapshot_git_environment,
+    verify_snapshot_checkout,
+)
+from orchestrator.graph_runtime.submission_gate import (
+    SUPERVISOR_LAUNCH_ERROR_OFFSET,
+    join_owned_task,
+    read_supervised_command_status,
+    start_supervised_process,
+    terminate_supervised_process,
+)
 
 CHECK_OUTPUT_EXTERNALIZE_BYTES = 16_384
 CHECK_OUTPUT_TAIL_CHARS = 4_000
 MAX_CHECK_OUTPUT_CHARS = 20_000
+CHECK_DEPENDENCY_TIMEOUT_SECONDS = 180.0
 SNAPSHOT_REF_PATTERN = re.compile(r"^refs/orchestrator/snapshots/(?!.*\.\.)[A-Za-z0-9._-]+$")
 
 WorktreeBoundary = Callable[..., Awaitable[Any]]
+
+
+class CheckWorkspaceCleanupError(WorktreeSettlementError):
+    """A disposable check checkout could not be confirmed removed."""
+
+
+class CheckWorkspaceIntegrityError(WorktreeSettlementError):
+    """A prepared check checkout no longer matches its accepted snapshot."""
+
+
+class CheckWorkspacePreparationError(WorktreeSettlementError):
+    """A check checkout may still be owned by an unconfirmed Git operation."""
+
+
+class CheckWorkspaceProcessSettlementError(WorktreeSettlementError):
+    """A check or dependency process could not be confirmed stopped."""
 
 
 @dataclass(frozen=True)
@@ -40,6 +73,7 @@ class CheckExecutionWorktree:
     snapshot_id: str | None = None
     snapshot_ref: str | None = None
     temporary_path: str | None = None
+    expected_tree_sha: str | None = None
 
 
 @dataclass(frozen=True)
@@ -48,6 +82,18 @@ class DependencyProvisionResult:
     strategy: str
     status: Literal["provisioned", "skipped", "failed"]
     detail: str
+
+
+@dataclass(frozen=True)
+class DependencyInstallPlan:
+    """One candidate-owned package installation prepared for supervision."""
+
+    package_dir: str
+    manager: str
+    strategy: str
+    identity: str
+    cwd: Path
+    argv: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -62,6 +108,7 @@ class CheckWorkspaceExecutionRequest:
     snapshot_id: str | None = None
     snapshot_ref: str | None = None
     expected_commit_sha: str | None = None
+    expected_tree_sha: str | None = None
 
 
 @dataclass(frozen=True)
@@ -88,6 +135,9 @@ async def execute_check_workspace(
     store: ArtifactStore,
     *,
     worktree_boundary: WorktreeBoundary | None = None,
+    process_group_signaler: Callable[[int, int], None] | None = None,
+    process_environment: Mapping[str, str] | None = None,
+    dependency_timeout_seconds: float = CHECK_DEPENDENCY_TIMEOUT_SECONDS,
 ) -> CheckWorkspaceExecutionResult:
     """Run one check without ever mutating its source checkout.
 
@@ -95,18 +145,46 @@ async def execute_check_workspace(
     runs in the already-isolated run worktree supplied by dispatch.  The
     process and temporary checkout are both drained on timeout or cancellation.
     """
+    if dependency_timeout_seconds <= 0:
+        raise ValueError("dependency timeout must be positive")
     worktree = await _prepare_workspace_cancellation_safe(request, worktree_boundary)
+    retain_workspace = False
     try:
-        provisioning = await _run_sync(
-            _provision_check_dependencies,
+        provisioning = await _provision_check_dependencies(
             worktree,
             request.command_text,
             worktree_boundary=worktree_boundary,
+            process_group_signaler=process_group_signaler,
+            process_environment=process_environment,
+            timeout_seconds=dependency_timeout_seconds,
         )
+        if worktree.temporary_path is not None:
+            try:
+                await _run_sync_cancellation_safe(
+                    _verify_provisioned_check_worktree,
+                    request,
+                    worktree,
+                    tuple(provisioning),
+                    worktree_boundary=worktree_boundary,
+                )
+            except Exception as exc:
+                retain_workspace = True
+                raise CheckWorkspaceIntegrityError(
+                    f"check snapshot differs after dependency preparation; "
+                    f"workspace retained at {worktree.path}: {exc}"
+                ) from exc
+            except asyncio.CancelledError as exc:
+                retain_workspace = True
+                raise CheckWorkspaceIntegrityError(
+                    f"check snapshot verification cancelled after dependency preparation; "
+                    f"workspace retained at {worktree.path}"
+                ) from exc
         started = perf_counter()
         stdout, stderr, exit_code, timed_out, launch_error = await _run_check_process(
             request,
             worktree,
+            process_group_signaler=process_group_signaler,
+            process_environment=process_environment,
         )
         duration_ms = int((perf_counter() - started) * 1000)
         status: Literal["passed", "failed", "timeout"] = (
@@ -149,8 +227,12 @@ async def execute_check_workspace(
             stdout_output=stdout,
             stderr_output=stderr,
         )
+    except WorktreeSettlementError:
+        retain_workspace = True
+        raise
     finally:
-        await _cleanup_workspace_cancellation_safe(request, worktree, worktree_boundary)
+        if not retain_workspace:
+            await _cleanup_workspace_cancellation_safe(request, worktree, worktree_boundary)
 
 
 async def _prepare_workspace_cancellation_safe(
@@ -162,9 +244,12 @@ async def _prepare_workspace_cancellation_safe(
     )
     try:
         return await asyncio.shield(task)
-    except asyncio.CancelledError:
-        workspace = await task
-        await _cleanup_workspace_cancellation_safe(request, workspace, worktree_boundary)
+    except asyncio.CancelledError as exc:
+        workspace = await join_owned_task(task)
+        if workspace.temporary_path is not None:
+            raise CheckWorkspacePreparationError(
+                f"check workspace preparation cancelled; retained {workspace.path}"
+            ) from exc
         raise
 
 
@@ -184,7 +269,7 @@ async def _cleanup_workspace_cancellation_safe(
     try:
         await asyncio.shield(task)
     except asyncio.CancelledError:
-        await task
+        await join_owned_task(task)
         raise
 
 
@@ -198,37 +283,117 @@ async def _run_sync(
     return await worktree_boundary(operation, *args, lock_held=True)
 
 
+async def _run_sync_cancellation_safe(
+    operation: Callable[..., Any],
+    *args: Any,
+    worktree_boundary: WorktreeBoundary | None,
+) -> Any:
+    """Join dependency preparation before the checkout can be removed."""
+    task = asyncio.create_task(_run_sync(operation, *args, worktree_boundary=worktree_boundary))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await join_owned_task(task)
+        raise
+
+
 async def _run_check_process(
     request: CheckWorkspaceExecutionRequest,
     workspace: CheckExecutionWorktree,
+    *,
+    process_group_signaler: Callable[[int, int], None] | None = None,
+    process_environment: Mapping[str, str] | None = None,
+    process_label: str = "Check command",
+    owner_workspace_path: str | None = None,
 ) -> tuple[str, str, int | None, bool, OSError | None]:
     if request.shell:
         missing = _missing_simple_shell_executable(request.command_text, workspace.path)
         if missing is not None:
             return "", str(missing), None, False, missing
     try:
-        proc = await _start_check_process(request, workspace)
+        proc, status_fd, control_fd = await _start_check_process(
+            request, workspace, process_environment=process_environment
+        )
     except OSError as exc:
         return "", str(exc), None, False, exc
-    communicate_task = asyncio.create_task(proc.communicate())
+    assert proc.stdout is not None
+    assert proc.stderr is not None
+    stdout_task = asyncio.create_task(_read_check_stream(proc.stdout))
+    stderr_task = asyncio.create_task(_read_check_stream(proc.stderr))
+    status_task = asyncio.create_task(read_supervised_command_status(status_fd))
+    timed_out = False
+    exit_code: int | None = None
+
+    async def settle_process() -> None:
+        try:
+            await terminate_supervised_process(
+                proc,
+                stdout_task,
+                stderr_task,
+                status_task,
+                control_fd,
+                process_group_signaler,
+                process_label=process_label,
+            )
+        except asyncio.CancelledError:
+            # The supervisor helper joins its owned task before propagating
+            # cancellation, so this path has already settled the group.
+            raise
+        except Exception as exc:
+            raise CheckWorkspaceProcessSettlementError(
+                f"{process_label} process cleanup is unconfirmed; "
+                f"workspace retained at {owner_workspace_path or workspace.path}: {exc}"
+            ) from exc
+
     try:
-        stdout_bytes, stderr_bytes = await asyncio.wait_for(
-            asyncio.shield(communicate_task),
-            timeout=request.timeout_seconds,
-        )
-        return (
-            _decode_output(stdout_bytes),
-            _decode_output(stderr_bytes),
-            proc.returncode,
-            False,
-            None,
-        )
+        async with asyncio.timeout(request.timeout_seconds):
+            exit_code = await asyncio.shield(status_task)
+            if exit_code is None:
+                raise CheckProcessSupervisorError("check supervisor exited without command status")
+            await asyncio.shield(stdout_task)
+            await asyncio.shield(stderr_task)
     except TimeoutError:
-        stdout_bytes, stderr_bytes = await _terminate_and_drain_process(proc, communicate_task)
-        return _decode_output(stdout_bytes), _decode_output(stderr_bytes), None, True, None
+        timed_out = True
+        await settle_process()
     except asyncio.CancelledError:
-        await _terminate_and_drain_process(proc, communicate_task)
+        await settle_process()
         raise
+    except BaseException:
+        await settle_process()
+        raise
+    else:
+        # The shell may exit after closing its streams while another process in
+        # its group still owns the snapshot checkout.
+        await settle_process()
+
+    stdout_bytes, _, _, _ = await stdout_task
+    stderr_bytes, _, _, _ = await stderr_task
+    launch_error: OSError | None = None
+    if exit_code is not None and exit_code <= -SUPERVISOR_LAUNCH_ERROR_OFFSET:
+        error_number = -exit_code - SUPERVISOR_LAUNCH_ERROR_OFFSET
+        executable = request.invocation[0] if isinstance(request.invocation, list) else "/bin/sh"
+        launch_error = OSError(
+            error_number or errno.EIO, os.strerror(error_number or errno.EIO), executable
+        )
+        stderr_bytes = str(launch_error).encode()
+        exit_code = None
+    return (
+        _decode_output(stdout_bytes),
+        _decode_output(stderr_bytes),
+        exit_code,
+        timed_out,
+        launch_error,
+    )
+
+
+class CheckProcessSupervisorError(Exception):
+    """The owned check supervisor did not report a command result."""
+
+
+async def _read_check_stream(stream: asyncio.StreamReader) -> tuple[bytes, int, str, bool]:
+    """Capture the same complete output that subprocess.communicate returned."""
+    output = await stream.read()
+    return output, len(output), hashlib.sha256(output).hexdigest(), False
 
 
 _POSIX_SHELL_BUILTINS = frozenset(
@@ -301,55 +466,21 @@ def _missing_simple_shell_executable(command_text: str, workspace_path: str) -> 
 async def _start_check_process(
     request: CheckWorkspaceExecutionRequest,
     workspace: CheckExecutionWorktree,
-) -> asyncio.subprocess.Process:
-    if request.shell:
-        start_task = asyncio.create_task(
-            asyncio.create_subprocess_shell(
-                cast(str, request.invocation),
-                cwd=workspace.path,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                start_new_session=True,
-            )
-        )
-    else:
-        start_task = asyncio.create_task(
-            asyncio.create_subprocess_exec(
-                *cast(list[str], request.invocation),
-                cwd=workspace.path,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                start_new_session=True,
-            )
-        )
-    try:
-        return await asyncio.shield(start_task)
-    except asyncio.CancelledError:
-        proc = await start_task
-        assert proc.stdout is not None
-        assert proc.stderr is not None
-        communicate_task = asyncio.create_task(proc.communicate())
-        await _terminate_and_drain_process(proc, communicate_task)
-        raise
-
-
-async def _terminate_and_drain_process(
-    proc: asyncio.subprocess.Process,
-    communicate_task: asyncio.Task[tuple[bytes, bytes]],
-) -> tuple[bytes, bytes]:
-    if proc.returncode is None:
-        if os.name == "posix":
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-        else:
-            proc.kill()
-    try:
-        return await asyncio.shield(communicate_task)
-    except asyncio.CancelledError:
-        await communicate_task
-        raise
+    *,
+    process_environment: Mapping[str, str] | None = None,
+) -> tuple[asyncio.subprocess.Process, int, int]:
+    argv = (
+        ["/bin/sh", "-c", cast(str, request.invocation)]
+        if request.shell
+        else list(cast(list[str], request.invocation))
+    )
+    return await start_supervised_process(
+        request.command_text,
+        worktree_path=Path(workspace.path),
+        environment=os.environ if process_environment is None else process_environment,
+        argv_override=argv,
+        protect_dependency_environment=False,
+    )
 
 
 async def externalize_output(
@@ -387,43 +518,146 @@ async def _externalize_check_output(
 def _prepare_check_execution_worktree(
     request: CheckWorkspaceExecutionRequest,
 ) -> CheckExecutionWorktree:
-    if request.snapshot_id is None or request.snapshot_ref is None:
+    if all(
+        value is None
+        for value in (
+            request.snapshot_id,
+            request.snapshot_ref,
+            request.expected_commit_sha,
+            request.expected_tree_sha,
+        )
+    ):
         return CheckExecutionWorktree(path=request.source_worktree_path)
-    if not SNAPSHOT_REF_PATTERN.fullmatch(request.snapshot_ref):
-        msg = f"invalid file-state snapshot ref for check execution: {request.snapshot_ref}"
-        raise ValueError(msg)
-    tempdir = tempfile.mkdtemp(prefix="orchestrator-check-snapshot-")
-    result = subprocess.run(
-        ["git", "worktree", "add", "--detach", tempdir, request.snapshot_ref],
+    if (
+        request.snapshot_id is None
+        or request.snapshot_ref is None
+        or request.expected_commit_sha is None
+    ):
+        raise ValueError(
+            "bound check requires a snapshot ref, snapshot id, and accepted commit identity"
+        )
+    if (
+        not SNAPSHOT_REF_PATTERN.fullmatch(request.snapshot_ref)
+        or request.snapshot_ref != f"refs/orchestrator/snapshots/{request.snapshot_id}"
+    ):
+        raise ValueError("check snapshot ref does not match its accepted snapshot identity")
+    if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", request.expected_commit_sha):
+        raise ValueError("check snapshot commit identity is invalid")
+    git_environment = snapshot_git_environment()
+    commit_tree = subprocess.run(
+        snapshot_git_command(
+            "rev-parse", "--verify", f"{request.expected_commit_sha}^{{commit}}^{{tree}}"
+        ),
         cwd=request.source_worktree_path,
         capture_output=True,
         text=True,
         timeout=30,
         check=False,
+        env=git_environment,
     )
+    if commit_tree.returncode != 0:
+        raise ValueError("check snapshot commit identity is unavailable")
+    tree_sha = commit_tree.stdout.strip()
+    if request.expected_tree_sha is not None and request.expected_tree_sha != tree_sha:
+        raise ValueError("check snapshot commit does not name its accepted tree")
+    _verify_check_snapshot_ref(request, git_environment)
+    tempdir = str(Path(tempfile.mkdtemp(prefix="orchestrator-check-snapshot-")).resolve())
+    try:
+        result = subprocess.run(
+            snapshot_git_command(
+                "worktree", "add", "--detach", tempdir, request.expected_commit_sha
+            ),
+            cwd=request.source_worktree_path,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+            env=git_environment,
+        )
+    except Exception as exc:
+        raise CheckWorkspacePreparationError(
+            f"check snapshot checkout preparation did not settle; retained {tempdir}: {exc}"
+        ) from exc
     if result.returncode != 0:
-        shutil.rmtree(tempdir, ignore_errors=True)
-        msg = f"failed to create check snapshot worktree: {result.stderr.strip()}"
-        raise ValueError(msg)
+        msg = (
+            f"failed to create check snapshot worktree; retained {tempdir}: {result.stderr.strip()}"
+        )
+        raise CheckWorkspacePreparationError(msg)
     workspace = CheckExecutionWorktree(
         path=tempdir,
         snapshot_id=request.snapshot_id,
         snapshot_ref=request.snapshot_ref,
         temporary_path=tempdir,
+        expected_tree_sha=tree_sha,
     )
-    if request.expected_commit_sha is not None:
-        actual = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
+    try:
+        _verify_check_snapshot_ref(request, git_environment)
+        actual_head = subprocess.run(
+            snapshot_git_command("rev-parse", "--verify", "HEAD"),
             cwd=tempdir,
             capture_output=True,
             text=True,
             timeout=30,
             check=False,
+            env=git_environment,
         )
-        if actual.returncode != 0 or actual.stdout.strip() != request.expected_commit_sha:
-            _cleanup_check_execution_worktree(request, workspace)
-            raise ValueError("check snapshot ref no longer names the accepted commit")
+        if actual_head.returncode or actual_head.stdout.strip() != request.expected_commit_sha:
+            raise SnapshotCheckoutError("prepared checkout no longer names the accepted commit")
+        verify_snapshot_checkout(
+            Path(tempdir),
+            expected_commit_sha=request.expected_commit_sha,
+            expected_tree_sha=tree_sha,
+        )
+    except Exception as exc:
+        raise CheckWorkspacePreparationError(
+            f"check snapshot checkout differs from accepted identity; retained {tempdir}: {exc}"
+        ) from exc
     return workspace
+
+
+def _verify_provisioned_check_worktree(
+    request: CheckWorkspaceExecutionRequest,
+    worktree: CheckExecutionWorktree,
+    provisioning: tuple[DependencyProvisionResult, ...],
+) -> None:
+    if request.expected_commit_sha is None or worktree.expected_tree_sha is None:
+        raise SnapshotCheckoutError("bound check snapshot identity is incomplete")
+    for result in provisioning:
+        root = Path(worktree.path) / result.package_dir / "node_modules"
+        try:
+            mode = root.lstat().st_mode
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISDIR(mode):
+            raise SnapshotCheckoutError(
+                f"generated dependency root is not a real directory: {root}"
+            )
+    generated_roots = tuple(
+        str(Path(result.package_dir) / "node_modules") for result in provisioning
+    )
+    verify_snapshot_checkout(
+        Path(worktree.path),
+        expected_commit_sha=request.expected_commit_sha,
+        expected_tree_sha=worktree.expected_tree_sha,
+        allowed_generated_roots=generated_roots,
+    )
+
+
+def _verify_check_snapshot_ref(
+    request: CheckWorkspaceExecutionRequest, environment: dict[str, str]
+) -> None:
+    assert request.snapshot_ref is not None
+    result = subprocess.run(
+        snapshot_git_command("rev-parse", "--verify", request.snapshot_ref),
+        cwd=request.source_worktree_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+        env=environment,
+    )
+    if result.returncode or result.stdout.strip() != request.expected_commit_sha:
+        raise ValueError("check snapshot ref does not name the accepted commit identity")
 
 
 def _cleanup_check_execution_worktree(
@@ -433,116 +667,171 @@ def _cleanup_check_execution_worktree(
     tempdir = workspace.temporary_path
     if tempdir is None:
         return
-    subprocess.run(
-        ["git", "worktree", "remove", "--force", tempdir],
-        cwd=request.source_worktree_path,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-    shutil.rmtree(tempdir, ignore_errors=True)
+    deadline = perf_counter() + 30
+    environment = snapshot_git_environment()
+    try:
+        result = subprocess.run(
+            snapshot_git_command("worktree", "remove", "--force", tempdir),
+            cwd=request.source_worktree_path,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+            env=environment,
+        )
+        if result.returncode:
+            raise CheckWorkspaceCleanupError(
+                f"check snapshot cleanup failed for {tempdir}: {result.stderr.strip()}"
+            )
+        registered = False
+
+        def inspect_registration(entry: bytes) -> None:
+            nonlocal registered
+            if (
+                entry.startswith(b"worktree ")
+                and Path(os.fsdecode(entry[9:])).resolve() == Path(tempdir).resolve()
+            ):
+                registered = True
+
+        read_snapshot_git_records(
+            Path(request.source_worktree_path),
+            ("worktree", "list", "--porcelain", "-z"),
+            environment,
+            deadline,
+            max_bytes=8 * 1024 * 1024,
+            max_items=1_000_000,
+            consume=inspect_registration,
+        )
+        if registered or Path(tempdir).exists():
+            raise CheckWorkspaceCleanupError(f"check snapshot cleanup is unconfirmed for {tempdir}")
+    except CheckWorkspaceCleanupError:
+        raise
+    except Exception as exc:
+        raise CheckWorkspaceCleanupError(
+            f"check snapshot cleanup is unconfirmed for {tempdir}: {exc}"
+        ) from exc
 
 
-def _provision_check_dependencies(
+async def _provision_check_dependencies(
     workspace: CheckExecutionWorktree,
     command_text: str,
+    *,
+    worktree_boundary: WorktreeBoundary | None,
+    process_group_signaler: Callable[[int, int], None] | None,
+    process_environment: Mapping[str, str] | None,
+    timeout_seconds: float,
 ) -> list[DependencyProvisionResult]:
+    requested_manager, package_dirs = await _run_sync_cancellation_safe(
+        _plan_check_dependency_packages,
+        workspace,
+        command_text,
+        worktree_boundary=worktree_boundary,
+    )
+    if requested_manager is None:
+        return []
+    results: list[DependencyProvisionResult] = []
+    for package_dir in package_dirs:
+        plan = await _run_sync_cancellation_safe(
+            _plan_check_dependency_install,
+            workspace,
+            package_dir,
+            requested_manager,
+            worktree_boundary=worktree_boundary,
+        )
+        if isinstance(plan, DependencyProvisionResult):
+            results.append(plan)
+            continue
+        invocation = list(plan.argv)
+        request = CheckWorkspaceExecutionRequest(
+            source_worktree_path=str(plan.cwd),
+            invocation=invocation,
+            command_text=shlex.join(invocation),
+            shell=False,
+            timeout_seconds=timeout_seconds,
+        )
+        stdout, stderr, exit_code, timed_out, launch_error = await _run_check_process(
+            request,
+            CheckExecutionWorktree(path=str(plan.cwd)),
+            process_group_signaler=process_group_signaler,
+            process_environment=process_environment,
+            process_label="Dependency setup",
+            owner_workspace_path=workspace.path,
+        )
+        if launch_error is not None:
+            detail = f"{plan.manager} setup could not launch ({plan.identity}): {launch_error}"
+            status: Literal["provisioned", "failed"] = "failed"
+        elif timed_out:
+            detail = (
+                f"{plan.manager} install timed out after {timeout_seconds:g} seconds "
+                f"({plan.identity})"
+            )
+            status = "failed"
+        elif exit_code == 0:
+            detail = f"{plan.manager} install completed for candidate {plan.identity}"
+            status = "provisioned"
+        else:
+            detail = (
+                f"{plan.manager} install failed for candidate {plan.identity}: "
+                f"{_trim_check_output(stderr or stdout)}"
+            )
+            status = "failed"
+        results.append(DependencyProvisionResult(package_dir, plan.strategy, status, detail))
+    return results
+
+
+def _plan_check_dependency_packages(
+    workspace: CheckExecutionWorktree, command_text: str
+) -> tuple[str | None, list[str]]:
+    """Find candidate packages before any installer is run."""
     requested_manager = _command_node_dependency_manager(command_text)
     if workspace.temporary_path is None or requested_manager is None:
-        return []
-    execution_root = Path(workspace.path)
-    results: list[DependencyProvisionResult] = []
-    for package_dir in _node_package_dirs(execution_root, command_text):
-        execution_package_dir = execution_root / package_dir
-        node_modules = execution_package_dir / "node_modules"
-        package_json = execution_package_dir / "package.json"
-        manager, lockfile = _candidate_package_manager(execution_package_dir, requested_manager)
-        if node_modules.is_symlink() or node_modules.is_file():
-            node_modules.unlink()
-        elif node_modules.is_dir():
-            shutil.rmtree(node_modules)
-        if lockfile is None:
-            results.append(
-                DependencyProvisionResult(
-                    package_dir,
-                    "lockfile_unavailable",
-                    "failed",
-                    f"candidate package has no {manager} lockfile; dependencies were not reused",
-                )
-            )
-            continue
+        return None, []
+    return requested_manager, _node_package_dirs(Path(workspace.path), command_text)
 
-        try:
-            package_hash = _sha256_file(package_json)
-            lock_hash = _sha256_file(lockfile)
-        except OSError as exc:
-            results.append(
-                DependencyProvisionResult(
-                    package_dir,
-                    "dependency_identity_unavailable",
-                    "failed",
-                    f"could not read candidate package manifest or lockfile: {exc}",
-                )
-            )
-            continue
-        identity = f"package_json_sha256={package_hash} lockfile_sha256={lock_hash}"
-        install_command = {
-            "npm": ["npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"],
-            "pnpm": ["pnpm", "install", "--frozen-lockfile", "--prefer-offline"],
-            "yarn": ["yarn", "install", "--frozen-lockfile"],
-        }[manager]
-        strategy = f"{manager}_{'ci' if manager == 'npm' else 'install'}"
-        try:
-            result = subprocess.run(
-                install_command,
-                cwd=execution_package_dir,
-                capture_output=True,
-                text=True,
-                timeout=180,
-                check=False,
-            )
-        except OSError as exc:
-            results.append(
-                DependencyProvisionResult(
-                    package_dir,
-                    strategy,
-                    "failed",
-                    f"{manager} setup could not launch ({identity}): {exc}",
-                )
-            )
-            continue
-        except subprocess.TimeoutExpired as exc:
-            results.append(
-                DependencyProvisionResult(
-                    package_dir,
-                    strategy,
-                    "failed",
-                    f"{manager} install timed out after 180 seconds ({identity}): {exc}",
-                )
-            )
-            continue
-        if result.returncode == 0:
-            results.append(
-                DependencyProvisionResult(
-                    package_dir,
-                    strategy,
-                    "provisioned",
-                    f"{manager} install completed for candidate {identity}",
-                )
-            )
-        else:
-            results.append(
-                DependencyProvisionResult(
-                    package_dir,
-                    strategy,
-                    "failed",
-                    f"{manager} install failed for candidate {identity}: "
-                    f"{_trim_check_output(result.stderr or result.stdout)}",
-                )
-            )
-        continue
-    return results
+
+def _plan_check_dependency_install(
+    workspace: CheckExecutionWorktree, package_dir: str, requested_manager: str
+) -> DependencyInstallPlan | DependencyProvisionResult:
+    """Prepare each package in order, immediately before its installer starts."""
+    execution_package_dir = Path(workspace.path) / package_dir
+    node_modules = execution_package_dir / "node_modules"
+    package_json = execution_package_dir / "package.json"
+    manager, lockfile = _candidate_package_manager(execution_package_dir, requested_manager)
+    if node_modules.is_symlink() or node_modules.is_file():
+        node_modules.unlink()
+    elif node_modules.is_dir():
+        shutil.rmtree(node_modules)
+    if lockfile is None:
+        return DependencyProvisionResult(
+            package_dir,
+            "lockfile_unavailable",
+            "failed",
+            f"candidate package has no {manager} lockfile; dependencies were not reused",
+        )
+    try:
+        package_hash = _sha256_file(package_json)
+        lock_hash = _sha256_file(lockfile)
+    except OSError as exc:
+        return DependencyProvisionResult(
+            package_dir,
+            "dependency_identity_unavailable",
+            "failed",
+            f"could not read candidate package manifest or lockfile: {exc}",
+        )
+    identity = f"package_json_sha256={package_hash} lockfile_sha256={lock_hash}"
+    argv = {
+        "npm": ("npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"),
+        "pnpm": ("pnpm", "install", "--frozen-lockfile", "--prefer-offline"),
+        "yarn": ("yarn", "install", "--frozen-lockfile"),
+    }[manager]
+    return DependencyInstallPlan(
+        package_dir=package_dir,
+        manager=manager,
+        strategy=f"{manager}_{'ci' if manager == 'npm' else 'install'}",
+        identity=identity,
+        cwd=execution_package_dir,
+        argv=argv,
+    )
 
 
 def _sha256_file(path: Path) -> str:

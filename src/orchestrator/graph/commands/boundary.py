@@ -8,6 +8,7 @@ from typing import Any, cast
 
 from pydantic import BaseModel, ConfigDict
 
+from orchestrator.graph.command_types import EventFactory
 from orchestrator.graph.commands.patches import apply_patch_command
 from orchestrator.graph.commands.callbacks import apply_callback_command
 from orchestrator.graph.command_models import (
@@ -2113,6 +2114,14 @@ def handle_complete_runner_recovery(
             ).model_dump(mode="json", exclude_none=True),
         )
     ]
+    if run_state(projection) in {"cancelling", "cancelled"}:
+        # Cancellation has already disposed the node.  Recovery still owes
+        # the exact physical restore and receipt, but cannot retry or replace
+        # the cancelled outcome with a failure from its older recovery reason.
+        lease = lease_by_id(projection, attempt.lease_id)
+        if lease is not None and lease.state != "active":
+            lifecycle_events.clear()
+        return _runner_recovery_completion_events(make_event, attempt, payload, lifecycle_events)
     semantic_correction_reason = _semantic_correction_rejection_reason(projection, attempt)
     semantic_correction = attempt.recovery_reason in {
         "submission_format_rejected",
@@ -2433,6 +2442,15 @@ def handle_complete_runner_recovery(
                     ),
                 ]
             )
+    return _runner_recovery_completion_events(make_event, attempt, payload, lifecycle_events)
+
+
+def _runner_recovery_completion_events(
+    make_event: EventFactory,
+    attempt: Any,
+    payload: CompleteRunnerRecoveryCommand,
+    lifecycle_events: list[EventEnvelope],
+) -> list[EventEnvelope]:
     return [
         make_event(
             "runner_recovery_completed",

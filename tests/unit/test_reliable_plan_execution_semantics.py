@@ -24,12 +24,14 @@ from orchestrator.graph import (
     SequentialIdGenerator,
     SubmitPatchCommand,
     VerificationReportRecord,
+    VerificationResultProjection,
     apply_command,
     build_projection,
     classify_write_worker_semantics,
     compile_routine,
     correction_superseded_task_region_id,
     expand_patch_macros,
+    failed_verification_results_by_record_id_view,
     initial_projection,
     semantic_schema_declarations_view,
     semantic_declaration_conflict,
@@ -665,6 +667,18 @@ def test_correction_supersession_requires_exact_failed_candidate_lineage() -> No
     projection, node = _correction_supersession_facts()
 
     assert correction_superseded_task_region_id(projection, node) == "region-batch-1"
+
+
+def test_failed_verification_summary_exposes_optional_candidate_record_identity() -> None:
+    projection, _ = _correction_supersession_facts()
+    summary = failed_verification_results_by_record_id_view(projection)[
+        "verification-batch-1-failed"
+    ]
+    assert summary.candidate_record_id == "candidate-batch-1"
+    without_candidate = VerificationResultProjection.model_validate(
+        {"node_id": "verifier", "record_id": "report"}
+    )
+    assert without_candidate.candidate_record_id is None
 
 
 @pytest.mark.parametrize(

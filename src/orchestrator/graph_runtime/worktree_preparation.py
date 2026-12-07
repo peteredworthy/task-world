@@ -98,6 +98,11 @@ class GraphWorktreePreparer:
 
     async def prepare(self, run_id: str, payload: dict[str, object] | None = None) -> bool:
         """Create or read back the run worktree before graph activation."""
+        from orchestrator.graph_runtime.semantic_workspace_ownership import (
+            require_semantic_workspaces_settled,
+        )
+
+        await require_semantic_workspaces_settled(self._session_factory, run_id, now=self._utcnow)
         if payload is not None and payload.get("resume_strategy") == "reset_worktree":
             return False
         # Keep non-mutating and refused paths unchanged: they do not need a

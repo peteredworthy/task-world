@@ -40,11 +40,13 @@ from orchestrator.graph.projections import GraphProjection
 from orchestrator.graph.semantic_applicability import (
     accepted_declared_batch_ids,
     accepted_implementation_plan_records,
+    effective_implementation_plan_records,
     implementation_plan_authority_errors,
     classify_write_worker_semantics,
 )
 from orchestrator.graph.semantic_artifacts import (
     accepted_semantic_declaration,
+    declared_plan_batch_ids,
     semantic_artifact_content,
     validate_semantic_artifact_content,
 )
@@ -250,6 +252,133 @@ def validate_semantic_stage_invariants(
     return None
 
 
+def _finalization_plan_order_error(
+    projection: GraphProjection,
+    proposed_by_node_id: str,
+    created: dict[str, dict[str, Any]],
+    ops: list[dict[str, Any]],
+) -> str | None:
+    """Bind every final obligation to the selected plan's ordered batches."""
+    batch_targets: set[str] = set()
+    for op in ops:
+        if op.get("op") != "create_edge":
+            continue
+        target, source, port = op.get("to_node_id"), op.get("from_node_id"), op.get("to_port")
+        source_node = (
+            created.get(source) or node_payload_view(projection, source) or {}
+            if isinstance(source, str) and source != "*"
+            else {}
+        )
+        if isinstance(target, str) and (
+            (isinstance(port, str) and port.startswith("verification_report_batch_"))
+            or (
+                op.get("from_port") == "verification_report"
+                and (
+                    (
+                        source_node.get("kind") == "verifier"
+                        and source_node.get("semantic_stage")
+                        in {"effectful_batch", "corrective_work"}
+                    )
+                    or (source == "*" and op.get("from_node_kind") == "verifier")
+                )
+            )
+        ):
+            batch_targets.add(target)
+
+    def is_final_node(node: dict[str, Any]) -> bool:
+        return node.get("semantic_stage") in {"final_acceptance", "final_audit", "final_gate"} or (
+            node.get("kind") == "final_gate"
+        )
+
+    final_nodes = {node_id: node for node_id, node in created.items() if is_final_node(node)}
+    for node_id in batch_targets - set(created):
+        node = node_payload_view(projection, node_id)
+        if node is not None and is_final_node(node):
+            final_nodes[node_id] = node
+    if not final_nodes:
+        return None
+    plans = effective_implementation_plan_records(projection)
+    binding = input_bindings_for_node_view(projection, proposed_by_node_id).get("semantic_artifact")
+    selected_plan: SemanticArtifactRecord | None = None
+    if binding is not None:
+        records = output_record_payloads_view(projection)
+        bound_artifacts = [records.get(record_id) for record_id in binding.record_ids]
+        if not bound_artifacts or any(
+            not isinstance(record, SemanticArtifactRecord) for record in bound_artifacts
+        ):
+            return "finalization requires one exact bound accepted implementation plan"
+        bound_plans = [
+            record
+            for record in bound_artifacts
+            if isinstance(record, SemanticArtifactRecord)
+            and record.value.semantic_role == "implementation_plan"
+        ]
+        if bound_plans:
+            if len(bound_artifacts) != 1 or bound_plans[0].record_id not in plans:
+                return "finalization requires one exact bound accepted implementation plan"
+            selected_plan = plans[bound_plans[0].record_id]
+
+    batch_orders: dict[str, tuple[str, ...]] = {}
+    for record_id, plan in plans.items():
+        try:
+            batch_ids = declared_plan_batch_ids(plan)
+        except ValueError:
+            content = semantic_artifact_content(plan)
+            if (
+                selected_plan is not None
+                and record_id == selected_plan.record_id
+                and (content is not None and "batches" in content)
+            ):
+                return "finalization requires an accepted plan with ordered batches"
+            continue
+        if batch_ids:
+            batch_orders[record_id] = tuple(batch_ids)
+    if not batch_orders:
+        return None
+    if selected_plan is not None and selected_plan.record_id not in batch_orders:
+        # A selected non-batch plan can own an independent final check even
+        # when another plan declares batches. Still enforce the batch contract
+        # on any final node that actually declares or consumes batch evidence.
+        def declares_batch_evidence(node: dict[str, Any]) -> bool:
+            inputs = node.get("inputs")
+            if not isinstance(inputs, list):
+                return False
+            for item in cast(list[Any], inputs):
+                if isinstance(item, dict):
+                    port = cast(dict[str, Any], item).get("port")
+                    if isinstance(port, str) and port.startswith("verification_report_batch_"):
+                        return True
+            return False
+
+        final_nodes = {
+            node_id: node
+            for node_id, node in final_nodes.items()
+            if "declared_batch_ids" in node
+            or node_id in batch_targets
+            or declares_batch_evidence(node)
+        }
+        if not final_nodes:
+            return None
+    if selected_plan is not None and selected_plan.record_id in batch_orders:
+        orders = {batch_orders[selected_plan.record_id]}
+    else:
+        scopes = {
+            batch_id
+            for node in created.values()
+            if node.get("kind") == "worker"
+            and node.get("semantic_stage") in {"effectful_batch", "corrective_work"}
+            and isinstance(batch_id := node.get("declared_batch_id"), str)
+        }
+        orders = {order for order in batch_orders.values() if not scopes or scopes.issubset(order)}
+    if len(orders) != 1:
+        return "finalization requires an unambiguous accepted plan batch order"
+    expected_order = list(next(iter(orders)))
+    for node_id, node in final_nodes.items():
+        if node.get("declared_batch_ids") != expected_order:
+            return f"final node {node_id} declared_batch_ids order must match the accepted plan"
+    return None
+
+
 def validate_reliable_plan_topology(
     patch: PatchEnvelope,
     ops: list[dict[str, Any]],
@@ -259,10 +388,16 @@ def validate_reliable_plan_topology(
 ) -> tuple[str, dict[str, Any]] | None:
     parent = node_payload_view(projection, patch.proposed_by_node_id) or {}
     skeleton_id = parent.get("reliable_plan_skeleton_id")
-    if not isinstance(skeleton_id, str):
+    created = _created_nodes_by_id(ops)
+    # Any planner or operator can create run-wide obligations against an
+    # accepted semantic plan. Their batch order controls which snapshot final
+    # acceptance checks, even when the proposer has no sealed plan skeleton.
+    final_order_error = _finalization_plan_order_error(
+        projection, patch.proposed_by_node_id, created, ops
+    )
+    if not isinstance(skeleton_id, str) and final_order_error is None:
         return None
 
-    created = _created_nodes_by_id(ops)
     edges = [op for op in ops if op.get("op") == "create_edge"]
     edge_facts = [
         {
@@ -303,6 +438,12 @@ def validate_reliable_plan_topology(
         "missing_schemas": sorted(requested_semantic_schemas - accepted_semantic_schemas),
         "incompatible_schemas": [],
     }
+
+    if final_order_error is not None:
+        return (
+            f"patch {patch.patch_id} {final_order_error}",
+            {**diagnostics, "violation": "invalid_finalization_batch_order"},
+        )
 
     successor_authority_error = _decision_successor_authority_error(
         projection, patch.proposed_by_node_id, created, edges

@@ -22,12 +22,15 @@ from orchestrator.graph import (
     initial_projection,
     input_bindings_view,
     edges_view,
+    node_states_view,
     projection_to_checkpoint,
     reduce_event,
     output_records_by_node_port_view,
     run_state,
     task_region_snapshot_authority_view,
+    task_states_view,
     task_verification_authority_view,
+    validate_edge_payload,
 )
 from tests.unit.graph_test_utils import canonical_event_payload
 from tests.unit.graph_projection_behavior_cases import behavior_cases, case_projection, fold_events
@@ -297,6 +300,246 @@ def _candidate_snapshot_events(
             },
         ),
     )
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.parametrize("audit_outcome", ["passed", "failed"])
+@pytest.mark.parametrize("unit_mode", [False, True], ids=["legacy", "task-unit"])
+@pytest.mark.parametrize("audit_region", [None, "region-snapshots"], ids=["run", "same-region"])
+def test_final_audit_cannot_replace_task_verification_authority(
+    audit_outcome: str, unit_mode: bool, audit_region: str | None
+) -> None:
+    """Run-wide audit cites a candidate without re-deciding its task snapshot."""
+    before = [
+        _query_event(
+            1,
+            "node_created",
+            {
+                "node_id": "worker-snapshots",
+                "kind": "worker",
+                "state": "completed",
+                "task_region_id": "region-snapshots",
+            },
+        ),
+        _query_event(
+            2,
+            "node_created",
+            {
+                "node_id": "verifier-snapshots",
+                "kind": "verifier",
+                "state": "completed",
+                "task_region_id": "region-snapshots",
+            },
+        ),
+    ]
+    if unit_mode:
+        before.append(
+            _query_event(
+                3,
+                "task_unit_declared",
+                {
+                    "unit_id": "region-snapshots",
+                    "task_region_id": "region-snapshots",
+                    "worker_node_id": "worker-snapshots",
+                    "evaluator_node_ids": ["verifier-snapshots"],
+                    "candidate_id_prefix": "candidate-",
+                    "revision_budget": 2,
+                    "crash_budget": 2,
+                },
+            )
+        )
+    suffix = "1" if unit_mode else "one"
+    before.extend(_candidate_snapshot_events(len(before) + 1, suffix, "passed"))
+    verification_position = len(before)
+    if unit_mode:
+        before.append(
+            _query_event(
+                len(before) + 1,
+                "task_unit_closed",
+                {
+                    "unit_id": "region-snapshots",
+                    "accepted_candidate_id": "candidate-1",
+                    "revision": 1,
+                },
+            )
+        )
+    candidate_id = f"candidate-{suffix}"
+    audit_position = len(before) + 1
+    after = (
+        _query_event(
+            audit_position,
+            "node_created",
+            {
+                "node_id": "final-audit",
+                "kind": "verifier",
+                "state": "completed",
+                "semantic_stage": "final_audit",
+                "task_region_id": audit_region,
+            },
+        ),
+        _query_event(
+            audit_position + 1,
+            "output_record_accepted",
+            {
+                "record_id": "verification-final-audit",
+                "record_kind": "verification",
+                "record_type": "verification_report",
+                "producer_node_id": "final-audit",
+                "port": "verification_report",
+                "schema": "VerificationReport",
+                "candidate_id": candidate_id,
+                "task_region_id": audit_region,
+                "outcome": audit_outcome,
+                "value": {"outcome": audit_outcome, "grades": []},
+            },
+        ),
+        _query_event(
+            audit_position + 2,
+            f"verification_{audit_outcome}",
+            {
+                "node_id": "final-audit",
+                "verifier_node_id": "final-audit",
+                "candidate_id": candidate_id,
+                "task_region_id": audit_region,
+                "record_id": "verification-final-audit",
+                "outcome": audit_outcome,
+                "value": {"outcome": audit_outcome, "grades": []},
+            },
+        ),
+    )
+    original = build_projection(before)
+    audited = build_projection(before + list(after))
+    expected = task_region_snapshot_authority_view(original)["region-snapshots"]
+    actual = task_region_snapshot_authority_view(audited)["region-snapshots"]
+    assert expected.accepted_snapshot is not None
+    assert expected.accepted_snapshot.verification_record_id == f"verification-{suffix}"
+    assert expected.accepted_snapshot.position == verification_position
+    assert actual == expected
+    assert task_states_view(original)["region-snapshots"] == "accepted"
+    assert task_states_view(audited)["region-snapshots"] == "accepted"
+    assert all(
+        node_states_view(audited)[node_id] == node_states_view(original)[node_id] == "completed"
+        for node_id in ("worker-snapshots", "verifier-snapshots")
+    )
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.parametrize("candidate_port", ["candidate_under_test", "candidate"])
+def test_legacy_verifier_without_region_retains_exact_bound_candidate_authority(
+    candidate_port: str,
+) -> None:
+    """Historical verifier events can identify their task through an exact binding."""
+    snapshot, candidate, report, verdict = _candidate_snapshot_events(3, "one", "passed")
+    report = report.model_copy(
+        update={
+            "position": 7,
+            "payload": {
+                key: value for key, value in report.payload.items() if key != "task_region_id"
+            },
+        }
+    )
+    verdict = verdict.model_copy(
+        update={
+            "position": 8,
+            "payload": {
+                key: value for key, value in verdict.payload.items() if key != "task_region_id"
+            },
+        }
+    )
+    events = [
+        _query_event(
+            1,
+            "node_created",
+            {
+                "node_id": "worker-snapshots",
+                "kind": "worker",
+                "state": "completed",
+                "task_region_id": "region-snapshots",
+            },
+        ),
+        _query_event(
+            2,
+            "node_created",
+            {"node_id": "verifier-snapshots", "kind": "verifier", "state": "completed"},
+        ),
+        snapshot,
+        candidate,
+        _query_event(
+            5,
+            "edge_created",
+            {
+                "edge_id": "candidate-to-legacy-verifier",
+                "from_node_id": "worker-snapshots",
+                "from_port": "candidate",
+                "to_node_id": "verifier-snapshots",
+                "to_port": candidate_port,
+                "binding_policy": "rebind_on_superseding",
+            },
+        ),
+        _query_event(
+            6,
+            "input_bound",
+            {
+                "edge_id": "candidate-to-legacy-verifier",
+                "to_node_id": "verifier-snapshots",
+                "to_port": candidate_port,
+                "record_ids": ["candidate-one"],
+                "bound_at_position": 6,
+            },
+        ),
+        report,
+        verdict,
+    ]
+    assert (
+        validate_edge_payload(
+            events[4].payload,
+            source_kind="worker",
+            source_role=None,
+            target_kind="verifier",
+            target_role=None,
+        )
+        is None
+    )
+    projection = build_projection(events)
+    authority = task_region_snapshot_authority_view(projection)["region-snapshots"]
+    assert authority.accepted_snapshot is not None
+    assert authority.accepted_snapshot.verification_record_id == "verification-one"
+    assert authority.accepted_snapshot.position == 8
+    assert task_states_view(projection)["region-snapshots"] == "accepted"
+    # This rebinding is a synthetic historical replay, not a current producer
+    # claim: current CandidateRecord outputs cannot carry supersedes_record_id.
+    second_snapshot, second_candidate, _, _ = _candidate_snapshot_events(9, "two", "passed")
+    rebound = build_projection(
+        [
+            *events,
+            second_snapshot,
+            second_candidate,
+            _query_event(
+                11,
+                "input_bound",
+                {
+                    "edge_id": "candidate-to-legacy-verifier",
+                    "to_node_id": "verifier-snapshots",
+                    "to_port": candidate_port,
+                    "record_ids": ["candidate-two"],
+                    "bound_at_position": 11,
+                    "supersedes_record_id": "candidate-one",
+                },
+            ),
+            _query_event(
+                12, "node_created", {"node_id": "observer", "kind": "context", "state": "completed"}
+            ),
+        ]
+    )
+    assert input_bindings_view(rebound)["verifier-snapshots"][candidate_port].record_ids == [
+        "candidate-two"
+    ]
+    authority = task_region_snapshot_authority_view(rebound)["region-snapshots"]
+    assert authority.accepted_snapshot is not None
+    assert authority.accepted_snapshot.verification_record_id == "verification-one"
+    assert authority.current_candidate_snapshot is not None
+    assert authority.current_candidate_snapshot.candidate_id == "candidate-two"
+    assert authority.current_candidate_snapshot.verification_outcome is None
 
 
 def _event(event_id: str, event_type: str, payload: dict[str, object]) -> EventEnvelope:

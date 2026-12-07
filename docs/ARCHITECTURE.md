@@ -247,6 +247,7 @@ task-world/
 │   │   ├── contracts.py       # Typed node/port contract registry
 │   │   ├── decision_contracts.py # Authored decision answer models and immutable schema identity
 │   │   ├── decision_support.py # Shared typed decision authority, evidence binding, and receipt mechanics
+│   │   ├── final_audit_evidence.py # Exact candidate identity from final-check citations
 │   │   ├── decisions.py       # Decision-v1 facade, family dispatch, and receipt acceptance
 │   │   ├── batch_decision.py   # Batch-decision context resolution and compilation
 │   │   ├── correction_decision.py # Correction-decision context resolution and compilation
@@ -274,6 +275,10 @@ task-world/
 	│   │   ├── conflict_resolution.py # Durable auxiliary runner jobs for paused back-merge conflicts
 	│   │   ├── worktree_preparation.py # Graph start/resume worktree seeding and stale-base policy
 	│   │   ├── check_execution.py # Disposable check workspace, dependencies, output, and cleanup
+	│   │   ├── gate_ownership.py # Canonical ownership receipts for submission-gate workspaces and processes
+	│   │   ├── semantic_workspace_ownership.py # Semantic checkout receipts through restart and cleanup
+	│   │   ├── owned_workspace_paths.py # Stable temporary location and exact owner markers
+	│   │   ├── snapshot_checkout.py # Compare raw checkout bytes and modes with accepted Git objects
 	│   │   ├── completion.py      # Completion witness, staged-payload, finalization, and recovery owner
 	│   │   ├── controller.py      # Applies graph commands and appends events/outbox rows
 │   │   ├── dispatch.py        # Outbox-to-runner/controller execution bridge
@@ -543,6 +548,15 @@ is "unrelated" have no effect. `graph_submission_gate_audited` workflow events
 are canonical for baseline, failed, and successful attempts. The
 `graph_submission_gate_audits` SQL table is a disposable bounded read model keyed
 by canonical event position, not an independent source of truth.
+
+Submission gates and disposable semantic runner checkouts record physical
+ownership before Git prepares their workspaces. A gate's supervised command can
+start after its process receipt is committed. Ownership survives runner
+finalization until checkout removal is confirmed. Startup and lifecycle effects
+hold the checkout when process or Git settlement is uncertain. Recovery verifies
+the exact owner marker in the stable system temporary directory before removing
+a workspace. The run detail polls a bounded canonical tail for cleanup attention
+and reports when the evidence is partial.
 
 Independent liveness reconciliation scans ACTIVE graph runs in bounded keyset
 pages. Its retry budget is derived from semantic graph progress and canonical
@@ -1254,6 +1268,7 @@ Sealed reliable-plan assignments bypass this mutable settings resolution.
 | GET | `/api/runs/{id}/graph/events` | Graph event log for a run |
 | GET | `/api/runs/{id}/graph/health` | Bounded graph health snapshot: scheduler, lease, blocker, patch, verifier, and pending-gate facts; no raw event payloads |
 | GET | `/api/runs/{id}/graph/runtime-health?gate_cursor=0&gate_limit=10` | Bounded durable driver/reconciliation, verified runner-process identity/heartbeat, staged/witness/finalized attempt, lease/disposition, and submission-gate audit facts; diagnostic output tails are omitted |
+| GET | `/api/runs/{id}/graph/gate-cleanup` | Current submission-gate and semantic checkout cleanup issues from a bounded event tail, with completeness for each |
 | GET | `/api/runs/{id}/graph/crash-barrier` | Bounded exact-run crash-drill plan and slot identities; release capabilities are never returned |
 | GET | `/api/runs/{id}/graph/scheduler` | Graph scheduler buckets and leases |
 | GET | `/api/runs/{id}/graph/decisions` | Graph human decisions, appeals, and review readiness |

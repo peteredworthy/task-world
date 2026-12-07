@@ -31,6 +31,7 @@ from orchestrator.graph import (
     recovery_proof_hash,
     SequentialIdGenerator,
     task_states_view,
+    task_region_snapshot_authority_view,
     task_verification_authority_view,
     candidate_producing_work_positions_view,
     node_payload_view,
@@ -1298,6 +1299,95 @@ def test_exact_record_verification_ownership_survives_reused_logical_id_at_every
                 full
             )
             assert task_states_view(rebuilt)["region"] == "needs_revision"
+
+
+@pytest.mark.graph_qualification
+def test_snapshot_authority_binds_the_exact_candidate_record_when_logical_id_is_reused() -> None:
+    """A late old verdict cannot accept a new candidate sharing its logical ID."""
+    stream: list[EventEnvelope] = []
+    after_late_old = 0
+    for source in _exact_record_verification_stream():
+        payload = deepcopy(source.payload)
+        record_id = payload.get("record_id")
+        if source.event_type == "output_record_accepted" and record_id in {
+            "old-record",
+            "new-record",
+        }:
+            name = "old" if record_id == "old-record" else "new"
+            file_id = f"{name}-file"
+            stream.append(
+                graph_event(
+                    "file_state_accepted",
+                    {
+                        "record_id": file_id,
+                        "record_kind": "file_state",
+                        "record_type": "file_state",
+                        "producer_node_id": f"{name}-worker",
+                        "candidate_id": "shared",
+                        "task_region_id": "region",
+                        "snapshot_id": f"{name}-snapshot",
+                        "base_snapshot_id": "baseline",
+                        "verdict": "captured",
+                        "paths": [],
+                    },
+                    position=len(stream),
+                )
+            )
+            payload["file_state_record_ids"] = [file_id]
+            payload["value"]["file_state_record_ids"] = [file_id]
+        if source.event_type == "output_record_accepted" and record_id == "late-old-report":
+            stream.append(
+                graph_event(
+                    "edge_created",
+                    {
+                        "edge_id": "old-candidate-to-verifier",
+                        "from_node_id": "old-worker",
+                        "from_port": "candidate",
+                        "to_node_id": "old-verifier",
+                        "to_port": "candidate_under_test",
+                        "edge_type": "data",
+                        "binding_mode": "all",
+                    },
+                    position=len(stream),
+                )
+            )
+            stream.append(
+                graph_event(
+                    "input_bound",
+                    {
+                        "edge_id": "old-candidate-to-verifier",
+                        "to_node_id": "old-verifier",
+                        "to_port": "candidate_under_test",
+                        "record_ids": ["old-record"],
+                        "bound_at_position": len(stream),
+                    },
+                    position=len(stream),
+                )
+            )
+        stream.append(graph_event(source.event_type, payload, position=len(stream)))
+        if source.event_type == "verification_passed" and record_id == "late-old-report":
+            after_late_old = len(stream)
+
+    assert after_late_old
+    waiting_projection = fold_events(stream[:after_late_old])
+    waiting = task_region_snapshot_authority_view(waiting_projection)["region"]
+    assert waiting.accepted_snapshot is None
+    assert waiting.current_candidate_snapshot is not None
+    assert waiting.current_candidate_snapshot.snapshot_id == "new-snapshot"
+    assert waiting.current_candidate_snapshot.verification_outcome is None
+    full = fold_events(stream)
+    authority = task_region_snapshot_authority_view(full)["region"]
+    assert authority.accepted_snapshot is None
+    assert authority.current_candidate_snapshot is not None
+    assert authority.current_candidate_snapshot.snapshot_id == "new-snapshot"
+    assert authority.current_candidate_snapshot.verification_record_id == "current-report"
+    assert authority.current_candidate_snapshot.verification_outcome == "failed"
+    for split in range(len(stream) + 1):
+        prefix = fold_events(stream[:split])
+        restored = projection_from_checkpoint(deepcopy(projection_to_checkpoint(prefix)))
+        assert task_region_snapshot_authority_view(fold_events(stream[split:], restored)) == (
+            task_region_snapshot_authority_view(full)
+        )
 
 
 @pytest.mark.parametrize("missing_field", ["candidate_record_id", "position"])

@@ -11,7 +11,7 @@ from uuid import uuid4
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import delete, event, func, select, update
+from sqlalchemy import delete, event, func, insert, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, AsyncSession
 
 from orchestrator.api import (
@@ -32,6 +32,7 @@ from orchestrator.db import (
     GraphOutboxModel,
     GraphProjectionSnapshotModel,
     GraphRegionViewEntryModel,
+    GraphSubmissionGateAuditRepository,
     GraphTopologyViewEntryModel,
     RunModel,
     RunRepository,
@@ -70,6 +71,7 @@ from orchestrator.workflow import (
     ClarificationQuestion,
     EventSignalTransport,
     GraphRunnerRuntimeObserved,
+    GraphSemanticWorkspaceObserved,
     GraphRuntimeReconciled,
     GraphSubmissionGateAudited,
     SignalQueue,
@@ -1303,6 +1305,42 @@ async def test_graph_health_returns_an_empty_bounded_snapshot_for_a_saved_run(
     assert health["detail_meta"] == {}
 
 
+async def test_gate_ownership_activity_summary_omits_raw_command(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = f"graph-gate-activity-{uuid4().hex[:8]}"
+    await _save_manual_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        await SqliteEventStore(session).append(
+            GraphSubmissionGateAudited(
+                run_id=run_id,
+                node_id="worker-1",
+                execution_id="execution-1",
+                phase="gate_ownership",
+                base_snapshot_id="snapshot-1",
+                base_tree_sha="a" * 40,
+                status="cleanup_denied",
+                report={
+                    "state": "cleanup_denied",
+                    "command": "echo TASK_WORLD_ACTIVITY_PRIVATE_TOKEN",
+                    "reason": "Permission denied stopping the gate process group",
+                },
+            )
+        )
+        await session.commit()
+
+    response = await client.get(
+        f"/api/runs/{run_id}/activity?event_type=graph_submission_gate_audited"
+        "&limit=50&payload_mode=summary"
+    )
+    assert response.status_code == 200
+    assert "TASK_WORLD_ACTIVITY_PRIVATE_TOKEN" not in response.text
+    report = response.json()["events"][0]["payload"]["report"]
+    assert report["state"] == "cleanup_denied"
+    assert "Permission denied" in report["reason"]
+
+
 async def test_runtime_health_reads_bounded_canonical_facts_without_process_state(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -1422,6 +1460,657 @@ async def test_runtime_health_reads_bounded_canonical_facts_without_process_stat
         }
     ]
     assert health["runner_runtime_truncated"] is False
+
+
+@pytest.mark.graph_qualification
+async def test_runtime_health_pages_gate_results_past_ownership_and_partial_projection(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = f"gate-audit-pages-{uuid4().hex[:8]}"
+    await _save_manual_graph_run(app, run_id)
+
+    def audit(phase: str, status: str) -> GraphSubmissionGateAudited:
+        return GraphSubmissionGateAudited(
+            run_id=run_id,
+            node_id="worker-1",
+            execution_id="execution-1",
+            phase=phase,
+            base_snapshot_id="baseline",
+            base_tree_sha="a" * 40,
+            status=status,
+            report={"state": status} if phase == "gate_ownership" else {"results": []},
+        )
+
+    baseline = audit("baseline", "passed")
+    failure = audit("submission", "failed")
+    events = (
+        [audit("gate_ownership", "started") for _ in range(12)]
+        + [baseline]
+        + [audit("gate_ownership", "workspace_settled") for _ in range(12)]
+        + [failure]
+    )
+    async with app.state.session_factory() as session:
+        stored = await SqliteEventStore(session).append(events)
+        # A partially rebuilt disposable projection can contain some events
+        # without the later canonical result.
+        for index in (0, 12):
+            event = events[index]
+            await GraphSubmissionGateAuditRepository(session).append(
+                canonical_position=stored[index].position,
+                run_id=event.run_id,
+                node_id=event.node_id,
+                execution_id=event.execution_id,
+                phase=event.phase,
+                base_snapshot_id=event.base_snapshot_id,
+                base_tree_sha=event.base_tree_sha,
+                candidate_tree_sha=event.candidate_tree_sha,
+                status=event.status,
+                failure_fingerprint=event.failure_fingerprint,
+                report=event.report,
+                created_at=event.timestamp,
+            )
+        await session.commit()
+
+    first = await client.get(f"/api/runs/{run_id}/graph/runtime-health?gate_limit=1")
+    assert first.status_code == 200
+    first_page = first.json()
+    assert [(row["phase"], row["status"]) for row in first_page["gate_audits"]] == [
+        ("baseline", "passed")
+    ]
+    assert first_page["next_gate_audit_cursor"] == stored[12].position
+
+    second = await client.get(
+        f"/api/runs/{run_id}/graph/runtime-health?gate_limit=1"
+        f"&gate_cursor={first_page['next_gate_audit_cursor']}"
+    )
+    assert second.status_code == 200
+    assert [(row["phase"], row["status"]) for row in second.json()["gate_audits"]] == [
+        ("submission", "failed")
+    ]
+    assert second.json()["gate_audits"][0]["durable_audit_reference"] == (
+        f"graph-event:{run_id}:{stored[-1].position}"
+    )
+
+    activity = await client.get(
+        f"/api/runs/{run_id}/activity?event_type=graph_submission_gate_audited&limit=50"
+    )
+    assert activity.status_code == 200
+    assert any(row["payload"]["phase"] == "gate_ownership" for row in activity.json()["events"])
+
+
+@pytest.mark.graph_qualification
+async def test_runtime_health_exposes_current_gate_cleanup_denial_before_old_audits(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = f"gate-cleanup-visibility-{uuid4().hex[:8]}"
+    await _seed_graph_run(app, run_id)
+    graph = (await client.get(f"/api/runs/{run_id}/graph")).json()
+    lease = next(item for item in graph["leases"].values() if item["state"] == "active")
+    node_id = lease["node_id"]
+    execution_id = lease["execution_id"]
+    factory: async_sessionmaker[AsyncSession] = app.state.session_factory
+
+    async def append_audit(
+        *, owner: str, execution: str, phase: str, status: str, attention: bool = False
+    ) -> None:
+        async with factory() as session:
+            await SqliteEventStore(session).append(
+                GraphSubmissionGateAudited(
+                    run_id=run_id,
+                    node_id=owner,
+                    execution_id=execution,
+                    phase=phase,
+                    base_snapshot_id="baseline",
+                    base_tree_sha="a" * 40,
+                    status=status,
+                    report={
+                        "phase": "baseline",
+                        "state": status,
+                        "reason": "Permission denied while stopping gate process group",
+                        "process_group_id": 2468,
+                        "command": "SECRET_SHOULD_NOT_BE_EXPOSED",
+                        "checkout": "/tmp/orchestrator-submission-gate-example/snapshot",
+                        "operator_attention_required": attention,
+                    },
+                )
+            )
+            await session.commit()
+
+    for index in range(12):
+        await append_audit(
+            owner=f"old-{index}", execution=f"old-{index}", phase="baseline", status="passed"
+        )
+    await append_audit(
+        owner="other", execution="not-active", phase="gate_ownership", status="cleanup_denied"
+    )
+    await append_audit(
+        owner=node_id, execution=execution_id, phase="gate_ownership", status="cleanup_denied"
+    )
+
+    response = await client.get(f"/api/runs/{run_id}/graph/runtime-health")
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body["gate_audits"]) == 10
+    assert all(row["status"] == "passed" for row in body["gate_audits"])
+    assert body["gate_cleanup_issue"] == {
+        "node_id": node_id,
+        "execution_id": execution_id,
+        "phase": "baseline",
+        "state": "cleanup_denied",
+        "reason": "Permission denied while stopping gate process group",
+        "process_group_id": 2468,
+        "checkout": "/tmp/orchestrator-submission-gate-example/snapshot",
+    }
+    assert "SECRET_SHOULD_NOT_BE_EXPOSED" not in json.dumps(body["gate_cleanup_issue"])
+    ui_request = await client.get(f"/api/runs/{run_id}/graph/runtime-health?gate_limit=1")
+    assert ui_request.status_code == 200
+    assert len(ui_request.json()["gate_audits"]) == 1
+    assert ui_request.json()["gate_cleanup_issue"] == body["gate_cleanup_issue"]
+    poll = await client.get(f"/api/runs/{run_id}/graph/gate-cleanup")
+    assert poll.status_code == 200
+    assert poll.json() == {
+        "gate_cleanup_issue": body["gate_cleanup_issue"],
+        "gate_cleanup_issue_status": "complete",
+        "semantic_workspace_issues": [],
+        "semantic_workspace_issue_status": "complete",
+    }
+    assert "SECRET_SHOULD_NOT_BE_EXPOSED" not in poll.text
+
+    await append_audit(
+        owner=node_id, execution=execution_id, phase="gate_ownership", status="workspace_settled"
+    )
+    settled = await client.get(f"/api/runs/{run_id}/graph/runtime-health")
+    assert settled.status_code == 200
+    assert settled.json()["gate_cleanup_issue"] is None
+
+    await append_audit(
+        owner=node_id, execution=execution_id, phase="gate_ownership", status="workspace_preparing"
+    )
+    preparing = await client.get(f"/api/runs/{run_id}/graph/runtime-health")
+    assert preparing.status_code == 200
+    assert preparing.json()["gate_cleanup_issue"] is None
+
+    await append_audit(
+        owner=node_id,
+        execution=execution_id,
+        phase="gate_ownership",
+        status="workspace_preparing",
+        attention=True,
+    )
+    blocked = await client.get(f"/api/runs/{run_id}/graph/runtime-health")
+    assert blocked.status_code == 200
+    assert blocked.json()["gate_cleanup_issue"] == {
+        "node_id": node_id,
+        "execution_id": execution_id,
+        "phase": "baseline",
+        "state": "workspace_preparing",
+        "reason": "Temporary workspace preparation did not finish safely; Git or hook processes may still be running.",
+        "process_group_id": None,
+        "checkout": "/tmp/orchestrator-submission-gate-example/snapshot",
+    }
+
+    await append_audit(
+        owner=node_id, execution=execution_id, phase="gate_ownership", status="workspace_settled"
+    )
+    assert (await client.get(f"/api/runs/{run_id}/graph/runtime-health")).json()[
+        "gate_cleanup_issue"
+    ] is None
+
+
+@pytest.mark.graph_qualification
+async def test_runtime_health_reports_partial_when_current_gate_history_is_not_covered(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = f"gate-readback-partial-{uuid4().hex[:8]}"
+    await _seed_graph_run(app, run_id)
+    graph = (await client.get(f"/api/runs/{run_id}/graph")).json()
+    lease = next(item for item in graph["leases"].values() if item["state"] == "active")
+    factory: async_sessionmaker[AsyncSession] = app.state.session_factory
+
+    def audit(owner: str, execution: str, status: str) -> GraphSubmissionGateAudited:
+        return GraphSubmissionGateAudited(
+            run_id=run_id,
+            node_id=owner,
+            execution_id=execution,
+            phase="gate_ownership",
+            base_snapshot_id="baseline",
+            base_tree_sha="a" * 40,
+            status=status,
+            report={
+                "phase": "baseline",
+                "state": status,
+                "reason": "Permission denied while stopping gate process group",
+                "command": "SECRET_IN_GATE_COMMAND",
+            },
+        )
+
+    stale = audit(lease["node_id"], lease["execution_id"], "workspace_settled")
+    denial = audit(lease["node_id"], lease["execution_id"], "cleanup_denied")
+    async with factory() as session:
+        store = SqliteEventStore(session)
+        stored = await store.append(stale)
+        await GraphSubmissionGateAuditRepository(session).append(
+            canonical_position=stored[0].position,
+            run_id=run_id,
+            node_id=stale.node_id,
+            execution_id=stale.execution_id,
+            phase=stale.phase,
+            base_snapshot_id=stale.base_snapshot_id,
+            base_tree_sha=stale.base_tree_sha,
+            candidate_tree_sha=stale.candidate_tree_sha,
+            status=stale.status,
+            failure_fingerprint=stale.failure_fingerprint,
+            report=stale.report,
+            created_at=stale.timestamp,
+        )
+        await store.append(denial)  # A journal rebuild need not have projected this audit.
+        await store.append(
+            [audit("other", f"old-{index}", "workspace_settled") for index in range(300)]
+        )
+        await session.commit()
+
+    response = await client.get(f"/api/runs/{run_id}/graph/runtime-health?gate_limit=1")
+    assert response.status_code == 200
+    assert response.json()["gate_cleanup_issue"] is None
+    assert response.json()["gate_cleanup_issue_status"] == "partial"
+    assert "SECRET_IN_GATE_COMMAND" not in response.text
+    poll = await client.get(f"/api/runs/{run_id}/graph/gate-cleanup")
+    assert poll.json() == {
+        "gate_cleanup_issue": None,
+        "gate_cleanup_issue_status": "partial",
+        "semantic_workspace_issues": [],
+        "semantic_workspace_issue_status": "partial",
+    }
+    assert "SECRET_IN_GATE_COMMAND" not in poll.text
+
+    async with factory() as session:
+        await SqliteEventStore(session).append(denial)
+        await session.commit()
+    response = await client.get(f"/api/runs/{run_id}/graph/runtime-health?gate_limit=1")
+    assert response.json()["gate_cleanup_issue_status"] == "complete"
+    assert response.json()["gate_cleanup_issue"]["state"] == "cleanup_denied"
+    assert "SECRET_IN_GATE_COMMAND" not in response.text
+    poll = await client.get(f"/api/runs/{run_id}/graph/gate-cleanup")
+    assert poll.json()["gate_cleanup_issue"]["state"] == "cleanup_denied"
+    assert poll.json()["gate_cleanup_issue_status"] == "complete"
+
+    async with factory() as session:
+        await SqliteEventStore(session).append(stale)
+        await session.commit()
+    response = await client.get(f"/api/runs/{run_id}/graph/runtime-health?gate_limit=1")
+    assert response.json()["gate_cleanup_issue_status"] == "complete"
+    assert response.json()["gate_cleanup_issue"] is None
+    poll = await client.get(f"/api/runs/{run_id}/graph/gate-cleanup")
+    assert poll.json() == {
+        "gate_cleanup_issue": None,
+        "gate_cleanup_issue_status": "complete",
+        "semantic_workspace_issues": [],
+        "semantic_workspace_issue_status": "partial",
+    }
+
+
+@pytest.mark.graph_qualification
+async def test_semantic_workspace_readback_survives_released_lease_and_other_settlement(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = f"semantic-workspace-released-{uuid4().hex[:8]}"
+    await _seed_worker_verifier_cycle(app, run_id)
+    graph = (await client.get(f"/api/runs/{run_id}/graph")).json()
+    lease = next(item for item in graph["leases"].values() if item["state"] == "released")
+    workspace = GraphSemanticWorkspaceObserved(
+        run_id=run_id,
+        node_id=lease["node_id"],
+        execution_id=lease["execution_id"],
+        lease_id=lease["lease_id"],
+        lease_generation=lease["generation"],
+        ownership_id="semantic-a",
+        state="workspace_ready",
+        workspace_root="/tmp/semantic-a",
+        checkout="/tmp/semantic-a/snapshot",
+    )
+    other = workspace.model_copy(
+        update={
+            "ownership_id": "semantic-b",
+            "workspace_root": "/tmp/semantic-b",
+            "checkout": "/tmp/semantic-b/snapshot",
+        }
+    )
+    gate_settled = GraphSubmissionGateAudited(
+        run_id=run_id,
+        node_id=lease["node_id"],
+        execution_id=lease["execution_id"],
+        phase="gate_ownership",
+        base_snapshot_id="baseline",
+        base_tree_sha="a" * 40,
+        status="workspace_settled",
+        report={"phase": "submission", "state": "workspace_settled"},
+    )
+    factory: async_sessionmaker[AsyncSession] = app.state.session_factory
+    async with factory() as session:
+        await SqliteEventStore(session).append(
+            [
+                workspace,
+                other,
+                other.model_copy(update={"state": "workspace_settled"}),
+                gate_settled,
+            ]
+        )
+        await session.commit()
+
+    poll = await client.get(f"/api/runs/{run_id}/graph/gate-cleanup")
+    assert poll.status_code == 200
+    assert poll.json()["semantic_workspace_issue_status"] == "complete"
+    assert poll.json()["semantic_workspace_issues"] == [
+        {
+            "node_id": lease["node_id"],
+            "execution_id": lease["execution_id"],
+            "lease_id": lease["lease_id"],
+            "lease_generation": lease["generation"],
+            "ownership_id": "semantic-a",
+            "state": "workspace_ready",
+            "workspace_root": "/tmp/semantic-a",
+            "checkout": "/tmp/semantic-a/snapshot",
+            "reason": "Agent workspace ownership or cleanup has not been confirmed.",
+        }
+    ]
+    health = await client.get(f"/api/runs/{run_id}/graph/runtime-health")
+    assert health.json()["semantic_workspace_issues"] == poll.json()["semantic_workspace_issues"]
+    assert health.json()["semantic_workspace_issue_status"] == "complete"
+
+    async with factory() as session:
+        await SqliteEventStore(session).append(
+            workspace.model_copy(update={"state": "workspace_settled"})
+        )
+        await session.commit()
+    settled = await client.get(f"/api/runs/{run_id}/graph/gate-cleanup")
+    assert settled.json()["semantic_workspace_issues"] == []
+    assert settled.json()["semantic_workspace_issue_status"] == "complete"
+
+
+@pytest.mark.graph_qualification
+async def test_semantic_workspace_readback_requires_exact_active_lease_and_reports_pause(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = f"semantic-workspace-active-{uuid4().hex[:8]}"
+    await _seed_graph_run(app, run_id)
+    graph = (await client.get(f"/api/runs/{run_id}/graph")).json()
+    lease = next(item for item in graph["leases"].values() if item["state"] == "active")
+    workspace = GraphSemanticWorkspaceObserved(
+        run_id=run_id,
+        node_id=lease["node_id"],
+        execution_id=lease["execution_id"],
+        lease_id=lease["lease_id"],
+        lease_generation=lease["generation"],
+        ownership_id="active-workspace",
+        state="workspace_ready",
+        workspace_root="/tmp/active-workspace",
+        checkout="/tmp/active-workspace/snapshot",
+    )
+    stale = workspace.model_copy(
+        update={
+            "ownership_id": "stale-workspace",
+            "lease_generation": lease["generation"] + 1,
+            "workspace_root": "/tmp/stale-workspace",
+            "checkout": "/tmp/stale-workspace/snapshot",
+        }
+    )
+    factory: async_sessionmaker[AsyncSession] = app.state.session_factory
+    async with factory() as session:
+        await SqliteEventStore(session).append([workspace, stale])
+        await session.commit()
+    active = await client.get(f"/api/runs/{run_id}/graph/gate-cleanup")
+    assert [row["ownership_id"] for row in active.json()["semantic_workspace_issues"]] == [
+        "stale-workspace"
+    ]
+
+    controller = GraphController(
+        factory, FakeClock(), _RunSeedIdGenerator(run_id), auto_dispatch=False
+    )
+    async with factory() as session:
+        events = await GraphEventStore(session).read_run(run_id)
+    await controller.handle_command(run_id, max(event.position for event in events), "pause")
+    paused = await client.get(f"/api/runs/{run_id}/graph/gate-cleanup")
+    assert {row["ownership_id"] for row in paused.json()["semantic_workspace_issues"]} == {
+        "active-workspace",
+        "stale-workspace",
+    }
+
+
+@pytest.mark.graph_qualification
+async def test_semantic_workspace_readback_reports_truncated_and_malformed_history(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = f"semantic-workspace-partial-{uuid4().hex[:8]}"
+    await _seed_graph_run(app, run_id)
+    graph = (await client.get(f"/api/runs/{run_id}/graph")).json()
+    lease = next(item for item in graph["leases"].values() if item["state"] == "active")
+    workspace = GraphSemanticWorkspaceObserved(
+        run_id=run_id,
+        node_id=lease["node_id"],
+        execution_id=lease["execution_id"],
+        lease_id=lease["lease_id"],
+        lease_generation=lease["generation"],
+        ownership_id="interrupted-workspace",
+        state="workspace_cleanup",
+        workspace_root="/tmp/interrupted-workspace",
+        checkout="/tmp/interrupted-workspace/snapshot",
+        reason="Cleanup could not be confirmed.",
+        operator_attention_required=True,
+    )
+    filler = GraphSubmissionGateAudited(
+        run_id=run_id,
+        node_id=lease["node_id"],
+        execution_id=lease["execution_id"],
+        phase="gate_ownership",
+        base_snapshot_id="baseline",
+        base_tree_sha="a" * 40,
+        status="workspace_settled",
+        report={"phase": "submission"},
+    )
+    factory: async_sessionmaker[AsyncSession] = app.state.session_factory
+    async with factory() as session:
+        await SqliteEventStore(session).append([workspace, *([filler] * 256)])
+        await session.commit()
+    truncated = await client.get(f"/api/runs/{run_id}/graph/gate-cleanup")
+    assert truncated.json()["semantic_workspace_issues"] == []
+    assert truncated.json()["semantic_workspace_issue_status"] == "partial"
+
+    async with factory() as session:
+        await SqliteEventStore(session).append(workspace)
+        last_version = await session.scalar(
+            select(func.max(EventV2Model.version)).where(EventV2Model.aggregate_id == run_id)
+        )
+        corrupt_payload = workspace.model_dump(mode="json")
+        corrupt_payload["state"] = "invalid"
+        session.add(
+            EventV2Model(
+                aggregate_id=run_id,
+                event_type=workspace.event_type,
+                payload=json.dumps(corrupt_payload),
+                timestamp=workspace.timestamp.isoformat(),
+                version=(last_version or 0) + 1,
+            )
+        )
+        await session.commit()
+    malformed = await client.get(f"/api/runs/{run_id}/graph/gate-cleanup")
+    assert malformed.json()["semantic_workspace_issue_status"] == "partial"
+    assert (
+        malformed.json()["semantic_workspace_issues"][0]["ownership_id"] == "interrupted-workspace"
+    )
+    assert (
+        malformed.json()["semantic_workspace_issues"][0]["reason"]
+        == "Cleanup could not be confirmed."
+    )
+
+
+@pytest.mark.graph_qualification
+async def test_runtime_health_gate_lookup_does_not_scan_unrelated_run_history(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = f"gate-lookup-bounded-{uuid4().hex[:8]}"
+    other_run_id = f"gate-lookup-other-{uuid4().hex[:8]}"
+    await _seed_graph_run(app, run_id)
+    graph = (await client.get(f"/api/runs/{run_id}/graph")).json()
+    lease = next(item for item in graph["leases"].values() if item["state"] == "active")
+    active = GraphSubmissionGateAudited(
+        run_id=run_id,
+        node_id=lease["node_id"],
+        execution_id=lease["execution_id"],
+        phase="gate_ownership",
+        base_snapshot_id="baseline",
+        base_tree_sha="a" * 40,
+        status="cleanup_denied",
+        report={"phase": "baseline", "reason": "Permission denied"},
+    )
+    other = active.model_copy(update={"run_id": other_run_id, "execution_id": "other"})
+    same_run_history = active.model_copy(update={"execution_id": "retired"})
+    factory: async_sessionmaker[AsyncSession] = app.state.session_factory
+    async with factory() as session:
+        await session.execute(
+            insert(EventV2Model),
+            [
+                {
+                    "aggregate_id": other_run_id,
+                    "event_type": other.event_type,
+                    "payload": other.model_dump_json(),
+                    "timestamp": other.timestamp.isoformat(),
+                    "version": index + 1,
+                }
+                for index in range(10_000)
+            ],
+        )
+        stored = await SqliteEventStore(session).append(active)
+        await GraphSubmissionGateAuditRepository(session).append(
+            canonical_position=stored[0].position,
+            run_id=run_id,
+            node_id=active.node_id,
+            execution_id=active.execution_id,
+            phase=active.phase,
+            base_snapshot_id=active.base_snapshot_id,
+            base_tree_sha=active.base_tree_sha,
+            candidate_tree_sha=active.candidate_tree_sha,
+            status=active.status,
+            failure_fingerprint=active.failure_fingerprint,
+            report=active.report,
+            created_at=active.timestamp,
+        )
+        await session.commit()
+
+    async def measured_readback() -> tuple[Any, int]:
+        progress_calls = 0
+
+        def count_instructions() -> int:
+            nonlocal progress_calls
+            progress_calls += 1
+            return 0
+
+        async with app.state.engine.connect() as connection:
+            driver_connection = (await connection.get_raw_connection()).driver_connection
+            await driver_connection.set_progress_handler(count_instructions, 100)
+            try:
+                response = await client.get(f"/api/runs/{run_id}/graph/gate-cleanup")
+            finally:
+                await driver_connection.set_progress_handler(None, 0)
+        return response, progress_calls
+
+    response, progress_calls = await measured_readback()
+    assert response.status_code == 200
+    assert response.json()["gate_cleanup_issue"]["state"] == "cleanup_denied"
+    assert 0 < progress_calls < 250, (
+        f"request executed about {progress_calls * 100} SQLite VM instructions"
+    )
+
+    async with factory() as session:
+        last_version = await session.scalar(
+            select(func.max(EventV2Model.version)).where(EventV2Model.aggregate_id == run_id)
+        )
+        await session.execute(
+            insert(EventV2Model),
+            [
+                {
+                    "aggregate_id": run_id,
+                    "event_type": same_run_history.event_type,
+                    "payload": same_run_history.model_dump_json(),
+                    "timestamp": same_run_history.timestamp.isoformat(),
+                    "version": (last_version or 0) + index + 1,
+                }
+                for index in range(10_000)
+            ],
+        )
+        await SqliteEventStore(session).append(active)
+        await session.commit()
+    response, progress_calls = await measured_readback()
+    assert response.status_code == 200
+    assert response.json()["gate_cleanup_issue"]["state"] == "cleanup_denied"
+    assert 0 < progress_calls < 250, (
+        f"request executed about {progress_calls * 100} SQLite VM instructions"
+    )
+
+
+@pytest.mark.graph_qualification
+async def test_runtime_health_exposes_interrupted_checkout_after_graph_pause(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = f"gate-checkout-interrupted-{uuid4().hex[:8]}"
+    await _seed_graph_run(app, run_id)
+    graph = (await client.get(f"/api/runs/{run_id}/graph")).json()
+    lease = next(item for item in graph["leases"].values() if item["state"] == "active")
+    factory: async_sessionmaker[AsyncSession] = app.state.session_factory
+    async with factory() as session:
+        await SqliteEventStore(session).append(
+            GraphSubmissionGateAudited(
+                run_id=run_id,
+                node_id=lease["node_id"],
+                execution_id=lease["execution_id"],
+                phase="gate_ownership",
+                base_snapshot_id="baseline",
+                base_tree_sha="a" * 40,
+                status="workspace_cleanup",
+                report={
+                    "phase": "submission",
+                    "state": "workspace_cleanup",
+                    "operator_attention_required": False,
+                    "checkout": "/tmp/orchestrator-submission-gate-example/snapshot",
+                },
+            )
+        )
+        await session.commit()
+    active = await client.get(f"/api/runs/{run_id}/graph/runtime-health")
+    assert active.status_code == 200
+    assert active.json()["gate_cleanup_issue"] is None
+
+    controller = GraphController(
+        factory, FakeClock(), _RunSeedIdGenerator(run_id), auto_dispatch=False
+    )
+    paused = await controller.handle_command(
+        run_id,
+        await controller.current_position(run_id),
+        "pause",
+        {"trigger": "graph_writer_not_quiescent"},
+    )
+    assert not any(event.event_type == "command_rejected" for event in paused.events)
+    assert any(event.payload.get("to_state") == "pausing" for event in paused.events), [
+        event.payload for event in paused.events
+    ]
+    response = await client.get(f"/api/runs/{run_id}/graph/runtime-health")
+    assert response.status_code == 200
+    assert response.json()["gate_cleanup_issue"] == {
+        "node_id": lease["node_id"],
+        "execution_id": lease["execution_id"],
+        "phase": "submission",
+        "state": "workspace_cleanup",
+        "reason": "Temporary workspace cleanup did not finish safely; Git or hook processes may still be running.",
+        "process_group_id": None,
+        "checkout": "/tmp/orchestrator-submission-gate-example/snapshot",
+    }
 
 
 async def test_runtime_health_normalizes_legacy_runner_observation_through_typed_model(
@@ -3550,6 +4239,42 @@ async def test_graph_projection_routes_report_deleted_read_models_unavailable(
         assert count == 0
 
 
+@pytest.mark.graph_qualification
+async def test_node_detail_reports_no_active_lease_after_release(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = "graph-node-detail-released-lease"
+    await _seed_worker_verifier_cycle(app, run_id)
+
+    graph_response = await client.get(f"/api/runs/{run_id}/graph")
+    assert graph_response.status_code == 200
+    leases = graph_response.json()["leases"]
+    released = next(lease for lease in leases.values() if lease["state"] == "released")
+    node_id = released["node_id"]
+    for payload_mode in ("summary", "full"):
+        response = await client.get(
+            f"/api/runs/{run_id}/graph/nodes/{node_id}?payload_mode={payload_mode}"
+        )
+        assert response.status_code == 200
+        assert response.json()["active_lease"] is None
+    assert leases[released["lease_id"]]["state"] == "released"
+
+    # A retained read-model row can still contain the old inactive selection.
+    # The API must correct it without rewriting canonical history.
+    async with app.state.session_factory() as session:
+        row = await session.get(GraphNodeDetailSummaryModel, (run_id, node_id))
+        assert row is not None
+        row.active_lease = released
+        await session.commit()
+    for payload_mode in ("summary", "full"):
+        response = await client.get(
+            f"/api/runs/{run_id}/graph/nodes/{node_id}?payload_mode={payload_mode}"
+        )
+        assert response.status_code == 200
+        assert response.json()["active_lease"] is None
+
+
 async def test_node_detail_returns_inputs_outputs_filestate_callbacks(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -3607,7 +4332,7 @@ async def test_node_detail_returns_inputs_outputs_filestate_callbacks(
     assert file_state["verdict"] == "captured"
     assert file_state["classification_summary"]["total_paths"] == 2
     assert file_state["classification_summary"]["classifications"]["test_artifact"] == 1
-    assert worker["active_lease"]["state"] == "released"
+    assert worker["active_lease"] is None
     worker_callback_types = [event["event_type"] for event in worker["callback_history"]]
     assert worker_callback_types == ["node_state_changed", "callback_accepted"]
     assert [event["position"] for event in worker["callback_history"]] == sorted(

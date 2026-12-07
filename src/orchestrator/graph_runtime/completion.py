@@ -9,9 +9,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from typing import Any, Literal, Protocol, cast
 
+from sqlalchemy.exc import OperationalError
+
 from orchestrator.artifacts import ArtifactIntegrityError
+from orchestrator.db import is_retriable_sqlite_write_conflict
 from orchestrator.git import PreparedSnapshot, SnapshotPathLimitError
 from orchestrator.graph import (
     BuilderCheckpointReason,
@@ -41,6 +45,8 @@ from orchestrator.graph_runtime.errors import (
     RecoveryEventError,
 )
 from orchestrator.graph_runtime.file_state import FileStateBoundaryResult, WorktreeFileStateBaseline
+
+logger = logging.getLogger(__name__)
 
 
 CompletionReason = Literal[
@@ -513,6 +519,43 @@ class GraphCompletionCoordinator:
                     worktree_lock_held=True,
                 )
             return
+        # Releasing the worktree after an exhausted write retry leaves an
+        # unwitnessed execution's files available to a new writer.  Keep this
+        # exact owner through transient SQLite contention until the recovery
+        # request can become durable; a permanently locked database leaves the
+        # run owned instead of falsely reporting it as quiescent.
+        retry_delay = 0.1
+        while True:
+            try:
+                await self._request_runner_recovery_once(
+                    context,
+                    reason,
+                    publish_snapshot_ref=publish_snapshot_ref,
+                    error_detail=error_detail,
+                    first_error_detail=first_error_detail,
+                    retry_after_recovery=retry_after_recovery,
+                )
+                return
+            except OperationalError as exc:
+                if not is_retriable_sqlite_write_conflict(exc):
+                    raise
+                logger.warning(
+                    "SQLite contention delayed recovery of execution %s; retaining worktree owner",
+                    context.execution_id,
+                )
+                await asyncio.sleep(retry_delay)
+                retry_delay = min(retry_delay * 2, 1.0)
+
+    async def _request_runner_recovery_once(
+        self,
+        context: CompletionContext,
+        reason: CompletionReason,
+        *,
+        publish_snapshot_ref: bool,
+        error_detail: str | None,
+        first_error_detail: str | None,
+        retry_after_recovery: bool,
+    ) -> None:
         await self._services.ensure_previous_writer_gone(context.run_id, context.execution_id)
         try:
             capture = await self._services.capture_runner_boundary(context, label="recovery")

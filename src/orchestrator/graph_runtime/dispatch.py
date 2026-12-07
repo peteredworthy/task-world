@@ -9,10 +9,10 @@ import json
 import secrets
 import tempfile
 import logging
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Mapping
 from pathlib import Path
 from time import perf_counter
 from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
@@ -32,11 +32,13 @@ from orchestrator.config import (
 )
 from orchestrator.db import (
     AgentRunnerModelProfileDefaultModel,
+    ConcurrencyConflictError,
     EventV2Model,
     SqliteEventStore,
     create_engine,
     create_session_factory,
     init_db,
+    is_retriable_sqlite_write_conflict,
 )
 from orchestrator.git import (
     GitError,
@@ -44,6 +46,7 @@ from orchestrator.git import (
     SnapshotResult,
     WorktreeError,
     SnapshotPathLimitError,
+    SnapshotSubmoduleUnsupportedError,
     ensure_snapshot_ref,
     verify_snapshot_ref,
     restore_baseline_worktree,
@@ -51,6 +54,7 @@ from orchestrator.git import (
     prepare_snapshot,
     publish_snapshot,
     snapshot_paths_metadata,
+    worktree_tree_against_snapshot,
 )
 from orchestrator.graph import (
     BuilderCheckpointReason,
@@ -58,17 +62,20 @@ from orchestrator.graph import (
     ActorKind,
     clarification_decisions_for_task,
     node_attempts_view,
-    authoritative_batch_verification_report_ids,
+    authoritative_final_acceptance_snapshot,
     file_state_records_view,
     execution_attempts_view,
     task_unit_worker_candidate_view,
+    task_region_snapshot_authority_view,
+    latest_accepted_snapshot_id,
+    final_audit_check_authority,
     execution_admission,
-    input_bindings_view,
     input_bindings_for_node_view,
     leases_view,
     node_kinds_view,
     node_payload_view,
     node_roles_view,
+    node_states_view,
     requirements_for_node_view,
     routine_snapshot_dynamic_feature_view,
     project_node_max_attempts,
@@ -156,11 +163,15 @@ from orchestrator.graph_runtime.completion import (
 from orchestrator.graph_runtime.errors import (
     CacheScanBudgetExceededError,
     CompromisedFileStateError,
+    FinalAuditSnapshotDriftError,
+    FinalAuditSnapshotUnavailableError,
+    FinalAuditSettlementError,
     InvalidExecutionContractError,
     ProcessQuiescenceError,
     RecoveryRestoreError,
     StaleProjectionError,
     SubmissionQualityGateError,
+    WorktreeSettlementError,
     classify_failure,
 )
 from orchestrator.graph_runtime.retry_policy import (
@@ -185,6 +196,8 @@ from orchestrator.graph_runtime.outbox import (
     OutboxDispatcher,
     OutboxItem,
     SideEffectExecutor,
+    agent_dispatch_outbox_item,
+    runner_recovery_outbox_item,
 )
 from orchestrator.graph_runtime.process_observation import stop_reported_runner_process
 from orchestrator.graph_runtime.process_ownership import (
@@ -209,6 +222,20 @@ from orchestrator.graph_runtime.rejection_evidence import (
     resolve_orchestrator_source_root,
 )
 from orchestrator.graph_runtime.store import GraphEventStore
+from orchestrator.graph_runtime.gate_ownership import (
+    GateOwnership,
+    GateOwnershipEvidence,
+    ensure_gate_process_group_gone,
+    gate_workspace_from_evidence,
+    latest_gate_ownership,
+)
+from orchestrator.graph_runtime.semantic_workspace_ownership import (
+    SemanticWorkspaceOwnership,
+    latest_semantic_workspace,
+    latest_semantic_workspaces,
+    semantic_workspace_paths,
+    same_semantic_workspace_owner,
+)
 from orchestrator.graph_runtime.decision_submission import (
     DecisionSubmissionOrchestrator,
     submission_delivery_id,
@@ -220,6 +247,7 @@ from orchestrator.graph_runtime.general_submission import (
     GeneralSubmissionOrchestrator,
 )
 from orchestrator.graph_runtime.submission_gate import (
+    ReadOnlyExecutionWorkspace,
     SubmissionGateBaseline,
     SubmissionGateCommandResult,
     capture_submission_gate_baseline,
@@ -227,6 +255,7 @@ from orchestrator.graph_runtime.submission_gate import (
     prepare_read_only_execution_workspace,
     resolve_submission_gate_applicability,
     resolve_submission_gate_commands,
+    resolve_submission_gate_commands_at_snapshot,
     submission_gate_failure_fingerprint,
 )
 from orchestrator.runners import (
@@ -995,6 +1024,9 @@ class GraphDispatchContext:
     execution_id: str
     base_snapshot_id: str
     dispatch_event_id: str
+    dispatch_outbox_id: int | None = None
+    dispatch_delivery_attempts: int | None = None
+    dispatch_delivery_status: str | None = None
     cache_authority_hash: str = ""
     graph_projection: GraphProjection = field(default_factory=initial_projection)
     graph_events: list[EventEnvelope] = field(default_factory=_empty_event_list)
@@ -1191,6 +1223,9 @@ async def assemble_graph_dispatch_context(
         execution_id=str(payload["execution_id"]),
         base_snapshot_id=base_snapshot_id,
         dispatch_event_id=item.event_id,
+        dispatch_outbox_id=item.outbox_id,
+        dispatch_delivery_attempts=item.attempts,
+        dispatch_delivery_status=item.status,
         cache_authority_hash=binding.hash,
         graph_projection=projection,
         graph_events=list(events),
@@ -1812,6 +1847,7 @@ class _DecisionSubmissionRuntimeAdapter:
         load_gate_baseline: Callable[[GraphDispatchContext], Awaitable[SubmissionGateBaseline]],
         persist_gate_failure: SubmissionGateFailurePersister,
         persist_gate_audit: SubmissionGateAuditPersister,
+        gate_ownership: Callable[..., GateOwnership],
         command_handler: SubmissionCommandHandler,
         position_reader: Callable[[str], Awaitable[int]],
     ) -> None:
@@ -1827,6 +1863,7 @@ class _DecisionSubmissionRuntimeAdapter:
         self._load_gate_baseline = load_gate_baseline
         self._persist_gate_failure = persist_gate_failure
         self._persist_gate_audit = persist_gate_audit
+        self._gate_ownership = gate_ownership
         self._command_handler = command_handler
         self._position_reader = position_reader
 
@@ -1885,6 +1922,16 @@ class _DecisionSubmissionRuntimeAdapter:
             status=status,
             failure_fingerprint=failure_fingerprint,
             report=report,
+        )
+
+    def submission_gate_ownership(
+        self, context: GraphDispatchContext, *, base_tree_sha: str, candidate_tree_sha: str
+    ) -> GateOwnership:
+        return self._gate_ownership(
+            context,
+            phase="submission",
+            base_tree_sha=base_tree_sha,
+            candidate_tree_sha=candidate_tree_sha,
         )
 
     async def handle_command_retry_stale(
@@ -2001,6 +2048,7 @@ class _GeneralSubmissionRuntimeAdapter:
         ],
         persist_submission_gate_failure: Callable[..., Awaitable[str | None]],
         persist_submission_gate_audit: Callable[..., Awaitable[str]],
+        gate_ownership: Callable[..., GateOwnership],
         crash_barrier: CrashBarrier,
         utcnow: Callable[[], datetime],
         submit_override: Callable[
@@ -2022,6 +2070,7 @@ class _GeneralSubmissionRuntimeAdapter:
         self._gate_baseline_loader = load_submission_gate_baseline
         self._gate_failure_persister = persist_submission_gate_failure
         self._gate_audit_persister = persist_submission_gate_audit
+        self._gate_ownership = gate_ownership
         self._crash_barrier = crash_barrier
         self._utcnow = utcnow
         self._submit_override = submit_override
@@ -2158,6 +2207,16 @@ class _GeneralSubmissionRuntimeAdapter:
             status=status,
             failure_fingerprint=failure_fingerprint,
             report=report,
+        )
+
+    def submission_gate_ownership(
+        self, context: GeneralSubmissionContext, *, base_tree_sha: str, candidate_tree_sha: str
+    ) -> GateOwnership:
+        return self._gate_ownership(
+            self._dispatch_context(context),
+            phase="submission",
+            base_tree_sha=base_tree_sha,
+            candidate_tree_sha=candidate_tree_sha,
         )
 
     async def wait_after_staging(self, context: GeneralSubmissionContext) -> None:
@@ -2433,6 +2492,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             load_submission_gate_baseline=self._load_submission_gate_baseline,
             persist_submission_gate_failure=self._persist_submission_gate_failure,
             persist_submission_gate_audit=self._persist_submission_gate_audit,
+            gate_ownership=self._gate_ownership,
             crash_barrier=self._crash_barrier,
             utcnow=self._utcnow,
             submit_override=submit_override,
@@ -2463,6 +2523,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         crash_barrier: CrashBarrier | None = None,
         agent_dispatch_admission: Callable[[str], Awaitable[bool]] | None = None,
         runner_health_interval: float = 30.0,
+        check_process_group_signaler: Callable[[int, int], None] | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._controller = controller
@@ -2497,6 +2558,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         self._utcnow = utcnow or controller.now
         self._crash_barrier = crash_barrier or DisabledCrashBarrier()
         self._agent_dispatch_admission = agent_dispatch_admission
+        self._check_process_group_signaler = check_process_group_signaler
         if runner_health_interval <= 0:
             raise ValueError("runner_health_interval must be positive")
         self._runner_health_interval = runner_health_interval
@@ -2627,17 +2689,25 @@ class GraphDispatchExecutor(SideEffectExecutor):
             return
         context = await self._reattached_execution_context(item.run_id, attempt)
         await self._ensure_previous_writer_gone(item.run_id, execution_id)
-        await self._completion.request_runner_recovery(
-            context,
-            "runner_died",
-            error_detail=(
-                "runner close delivery was ambiguous"
-                if observation is not None
-                else "runner close owner unavailable after durable staging"
-            ),
-        )
+        async with self._owned_worktree_execution(context, ExecutionCancellation()):
+            await self._completion.request_runner_recovery(
+                context,
+                "runner_died",
+                error_detail=(
+                    "runner close delivery was ambiguous"
+                    if observation is not None
+                    else "runner close owner unavailable after durable staging"
+                ),
+                worktree_lock_held=True,
+            )
 
-    async def _ensure_previous_writer_gone(self, run_id: str, execution_id: str) -> None:
+    async def _ensure_previous_writer_gone(
+        self,
+        run_id: str,
+        execution_id: str,
+        *,
+        require_durable_previous: bool = False,
+    ) -> None:
         """Make sure no earlier runner for this execution can still write.
 
         In this runtime a runner is its ``execute()`` task, so wait for the
@@ -2661,8 +2731,11 @@ class GraphDispatchExecutor(SideEffectExecutor):
         if self._process_registry is not None:
             await self._process_registry.quiesce_execution(execution_id)
 
+        local_owner_joined = (local_task is current_task or is_owner_cleanup) and not (
+            require_durable_previous
+        )
         async with self._session_factory() as session:
-            row = (
+            rows = list(
                 await session.scalars(
                     select(EventV2Model)
                     .where(
@@ -2671,30 +2744,306 @@ class GraphDispatchExecutor(SideEffectExecutor):
                         func.json_extract(EventV2Model.payload, "$.execution_id") == execution_id,
                     )
                     .order_by(EventV2Model.position.desc())
-                    .limit(1)
+                    .limit(65)
                 )
-            ).first()
-        if row is None:
-            return
-        observation = GraphRunnerRuntimeObserved.model_validate(json.loads(row.payload))
-        if observation.state in {"non_process_owning", "non_process_exited", "never_started"}:
-            return
-        if (
-            observation.pid is None
-            or observation.process_create_time is None
-            or observation.command_sha256 is None
-        ):
-            # The stored row reported a PID. Historical normalization can
-            # remove an incomplete identity, but that is not root exit evidence.
-            raise ProcessQuiescenceError(
-                f"execution {execution_id} reported an incomplete runner process identity"
             )
-        identity = RunnerProcessIdentity(
-            pid=observation.pid,
-            create_time=observation.process_create_time,
-            command_sha256=observation.command_sha256,
+        if not rows:
+            if local_owner_joined:
+                # This joined local owner knows it has not admitted a runner.
+                await self._settle_previous_gate(run_id, execution_id, local_owner_joined=True)
+                return
+            # Preserve the precise historical gate diagnostic without cleaning
+            # anything until the runner's own quiescence is established.
+            if (
+                await latest_gate_ownership(
+                    self._session_factory, run_id=run_id, execution_id=execution_id
+                )
+                is None
+            ):
+                await self._require_preownership_gate_evidence(run_id, execution_id)
+            raise ProcessQuiescenceError(
+                f"execution {execution_id} has no durable runner ownership evidence"
+            )
+        if len(rows) > 64:
+            raise ProcessQuiescenceError(
+                f"execution {execution_id} has too many runner observations to prove quiescence"
+            )
+        observations = [
+            GraphRunnerRuntimeObserved.model_validate(json.loads(row.payload)) for row in rows
+        ]
+        observation = observations[0]
+        if observation.state == "preparing" and observation.capability_mode is None:
+            raise ProcessQuiescenceError(
+                f"execution {execution_id} has an unverified runner preparation claim"
+            )
+        if observation.state in {"non_process_owning", "non_process_exited"} and (
+            observation.capability_mode != "non_process_owning"
+        ):
+            # Prior releases wrote this state even for process-owning runners.
+            # The state alone is therefore not proof of its declared capability.
+            raise ProcessQuiescenceError(
+                f"execution {execution_id} has an unverified non-process ownership claim"
+            )
+        if observation.state not in {
+            "preparing",
+            "non_process_owning",
+            "non_process_exited",
+            "never_started",
+        }:
+            if (
+                observation.pid is None
+                or observation.process_create_time is None
+                or observation.command_sha256 is None
+            ):
+                raise ProcessQuiescenceError(
+                    f"execution {execution_id} reported an incomplete runner process identity"
+                )
+        # A CLI turn may report more than one owned root. A later receipt does
+        # not prove that an earlier reported process has exited.
+        identities = {
+            RunnerProcessIdentity(item.pid, item.process_create_time, item.command_sha256)
+            for item in observations
+            if item.pid is not None
+            and item.process_create_time is not None
+            and item.command_sha256 is not None
+        }
+        for identity in sorted(identities, key=lambda item: (item.pid, item.create_time)):
+            await stop_reported_runner_process(identity)
+        await self._settle_previous_gate(
+            run_id,
+            execution_id,
+            local_owner_joined=local_owner_joined,
         )
-        await stop_reported_runner_process(identity)
+
+    async def reconcile_semantic_workspaces(self, run_id: str) -> None:
+        """Fence unresolved semantic checkouts before any restart Git effect."""
+        workspaces = await latest_semantic_workspaces(self._session_factory, run_id)
+        for event in workspaces:
+            if event.state == "workspace_settled":
+                continue
+            local_task = self._running.get(event.execution_id)
+            if local_task is not None and not local_task.done():
+                # This executor's live owner still serializes its own checkout.
+                continue
+            ownership = SemanticWorkspaceOwnership(
+                self._session_factory,
+                run_id=run_id,
+                node_id=event.node_id,
+                execution_id=event.execution_id,
+                lease_id=event.lease_id,
+                lease_generation=event.lease_generation,
+                now=self._utcnow,
+                initial=event,
+            )
+            try:
+                root, checkout = semantic_workspace_paths(event)
+                projection = await self._controller.read_projection(run_id)
+                attempt = execution_attempts_view(projection).get(event.execution_id)
+                if attempt is None or (
+                    attempt.node_id != event.node_id
+                    or attempt.lease_id != event.lease_id
+                    or attempt.lease_generation != event.lease_generation
+                ):
+                    raise ProcessQuiescenceError(
+                        "semantic workspace has no matching durable execution owner"
+                    )
+                if event.state in {"workspace_preparing", "workspace_cleanup"}:
+                    raise ProcessQuiescenceError(
+                        f"semantic workspace {event.state} was interrupted before its Git "
+                        f"operation settled at {checkout}; the workspace remains reserved"
+                    )
+                await self._ensure_previous_writer_gone(run_id, event.execution_id)
+                # Joining a previous local owner may already have completed its
+                # cleanup and written a newer receipt for this exact workspace.
+                current = await latest_semantic_workspace(
+                    self._session_factory, run_id, event.ownership_id
+                )
+                if current is None:
+                    raise ProcessQuiescenceError("semantic workspace ownership disappeared")
+                if not same_semantic_workspace_owner(event, current):
+                    raise ProcessQuiescenceError("semantic workspace owner identity changed")
+                if current.state == "workspace_settled":
+                    continue
+                if current.state != "workspace_ready":
+                    raise ProcessQuiescenceError(
+                        "semantic workspace changed while joining its previous owner"
+                    )
+                ownership = SemanticWorkspaceOwnership(
+                    self._session_factory,
+                    run_id=run_id,
+                    node_id=current.node_id,
+                    execution_id=current.execution_id,
+                    lease_id=current.lease_id,
+                    lease_generation=current.lease_generation,
+                    now=self._utcnow,
+                    initial=current,
+                )
+                async with self._worktree_execution_lock:
+                    await cleanup_read_only_execution_workspace(
+                        source_worktree=self._worktree_path,
+                        workspace=ReadOnlyExecutionWorkspace(
+                            root=root, checkout=checkout, environment={}
+                        ),
+                        ownership=ownership,
+                    )
+            except ProcessQuiescenceError as exc:
+                if not await ownership.unconfirmed(str(exc)):
+                    current = await latest_semantic_workspace(
+                        self._session_factory, run_id, event.ownership_id
+                    )
+                    if (
+                        current is not None
+                        and same_semantic_workspace_owner(event, current)
+                        and current.state == "workspace_settled"
+                    ):
+                        continue
+                raise
+
+    def _gate_ownership(
+        self,
+        context: GraphDispatchContext,
+        *,
+        phase: Literal["baseline", "submission"],
+        base_tree_sha: str,
+        candidate_tree_sha: str | None,
+        initial: GateOwnershipEvidence | None = None,
+    ) -> GateOwnership:
+        async def write(evidence: GateOwnershipEvidence) -> None:
+            await self._persist_submission_gate_audit(
+                context,
+                phase="gate_ownership",
+                base_tree_sha=base_tree_sha,
+                candidate_tree_sha=candidate_tree_sha,
+                status=evidence.state,
+                failure_fingerprint=None,
+                report=evidence.model_dump(mode="json"),
+            )
+
+        return GateOwnership(phase=phase, write=write, initial=initial)
+
+    async def _settle_previous_gate(
+        self, run_id: str, execution_id: str, *, local_owner_joined: bool = False
+    ) -> None:
+        """Require canonical gate process and workspace settlement before reuse."""
+        latest = await latest_gate_ownership(
+            self._session_factory, run_id=run_id, execution_id=execution_id
+        )
+        if latest is None:
+            # A current execution's exact joined cleanup knows whether it ever
+            # launched a gate. Missing historical receipts remain ambiguous to
+            # a replacement executor and must still fail closed there.
+            if not local_owner_joined:
+                await self._require_preownership_gate_evidence(run_id, execution_id)
+            return
+        event, evidence = latest
+        if evidence.state == "workspace_settled":
+            return
+        ensure_gate_process_group_gone(evidence)
+        root, checkout = gate_workspace_from_evidence(evidence)
+        projection = await self._controller.read_projection(run_id)
+        attempt = execution_attempts_view(projection).get(execution_id)
+        if attempt is None or attempt.node_id != event.node_id:
+            raise ProcessQuiescenceError("gate ownership has no matching execution attempt")
+        context = await self._reattached_execution_context(run_id, attempt)
+        ownership = self._gate_ownership(
+            context,
+            phase=evidence.phase,
+            base_tree_sha=event.base_tree_sha,
+            candidate_tree_sha=event.candidate_tree_sha,
+            initial=evidence,
+        )
+        if evidence.state not in {"workspace_ready", "process_settled"}:
+            await ownership.process_settled()
+        ownership.require_workspace(root, checkout)
+        await ownership.workspace_cleanup()
+        ownership.require_workspace(root, checkout)
+        await cleanup_read_only_execution_workspace(
+            source_worktree=self._worktree_path,
+            workspace=ReadOnlyExecutionWorkspace(root=root, checkout=checkout, environment={}),
+        )
+        await ownership.workspace_settled()
+
+    async def _require_preownership_gate_evidence(self, run_id: str, execution_id: str) -> None:
+        """Refuse to invent stop evidence for a baseline predating gate receipts."""
+        from orchestrator.db import GraphSubmissionGateAuditRepository
+        from orchestrator.workflow import GraphRunnerRuntimeObserved
+
+        projection = await self._controller.read_projection(run_id)
+        attempt = execution_attempts_view(projection).get(execution_id)
+        if attempt is None or attempt.state != "baseline_captured":
+            return
+        if node_kinds_view(projection).get(attempt.node_id) != "worker":
+            return
+        context = await self._reattached_execution_context(run_id, attempt)
+        async with self._session_factory() as session:
+            baseline = await GraphSubmissionGateAuditRepository(session).latest_baseline(
+                run_id, execution_id
+            )
+            row = await session.scalar(
+                select(EventV2Model)
+                .where(
+                    EventV2Model.aggregate_id == run_id,
+                    EventV2Model.event_type == "graph_runner_runtime_observed",
+                    func.json_extract(EventV2Model.payload, "$.execution_id") == execution_id,
+                )
+                .order_by(EventV2Model.position.desc())
+                .limit(1)
+            )
+        if baseline is not None:
+            try:
+                await self._find_submission_gate_baseline(context)
+            except SubmissionQualityGateError as exc:
+                raise ProcessQuiescenceError(
+                    f"execution {execution_id} has an invalid gate baseline receipt: {exc}"
+                ) from exc
+            return
+        if row is not None:
+            try:
+                observation = GraphRunnerRuntimeObserved.model_validate_json(row.payload)
+            except ValidationError as exc:
+                raise ProcessQuiescenceError(
+                    f"execution {execution_id} has an invalid runner observation"
+                ) from exc
+            if (
+                observation.node_id == attempt.node_id
+                and observation.lease_id == attempt.lease_id
+                and observation.lease_generation == attempt.lease_generation
+                and (
+                    (observation.state == "preparing" and observation.capability_mode is not None)
+                    or observation.state
+                    in {
+                        "exact_identity_available",
+                        "non_process_owning",
+                        "non_process_exited",
+                        "process_tree_quiesced",
+                        "exited",
+                    }
+                )
+            ):
+                return
+        if attempt.baseline_commit_sha is None:
+            raise ProcessQuiescenceError(
+                f"execution {execution_id} has no gate ownership or exact baseline commit; "
+                "the worktree remains reserved"
+            )
+        try:
+            commands = await asyncio.to_thread(
+                resolve_submission_gate_commands_at_snapshot,
+                node_payload=context.node_payload,
+                dynamic_feature=routine_snapshot_dynamic_feature_view(context.graph_projection),
+                worktree_path=self._worktree_path,
+                snapshot_commit_sha=attempt.baseline_commit_sha,
+            )
+        except SubmissionQualityGateError as exc:
+            raise ProcessQuiescenceError(
+                f"cannot establish the gate contract for execution {execution_id}: {exc}"
+            ) from exc
+        if commands:
+            raise ProcessQuiescenceError(
+                f"execution {execution_id} has configured gate commands but no durable gate "
+                "process receipt, completed baseline audit, or runner observation; "
+                "the worktree remains reserved"
+            )
 
     async def dispatch(self, item: OutboxItem) -> None:
         if item.kind == "runner_close":
@@ -2837,12 +3186,14 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 )
                 await self._record_managed_runner_error(context, error)
                 await self._ensure_previous_writer_gone(context.run_id, context.execution_id)
-                await self._completion.request_runner_recovery(
-                    context,
-                    "runner_died",
-                    error_detail=str(error),
-                    retry_after_recovery=False,
-                )
+                async with self._owned_worktree_execution(context, ExecutionCancellation()):
+                    await self._completion.request_runner_recovery(
+                        context,
+                        "runner_died",
+                        error_detail=str(error),
+                        retry_after_recovery=False,
+                        worktree_lock_held=True,
+                    )
                 return
 
         registry = self._process_owner
@@ -2870,12 +3221,8 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 if registry is not None:
                     registry.release_reservation(context.execution_id, cancellation)
                 return
-            if context.node_kind == "check":
-                task = asyncio.create_task(self._run_check_serialized(context))
-            elif context.node_kind == "join":
-                task = asyncio.create_task(self._run_join(context))
-            elif context.node_kind == "final_gate":
-                task = asyncio.create_task(self._run_final_gate(context))
+            if context.node_kind in {"check", "join", "final_gate"}:
+                task = asyncio.create_task(self._run_controller_node(context, cancellation))
             else:
                 # A later paid/model-backed attempt must reproduce its latest
                 # protected rejection before runner construction can have any
@@ -3010,11 +3357,14 @@ class GraphDispatchExecutor(SideEffectExecutor):
             # injected process registry and must be quiesced there, where the
             # exact runner.cancel boundary is available; cancellation of this
             # waiter must not bypass that boundary.
-            protected = [asyncio.shield(task) for task in tasks]
-            if timeout_seconds is None:
-                await asyncio.gather(*protected)
-            else:
-                await asyncio.wait(protected, timeout=max(0.0, timeout_seconds))
+            # asyncio.wait does not cancel its inputs when this waiter is
+            # cancelled.  Wait on the owned tasks themselves: shield wrappers
+            # can finish with an exception after a timed wait and otherwise
+            # lose the original failure before the driver inspects it.
+            await asyncio.wait(
+                tasks,
+                timeout=None if timeout_seconds is None else max(0.0, timeout_seconds),
+            )
         self._prune_done()
 
     async def reconcile_execution_attempts(self, run_id: str) -> set[str]:
@@ -3024,6 +3374,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         the old ``agent_died`` fallback only for histories written before a
         baseline fact existed.
         """
+        await self.reconcile_semantic_workspaces(run_id)
         async with self._session_factory() as session:
             projection, tail, graph_position = await GraphEventStore(
                 session
@@ -3053,68 +3404,68 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 # This inspection precedes the worktree lock: a shared local
                 # owner may still need that lock while unwinding cancellation.
                 await self._ensure_previous_writer_gone(run_id, attempt.execution_id)
-                handled.add(attempt.execution_id)
         attempts_requiring_recovery = tuple(
             attempt for attempt in attempts if attempt.execution_id not in handled
         )
         if not attempts_requiring_recovery:
             return handled
-        async with self._worktree_execution_lock:
-            for attempt in attempts_requiring_recovery:
-                if attempt.state == "completion_witnessed":
-                    context = await self._reattached_execution_context(run_id, attempt)
-                    try:
-                        await self._ensure_previous_writer_gone(run_id, attempt.execution_id)
-                        await self._completion.finalize_runner_execution(
-                            context, worktree_lock_held=True
-                        )
-                    except (
-                        ArtifactIntegrityError,
-                        ArtifactNotFoundError,
-                        GitError,
-                        WorktreeError,
-                        ValueError,
-                    ) as exc:
-                        await self._completion.request_runner_recovery(
-                            context,
-                            _recovery_reason_for_finalization_error(exc),
-                            error_detail=f"witnessed finalization validation failed: {exc}",
-                            worktree_lock_held=True,
-                        )
-                    handled.add(attempt.execution_id)
-                    continue
+        for attempt in attempts_requiring_recovery:
+            if attempt.state in {"completion_witnessed", "recovery_requested"}:
+                context = await self._reattached_execution_context(run_id, attempt)
                 await self._ensure_previous_writer_gone(run_id, attempt.execution_id)
-                lease = leases_view(projection).get(attempt.lease_id)
-                node_kind = node_kinds_view(projection).get(attempt.node_id, "worker")
-                node_role = node_roles_view(projection).get(attempt.node_id, "")
-                max_attempts = project_node_max_attempts(projection).get(attempt.node_id)
-                context = GraphDispatchContext(
-                    run_id=run_id,
-                    node_id=attempt.node_id,
-                    node_kind=node_kind,
-                    node_role=node_role,
-                    node_payload=(
-                        {"max_attempts": max_attempts} if max_attempts is not None else {}
-                    ),
-                    requirements=[],
-                    worktree_path=self._worktree_path,
-                    lease_id=attempt.lease_id,
-                    lease_generation=attempt.lease_generation,
-                    execution_id=attempt.execution_id,
-                    base_snapshot_id=(lease.base_snapshot_id if lease is not None else None)
-                    or "recovered",
-                    dispatch_event_id=f"reconcile:{attempt.execution_id}",
-                    cache_authority_hash=cache_authority_binding(projection).hash,
-                    graph_projection=projection,
-                    graph_events=list(tail),
-                    graph_position=graph_position,
-                )
-                # Staging proves only that on_submit ran.  It does not prove
-                # that runner.execute returned successfully, so an orphaned
-                # staged attempt must not publish its records on restart.
-                # A surviving old owner cannot be reattached with its original
-                # callback closure. Restore only after its exact owner exits;
-                # the kernel then determines retry disposition.
+                async with self._owned_worktree_execution(context, ExecutionCancellation()):
+                    if attempt.state == "recovery_requested":
+                        # The owner-exit fence completes the exact outbox
+                        # recovery before another execution can enter.
+                        pass
+                    else:
+                        try:
+                            await self._ensure_previous_writer_gone(run_id, attempt.execution_id)
+                            await self._completion.finalize_runner_execution(
+                                context, worktree_lock_held=True
+                            )
+                        except (
+                            ArtifactIntegrityError,
+                            ArtifactNotFoundError,
+                            GitError,
+                            WorktreeError,
+                            ValueError,
+                        ) as exc:
+                            await self._completion.request_runner_recovery(
+                                context,
+                                _recovery_reason_for_finalization_error(exc),
+                                error_detail=f"witnessed finalization validation failed: {exc}",
+                                worktree_lock_held=True,
+                            )
+                handled.add(attempt.execution_id)
+                continue
+            await self._ensure_previous_writer_gone(run_id, attempt.execution_id)
+            lease = leases_view(projection).get(attempt.lease_id)
+            node_kind = node_kinds_view(projection).get(attempt.node_id, "worker")
+            node_role = node_roles_view(projection).get(attempt.node_id, "")
+            max_attempts = project_node_max_attempts(projection).get(attempt.node_id)
+            context = GraphDispatchContext(
+                run_id=run_id,
+                node_id=attempt.node_id,
+                node_kind=node_kind,
+                node_role=node_role,
+                node_payload=({"max_attempts": max_attempts} if max_attempts is not None else {}),
+                requirements=[],
+                worktree_path=self._worktree_path,
+                lease_id=attempt.lease_id,
+                lease_generation=attempt.lease_generation,
+                execution_id=attempt.execution_id,
+                base_snapshot_id=(lease.base_snapshot_id if lease is not None else None)
+                or "recovered",
+                dispatch_event_id=f"reconcile:{attempt.execution_id}",
+                cache_authority_hash=cache_authority_binding(projection).hash,
+                graph_projection=projection,
+                graph_events=list(tail),
+                graph_position=graph_position,
+            )
+            async with self._owned_worktree_execution(context, ExecutionCancellation()):
+                # Staging proves only that on_submit ran. The previous exact
+                # owner must be gone and its recovery finished before reuse.
                 decision_v1_recovery = not decision_recovery_uses_legacy_contract(
                     projection,
                     attempt.node_id,
@@ -3125,7 +3476,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     retry_after_recovery=not terminal and not decision_v1_recovery,
                     worktree_lock_held=True,
                 )
-                handled.add(attempt.execution_id)
+            handled.add(attempt.execution_id)
         return handled
 
     async def request_run_quiescence_recovery(
@@ -3134,14 +3485,22 @@ class GraphDispatchExecutor(SideEffectExecutor):
         reason: str,
         retry_after_recovery: bool,
     ) -> None:
-        """Move every active execution into durable manual lifecycle recovery."""
+        """Settle active and cancelled managed executions before lifecycle quiescence."""
         projection = await self._controller.read_projection(run_id)
         attempts = execution_attempts_view(projection)
-        active_leases = tuple(
-            lease for lease in leases_view(projection).values() if lease.state == "active"
+        owned_leases = tuple(
+            lease
+            for lease in leases_view(projection).values()
+            if lease.state == "active"
+            or (
+                lease.state == "revoked"
+                and run_state(projection) in {"cancelling", "cancelled"}
+                and node_states_view(projection).get(lease.node_id or "") == "cancelled"
+                and lease.execution_id in attempts
+            )
         )
         attempted_execution_ids: set[str] = set()
-        for lease in active_leases:
+        for lease in owned_leases:
             execution_id = lease.execution_id
             if not isinstance(execution_id, str):
                 continue
@@ -3149,7 +3508,21 @@ class GraphDispatchExecutor(SideEffectExecutor):
             if attempt is None:
                 continue
             attempted_execution_ids.add(execution_id)
+            if lease.state == "revoked" and attempt.state not in {"recovered", "finalized"}:
+                if (
+                    attempt.lease_id != lease.lease_id
+                    or attempt.node_id != lease.node_id
+                    or attempt.lease_generation != lease.generation
+                ):
+                    raise WorktreeSettlementError("cancelled quiescence has conflicting identity")
+                await self._ensure_previous_writer_gone(
+                    run_id, execution_id, require_durable_previous=True
+                )
             if attempt.state == "recovery_requested":
+                context = await self._reattached_execution_context(run_id, attempt)
+                await self._ensure_previous_writer_gone(run_id, execution_id)
+                async with self._owned_worktree_execution(context, ExecutionCancellation()):
+                    pass
                 continue
             if attempt.state not in {
                 "baseline_captured",
@@ -3166,23 +3539,57 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     context, checkpoint_reason, reason, worktree_lock_held=False
                 ):
                     continue
-            await self._completion.request_runner_recovery(
-                context,
-                "cancelled",
-                error_detail=f"manual lifecycle quiescence: {reason}"[:1_000],
-                retry_after_recovery=retry_after_recovery,
-            )
+            async with self._owned_worktree_execution(context, ExecutionCancellation()):
+                await self._completion.request_runner_recovery(
+                    context,
+                    "cancelled",
+                    error_detail=f"manual lifecycle quiescence: {reason}"[:1_000],
+                    retry_after_recovery=retry_after_recovery,
+                    worktree_lock_held=True,
+                )
 
         projection = await self._controller.read_projection(run_id)
         for lease in tuple(leases_view(projection).values()):
-            if lease.state != "active" or lease.execution_id in attempted_execution_ids:
+            cancelled_revoked = (
+                lease.state == "revoked"
+                and run_state(projection) in {"cancelling", "cancelled"}
+                and node_states_view(projection).get(lease.node_id or "") == "cancelled"
+            )
+            if (
+                lease.state != "active" and not cancelled_revoked
+            ) or lease.execution_id in attempted_execution_ids:
+                continue
+            if lease.node_id is None or lease.execution_id is None or lease.generation is None:
+                raise ProcessQuiescenceError("unstarted lease has incomplete dispatch identity")
+            intent = await agent_dispatch_outbox_item(
+                self._session_factory,
+                run_id=run_id,
+                node_id=lease.node_id,
+                lease_id=lease.lease_id,
+                execution_id=lease.execution_id,
+                generation=lease.generation,
+            )
+            never_claimed = (
+                (node_states_view(projection).get(lease.node_id) == "leased" or cancelled_revoked)
+                and intent is not None
+                and intent.status == "pending"
+                and intent.attempts == 0
+            )
+            if not never_claimed:
+                # A missing managed baseline is not evidence that dispatch or
+                # its process stopped. The lifecycle signal stays retryable.
+                await self._ensure_previous_writer_gone(
+                    run_id, lease.execution_id, require_durable_previous=True
+                )
+            if cancelled_revoked:
+                # The cancel command already revoked this lease; proving a
+                # never-started or stopped owner is the remaining obligation.
                 continue
             payload: dict[str, object] = {
                 "lease_id": lease.lease_id,
+                "execution_id": lease.execution_id,
                 "reason": "manual_lifecycle_quiescence",
             }
-            if isinstance(lease.execution_id, str):
-                payload["execution_id"] = lease.execution_id
             await self._handle_command_retry_stale(
                 run_id,
                 await self._current_position(run_id),
@@ -3228,7 +3635,97 @@ class GraphDispatchExecutor(SideEffectExecutor):
     def _prune_done(self) -> None:
         for execution_id, task in list(self._running.items()):
             if task.done():
+                if not task.cancelled():
+                    error = task.exception()
+                    if error is not None:
+                        # Keep failed tasks visible on repeated wait/drain
+                        # attempts. The driver must not infer an orphan from a
+                        # failed managed execution or discard its diagnostic.
+                        raise error
                 self._running.pop(execution_id, None)
+
+    @asynccontextmanager
+    async def _owned_worktree_execution(
+        self, context: GraphDispatchContext, cancellation: ExecutionCancellation
+    ) -> AsyncIterator[None]:
+        """Settle an unstarted lease even if cancellation wins lock admission."""
+        try:
+            await self._worktree_execution_lock.acquire()
+        except asyncio.CancelledError:
+            if self._managed_execution_override is False:
+                await self._settle_pre_agent_cancellation(
+                    context, cancellation, baseline_recorded=False
+                )
+            else:
+                await self._join_recovery_cleanup(
+                    context.execution_id,
+                    cancellation,
+                    self._settle_cancelled_checkout_waiter(context, cancellation),
+                )
+            raise
+        retain_lock = False
+        original_error: BaseException | None = None
+        try:
+            try:
+                yield
+            except BaseException as exc:
+                original_error = exc
+            if self._managed_execution_override is False:
+                if original_error is not None:
+                    raise original_error
+                return
+            if original_error is not None and not isinstance(
+                original_error, (Exception, asyncio.CancelledError)
+            ):
+                # A crash barrier uses a BaseException to model a killed
+                # process. It cannot write recovery or diagnostics after the
+                # crash; keep this simulated runtime fenced and preserve it.
+                retain_lock = True
+                raise original_error
+            try:
+                await self._join_recovery_cleanup(
+                    context.execution_id,
+                    cancellation,
+                    self._finish_owned_pending_recovery(
+                        context,
+                        retain_unsettled=isinstance(original_error, Exception),
+                    ),
+                )
+                if isinstance(original_error, WorktreeSettlementError):
+                    raise original_error
+            except WorktreeSettlementError as exc:
+                # A failed task stays in the process registry. Retain the
+                # checkout as well while its prior state is unprovable.
+                retain_lock = True
+                logger.error(
+                    "Worktree settlement remains owned for run=%s execution=%s: %s",
+                    context.run_id,
+                    context.execution_id,
+                    exc,
+                )
+                await self._join_recovery_cleanup(
+                    context.execution_id,
+                    cancellation,
+                    self._record_managed_runner_error_with_retry(
+                        context, original_error if isinstance(original_error, Exception) else exc
+                    ),
+                    propagate_cancellation=False,
+                )
+                if isinstance(original_error, Exception) and original_error is not exc:
+                    raise original_error from exc
+                raise
+            except BaseException as exc:
+                if not isinstance(exc, (Exception, asyncio.CancelledError)):
+                    # An abrupt-crash probe can also fire during restoration.
+                    # It cannot write a diagnostic or let a live sibling use
+                    # this executor's checkout after that simulated death.
+                    retain_lock = True
+                raise
+            if original_error is not None:
+                raise original_error
+        finally:
+            if not retain_lock:
+                self._worktree_execution_lock.release()
 
     async def _run_agent_serialized(
         self,
@@ -3244,10 +3741,25 @@ class GraphDispatchExecutor(SideEffectExecutor):
         post-submit capture before the next worker starts.
         """
         cancellation = cancellation or ExecutionCancellation(runner_cancel=runner.cancel)
-        async with self._worktree_execution_lock:
+        async with self._owned_worktree_execution(context, cancellation):
             policy = _authority_file_state_policy(context)
             cache_policy = _authority_cache_policy(context)
             try:
+                if (
+                    self._managed_execution_override is not False
+                    and context.node_kind == "verifier"
+                    and context.node_payload.get("semantic_stage") == "final_audit"
+                ):
+                    projection = await self._controller.read_projection(context.run_id)
+                    accepted_state = _final_audit_source_state(context, projection)
+                    await self._run_worktree_boundary(
+                        _verify_final_audit_source,
+                        context.worktree_path,
+                        accepted_state,
+                        policy,
+                        cache_policy,
+                        lock_held=True,
+                    )
                 self._file_state_baselines[
                     context.execution_id
                 ] = await self._run_worktree_boundary(
@@ -3265,6 +3777,21 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     snapshot_id=_managed_snapshot_id("baseline", context.execution_id),
                     lock_held=True,
                 )
+            except asyncio.CancelledError:
+                try:
+                    await self._settle_pre_agent_cancellation(
+                        context, cancellation, baseline_recorded=False
+                    )
+                finally:
+                    self._file_state_baselines.pop(context.execution_id, None)
+                raise
+            except (FinalAuditSnapshotDriftError, FinalAuditSnapshotUnavailableError) as exc:
+                await self._join_recovery_cleanup(
+                    context.execution_id,
+                    cancellation,
+                    self._settle_final_audit_source_failure(context, exc),
+                )
+                return
             except (
                 CacheScanBudgetExceededError,
                 CompromisedFileStateError,
@@ -3276,47 +3803,96 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 await self._agent_died(context, str(exc))
                 return
             read_only_workspace = None
+            semantic_ownership = None
             if self._managed_execution_override is not False and callable(self._session_factory):
-                await self._record_runner_baseline(context, baseline)
-                await self._run_worktree_boundary(
-                    publish_snapshot,
-                    context.worktree_path,
-                    baseline.snapshot,
-                    lock_held=True,
-                )
-                await self._crash_barrier.wait_if_armed(
-                    run_id=context.run_id,
-                    execution_id=context.execution_id,
-                    point="pre_stage",
-                    observation=_crash_barrier_observation(
-                        context,
+                preparation_recovery_started = False
+                try:
+                    # The baseline is durable before any gate or runner starts.
+                    # This marker lets a replacement distinguish a genuinely
+                    # pre-start crash from old histories that lost observations.
+                    await self._record_runner_preparation_durable(context, baseline, runner)
+                    await self._run_worktree_boundary(
+                        publish_snapshot,
+                        context.worktree_path,
+                        baseline.snapshot,
+                        lock_held=True,
+                    )
+                    await self._crash_barrier.wait_if_armed(
+                        run_id=context.run_id,
+                        execution_id=context.execution_id,
                         point="pre_stage",
-                        attempt_state="baseline_captured",
-                    ),
-                )
-                if _requires_submission_quality_gate(context):
-                    try:
-                        await self._ensure_submission_gate_baseline(context, baseline)
-                        applicability = resolve_submission_gate_applicability(
-                            context.node_payload,
-                            node_id=context.node_id,
-                            graph_projection=context.graph_projection,
-                        )
-                        if not applicability.execute_commands:
-                            read_only_workspace = await prepare_read_only_execution_workspace(
-                                source_worktree=context.worktree_path,
-                                snapshot_commit_sha=baseline.snapshot.commit_sha,
-                                snapshot_tree_sha=baseline.snapshot.tree_sha,
-                            )
-                    except InvalidExecutionContractError as exc:
+                        observation=_crash_barrier_observation(
+                            context,
+                            point="pre_stage",
+                            attempt_state="baseline_captured",
+                        ),
+                    )
+                    if _requires_submission_quality_gate(context):
                         try:
-                            await self._invalid_execution_contract(context, str(exc))
+                            await self._ensure_submission_gate_baseline(context, baseline)
+                            applicability = resolve_submission_gate_applicability(
+                                context.node_payload,
+                                node_id=context.node_id,
+                                graph_projection=context.graph_projection,
+                            )
+                            if not applicability.execute_commands:
+                                semantic_ownership = SemanticWorkspaceOwnership(
+                                    self._session_factory,
+                                    run_id=context.run_id,
+                                    node_id=context.node_id,
+                                    execution_id=context.execution_id,
+                                    lease_id=context.lease_id,
+                                    lease_generation=context.lease_generation,
+                                    now=self._utcnow,
+                                )
+                                read_only_workspace = await prepare_read_only_execution_workspace(
+                                    source_worktree=context.worktree_path,
+                                    snapshot_commit_sha=baseline.snapshot.commit_sha,
+                                    snapshot_tree_sha=baseline.snapshot.tree_sha,
+                                    ownership=semantic_ownership,
+                                )
+                        except InvalidExecutionContractError as exc:
+                            preparation_recovery_started = True
+                            try:
+                                await self._invalid_execution_contract(
+                                    context, str(exc), cancellation=cancellation
+                                )
+                            finally:
+                                self._file_state_baselines.pop(context.execution_id, None)
+                            return
+                        except SubmissionQualityGateError as exc:
+                            # The gate reports failure only after its commands
+                            # settle. Recover the baseline while retaining its owner.
+                            preparation_recovery_started = True
+                            gate_error = exc
+
+                            async def recover_baseline_error() -> None:
+                                await self._record_managed_runner_error_with_retry(
+                                    context, gate_error
+                                )
+                                await self._completion.request_runner_recovery(
+                                    context,
+                                    "validation_environment_blocked",
+                                    error_detail=str(gate_error),
+                                    worktree_lock_held=True,
+                                )
+
+                            try:
+                                await self._join_recovery_cleanup(
+                                    context.execution_id, cancellation, recover_baseline_error()
+                                )
+                            finally:
+                                self._file_state_baselines.pop(context.execution_id, None)
+                            return
+                except asyncio.CancelledError:
+                    if not preparation_recovery_started:
+                        try:
+                            await self._settle_pre_agent_cancellation(
+                                context, cancellation, baseline_recorded=True
+                            )
                         finally:
                             self._file_state_baselines.pop(context.execution_id, None)
-                        return
-                    except SubmissionQualityGateError as exc:
-                        await self._agent_died(context, str(exc))
-                        return
+                    raise
             try:
                 await self._run_agent_with_budget(
                     context,
@@ -3334,6 +3910,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                         await cleanup_read_only_execution_workspace(
                             source_worktree=context.worktree_path,
                             workspace=read_only_workspace,
+                            ownership=semantic_ownership,
                         )
                 finally:
                     self._file_state_baselines.pop(context.execution_id, None)
@@ -3370,8 +3947,17 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     await self._record_runner_runtime_observation(
                         context,
                         runner_type=runner.info.agent_runner_type.value,
+                        capability_mode=runner.info.runtime_observation.mode,
                         identity=identity,
-                        state="exited" if identity is not None else "non_process_exited",
+                        state=(
+                            "exited"
+                            if identity is not None
+                            else "non_process_exited"
+                            if runner.info.runtime_observation.mode == "non_process_owning"
+                            else "unreported"
+                            if runner.info.runtime_observation.mode == "host_process"
+                            else "unsupported"
+                        ),
                         reason="adapter, cancellation, reported roots and physical workspace cleanup joined",
                         resource_settlement=settlement,
                     )
@@ -3390,18 +3976,22 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 context, runner, cancellation, runner_worktree_path=runner_worktree_path
             )
             return
-        async with self._session_factory() as session:
-            budget = await read_execution_budget_state(
-                session,
-                context.run_id,
-                execution_id=context.execution_id,
-                node_id=context.node_id,
-                now=self._utcnow(),
-            )
+        cancellation = cancellation or ExecutionCancellation(runner_cancel=runner.cancel)
+        try:
+            async with self._session_factory() as session:
+                budget = await read_execution_budget_state(
+                    session,
+                    context.run_id,
+                    execution_id=context.execution_id,
+                    node_id=context.node_id,
+                    now=self._utcnow(),
+                )
+        except asyncio.CancelledError:
+            await self._settle_pre_agent_cancellation(context, cancellation, baseline_recorded=True)
+            raise
         deadline = budget.deadline_at() if budget is not None else None
         owner = asyncio.current_task()
         stopped = asyncio.Event()
-        cancellation = cancellation or ExecutionCancellation(runner_cancel=runner.cancel)
 
         async def deadline_watchdog() -> None:
             if deadline is None:
@@ -3444,10 +4034,52 @@ class GraphDispatchExecutor(SideEffectExecutor):
             stopped.set()
             await join_tasks_through_cancellation((watchdog,))
 
-    async def _run_check_serialized(self, context: GraphDispatchContext) -> None:
+    async def _run_check_serialized(
+        self, context: GraphDispatchContext, cancellation: ExecutionCancellation | None = None
+    ) -> None:
         """Serialize check snapshot/worktree setup with worker mutations."""
-        async with self._worktree_execution_lock:
+        await self._worktree_execution_lock.acquire()
+        retain_lock = False
+        try:
             await self._run_check(context)
+        except WorktreeSettlementError as exc:
+            # The exception identifies a checkout whose physical ownership is
+            # unresolved. Keep both its lock and execution owner visible while
+            # persisting the reason, including through repeated cancellation.
+            retain_lock = True
+            logger.error("Check execution %s retained its worktree: %s", context.execution_id, exc)
+            await self._join_recovery_cleanup(
+                context.execution_id,
+                cancellation,
+                self._record_managed_runner_error_with_retry(context, exc),
+                propagate_cancellation=False,
+            )
+            raise
+        finally:
+            if not retain_lock:
+                self._worktree_execution_lock.release()
+
+    async def _run_controller_node(
+        self, context: GraphDispatchContext, cancellation: ExecutionCancellation
+    ) -> None:
+        """Settle the exact lease after a cancelled controller-owned task drains."""
+        try:
+            if context.node_kind == "check":
+                await self._run_check_serialized(context, cancellation)
+            elif context.node_kind == "join":
+                await self._run_join(context)
+            else:
+                await self._run_final_gate(context)
+        except asyncio.CancelledError:
+            # A check's cancellation drains its process group and private
+            # checkout before reaching here. A queued redelivery still needs
+            # proof that an earlier owner did not survive.
+            await self._join_recovery_cleanup(
+                context.execution_id,
+                cancellation,
+                self._settle_cancelled_checkout_waiter(context, cancellation),
+            )
+            raise
 
     async def _run_agent(
         self,
@@ -3506,6 +4138,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 load_gate_baseline=self._load_submission_gate_baseline,
                 persist_gate_failure=self._persist_submission_gate_failure,
                 persist_gate_audit=self._persist_submission_gate_audit,
+                gate_ownership=self._gate_ownership,
                 command_handler=self._handle_command_retry_stale,
                 position_reader=self._current_position,
             )
@@ -3591,9 +4224,13 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     model_starts += 1
 
                 execution_context.before_model_start = before_model_start
-            if execution_budget is not None:
+            if managed:
                 execution_context.require_process_identity = (
-                    execution_budget.policy.max_execution_wall_seconds is not None
+                    runner.info.runtime_observation.mode == "host_process"
+                    or (
+                        execution_budget is not None
+                        and execution_budget.policy.max_execution_wall_seconds is not None
+                    )
                 )
             needs_typed_submit = (
                 execution_context.submission_contract is not None
@@ -3673,26 +4310,40 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     self._active_runner_calls.discard(context.execution_id)
                     if cancellation is not None:
                         cancellation.runner_call_active = False
+
             if session.file_state_rejected:
-                await self._completion.request_runner_recovery(
-                    context,
-                    "runner_died",
-                    error_detail="runner file-state boundary rejected",
-                    publish_snapshot_ref=False,
-                    worktree_lock_held=True,
+                await self._join_recovery_cleanup(
+                    context.execution_id,
+                    cancellation,
+                    self._completion.request_runner_recovery(
+                        context,
+                        "runner_died",
+                        error_detail="runner file-state boundary rejected",
+                        publish_snapshot_ref=False,
+                        worktree_lock_held=True,
+                    ),
+                    propagate_cancellation=False,
                 )
                 return
             if session.clarification_requested.is_set():
-                if managed and await self._checkpoint_builder(
-                    context, "awaiting_user_input", "Waiting for the clarification response."
-                ):
-                    return
-                await self._completion.request_runner_recovery(
-                    context,
-                    "cancelled",
-                    error_detail="awaiting_user_input",
-                    retry_after_recovery=True,
-                    worktree_lock_held=True,
+
+                async def settle_clarification() -> None:
+                    if not managed or not await self._checkpoint_builder(
+                        context, "awaiting_user_input", "Waiting for the clarification response."
+                    ):
+                        await self._completion.request_runner_recovery(
+                            context,
+                            "cancelled",
+                            error_detail="awaiting_user_input",
+                            retry_after_recovery=True,
+                            worktree_lock_held=True,
+                        )
+
+                await self._join_recovery_cleanup(
+                    context.execution_id,
+                    cancellation,
+                    settle_clarification(),
+                    propagate_cancellation=False,
                 )
                 return
             if result is None:
@@ -3706,6 +4357,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 managed=managed,
                 reliable_plan_planner=reliable_plan_planner,
                 decision_v1_submission_execution=decision_v1_submission_execution,
+                cancellation=cancellation,
             )
         except asyncio.CancelledError:
             # Cancellation must never leave a mutable shared worktree attributed
@@ -3718,6 +4370,27 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     or cancellation.runner_cancel_task.exception() is not None
                 ):
                     raise ProcessQuiescenceError("runner cancellation did not confirm quiescence")
+            if (
+                managed
+                and cancellation is not None
+                and cancellation.runner_returned_success is not None
+                and not session.submitted_callback
+                and session.latest_submission_rejection is not None
+            ):
+                # The runner has returned, but cancellation may arrive while
+                # its exit observation waits on SQLite. Its accepted rejection
+                # is still the authoritative recovery disposition.
+                await self._join_recovery_cleanup(
+                    context.execution_id,
+                    cancellation,
+                    self._recover_after_submission_rejection(
+                        context,
+                        session,
+                        decision_v1_submission_execution=decision_v1_submission_execution,
+                        runner_returned_cleanly=cancellation.runner_returned_success,
+                    ),
+                )
+                raise
             if managed:
                 reason: Literal["runner_died", "cancelled", "invalid_planner_proposal"] = (
                     "invalid_planner_proposal"
@@ -3790,13 +4463,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         except SubmissionRejectedError as exc:
             diagnostic = exc.acknowledgement.failure_diagnostic
             if managed:
-                try:
-                    await self._record_managed_runner_error(context, exc)
-                except Exception:
-                    logger.exception(
-                        "decision answer rejection diagnostic could not be persisted for execution %s",
-                        context.execution_id,
-                    )
+                rejected_error = exc
                 rejection_category = exc.acknowledgement.rejection_category
                 recovery_reason = (
                     "submission_repair_exhausted"
@@ -3807,57 +4474,69 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     if rejection_category == "candidate_check_failed"
                     else "submission_format_rejected"
                 )
-                if recovery_reason in {"candidate_check_failed", "validation_environment_blocked"}:
-                    if await self._checkpoint_builder(
+
+                async def recover_rejected_submission() -> None:
+                    await self._record_managed_runner_error_with_retry(context, rejected_error)
+                    if recovery_reason in {
+                        "candidate_check_failed",
+                        "validation_environment_blocked",
+                    }:
+                        if await self._checkpoint_builder(
+                            context,
+                            "local_repair"
+                            if recovery_reason == "candidate_check_failed"
+                            else "validation_blocked",
+                            str(rejected_error),
+                        ):
+                            return
+                    await self._completion.request_runner_recovery(
                         context,
-                        "local_repair"
-                        if recovery_reason == "candidate_check_failed"
-                        else "validation_blocked",
-                        str(exc),
-                    ):
-                        return
-                await self._completion.request_runner_recovery(
-                    context,
-                    recovery_reason,
-                    error_detail=str(exc),
-                    retry_after_recovery=False,
-                    worktree_lock_held=True,
+                        recovery_reason,
+                        error_detail=str(rejected_error),
+                        retry_after_recovery=False,
+                        worktree_lock_held=True,
+                    )
+
+                await self._join_recovery_cleanup(
+                    context.execution_id, cancellation, recover_rejected_submission()
                 )
             else:
-                await self._invalid_execution_contract(context, str(exc))
+                await self._invalid_execution_contract(context, str(exc), cancellation=cancellation)
         except SubmissionRepairExhaustedError as exc:
             if managed:
-                try:
-                    await self._record_managed_runner_error(context, exc)
-                except Exception:
-                    logger.exception(
-                        "submission repair exhaustion diagnostic could not be persisted "
-                        "for execution %s",
-                        context.execution_id,
+                exhausted_error = exc
+
+                async def recover_exhausted_submission() -> None:
+                    await self._record_managed_runner_error_with_retry(context, exhausted_error)
+                    await self._completion.request_runner_recovery(
+                        context,
+                        "submission_repair_exhausted",
+                        error_detail=str(exhausted_error),
+                        worktree_lock_held=True,
                     )
-                await self._completion.request_runner_recovery(
-                    context,
-                    "submission_repair_exhausted",
-                    error_detail=str(exc),
-                    worktree_lock_held=True,
+
+                await self._join_recovery_cleanup(
+                    context.execution_id, cancellation, recover_exhausted_submission()
                 )
             else:
-                await self._invalid_execution_contract(context, str(exc))
+                await self._invalid_execution_contract(context, str(exc), cancellation=cancellation)
         except InvalidExecutionContractError as exc:
-            # Prompt assembly is the final production preflight for semantic
-            # stage contracts.  A deterministic declaration defect is not a
-            # runner failure: runner.execute has not been called, and the
-            # lease must close through the typed invalid-contract outcome.
-            await self._invalid_execution_contract(context, str(exc))
+            # Contract defects can surface during preflight or runner return;
+            # preserve their typed outcome while settling a managed attempt.
+            await self._invalid_execution_contract(context, str(exc), cancellation=cancellation)
         except Exception as exc:
             if managed:
                 if session.planner_rejection_limit_exhausted:
-                    await self._completion.request_runner_recovery(
-                        context,
-                        "invalid_planner_proposal",
-                        error_detail="proposal_rejection_limit_exhausted",
-                        retry_after_recovery=False,
-                        worktree_lock_held=True,
+                    await self._join_recovery_cleanup(
+                        context.execution_id,
+                        cancellation,
+                        self._completion.request_runner_recovery(
+                            context,
+                            "invalid_planner_proposal",
+                            error_detail="proposal_rejection_limit_exhausted",
+                            retry_after_recovery=False,
+                            worktree_lock_held=True,
+                        ),
                     )
                     return
                 # Record the runner exception before recovery mutates the
@@ -3865,26 +4544,316 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 # cleanup protocol, not the original transport failure; this
                 # standard AgentErrorEvent is the API/journal-visible forensic
                 # record and retains Codex's already-sanitized diagnostic.
-                try:
-                    await self._record_managed_runner_error(context, exc)
-                except Exception:
-                    logger.exception(
-                        "managed graph runner failure diagnostic could not be persisted "
-                        "for execution %s",
-                        context.execution_id,
+                runner_error = exc
+
+                async def recover_runner_error() -> None:
+                    await self._record_managed_runner_error_with_retry(context, runner_error)
+                    logger.info("managed graph runner failed before finalization: %s", runner_error)
+                    await self._completion.request_runner_recovery(
+                        context,
+                        "runner_died"
+                        if session.file_state_rejected
+                        else _recovery_reason_for_finalization_error(runner_error),
+                        error_detail=str(runner_error),
+                        publish_snapshot_ref=not session.file_state_rejected,
+                        worktree_lock_held=True,
                     )
-                logger.info("managed graph runner failed before finalization: %s", exc)
-                await self._completion.request_runner_recovery(
-                    context,
-                    "runner_died"
-                    if session.file_state_rejected
-                    else _recovery_reason_for_finalization_error(exc),
-                    error_detail=str(exc),
-                    publish_snapshot_ref=not session.file_state_rejected,
-                    worktree_lock_held=True,
+
+                await self._join_recovery_cleanup(
+                    context.execution_id, cancellation, recover_runner_error()
                 )
             else:
                 await self._agent_died(context, str(exc))
+
+    async def _settle_pre_agent_cancellation(
+        self,
+        context: GraphDispatchContext,
+        cancellation: ExecutionCancellation,
+        *,
+        baseline_recorded: bool,
+    ) -> None:
+        """Keep the owner until an unstarted execution has a durable disposition."""
+
+        async def settle() -> None:
+            if baseline_recorded:
+                await self._completion.request_runner_recovery(
+                    context,
+                    "runner_died" if cancellation.runner_loss else "cancelled",
+                    error_detail="runner preparation was cancelled",
+                    retry_after_recovery=cancellation.retry_after_recovery,
+                    worktree_lock_held=True,
+                )
+                return
+            retry_delay = 0.1
+            while True:
+                try:
+                    await self._agent_died(context, "runner preparation was cancelled")
+                    return
+                except (ConcurrencyConflictError, OperationalError) as error:
+                    cause = (
+                        error.__cause__ if isinstance(error, ConcurrencyConflictError) else error
+                    )
+                    if not isinstance(cause, Exception) or not is_retriable_sqlite_write_conflict(
+                        cause
+                    ):
+                        raise
+                    await asyncio.sleep(retry_delay)
+                    retry_delay = min(retry_delay * 2, 1.0)
+
+        await self._join_recovery_cleanup(context.execution_id, cancellation, settle())
+
+    async def _settle_cancelled_checkout_waiter(
+        self, context: GraphDispatchContext, cancellation: ExecutionCancellation
+    ) -> None:
+        """A replacement must not mistake its own lack of a baseline for no prior owner."""
+        try:
+            managed = await self._settle_cancelled_waiter_without_baseline(context)
+        except WorktreeSettlementError as exc:
+            # Even an unexpected no-start disposition needs an observable
+            # checkout fence before its registered owner can fail.
+            async with self._owned_worktree_execution(context, cancellation):
+                raise exc
+        if not managed:
+            return
+        async with self._owned_worktree_execution(context, cancellation):
+            await self._settle_cancelled_managed_waiter(context, cancellation)
+
+    async def _settle_cancelled_waiter_without_baseline(
+        self, context: GraphDispatchContext
+    ) -> bool:
+        """Settle a genuinely unstarted lease, or report a prior managed attempt."""
+        delay = 0.1
+        while True:
+            try:
+                projection = await self._controller.read_projection(context.run_id)
+                lease = leases_view(projection).get(context.lease_id)
+                if lease is None or (
+                    lease.node_id != context.node_id
+                    or lease.execution_id != context.execution_id
+                    or lease.generation != context.lease_generation
+                ):
+                    raise WorktreeSettlementError("cancelled waiter has no matching lease")
+                if execution_attempts_view(projection).get(context.execution_id) is not None:
+                    return True
+                if lease.state in {"revoked", "expired", "released"}:
+                    return False
+                if lease.state != "active":
+                    raise WorktreeSettlementError("cancelled waiter has an unsettled lease")
+                intent = await agent_dispatch_outbox_item(
+                    self._session_factory,
+                    run_id=context.run_id,
+                    node_id=context.node_id,
+                    lease_id=context.lease_id,
+                    execution_id=context.execution_id,
+                    generation=context.lease_generation,
+                )
+                local_first_delivery = (
+                    intent is not None
+                    and intent.outbox_id == context.dispatch_outbox_id
+                    and intent.event_id == context.dispatch_event_id
+                    and intent.attempts == context.dispatch_delivery_attempts
+                    and (
+                        (
+                            context.dispatch_delivery_status == "pending"
+                            and intent.status == "pending"
+                            and intent.attempts == 0
+                        )
+                        or (
+                            context.dispatch_delivery_status == "dispatching"
+                            and intent.status in {"dispatching", "completed"}
+                            and intent.attempts == 1
+                        )
+                    )
+                )
+                if not local_first_delivery:
+                    # This waiter may be a redelivery behind an older process.
+                    # Its own lack of a baseline cannot prove that process gone.
+                    await self._ensure_previous_writer_gone(
+                        context.run_id, context.execution_id, require_durable_previous=True
+                    )
+                payload: dict[str, object] = {
+                    "lease_id": context.lease_id,
+                    "execution_id": context.execution_id,
+                    "reason": "runner preparation was cancelled",
+                }
+                max_attempts = _runtime_death_max_attempts(context)
+                if max_attempts is not None:
+                    payload["max_attempts"] = max_attempts
+                result = await self._handle_command_retry_stale(
+                    context.run_id,
+                    await self._current_position(context.run_id),
+                    "agent_died",
+                    payload,
+                )
+                readback = await self._controller.read_projection(context.run_id)
+                settled = leases_view(readback).get(context.lease_id)
+                if execution_attempts_view(readback).get(context.execution_id) is not None:
+                    return True
+                if settled is not None and settled.state in {"revoked", "expired", "released"}:
+                    return False
+                if any(event.event_type == "command_rejected" for event in result.events):
+                    raise WorktreeSettlementError("cancelled waiter disposition was rejected")
+                raise WorktreeSettlementError(
+                    "cancelled waiter disposition did not settle its lease"
+                )
+            except StaleProjectionError:
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 1.0)
+            except WorktreeSettlementError:
+                raise
+            except (ConcurrencyConflictError, OperationalError) as exc:
+                cause = exc.__cause__ if isinstance(exc, ConcurrencyConflictError) else exc
+                if not isinstance(cause, Exception) or not is_retriable_sqlite_write_conflict(
+                    cause
+                ):
+                    raise WorktreeSettlementError(
+                        "cancelled waiter disposition could not be persisted"
+                    ) from exc
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 1.0)
+            except Exception as exc:
+                raise WorktreeSettlementError("cancelled waiter disposition is unknown") from exc
+
+    async def _settle_cancelled_managed_waiter(
+        self, context: GraphDispatchContext, cancellation: ExecutionCancellation
+    ) -> None:
+        """Use durable prior ownership evidence before settling a cancelled redelivery."""
+        delay = 0.1
+        while True:
+            try:
+                projection = await self._controller.read_projection(context.run_id)
+                lease = leases_view(projection).get(context.lease_id)
+                attempt = execution_attempts_view(projection).get(context.execution_id)
+                if (
+                    lease is None
+                    or lease.node_id != context.node_id
+                    or lease.execution_id != context.execution_id
+                    or lease.generation != context.lease_generation
+                    or attempt is None
+                    or attempt.lease_id != context.lease_id
+                    or attempt.node_id != context.node_id
+                    or attempt.lease_generation != context.lease_generation
+                ):
+                    raise WorktreeSettlementError(
+                        "cancelled managed waiter has conflicting identity"
+                    )
+                if attempt.state in {"recovered", "finalized"}:
+                    if lease.state == "active":
+                        raise WorktreeSettlementError("settled managed waiter has an active lease")
+                    return
+                cancelled_owner = (
+                    lease.state == "revoked"
+                    and run_state(projection) in {"cancelling", "cancelled"}
+                    and node_states_view(projection).get(context.node_id) == "cancelled"
+                )
+                if lease.state != "active" and not cancelled_owner:
+                    raise WorktreeSettlementError("unsettled managed waiter has no active lease")
+                try:
+                    await self._ensure_previous_writer_gone(
+                        context.run_id, context.execution_id, require_durable_previous=True
+                    )
+                except ProcessQuiescenceError as exc:
+                    error_type = (
+                        FinalAuditSettlementError
+                        if context.node_payload.get("semantic_stage") == "final_audit"
+                        else WorktreeSettlementError
+                    )
+                    raise error_type(
+                        "cancelled managed waiter could not establish quiescence"
+                    ) from exc
+                if attempt.state != "recovery_requested":
+                    await self._completion.request_runner_recovery(
+                        context,
+                        "runner_died" if cancellation.runner_loss else "cancelled",
+                        error_detail="runner preparation was cancelled before checkout ownership",
+                        retry_after_recovery=cancellation.retry_after_recovery,
+                        worktree_lock_held=True,
+                    )
+                    readback = await self._controller.read_projection(context.run_id)
+                    accepted = execution_attempts_view(readback).get(context.execution_id)
+                    if accepted is None or accepted.state not in {
+                        "recovery_requested",
+                        "recovered",
+                        "finalized",
+                    }:
+                        raise WorktreeSettlementError("cancelled managed recovery was not accepted")
+                # The enclosing checkout owner completes any requested recovery
+                # and verifies its lease before releasing the lock.
+                return
+            except StaleProjectionError:
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 1.0)
+            except WorktreeSettlementError:
+                raise
+            except (ConcurrencyConflictError, OperationalError) as exc:
+                cause = exc.__cause__ if isinstance(exc, ConcurrencyConflictError) else exc
+                if not isinstance(cause, Exception) or not is_retriable_sqlite_write_conflict(
+                    cause
+                ):
+                    raise WorktreeSettlementError(
+                        "cancelled managed recovery could not persist"
+                    ) from exc
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 1.0)
+            except Exception as exc:
+                raise WorktreeSettlementError(
+                    "cancelled managed recovery could not settle"
+                ) from exc
+
+    async def _join_recovery_cleanup(
+        self,
+        execution_id: str,
+        cancellation: ExecutionCancellation | None,
+        cleanup: Coroutine[Any, Any, None],
+        *,
+        propagate_cancellation: bool = True,
+    ) -> None:
+        """Keep the exact execution owner until delegated recovery has joined."""
+        cleanup_task = asyncio.create_task(cleanup)
+        self._recovery_cleanup_tasks[execution_id] = cleanup_task
+        if cancellation is not None:
+            cancellation.recovery_cleanup_task = cleanup_task
+        interrupted = False
+        try:
+            while not cleanup_task.done():
+                try:
+                    await asyncio.shield(cleanup_task)
+                except asyncio.CancelledError:
+                    interrupted = True
+            cleanup_task.result()
+        finally:
+            if cancellation is not None:
+                cancellation.recovery_cleanup_task = None
+            self._recovery_cleanup_tasks.pop(execution_id, None)
+        if interrupted and propagate_cancellation:
+            raise asyncio.CancelledError
+
+    async def _record_managed_runner_error_with_retry(
+        self, context: GraphDispatchContext, exc: Exception
+    ) -> None:
+        """Retain failure evidence while the SQLite writer is temporarily busy."""
+        retry_delay = 0.1
+        while True:
+            try:
+                await self._record_managed_runner_error(context, exc)
+                return
+            except (ConcurrencyConflictError, OperationalError) as write_error:
+                cause = (
+                    write_error.__cause__
+                    if isinstance(write_error, ConcurrencyConflictError)
+                    else write_error
+                )
+                if not isinstance(cause, Exception) or not is_retriable_sqlite_write_conflict(
+                    cause
+                ):
+                    raise
+                logger.warning(
+                    "SQLite contention delayed the failure diagnostic for execution %s; "
+                    "retaining worktree owner",
+                    context.execution_id,
+                )
+                await asyncio.sleep(retry_delay)
+                retry_delay = min(retry_delay * 2, 1.0)
 
     async def _record_managed_runner_error(
         self,
@@ -3925,13 +4894,31 @@ class GraphDispatchExecutor(SideEffectExecutor):
     async def _run_check(self, context: GraphDispatchContext) -> None:
         try:
             await self._acknowledge_start(context)
+            if context.node_payload.get("semantic_stage") == "final_acceptance":
+                # The outbox context can wait behind a checkout owner. Resolve
+                # lease and evidence from the accepted head after that wait,
+                # before any process can start against the snapshot.
+                async with self._session_factory() as session:
+                    projection, events, position = await GraphEventStore(
+                        session
+                    ).load_projection_with_tail(context.run_id)
+                context = replace(
+                    context,
+                    graph_projection=projection,
+                    graph_events=list(events),
+                    graph_position=position,
+                    node_payload=_node_payload(events, context.node_id, projection=projection),
+                )
             async with self._artifact_store.publication():
                 record = await _execute_check_command(
                     context,
                     self._artifact_store,
                     worktree_boundary=self._run_worktree_boundary,
+                    process_group_signaler=self._check_process_group_signaler,
                 )
                 await self._submit_check_result(context, record)
+        except WorktreeSettlementError:
+            raise
         except CheckCommandBindingError as exc:
             await self._invalid_execution_contract(context, str(exc))
         except Exception as exc:
@@ -3964,6 +4951,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         managed: bool,
         reliable_plan_planner: bool,
         decision_v1_submission_execution: bool,
+        cancellation: ExecutionCancellation | None,
         usage_recorded: bool = False,
     ) -> None:
         """Apply return/recovery policy after the runner task has returned."""
@@ -3974,32 +4962,58 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 await self._agent_died(context, "agent exited without submit")
             return
         if session.planner_rejection_limit_exhausted:
-            await self._completion.request_runner_recovery(
-                context,
-                "invalid_planner_proposal",
-                error_detail="proposal_rejection_limit_exhausted",
-                retry_after_recovery=False,
-                worktree_lock_held=True,
+            await self._join_recovery_cleanup(
+                context.execution_id,
+                cancellation,
+                self._completion.request_runner_recovery(
+                    context,
+                    "invalid_planner_proposal",
+                    error_detail="proposal_rejection_limit_exhausted",
+                    retry_after_recovery=False,
+                    worktree_lock_held=True,
+                ),
+                propagate_cancellation=False,
             )
             return
         if not session.submitted_callback and session.latest_submission_rejection is not None:
-            await self._recover_after_submission_rejection(
-                context,
-                session,
-                decision_v1_submission_execution=decision_v1_submission_execution,
-                runner_returned_cleanly=result.success,
+            await self._join_recovery_cleanup(
+                context.execution_id,
+                cancellation,
+                self._recover_after_submission_rejection(
+                    context,
+                    session,
+                    decision_v1_submission_execution=decision_v1_submission_execution,
+                    runner_returned_cleanly=result.success,
+                ),
+                propagate_cancellation=False,
             )
             return
         if not result.success:
-            await self._recover_after_unsuccessful_return(
-                context, session, reliable_plan_planner, result.error
+            await self._join_recovery_cleanup(
+                context.execution_id,
+                cancellation,
+                self._recover_after_unsuccessful_return(
+                    context, session, reliable_plan_planner, result.error
+                ),
+                propagate_cancellation=False,
             )
             return
         if not session.submitted_callback:
-            if not await self._checkpoint_builder(
-                context, "clean_exit", _builder_return_report(result)
-            ):
-                await self._recover_after_missing_submit(context, session, reliable_plan_planner)
+
+            async def settle_missing_submit() -> None:
+                if not await self._checkpoint_builder(
+                    context, "clean_exit", _builder_return_report(result)
+                ):
+                    await self._recover_after_missing_submit(
+                        context, session, reliable_plan_planner
+                    )
+
+            await self._join_recovery_cleanup(
+                context.execution_id,
+                cancellation,
+                settle_missing_submit(),
+                propagate_cancellation=False,
+            )
             return
         await self._witness_and_finalize_agent_result(context, session, result, managed=managed)
 
@@ -4581,9 +5595,12 @@ class GraphDispatchExecutor(SideEffectExecutor):
             budget is not None and budget.policy.max_execution_wall_seconds is not None
         )
         try:
-            runner_type = runner.info.agent_runner_type.value
+            info = runner.info
+            runner_type = info.agent_runner_type.value
+            capability_mode = info.runtime_observation.mode
         except (AttributeError, TypeError, ValueError):
             runner_type = type(runner).__name__[:128]
+            capability_mode = "unsupported"
         reported: RunnerProcessIdentity | None = None
         reported_processes: dict[int, RunnerProcessIdentity] = {}
         metadata_refusal: ProcessQuiescenceError | None = None
@@ -4592,71 +5609,78 @@ class GraphDispatchExecutor(SideEffectExecutor):
             nonlocal reported, metadata_refusal
             raw_pid = metadata.get("pid")
             if not isinstance(raw_pid, int) or isinstance(raw_pid, bool) or raw_pid <= 0:
-                if confirm_resources:
+                if confirm_resources or capability_mode == "host_process":
                     metadata_refusal = ProcessQuiescenceError(
                         "runner reported invalid process metadata"
                     )
-                    await self._note_runner_runtime(
+                    await self._record_runner_runtime_observation_durable(
                         context,
                         runner_type=runner_type,
+                        capability_mode=capability_mode,
                         identity=None,
                         state="invalid_metadata",
                         reason=str(metadata_refusal),
+                        root_error=str(metadata_refusal),
                     )
                     raise metadata_refusal
                 return
             identity = await asyncio.to_thread(read_runner_process_identity, raw_pid)
             if identity is None:
-                if confirm_resources:
+                if confirm_resources or capability_mode == "host_process":
                     metadata_refusal = ProcessQuiescenceError(
                         "runner reported an uninspectable process identity"
                     )
-                    await self._note_runner_runtime(
+                    await self._record_runner_runtime_observation_durable(
                         context,
                         runner_type=runner_type,
+                        capability_mode=capability_mode,
                         identity=None,
                         state="invalid_metadata",
                         reason=str(metadata_refusal),
+                        root_error=str(metadata_refusal),
                     )
                     raise metadata_refusal
                 return
             reported = identity
             reported_processes[identity.pid] = identity
-            if confirm_resources:
-                await self._record_runner_runtime_observation(
-                    context,
-                    runner_type=runner_type,
-                    identity=identity,
-                    state="exact_identity_available",
-                    reason="runner reported the process doing its work",
-                )
-            else:
-                await self._note_runner_runtime(
-                    context,
-                    runner_type=runner_type,
-                    identity=identity,
-                    state="exact_identity_available",
-                    reason="runner reported the process doing its work",
-                )
-
-        if confirm_resources:
-            await self._record_runner_runtime_observation(
+            await self._record_runner_runtime_observation_durable(
                 context,
                 runner_type=runner_type,
+                capability_mode=capability_mode,
+                identity=identity,
+                state="exact_identity_available",
+                reason="runner reported the process doing its work",
+            )
+
+        initial_state = (
+            "not_yet_reported"
+            if capability_mode == "host_process"
+            else "non_process_owning"
+            if capability_mode == "non_process_owning"
+            else "unsupported"
+        )
+        try:
+            await self._record_runner_runtime_observation_durable(
+                context,
+                runner_type=runner_type,
+                capability_mode=capability_mode,
                 identity=None,
-                state="not_yet_reported"
-                if runner.info.runtime_observation.mode == "host_process"
-                else "non_process_owning",
+                state=initial_state,
                 reason="runner execute call admitted in this orchestrator process",
             )
-        else:
-            await self._note_runner_runtime(
+        except asyncio.CancelledError:
+            # No execute task was created, even if cancellation arrived while
+            # the initial admission receipt was committing.
+            await self._record_runner_runtime_observation_durable(
                 context,
                 runner_type=runner_type,
+                capability_mode=capability_mode,
                 identity=None,
-                state="non_process_owning",
-                reason="runner execute call started in this orchestrator process",
+                state="never_started",
+                reason="runner execution cancelled before its execute call started",
+                root_error="runner execution cancelled before its execute call started",
             )
+            raise
         kwargs: dict[str, Any] = {"on_output": on_output, "on_grade": on_grade}
         if "on_agent_metadata" in inspect.signature(runner.execute).parameters:
             kwargs["on_agent_metadata"] = on_agent_metadata
@@ -4688,7 +5712,10 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 heartbeat_error = heartbeat_task.exception()
                 if heartbeat_error is not None:
                     raise heartbeat_error
-            return await runner_task
+            result = await runner_task
+            if cancellation is not None:
+                cancellation.runner_returned_success = result.success
+            return result
         finally:
             stop_heartbeat.set()
             if not runner_task.done():
@@ -4745,13 +5772,67 @@ class GraphDispatchExecutor(SideEffectExecutor):
                         raise ProcessQuiescenceError(
                             "bounded runner has no supported resource ownership evidence"
                         )
+            final_state = (
+                "exited"
+                if reported is not None
+                else "non_process_exited"
+                if capability_mode == "non_process_owning"
+                else "unreported"
+                if capability_mode == "host_process"
+                else "unsupported"
+            )
             await self._note_runner_runtime(
                 context,
                 runner_type=runner_type,
+                capability_mode=capability_mode,
                 identity=reported,
-                state="exited" if reported is not None else "non_process_exited",
+                state=final_state,
                 reason="runner execute call returned and owned resources were joined",
+                root_error=(
+                    "host-process runner returned without reporting its process identity"
+                    if final_state == "unreported"
+                    else None
+                ),
             )
+
+    async def _record_runner_runtime_observation_durable(
+        self, context: GraphDispatchContext, **kwargs: Any
+    ) -> None:
+        """Persist process admission without abandoning a retry on cancellation."""
+
+        async def persist() -> None:
+            retry_delay = 0.1
+            while True:
+                try:
+                    await self._record_runner_runtime_observation(context, **kwargs)
+                    return
+                except (ConcurrencyConflictError, OperationalError) as error:
+                    cause = (
+                        error.__cause__ if isinstance(error, ConcurrencyConflictError) else error
+                    )
+                    if not isinstance(cause, Exception) or not is_retriable_sqlite_write_conflict(
+                        cause
+                    ):
+                        raise
+                    logger.warning(
+                        "SQLite contention delayed runner process identity for execution %s; "
+                        "retaining its owner",
+                        context.execution_id,
+                    )
+                    await asyncio.sleep(retry_delay)
+                    retry_delay = min(retry_delay * 2, 1.0)
+
+        task = asyncio.create_task(persist())
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            while not task.done():
+                try:
+                    await asyncio.shield(task)
+                except asyncio.CancelledError:
+                    continue
+            task.result()
+            raise
 
     async def _note_runner_runtime(self, context: GraphDispatchContext, **kwargs: Any) -> None:
         """Record an advisory runtime observation without failing the runner.
@@ -4854,8 +5935,10 @@ class GraphDispatchExecutor(SideEffectExecutor):
         context: GraphDispatchContext,
         *,
         runner_type: str,
+        capability_mode: Literal["host_process", "non_process_owning", "unsupported"] | None = None,
         identity: RunnerProcessIdentity | None,
         state: Literal[
+            "preparing",
             "not_yet_reported",
             "exact_identity_available",
             "invalid_metadata",
@@ -4883,6 +5966,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             lease_id=context.lease_id,
             lease_generation=context.lease_generation,
             runner_type=runner_type[:128],
+            capability_mode=capability_mode,
             state=state,
             pid=identity.pid if identity is not None else None,
             process_create_time=(identity.create_time if identity is not None else None),
@@ -4985,6 +6069,12 @@ class GraphDispatchExecutor(SideEffectExecutor):
             worktree_path=context.worktree_path,
             snapshot_commit_sha=boundary.snapshot.commit_sha,
             resolved_commands=resolved_commands,
+            ownership=self._gate_ownership(
+                context,
+                phase="baseline",
+                base_tree_sha=boundary.snapshot.tree_sha,
+                candidate_tree_sha=None,
+            ),
         )
         aggregate_fingerprint = (
             hashlib.sha256(
@@ -5141,6 +6231,50 @@ class GraphDispatchExecutor(SideEffectExecutor):
             )
             await commit_with_event_outbox(session)
         return f"graph-event:{context.run_id}:{stored.position}"
+
+    async def _record_runner_preparation_durable(
+        self,
+        context: GraphDispatchContext,
+        baseline: RunnerBoundaryCapture,
+        runner: AgentRunner,
+    ) -> None:
+        """Drain baseline and pre-start receipts before propagating cancellation."""
+
+        async def persist() -> None:
+            retry_delay = 0.1
+            while True:
+                try:
+                    await self._record_runner_baseline(context, baseline)
+                    break
+                except (ConcurrencyConflictError, OperationalError) as error:
+                    cause = (
+                        error.__cause__ if isinstance(error, ConcurrencyConflictError) else error
+                    )
+                    if not isinstance(cause, Exception) or not is_retriable_sqlite_write_conflict(
+                        cause
+                    ):
+                        raise
+                    await asyncio.sleep(retry_delay)
+                    retry_delay = min(retry_delay * 2, 1.0)
+            await self._record_runner_runtime_observation_durable(
+                context,
+                runner_type=runner.info.agent_runner_type.value,
+                capability_mode=runner.info.runtime_observation.mode,
+                identity=None,
+                state="preparing",
+                reason="runner execute call has not started",
+            )
+
+        task = asyncio.create_task(persist())
+        interrupted = False
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                interrupted = True
+        task.result()
+        if interrupted:
+            raise asyncio.CancelledError
 
     async def _record_runner_baseline(
         self, context: GraphDispatchContext, baseline: RunnerBoundaryCapture
@@ -5349,6 +6483,269 @@ class GraphDispatchExecutor(SideEffectExecutor):
             payload,
         )
 
+    async def _settle_final_audit_source_failure(
+        self,
+        context: GraphDispatchContext,
+        error: FinalAuditSnapshotDriftError | FinalAuditSnapshotUnavailableError,
+    ) -> None:
+        """Retain the no-start owner until its diagnostic is durable."""
+        error_class = (
+            "final_audit_snapshot_drift"
+            if isinstance(error, FinalAuditSnapshotDriftError)
+            else "final_audit_snapshot_unavailable"
+        )
+        retry_delay = 0.1
+        while True:
+            try:
+                projection = await self._controller.read_projection(context.run_id)
+                lease = leases_view(projection).get(context.lease_id)
+                attempt = execution_attempts_view(projection).get(context.execution_id)
+                if lease is None or (
+                    lease.node_id != context.node_id
+                    or lease.execution_id != context.execution_id
+                    or lease.generation != context.lease_generation
+                ):
+                    raise FinalAuditSettlementError(
+                        "audit source failure has no matching durable lease"
+                    )
+                if attempt is not None:
+                    if attempt.lease_id != context.lease_id:
+                        raise FinalAuditSettlementError(
+                            "audit source failure has a conflicting managed attempt"
+                        )
+                    if attempt.state in {"finalized", "recovered"}:
+                        if lease.state == "active":
+                            raise FinalAuditSettlementError(
+                                "settled audit attempt still has an active lease"
+                            )
+                        return
+                    if attempt.state == "recovery_requested":
+                        await self._ensure_previous_writer_gone(
+                            context.run_id,
+                            context.execution_id,
+                            require_durable_previous=True,
+                        )
+                        await self._finish_owned_recovery(context, attempt.recovery_id)
+                        return
+                    if lease.state != "active":
+                        raise FinalAuditSettlementError(
+                            "unsettled audit attempt has no active lease"
+                        )
+                    await self._ensure_previous_writer_gone(
+                        context.run_id,
+                        context.execution_id,
+                        require_durable_previous=True,
+                    )
+                    await self._record_managed_runner_error_with_retry(context, error)
+                    await self._completion.request_runner_recovery(
+                        context,
+                        "validation_environment_blocked",
+                        error_detail=f"{error_class}: {error}",
+                        retry_after_recovery=False,
+                        worktree_lock_held=True,
+                    )
+                    readback = await self._controller.read_projection(context.run_id)
+                    recovered = execution_attempts_view(readback).get(context.execution_id)
+                    if recovered is None or recovered.state not in {
+                        "recovery_requested",
+                        "recovered",
+                        "finalized",
+                    }:
+                        raise FinalAuditSettlementError(
+                            "audit managed recovery was not durably accepted"
+                        )
+                    if recovered.state == "recovery_requested":
+                        await self._finish_owned_recovery(context, recovered.recovery_id)
+                    elif (
+                        settled_lease := leases_view(readback).get(context.lease_id)
+                    ) is None or settled_lease.state == "active":
+                        raise FinalAuditSettlementError(
+                            "settled audit attempt still has an active or missing lease"
+                        )
+                    return
+                if lease.state in {"revoked", "expired", "released"}:
+                    return
+                if lease.state != "active" or run_state(projection) != "active":
+                    raise FinalAuditSettlementError(
+                        "audit source failure has an unsettled lifecycle or lease"
+                    )
+                result = await self._handle_command_retry_stale(
+                    context.run_id,
+                    await self._current_position(context.run_id),
+                    "dispatch_failed",
+                    {
+                        "node_id": context.node_id,
+                        "lease_id": context.lease_id,
+                        "execution_id": context.execution_id,
+                        "lease_generation": context.lease_generation,
+                        "reason": f"{error_class}: {error}",
+                        "error_class": error_class,
+                    },
+                )
+                if any(event.event_type == "command_rejected" for event in result.events):
+                    readback = await self._controller.read_projection(context.run_id)
+                    if leases_view(readback).get(
+                        context.lease_id
+                    ) != lease or context.execution_id in execution_attempts_view(readback):
+                        continue
+                    raise FinalAuditSettlementError(
+                        "audit no-start disposition was rejected without a state change"
+                    )
+                readback = await self._controller.read_projection(context.run_id)
+                settled = leases_view(readback).get(context.lease_id)
+                if settled is None or settled.state != "revoked":
+                    raise FinalAuditSettlementError(
+                        "audit no-start disposition did not revoke its exact lease"
+                    )
+                return
+            except StaleProjectionError:
+                await asyncio.sleep(retry_delay)
+                retry_delay = min(retry_delay * 2, 1.0)
+            except FinalAuditSettlementError:
+                raise
+            except (ProcessQuiescenceError, GitError) as exc:
+                raise FinalAuditSettlementError(
+                    "audit source failure could not establish quiescence"
+                ) from exc
+            except (ConcurrencyConflictError, OperationalError) as write_error:
+                cause = (
+                    write_error.__cause__
+                    if isinstance(write_error, ConcurrencyConflictError)
+                    else write_error
+                )
+                if not isinstance(cause, Exception) or not is_retriable_sqlite_write_conflict(
+                    cause
+                ):
+                    raise FinalAuditSettlementError(
+                        "audit source failure could not persist its disposition"
+                    ) from write_error
+                await asyncio.sleep(retry_delay)
+                retry_delay = min(retry_delay * 2, 1.0)
+            except Exception as exc:
+                # Unexpected failures are not evidence that the checkout was
+                # restored; the enclosing owner must remain fenced.
+                raise FinalAuditSettlementError(
+                    "audit source failure could not complete managed recovery"
+                ) from exc
+
+    async def _finish_owned_pending_recovery(
+        self, context: GraphDispatchContext, *, retain_unsettled: bool = False
+    ) -> None:
+        """Drain this owner's recovery before another granted execution enters."""
+        delay = 0.1
+        while True:
+            try:
+                projection = await self._controller.read_projection(context.run_id)
+                attempt = execution_attempts_view(projection).get(context.execution_id)
+                if attempt is None:
+                    return
+                lease = leases_view(projection).get(context.lease_id)
+                if (
+                    attempt.lease_id != context.lease_id
+                    or attempt.node_id != context.node_id
+                    or attempt.lease_generation != context.lease_generation
+                    or lease is None
+                    or lease.node_id != context.node_id
+                    or lease.execution_id != context.execution_id
+                    or lease.generation != context.lease_generation
+                ):
+                    raise WorktreeSettlementError("managed owner has conflicting lease identity")
+                if attempt.state in {"recovered", "finalized"}:
+                    if lease.state == "active":
+                        raise WorktreeSettlementError("settled managed owner has an active lease")
+                    return
+                cancelled_owner = (
+                    lease.state == "revoked"
+                    and run_state(projection) in {"cancelling", "cancelled"}
+                    and node_states_view(projection).get(context.node_id) == "cancelled"
+                )
+                if lease.state != "active" and not cancelled_owner:
+                    raise WorktreeSettlementError("unsettled managed owner has no active lease")
+                if attempt.state != "recovery_requested":
+                    if retain_unsettled:
+                        raise WorktreeSettlementError(
+                            "managed owner remains unsettled after a failed execution"
+                        )
+                    prior_attempt = context.execution_id in execution_attempts_view(
+                        context.graph_projection
+                    )
+                    await self._ensure_previous_writer_gone(
+                        context.run_id,
+                        context.execution_id,
+                        require_durable_previous=prior_attempt,
+                    )
+                    await self._completion.request_runner_recovery(
+                        context,
+                        "cancelled" if cancelled_owner else "runner_died",
+                        error_detail="managed execution exited before durable settlement",
+                        retry_after_recovery=False,
+                        worktree_lock_held=True,
+                    )
+                    readback = await self._controller.read_projection(context.run_id)
+                    accepted = execution_attempts_view(readback).get(context.execution_id)
+                    if accepted is None or accepted.state not in {
+                        "recovery_requested",
+                        "recovered",
+                        "finalized",
+                    }:
+                        raise WorktreeSettlementError("managed owner recovery was not accepted")
+                    continue
+                await self._finish_owned_recovery(context, attempt.recovery_id)
+                return
+            except StaleProjectionError:
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 1.0)
+            except WorktreeSettlementError:
+                raise
+            except (ConcurrencyConflictError, OperationalError) as exc:
+                cause = exc.__cause__ if isinstance(exc, ConcurrencyConflictError) else exc
+                if not isinstance(cause, Exception) or not is_retriable_sqlite_write_conflict(
+                    cause
+                ):
+                    raise WorktreeSettlementError(
+                        "pending recovery could not be persisted"
+                    ) from exc
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 1.0)
+            except Exception as exc:
+                raise WorktreeSettlementError(
+                    "pending recovery could not settle the checkout"
+                ) from exc
+
+    async def _finish_owned_recovery(
+        self, context: GraphDispatchContext, recovery_id: str | None
+    ) -> None:
+        """Complete the durable effect before handing the checkout to queued work."""
+        if recovery_id is None:
+            raise WorktreeSettlementError("runner recovery has no durable identity")
+        item = await runner_recovery_outbox_item(
+            self._session_factory,
+            run_id=context.run_id,
+            execution_id=context.execution_id,
+            recovery_id=recovery_id,
+        )
+        if item is None or item.status not in {"pending", "dispatching"}:
+            raise WorktreeSettlementError("runner recovery has no deliverable durable intent")
+        # The recovery effect is idempotent. Its original outbox row remains
+        # untouched and can later be acknowledged by normal dispatch. The
+        # shared checkout lock prevents that delivery from running alongside
+        # this direct execution.
+        await self._dispatch_runner_recovery(item, worktree_lock_held=True)
+        projection = await self._controller.read_projection(context.run_id)
+        attempt = execution_attempts_view(projection).get(context.execution_id)
+        lease = leases_view(projection).get(context.lease_id)
+        if (
+            attempt is None
+            or attempt.recovery_id != recovery_id
+            or attempt.state not in {"recovered", "finalized"}
+            or lease is None
+            or lease.node_id != context.node_id
+            or lease.execution_id != context.execution_id
+            or lease.generation != context.lease_generation
+            or lease.state == "active"
+        ):
+            raise WorktreeSettlementError("runner recovery did not settle its exact lease")
+
     async def _dispatch_failed(
         self,
         run_id: str,
@@ -5358,7 +6755,12 @@ class GraphDispatchExecutor(SideEffectExecutor):
         execution_id: str,
         lease_generation: int,
         reason: str,
-        error_class: Literal["agent_binding_missing", "invalid_execution_contract"],
+        error_class: Literal[
+            "agent_binding_missing",
+            "invalid_execution_contract",
+            "final_audit_snapshot_drift",
+            "final_audit_snapshot_unavailable",
+        ],
     ) -> None:
         if not await self._agent_dispatch_is_allowed(run_id):
             return
@@ -5380,42 +6782,51 @@ class GraphDispatchExecutor(SideEffectExecutor):
             },
         )
 
-    async def _invalid_execution_contract(self, context: GraphDispatchContext, reason: str) -> None:
+    async def _invalid_execution_contract(
+        self,
+        context: GraphDispatchContext,
+        reason: str,
+        *,
+        cancellation: ExecutionCancellation | None = None,
+    ) -> None:
         """Conclude deterministic node-contract defects without retry recovery."""
-        projection = await self._controller.read_projection(context.run_id)
-        attempt = execution_attempts_view(projection).get(context.execution_id)
-        if attempt is not None:
-            if attempt.state in {"recovered", "finalized", "recovery_requested"}:
-                return
-            try:
-                await self._record_managed_runner_error(
+
+        async def settle_contract_failure() -> None:
+            projection = await self._controller.read_projection(context.run_id)
+            attempt = execution_attempts_view(projection).get(context.execution_id)
+            if attempt is not None:
+                if attempt.state in {"recovered", "finalized", "recovery_requested"}:
+                    return
+                await self._record_managed_runner_error_with_retry(
                     context, InvalidExecutionContractError(reason)
                 )
-            except Exception:
-                logger.exception(
-                    "late execution contract diagnostic could not be persisted for %s",
-                    context.execution_id,
+                await self._completion.request_runner_recovery(
+                    context,
+                    "invalid_planner_proposal",
+                    error_detail=reason,
+                    retry_after_recovery=False,
+                    worktree_lock_held=True,
                 )
-            await self._completion.request_runner_recovery(
-                context,
-                "invalid_planner_proposal",
-                error_detail=reason,
-                retry_after_recovery=False,
-                worktree_lock_held=True,
+                return
+            await self._handle_command_retry_stale(
+                context.run_id,
+                await self._current_position(context.run_id),
+                "agent_died",
+                {
+                    "lease_id": context.lease_id,
+                    "execution_id": context.execution_id,
+                    "reason": reason,
+                    "failure_class": "invalid_plan_failure",
+                    "error_class": "invalid_execution_contract",
+                },
             )
-            return
-        await self._handle_command_retry_stale(
-            context.run_id,
-            await self._current_position(context.run_id),
-            "agent_died",
-            {
-                "lease_id": context.lease_id,
-                "execution_id": context.execution_id,
-                "reason": reason,
-                "failure_class": "invalid_plan_failure",
-                "error_class": "invalid_execution_contract",
-            },
-        )
+
+        if cancellation is not None:
+            await self._join_recovery_cleanup(
+                context.execution_id, cancellation, settle_contract_failure()
+            )
+        else:
+            await settle_contract_failure()
 
     async def _handle_command_retry_stale(
         self,
@@ -5581,6 +6992,9 @@ async def reconcile_runtime(
 ) -> None:
     """Reconcile recovered active leases with in-process runtime liveness."""
 
+    if getattr(report, "agent_dispatch_deferred", False) and outbox_dispatcher is None:
+        raise ProcessQuiescenceError("deferred dispatch recovery requires its outbox dispatcher")
+
     # The report may contain multiple runs; reconcile each one once.  This
     # awkward-looking extraction keeps the legacy report protocol unchanged.
     run_ids = {
@@ -5610,6 +7024,48 @@ async def reconcile_runtime(
             continue
         run_id = str(lease["run_id"])
         lease_id = str(lease["lease_id"])
+        if getattr(report, "agent_dispatch_deferred", False):
+            generation = lease.get("generation")
+            node_id = str(lease.get("node_id") or "")
+            if not execution_id or not isinstance(generation, int) or isinstance(generation, bool):
+                raise ProcessQuiescenceError("deferred dispatch has an incomplete lease identity")
+            current = await controller.read_projection(run_id)
+            current_lease = leases_view(current).get(lease_id)
+            if current_lease is None:
+                raise ProcessQuiescenceError("deferred dispatch has no matching durable lease")
+            if current_lease.state != "active":
+                continue
+            if (
+                not node_id
+                or current_lease.node_id != node_id
+                or current_lease.execution_id != execution_id
+                or current_lease.generation != generation
+            ):
+                raise ProcessQuiescenceError("deferred dispatch conflicts with its durable lease")
+            if outbox_dispatcher is None:
+                raise ProcessQuiescenceError("deferred dispatch requires its outbox dispatcher")
+            intent = await outbox_dispatcher.agent_dispatch_item(
+                run_id=run_id,
+                node_id=node_id,
+                lease_id=lease_id,
+                execution_id=execution_id,
+                generation=generation,
+            )
+            if (
+                lease.get("classification") == "awaiting_start_ack"
+                and node_states_view(current).get(node_id) == "leased"
+                and execution_id not in execution_attempts_view(current)
+                and intent is not None
+                and intent.status == "pending"
+                and intent.attempts == 0
+            ):
+                # Zero committed claims, not absence of a process receipt,
+                # establishes that this exact outbox intent was never sent.
+                continue
+            raise ProcessQuiescenceError(
+                f"execution {execution_id} has an ambiguous prior dispatch and no durable "
+                "managed ownership evidence"
+            )
         delay_seconds = 0.1
         for attempt in range(MAX_STALE_COMMAND_RETRIES):
             if not await _recovered_lease_still_active(
@@ -5667,6 +7123,15 @@ async def reconcile_runtime(
                 else frozenset({"runner_recovery"})
             )
             await outbox_dispatcher.dispatch_pending(run_id=run_id, allowed_kinds=allowed_kinds)
+            if getattr(report, "agent_dispatch_deferred", False):
+                readback = await controller.read_projection(run_id)
+                if any(
+                    attempt.state not in {"recovered", "finalized"}
+                    for attempt in execution_attempts_view(readback).values()
+                ):
+                    raise ProcessQuiescenceError(
+                        f"run {run_id} still has unsettled managed ownership after recovery"
+                    )
 
 
 async def _recovered_lease_still_active(
@@ -5899,6 +7364,92 @@ def _duplicate_of_rejection_reason(payload: dict[str, Any]) -> str | None:
     return str(reason) if isinstance(reason, str) and reason else f"duplicate of {prior_outcome}"
 
 
+def _final_audit_source_state(
+    context: GraphDispatchContext, projection: GraphProjection
+) -> FileStateRecord:
+    """Resolve the exact accepted file state named by the active audit lease."""
+    lease = leases_view(projection).get(context.lease_id)
+    if (
+        lease is None
+        or lease.state != "active"
+        or lease.node_id != context.node_id
+        or lease.generation != context.lease_generation
+        or lease.execution_id != context.execution_id
+        or lease.base_snapshot_id != context.base_snapshot_id
+    ):
+        raise FinalAuditSnapshotUnavailableError("the audit lease is no longer active")
+    binding = input_bindings_for_node_view(projection, context.node_id).get(
+        "dynamic_feature_acceptance"
+    )
+    if binding is None or len(binding.record_ids) != 1:
+        raise FinalAuditSnapshotUnavailableError("the final acceptance check is not uniquely bound")
+    authority = final_audit_check_authority(projection, binding.record_ids[0])
+    if authority is None or authority[0] != context.base_snapshot_id:
+        raise FinalAuditSnapshotUnavailableError(
+            "the final check has no matching accepted snapshot"
+        )
+    candidate = output_record_payloads_view(projection).get(authority[1])
+    if not isinstance(candidate, CandidateRecord) or not candidate.task_region_id:
+        raise FinalAuditSnapshotUnavailableError("the accepted candidate is unavailable")
+    region = task_region_snapshot_authority_view(projection).get(candidate.task_region_id)
+    accepted = region.accepted_snapshot if region is not None else None
+    if accepted is None or accepted.snapshot_id != context.base_snapshot_id:
+        raise FinalAuditSnapshotUnavailableError("the accepted file-state authority changed")
+    if latest_accepted_snapshot_id(projection) != context.base_snapshot_id:
+        raise FinalAuditSnapshotUnavailableError("the latest accepted snapshot changed")
+    state = file_state_records_view(projection).get(accepted.file_state_record_id)
+    if (
+        state is None
+        or state.snapshot_id != context.base_snapshot_id
+        or state.git is None
+        or not state.git.ref
+        or not state.git.commit_sha
+        or not state.git.tree_sha
+    ):
+        raise FinalAuditSnapshotUnavailableError("the accepted Git snapshot identity is incomplete")
+    return state
+
+
+def _verify_final_audit_source(
+    worktree_path: str | Path,
+    state: FileStateRecord,
+    policy: FileStatePolicy,
+    cache_policy: CacheAuthorityPolicy,
+) -> None:
+    """Reject source drift present before an auditor starts, not later mutations."""
+    if state.git is None or state.snapshot_id is None:
+        raise FinalAuditSnapshotUnavailableError("the accepted Git snapshot identity is incomplete")
+    if not state.git.ref or not state.git.commit_sha or not state.git.tree_sha:
+        raise FinalAuditSnapshotUnavailableError("the accepted Git snapshot identity is incomplete")
+    try:
+        verify_snapshot_ref(
+            worktree_path,
+            state.snapshot_id,
+            expected_ref=state.git.ref,
+            expected_commit_sha=state.git.commit_sha,
+            expected_tree_sha=state.git.tree_sha,
+        )
+        status = collect_worktree_status(worktree_path, policy)
+        cache_roots = derive_cache_roots(status, cache_policy)
+        observed_tree = worktree_tree_against_snapshot(
+            worktree_path,
+            expected_commit_sha=state.git.commit_sha,
+            exclude_untracked_cache_paths=[root.path for root in cache_roots],
+        )
+    except SnapshotSubmoduleUnsupportedError as exc:
+        raise FinalAuditSnapshotUnavailableError(
+            "accepted snapshot contains a submodule, which this audit cannot verify"
+        ) from exc
+    except (GitError, CacheScanBudgetExceededError, OSError) as exc:
+        raise FinalAuditSnapshotUnavailableError(
+            f"could not verify the accepted source snapshot ({type(exc).__name__})"
+        ) from exc
+    if observed_tree != state.git.tree_sha:
+        raise FinalAuditSnapshotDriftError(
+            f"accepted tree {state.git.tree_sha} differs from observed tree {observed_tree}"
+        )
+
+
 def _capture_runner_boundary(
     worktree_path: str | Path,
     policy: Any,
@@ -6056,6 +7607,7 @@ async def _execute_check_command(
     store: ArtifactStore,
     *,
     worktree_boundary: Callable[..., Awaitable[Any]] | None = None,
+    process_group_signaler: Callable[[int, int], None] | None = None,
 ) -> dict[str, Any]:
     command_definition = _check_command_definition(
         context.node_payload,
@@ -6064,8 +7616,22 @@ async def _execute_check_command(
     )
     invocation, command_text, shell = _check_invocation(command_definition)
     timeout_seconds = _check_timeout_seconds(command_definition)
-    snapshot = _bound_file_state_snapshot(context)
     lease = leases_view(context.graph_projection).get(context.lease_id)
+    if context.node_payload.get("semantic_stage") == "final_acceptance" and (
+        lease is None
+        or lease.state != "active"
+        or lease.node_id != context.node_id
+        or lease.generation != context.lease_generation
+        or lease.execution_id != context.execution_id
+        or lease.base_snapshot_id != context.base_snapshot_id
+    ):
+        raise CheckCommandBindingError(
+            node_id=context.node_id,
+            binding="candidate_file_state",
+            detail="final acceptance requires the exact active lease identity and snapshot",
+            code="invalid_command_definition",
+        )
+    snapshot = _bound_file_state_snapshot(context)
     claimed_snapshot_ids: set[str] = set()
     if lease is not None:
         claimed_snapshot_ids = {
@@ -6073,10 +7639,16 @@ async def _execute_check_command(
             for claim in lease.resource_claims
             if claim.mode == "read" and claim.snapshot_id is not None
         }
-    if claimed_snapshot_ids and (
-        snapshot is None
-        or claimed_snapshot_ids != {snapshot[0]}
-        or context.base_snapshot_id != snapshot[0]
+    if (
+        context.node_payload.get("semantic_stage") == "final_acceptance"
+        and (snapshot is None or context.base_snapshot_id != snapshot[0])
+    ) or (
+        claimed_snapshot_ids
+        and (
+            snapshot is None
+            or claimed_snapshot_ids != {snapshot[0]}
+            or context.base_snapshot_id != snapshot[0]
+        )
     ):
         raise CheckCommandBindingError(
             node_id=context.node_id,
@@ -6086,11 +7658,11 @@ async def _execute_check_command(
         )
     identity = _accepted_snapshot_git_identity(context, snapshot)
     expected_commit_sha = identity[0] if identity is not None else None
-    if claimed_snapshot_ids and expected_commit_sha is None:
+    if snapshot is not None and expected_commit_sha is None:
         raise CheckCommandBindingError(
             node_id=context.node_id,
             binding="candidate_file_state",
-            detail="leased snapshot read requires an accepted commit identity",
+            detail="bound snapshot check requires an accepted commit identity",
             code="invalid_command_definition",
         )
     execution = await execute_check_workspace(
@@ -6103,9 +7675,11 @@ async def _execute_check_command(
             snapshot_id=snapshot[0] if snapshot is not None else None,
             snapshot_ref=snapshot[1] if snapshot is not None else None,
             expected_commit_sha=expected_commit_sha,
+            expected_tree_sha=identity[1] if identity is not None else None,
         ),
         store,
         worktree_boundary=worktree_boundary,
+        process_group_signaler=process_group_signaler,
     )
     if context.node_payload.get("semantic_stage") == "final_acceptance":
         _final_file_state, final_report = _authoritative_final_acceptance_snapshot(context)
@@ -6256,7 +7830,23 @@ def _accepted_snapshot_git_identity(
 ) -> tuple[str, str | None] | None:
     if snapshot is None:
         return None
+    if context.node_payload.get("semantic_stage") == "final_acceptance":
+        # Final acceptance cites the verification evidence for every batch, but
+        # it executes only the final batch's validated file state. Derive its
+        # Git identity from that authority, not the wider historical closure.
+        file_state, _report = _authoritative_final_acceptance_snapshot(context)
+        git = file_state.git
+        if (
+            file_state.snapshot_id != snapshot[0]
+            or git is None
+            or git.ref != snapshot[1]
+            or not git.commit_sha
+            or not git.tree_sha
+        ):
+            return None
+        return git.commit_sha, git.tree_sha
     records = file_state_records_view(context.graph_projection)
+    identities: set[tuple[str, str | None]] = set()
     for record_id in _evaluated_record_citations(context).get("file_state_record_ids", []):
         record = records.get(record_id)
         if (
@@ -6266,8 +7856,10 @@ def _accepted_snapshot_git_identity(
             and record.git.ref == snapshot[1]
             and record.git.commit_sha is not None
         ):
-            return record.git.commit_sha, record.git.tree_sha
-    return None
+            identities.add((record.git.commit_sha, record.git.tree_sha))
+        else:
+            return None
+    return next(iter(identities)) if len(identities) == 1 else None
 
 
 def _bound_file_state_snapshot(context: GraphDispatchContext) -> tuple[str, str] | None:
@@ -6333,146 +7925,33 @@ def _bound_file_state_snapshot(context: GraphDispatchContext) -> tuple[str, str]
     if not file_state_record_ids:
         return None
     records = file_state_records_view(context.graph_projection)
+    snapshots: set[tuple[str, str]] = set()
     for record_id in file_state_record_ids:
         record = records.get(record_id)
-        if record is None:
-            continue
-        snapshot_id = record.snapshot_id
-        snapshot_ref = record.git.ref if record.git is not None else None
-        if isinstance(snapshot_id, str) and isinstance(snapshot_ref, str):
-            return snapshot_id, snapshot_ref
-    return None
+        snapshot_id = record.snapshot_id if record is not None else None
+        snapshot_ref = record.git.ref if record is not None and record.git is not None else None
+        if not isinstance(snapshot_id, str) or not isinstance(snapshot_ref, str):
+            raise CheckCommandBindingError(
+                node_id=context.node_id,
+                binding="candidate_file_state",
+                detail="cited file state requires an exact published snapshot identity",
+                code="invalid_command_definition",
+            )
+        snapshots.add((snapshot_id, snapshot_ref))
+    if len(snapshots) != 1:
+        raise CheckCommandBindingError(
+            node_id=context.node_id,
+            binding="candidate_file_state",
+            detail="cited file states do not identify the same exact snapshot",
+            code="invalid_command_definition",
+        )
+    return next(iter(snapshots))
 
 
 def _authoritative_final_acceptance_snapshot(
     context: GraphDispatchContext,
-) -> tuple[Any, VerificationReportRecord]:
-    """Resolve the sole current final-batch snapshot or fail closed."""
-    bindings = input_bindings_view(context.graph_projection).get(context.node_id, {})
-    bound_reports_by_port: list[tuple[str, str]] = []
-    for port, binding in bindings.items():
-        if not port.startswith("verification_report_") and port != "verification_evidence":
-            continue
-        if len(binding.record_ids) != 1:
-            raise ValueError(f"final acceptance requires exactly one verification report at {port}")
-        bound_reports_by_port.append((port, binding.record_ids[0]))
-    bound_reports_by_port.sort(key=lambda item: _final_acceptance_port_order(item[0]))
-    bound_report_ids = list(dict.fromkeys(record_id for _port, record_id in bound_reports_by_port))
-    bound_report_ids = list(dict.fromkeys(bound_report_ids))
-    if not bound_report_ids:
-        raise ValueError("final acceptance requires bound batch verification reports")
-
-    records = output_record_payloads_view(context.graph_projection)
-    for record_id in bound_report_ids:
-        report = records.get(record_id)
-        if not isinstance(report, VerificationReportRecord) or report.outcome != "passed":
-            raise ValueError("final acceptance requires exact passing batch verification reports")
-
-    declared_batch_ids = context.node_payload.get("declared_batch_ids")
-    final_batch_id: Any = None
-    if (
-        isinstance(declared_batch_ids, list)
-        and declared_batch_ids
-        and isinstance(declared_batch_ids[-1], str)
-    ):
-        final_batch_id = declared_batch_ids[-1]
-    elif bound_reports_by_port:
-        final_bound_report = records.get(bound_reports_by_port[-1][1])
-        if isinstance(final_bound_report, VerificationReportRecord):
-            final_producer = (
-                node_payload_view(
-                    context.graph_projection,
-                    final_bound_report.producer_node_id,
-                )
-                or {}
-            )
-            final_batch_id = final_producer.get("declared_batch_id")
-    if not isinstance(final_batch_id, str):
-        raise ValueError("final acceptance cannot identify the final declared batch")
-
-    if isinstance(declared_batch_ids, list):
-        configured_batch_ids = {
-            item for item in cast(list[Any], declared_batch_ids) if isinstance(item, str)
-        }
-    else:
-        configured_batch_ids = {
-            batch_id
-            for record_id in bound_report_ids
-            if isinstance(record := records.get(record_id), VerificationReportRecord)
-            and isinstance(
-                batch_id := (
-                    node_payload_view(context.graph_projection, record.producer_node_id) or {}
-                ).get("declared_batch_id"),
-                str,
-            )
-        }
-    current_reports, ambiguous_batches = authoritative_batch_verification_report_ids(
-        context.graph_projection, configured_batch_ids
-    )
-    if ambiguous_batches or set(current_reports) != configured_batch_ids:
-        raise ValueError(
-            "final acceptance requires exactly one authoritative report for every declared batch"
-        )
-    if set(current_reports.values()) != set(bound_report_ids):
-        raise ValueError("final acceptance is bound to stale batch verification evidence")
-    report = records[current_reports[final_batch_id]]
-    if not isinstance(report, VerificationReportRecord):
-        raise ValueError("final acceptance authority resolved to a non-verification record")
-
-    candidate_ids = list(dict.fromkeys(report.candidate_record_ids))
-    singular_candidate_id = report.candidate_record_id
-    if singular_candidate_id is not None and singular_candidate_id not in candidate_ids:
-        candidate_ids.append(singular_candidate_id)
-    if len(candidate_ids) != 1:
-        raise ValueError(
-            "final acceptance requires exactly one final candidate record in its verification report"
-        )
-    candidate = records.get(candidate_ids[0])
-    if not isinstance(candidate, CandidateRecord):
-        raise ValueError("final acceptance verification cites a missing final candidate record")
-
-    file_state_ids = list(dict.fromkeys(report.file_state_record_ids))
-    if len(file_state_ids) != 1:
-        raise ValueError(
-            "final acceptance requires exactly one final file-state record in its verification report"
-        )
-    candidate_file_state_ids = list(
-        dict.fromkeys(
-            [
-                *candidate.file_state_record_ids,
-                *candidate.value.file_state_record_ids,
-                *(
-                    [candidate.file_state_record_id]
-                    if candidate.file_state_record_id is not None
-                    else []
-                ),
-                *(
-                    [candidate.value.file_state_record_id]
-                    if candidate.value.file_state_record_id is not None
-                    else []
-                ),
-            ]
-        )
-    )
-    if candidate_file_state_ids != file_state_ids:
-        raise ValueError(
-            "final acceptance verification does not cite the final candidate's exact file state"
-        )
-    file_state = file_state_records_view(context.graph_projection).get(file_state_ids[0])
-    if file_state is None or file_state.compromised is True or file_state.verdict != "captured":
-        raise ValueError("final acceptance final file-state record is unavailable or ineligible")
-    if file_state.candidate_id not in {None, report.candidate_id, candidate.candidate_id}:
-        raise ValueError("final acceptance final file state has mismatched candidate provenance")
-    return file_state, report
-
-
-def _final_acceptance_port_order(port: str) -> tuple[int, int | str]:
-    prefix = "verification_report_batch_"
-    if port.startswith(prefix):
-        suffix = port[len(prefix) :]
-        if suffix.isdigit():
-            return (0, int(suffix))
-    return (1, port)
+) -> tuple[FileStateRecord, VerificationReportRecord]:
+    return authoritative_final_acceptance_snapshot(context.graph_projection, context.node_id)
 
 
 def _check_command_definition(

@@ -1791,18 +1791,68 @@ class CodexServerAgent:
         )
         clean_env.update(provider_env)
 
-        try:
-            proc = await self._subprocess_factory(
-                *argv,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                env=clean_env,
-                cwd=context.working_dir,
-                limit=1024 * 1024,  # 1MB readline buffer for large JSON-RPC messages
+        async def join_owned(task: asyncio.Task[Any]) -> bool:
+            interrupted = False
+            while not task.done():
+                try:
+                    await asyncio.shield(task)
+                except asyncio.CancelledError:
+                    interrupted = True
+            task.result()
+            return interrupted
+
+        async def remove_unadmitted_home() -> bool:
+            return await join_owned(
+                asyncio.create_task(
+                    asyncio.to_thread(shutil.rmtree, tmp_codex_home, ignore_errors=True)
+                )
             )
+
+        async def close_unadmitted(
+            process: asyncio.subprocess.Process, transport: RealStdioTransport | None = None
+        ) -> None:
+            """Join a spawned root before discarding its not-yet-returned transport."""
+            owned_transport = transport or RealStdioTransport(process)
+            interrupted = await join_owned(asyncio.create_task(owned_transport.close()))
+            interrupted |= await remove_unadmitted_home()
+            if interrupted:
+                raise asyncio.CancelledError
+
+        try:
+            spawning = asyncio.ensure_future(
+                self._subprocess_factory(
+                    *argv,
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                    env=clean_env,
+                    cwd=context.working_dir,
+                    limit=1024 * 1024,  # 1MB readline buffer for large JSON-RPC messages
+                )
+            )
+            try:
+                proc = await asyncio.shield(spawning)
+            except asyncio.CancelledError:
+                # Cancelling a subprocess creation waiter does not establish
+                # that a child was never created. Join this exact creation,
+                # including repeated cancellation, before releasing ownership.
+                while not spawning.done():
+                    try:
+                        await asyncio.shield(spawning)
+                    except asyncio.CancelledError:
+                        continue
+                    except Exception:
+                        break
+                try:
+                    proc = spawning.result()
+                except (FileNotFoundError, OSError):
+                    await remove_unadmitted_home()
+                    raise asyncio.CancelledError from None
+                await close_unadmitted(proc)
+                raise
         except FileNotFoundError as exc:
-            shutil.rmtree(tmp_codex_home, ignore_errors=True)
+            if await remove_unadmitted_home():
+                raise asyncio.CancelledError
             # create_subprocess_exec raises FileNotFoundError for BOTH
             # a missing executable AND a missing cwd directory.
             # Distinguish between the two to give a useful error message.
@@ -1816,14 +1866,23 @@ class CodexServerAgent:
                 message=f"Working directory does not exist: {context.working_dir}",
             ) from exc
         except OSError as exc:
-            shutil.rmtree(tmp_codex_home, ignore_errors=True)
+            if await remove_unadmitted_home():
+                raise asyncio.CancelledError
             raise AgentNotAvailableError(
                 AgentRunnerType.CODEX_SERVER.value,
                 "Failed to spawn codex app-server process",
             ) from exc
 
-        if on_agent_metadata is not None:
-            await on_agent_metadata({"pid": proc.pid})
+        transport: RealStdioTransport | None = None
+        try:
+            transport = self._transport_factory(proc)
+            if on_agent_metadata is not None:
+                await on_agent_metadata({"pid": proc.pid})
+        except BaseException:
+            # The outer execute() owner receives neither transport nor home if
+            # admission fails. Close them here while this exact root is known.
+            await close_unadmitted(proc, transport)
+            raise
 
         logger.info(
             "CodexServerAgent: spawned codex app-server — pid=%d, provider=%s, run=%s, task=%s",
@@ -1832,7 +1891,7 @@ class CodexServerAgent:
             context.run_id,
             context.task_id,
         )
-        return self._transport_factory(proc), True, tmp_codex_home
+        return transport, True, tmp_codex_home
 
     async def _handle_notification(
         self,

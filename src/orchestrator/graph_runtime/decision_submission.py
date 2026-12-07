@@ -65,6 +65,7 @@ from orchestrator.graph_runtime.file_state import (
     capture_file_state_boundary,
     file_state_output_record,
 )
+from orchestrator.graph_runtime.gate_ownership import GateOwnership
 from orchestrator.graph_runtime.rejection_evidence import (
     DecisionAnswerReceiptArtifact,
     DecisionAnswerReceiptPublicRef,
@@ -181,6 +182,9 @@ class DecisionSubmissionRuntime[Context: DecisionSubmissionContext](Protocol):
     def load_submission_gate_baseline(
         self, context: Context
     ) -> Awaitable[SubmissionGateBaseline]: ...
+    def submission_gate_ownership(
+        self, context: Context, *, base_tree_sha: str, candidate_tree_sha: str
+    ) -> GateOwnership: ...
     def persist_submission_gate_failure(
         self,
         context: Context,
@@ -828,6 +832,11 @@ class DecisionSubmissionOrchestrator[Context: DecisionSubmissionContext]:
                             snapshot_commit_sha=staged.snapshot.commit_sha,
                             resolved_commands=submission_gate_commands_from_baseline(
                                 submission_gate_baseline
+                            ),
+                            ownership=self.runtime.submission_gate_ownership(
+                                context,
+                                base_tree_sha=submission_gate_baseline.base_tree_sha,
+                                candidate_tree_sha=staged.snapshot.tree_sha,
                             ),
                         )
                     except SubmissionQualityGateError as exc:

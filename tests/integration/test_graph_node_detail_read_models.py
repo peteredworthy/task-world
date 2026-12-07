@@ -288,7 +288,7 @@ async def test_append_creates_and_updates_node_detail_summaries(
         "cmd": "true",
         "source": "test",
     }
-    assert worker["active_lease"]["state"] == "released"
+    assert worker["active_lease"] is None
     assert worker["output_records"][0]["record_id"] == "candidate-1"
     assert "value" not in worker["output_records"][0]
     assert worker["file_state_records"][0]["classification_summary"]["total_paths"] == 0
@@ -726,7 +726,7 @@ async def test_completed_sequential_leases_match_existing_summary_selection(
 
     assert old_response is not None
     assert new_response["active_lease"] == old_response.model_dump(mode="json")["active_lease"]
-    assert new_response["active_lease"]["lease_id"] == "lease-1"
+    assert new_response["active_lease"] is None
 
 
 @pytest.mark.asyncio

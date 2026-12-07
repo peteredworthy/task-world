@@ -18,6 +18,7 @@ from orchestrator.graph.candidate_inspection import (
 from orchestrator.graph.task_evidence import frozen_feature_specification
 from orchestrator.graph.verification_protocol import candidate_protocol_history
 from orchestrator.graph.command_bindings import check_command_invocation
+from orchestrator.graph.final_audit_evidence import final_audit_check_candidate_id
 from orchestrator.graph.decision_contracts import (
     Batch,
     ImplementationPlan,
@@ -476,7 +477,9 @@ def _verification_candidate_ids(
                 and port == "dynamic_feature_acceptance"
                 and isinstance(record, CheckResultRecord)
             ):
-                candidate_ids.append(record.candidate_id)
+                candidate_id = final_audit_check_candidate_id(record, records.get)
+                if candidate_id is not None:
+                    candidate_ids.append(candidate_id)
     return list(dict.fromkeys(candidate_ids))
 
 
@@ -609,7 +612,11 @@ def _validated_mandatory_check_receipts(
             candidate_record_id
         ]
         candidate_matches = (
-            record.candidate_id == candidate_record_id
+            (
+                final_audit_check_candidate_id(record, records.get) == candidate_record_id
+                if semantic_stage == "final_audit"
+                else record.candidate_id == candidate_record_id
+            )
             and record.candidate_record_id in {None, candidate_record_id}
             and (
                 cited_candidate_ids

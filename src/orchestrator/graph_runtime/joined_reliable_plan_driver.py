@@ -787,6 +787,7 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
         graph_execution_quiescence_preparer=registry.prepare_run_quiescence,
         graph_execution_quiescer=registry.quiesce_run,
         graph_safe_effect_drainer=driver.quiesce_run,
+        graph_semantic_workspace_reconciler=driver.reconcile_semantic_workspaces,
         graph_owner_checker=registry.has_run_owners,
         liveness_clock=clock,
     )
@@ -866,6 +867,7 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
                 graph_execution_quiescence_preparer=registry.prepare_run_quiescence,
                 graph_execution_quiescer=registry.quiesce_run,
                 graph_safe_effect_drainer=driver.quiesce_run,
+                graph_semantic_workspace_reconciler=driver.reconcile_semantic_workspaces,
                 graph_owner_checker=registry.has_run_owners,
                 liveness_clock=clock,
             )

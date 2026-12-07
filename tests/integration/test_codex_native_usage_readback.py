@@ -14,6 +14,7 @@ from orchestrator.artifacts import FilesystemArtifactStore
 from orchestrator.db import RunModel
 from orchestrator.graph import FakeClock, SequentialIdGenerator, boundary_manifest_hash
 from orchestrator.graph_runtime import GraphController, GraphDispatchContext, GraphEventStore
+from orchestrator.graph_runtime.process_ownership import ExecutionCancellation
 from orchestrator.runners import (
     RunnerExecutionCloseRequest,
     SubmissionAcknowledgement,
@@ -29,8 +30,14 @@ class NativeUsageExecutor(FailedUsageExecutor):
     async def _agent_died(self, context: GraphDispatchContext, reason: str) -> None:
         del context, reason
 
-    async def _invalid_execution_contract(self, context: GraphDispatchContext, reason: str) -> None:
-        del context, reason
+    async def _invalid_execution_contract(
+        self,
+        context: GraphDispatchContext,
+        reason: str,
+        *,
+        cancellation: ExecutionCancellation | None = None,
+    ) -> None:
+        del context, reason, cancellation
 
 
 @pytest.mark.graph_qualification

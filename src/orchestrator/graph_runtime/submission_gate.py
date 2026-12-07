@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -12,7 +13,7 @@ import signal
 import subprocess
 import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
@@ -24,7 +25,19 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from orchestrator.graph import GraphProjection, classify_write_worker_semantics, edges_view
 from orchestrator.graph_runtime.errors import (
     InvalidExecutionContractError,
+    ProcessQuiescenceError,
     SubmissionQualityGateError,
+    WorktreeSettlementError,
+)
+from orchestrator.graph_runtime.gate_ownership import GateOwnership
+from orchestrator.graph_runtime.owned_workspace_paths import (
+    create_owned_workspace_root,
+    remove_unstarted_owned_workspace,
+)
+from orchestrator.graph_runtime.semantic_workspace_ownership import SemanticWorkspaceOwnership
+from orchestrator.graph_runtime.snapshot_checkout import (
+    SnapshotCheckoutError,
+    verify_snapshot_checkout,
 )
 from orchestrator.runners import parse_health_check_command
 
@@ -37,6 +50,67 @@ SUBMISSION_GATE_MAX_COMMANDS = 8
 SUBMISSION_GATE_MAX_COMMAND_CHARS = 8_192
 SUBMISSION_GATE_MAX_FAILED_TEST_IDS = 64
 SUBMISSION_GATE_DIAGNOSTIC_CHARS = 2_048
+SUPERVISOR_LAUNCH_ERROR_OFFSET = 1_000
+
+logger = logging.getLogger(__name__)
+
+
+class _GateWorkspaceNotStartedError(SubmissionQualityGateError):
+    """Snapshot validation failed before Git could create a worktree."""
+
+
+# Keep the session leader alive after the command exits. Its unreaped PID
+# reserves the process-group identity while the owner tears down descendants.
+# A dedicated pipe carries the command's actual exit code, without mixing it
+# into user output or relying on the supervisor's eventual SIGKILL status.
+_GATE_SUPERVISOR_CODE = """\
+import errno, os, subprocess, sys
+status_fd = int(sys.argv[1])
+control_fd = int(sys.argv[2])
+# Some event loops leave duplicate subprocess transport descriptors inherited
+# across exec. Keep only the command's standard streams and the two explicit
+# ownership pipes, or those duplicates prevent output EOF while this process
+# waits for the owner to release it. Enumerate open descriptors instead of
+# iterating to RLIMIT_NOFILE, which can be extremely large.
+for descriptor_directory in ("/dev/fd", "/proc/self/fd"):
+    try:
+        descriptors = os.listdir(descriptor_directory)
+        break
+    except OSError:
+        continue
+else:
+    raise RuntimeError("cannot enumerate inherited submission gate descriptors")
+for descriptor in descriptors:
+    try:
+        fd = int(descriptor)
+    except ValueError:
+        continue
+    if fd < 3 or fd in (status_fd, control_fd):
+        continue
+    try:
+        os.close(fd)
+    except OSError as exc:
+        if exc.errno != errno.EBADF:
+            raise
+if os.read(control_fd, 1) != b"S":
+    os.close(control_fd)
+    os.close(status_fd)
+    sys.exit(125)
+try:
+    child = subprocess.Popen(sys.argv[3:], close_fds=True)
+except OSError as exc:
+    os.write(2, (f"submission gate could not start: {exc}\\n").encode())
+    os.close(1)
+    os.close(2)
+    os.write(status_fd, f"{-1000 - (exc.errno or 5)}\\n".encode())
+else:
+    os.close(1)
+    os.close(2)
+    os.write(status_fd, f"{child.wait()}\\n".encode())
+os.close(status_fd)
+os.read(control_fd, 1)
+os.close(control_fd)
+"""
 
 
 class SubmissionGateCommand(BaseModel):
@@ -93,6 +167,8 @@ class SubmissionGateCommandResult(BaseModel):
     status: Literal["passed", "failed", "timeout"]
     exit_code: int | None
     duration_ms: int = Field(ge=0)
+    process_id: int | None = Field(default=None, gt=0)
+    termination_warning: str | None = Field(default=None, max_length=1_024)
     stdout_tail: str
     stderr_tail: str
     stdout_sha256: str
@@ -212,28 +288,128 @@ class ReadOnlyExecutionWorkspace:
     environment: dict[str, str]
 
 
+@dataclass(frozen=True)
+class _GateProcessContext:
+    run_id: str
+    node_id: str
+    execution_id: str
+    command: str
+    timeout_seconds: float
+
+
 async def prepare_read_only_execution_workspace(
     *,
     source_worktree: str | Path,
     snapshot_commit_sha: str,
     snapshot_tree_sha: str,
+    ownership: SemanticWorkspaceOwnership | None = None,
 ) -> ReadOnlyExecutionWorkspace:
     """Prepare a disposable exact-baseline checkout for a semantic runner."""
-    return await _prepare_workspace_cancellation_safe(
-        source_worktree=Path(source_worktree),
-        commit_sha=snapshot_commit_sha,
-        expected_tree_sha=snapshot_tree_sha,
-        host_environment=None,
-    )
+    if ownership is None:
+        return await _prepare_workspace_cancellation_safe(
+            source_worktree=Path(source_worktree),
+            commit_sha=snapshot_commit_sha,
+            expected_tree_sha=snapshot_tree_sha,
+            host_environment=None,
+        )
+    ownership_id = ownership.new_ownership_id()
+    root = create_owned_workspace_root(ownership_id, kind="semantic")
+    try:
+        await ownership.preparing(root, ownership_id=ownership_id)
+    except asyncio.CancelledError:
+
+        async def settle_unstarted() -> None:
+            await asyncio.to_thread(
+                remove_unstarted_owned_workspace, root, ownership_id, kind="semantic"
+            )
+            await ownership.settled_without_git()
+
+        await join_owned_task(asyncio.create_task(settle_unstarted()))
+        raise
+    except Exception:
+        await asyncio.to_thread(
+            remove_unstarted_owned_workspace, root, ownership_id, kind="semantic"
+        )
+        raise
+    try:
+        workspace = await _prepare_workspace_cancellation_safe(
+            source_worktree=Path(source_worktree),
+            commit_sha=snapshot_commit_sha,
+            expected_tree_sha=snapshot_tree_sha,
+            host_environment=None,
+            workspace_root=root,
+            preserve_on_cancel=True,
+        )
+    except _GateWorkspaceNotStartedError:
+
+        async def settle_failed_validation() -> None:
+            await asyncio.to_thread(
+                remove_unstarted_owned_workspace, root, ownership_id, kind="semantic"
+            )
+            await ownership.settled_without_git()
+
+        await join_owned_task(asyncio.create_task(settle_failed_validation()))
+        raise
+    except BaseException as exc:
+        await join_owned_task(
+            asyncio.create_task(
+                ownership.unconfirmed(f"Preparation interrupted: {type(exc).__name__}: {exc}")
+            )
+        )
+        raise WorktreeSettlementError(
+            "semantic workspace preparation process quiescence is unconfirmed "
+            f"for checkout {(root / 'snapshot').resolve()}: {type(exc).__name__}: {exc}"
+        ) from exc
+    try:
+        await ownership.ready()
+    except asyncio.CancelledError as exc:
+        await join_owned_task(
+            asyncio.create_task(
+                ownership.unconfirmed("Cancellation followed workspace preparation.")
+            )
+        )
+        raise WorktreeSettlementError(
+            "semantic workspace preparation process quiescence is unconfirmed "
+            f"for checkout {workspace.checkout.resolve()}"
+        ) from exc
+    return workspace
 
 
 async def cleanup_read_only_execution_workspace(
     *,
     source_worktree: str | Path,
     workspace: ReadOnlyExecutionWorkspace,
+    ownership: SemanticWorkspaceOwnership | None = None,
 ) -> None:
     """Remove a semantic runner checkout and drain cleanup under cancellation."""
-    await _cleanup_workspace_cancellation_safe(Path(source_worktree), workspace)
+
+    async def cleanup_and_settle() -> None:
+        if ownership is not None:
+            ownership.require_workspace(workspace.root, workspace.checkout)
+            await ownership.cleanup()
+        try:
+            if ownership is not None:
+                ownership.require_workspace(workspace.root, workspace.checkout)
+            await _cleanup_workspace_cancellation_safe(Path(source_worktree), workspace)
+        except BaseException as exc:
+            if ownership is not None:
+                await ownership.unconfirmed(f"Cleanup interrupted: {type(exc).__name__}: {exc}")
+            raise
+        if ownership is not None:
+            await ownership.settled()
+
+    try:
+        task = asyncio.create_task(cleanup_and_settle())
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            await join_owned_task(task)
+            raise
+    except Exception as exc:
+        raise WorktreeSettlementError(
+            "semantic checkout cleanup is unconfirmed for "
+            f"{workspace.checkout.resolve()}: {type(exc).__name__}: {exc}"
+        ) from exc
 
 
 def resolve_submission_gate_applicability(
@@ -431,6 +607,49 @@ def resolve_submission_gate_commands(
     return tuple(deduplicated)
 
 
+def resolve_submission_gate_commands_at_snapshot(
+    *,
+    node_payload: Mapping[str, Any],
+    dynamic_feature: Mapping[str, Any] | None,
+    worktree_path: str | Path,
+    snapshot_commit_sha: str,
+) -> tuple[SubmissionGateCommand, ...]:
+    """Resolve an interrupted baseline's gate contract from its exact Git tree."""
+    if not _is_git_oid(snapshot_commit_sha):
+        raise SubmissionQualityGateError("gate baseline has no exact Git commit identity")
+    source = Path(worktree_path)
+    name = ".task-world/config.yaml"
+    listing = _run_gate_git(source, ["ls-tree", "-z", snapshot_commit_sha, "--", name])
+    entry = listing.stdout.rstrip("\0")
+    config_text: str | None = None
+    if entry:
+        try:
+            metadata, observed_name = entry.split("\t", 1)
+            mode, kind, object_id = metadata.split(" ")
+        except ValueError as exc:
+            raise SubmissionQualityGateError(
+                "gate baseline config tree entry is malformed"
+            ) from exc
+        if observed_name != name or mode not in {"100644", "100755"} or kind != "blob":
+            raise SubmissionQualityGateError("gate baseline config is not a regular tracked file")
+        if not _is_git_oid(object_id):
+            raise SubmissionQualityGateError("gate baseline config blob identity is invalid")
+        config_text = _run_gate_git(source, ["cat-file", "blob", object_id]).stdout
+        if len(config_text.encode("utf-8")) > 1024 * 1024:
+            raise SubmissionQualityGateError("gate baseline config exceeds its read limit")
+    with tempfile.TemporaryDirectory(prefix="orchestrator-gate-contract-") as temporary:
+        root = Path(temporary)
+        if config_text is not None:
+            config = root / name
+            config.parent.mkdir()
+            config.write_text(config_text, encoding="utf-8")
+        return resolve_submission_gate_commands(
+            node_payload=node_payload,
+            dynamic_feature=dynamic_feature,
+            worktree_path=root,
+        )
+
+
 async def enforce_submission_quality_gate(
     *,
     run_id: str,
@@ -448,6 +667,8 @@ async def enforce_submission_quality_gate(
     snapshot_commit_sha: str | None = None,
     resolved_commands: tuple[SubmissionGateCommand, ...] | None = None,
     host_environment: Mapping[str, str] | None = None,
+    process_group_signaler: Callable[[int, int], None] | None = None,
+    ownership: GateOwnership | None = None,
 ) -> SubmissionGateReport:
     """Run declared gates before staging and raise actionable failure feedback."""
     commands = resolved_commands
@@ -490,11 +711,13 @@ async def enforce_submission_quality_gate(
             raise SubmissionQualityGateError(
                 "submission quality gate requires an exact candidate snapshot commit and tree"
             )
-        workspace = await _prepare_workspace_cancellation_safe(
+        workspace = await _prepare_owned_gate_workspace(
             source_worktree=Path(worktree_path),
             commit_sha=snapshot_commit_sha,
             expected_tree_sha=expected_tree_sha,
             host_environment=host_environment,
+            ownership=ownership,
+            first_command=commands[0],
         )
         try:
             for command in commands:
@@ -505,6 +728,8 @@ async def enforce_submission_quality_gate(
                     gate=command,
                     worktree_path=workspace.checkout,
                     environment=workspace.environment,
+                    process_group_signaler=process_group_signaler,
+                    ownership=ownership,
                 )
                 if result.status != "passed":
                     fingerprint = submission_gate_failure_fingerprint(result)
@@ -534,7 +759,7 @@ async def enforce_submission_quality_gate(
                     raise SubmissionQualityGateError(_failure_message(result), report=result)
                 results.append(result)
         finally:
-            await _cleanup_workspace_cancellation_safe(Path(worktree_path), workspace)
+            await _cleanup_owned_gate_workspace(Path(worktree_path), workspace, ownership)
     return SubmissionGateReport(
         run_id=run_id,
         node_id=node_id,
@@ -567,6 +792,8 @@ async def capture_submission_gate_baseline(
     snapshot_commit_sha: str | None = None,
     resolved_commands: tuple[SubmissionGateCommand, ...] | None = None,
     host_environment: Mapping[str, str] | None = None,
+    process_group_signaler: Callable[[int, int], None] | None = None,
+    ownership: GateOwnership | None = None,
 ) -> SubmissionGateBaseline:
     """Execute authoritative commands before the runner mutates the worktree."""
     commands = resolved_commands
@@ -582,11 +809,13 @@ async def capture_submission_gate_baseline(
             raise SubmissionQualityGateError(
                 "submission quality gate requires an exact baseline snapshot commit and tree"
             )
-        workspace = await _prepare_workspace_cancellation_safe(
+        workspace = await _prepare_owned_gate_workspace(
             source_worktree=Path(worktree_path),
             commit_sha=snapshot_commit_sha,
             expected_tree_sha=base_tree_sha,
             host_environment=host_environment,
+            ownership=ownership,
+            first_command=commands[0],
         )
         try:
             results = tuple(
@@ -598,12 +827,14 @@ async def capture_submission_gate_baseline(
                         gate=command,
                         worktree_path=workspace.checkout,
                         environment=workspace.environment,
+                        process_group_signaler=process_group_signaler,
+                        ownership=ownership,
                     )
                     for command in commands
                 ]
             )
         finally:
-            await _cleanup_workspace_cancellation_safe(Path(worktree_path), workspace)
+            await _cleanup_owned_gate_workspace(Path(worktree_path), workspace, ownership)
     failures = tuple(
         fingerprint
         for result in results
@@ -791,35 +1022,126 @@ async def _run_command(
     gate: SubmissionGateCommand,
     worktree_path: Path,
     environment: Mapping[str, str],
+    process_group_signaler: Callable[[int, int], None] | None = None,
+    ownership: GateOwnership | None = None,
 ) -> SubmissionGateCommandResult:
     started = perf_counter()
-    proc = await _start_gate_process_cancellation_safe(
-        gate.command,
-        worktree_path=worktree_path,
-        environment=environment,
+    process_context = _GateProcessContext(
+        run_id=run_id,
+        node_id=node_id,
+        execution_id=execution_id,
+        command=gate.command,
+        timeout_seconds=gate.timeout_seconds,
     )
+    if ownership is not None:
+        try:
+            await ownership.intent(
+                command=gate.command,
+                source=gate.source,
+                timeout_seconds=gate.timeout_seconds,
+                checkout=worktree_path,
+            )
+        except asyncio.CancelledError:
+            # No subprocess was created before the durable intent completed.
+            await ownership.process_settled()
+            raise
+    try:
+        proc, status_fd, control_fd = await start_supervised_process(
+            gate.command,
+            worktree_path=worktree_path,
+            environment=environment,
+            ownership=ownership,
+        )
+    except BaseException:
+        # The startup helper returns an exception only after a held supervisor
+        # has exited without ever receiving permission to launch the command.
+        if ownership is not None:
+            await ownership.process_settled()
+        raise
     assert proc.stdout is not None
     assert proc.stderr is not None
     stdout_task = asyncio.create_task(_bounded_stream_tail(proc.stdout))
     stderr_task = asyncio.create_task(_bounded_stream_tail(proc.stderr))
+    status_task = asyncio.create_task(read_supervised_command_status(status_fd))
     timed_out = False
+    termination_warning: str | None = None
+    exit_code: int | None = None
+    process_settled = False
     try:
-        # The command owns inherited output pipes as well as its leader. A
-        # leader may exit while a descendant still holds either pipe open.
+        # The command owns inherited output pipes as well as the supervisor.
+        # A command may exit while a descendant still holds either pipe open.
         async with asyncio.timeout(gate.timeout_seconds):
-            await proc.wait()
+            exit_code = await asyncio.shield(status_task)
+            if exit_code is None:
+                raise SubmissionQualityGateError(
+                    f"submission gate supervisor exited without command status (pid={proc.pid})"
+                )
             await asyncio.shield(stdout_task)
             await asyncio.shield(stderr_task)
     except TimeoutError:
         timed_out = True
-        await _terminate_gate_process(proc, stdout_task, stderr_task)
+        termination_warning = await terminate_supervised_process(
+            proc,
+            stdout_task,
+            stderr_task,
+            status_task,
+            control_fd,
+            process_group_signaler,
+            process_context,
+            ownership,
+        )
+        process_settled = True
     except asyncio.CancelledError:
-        await _terminate_gate_process(proc, stdout_task, stderr_task)
+        await terminate_supervised_process(
+            proc,
+            stdout_task,
+            stderr_task,
+            status_task,
+            control_fd,
+            process_group_signaler,
+            process_context,
+            ownership,
+        )
+        process_settled = True
         raise
+    except BaseException:
+        await terminate_supervised_process(
+            proc,
+            stdout_task,
+            stderr_task,
+            status_task,
+            control_fd,
+            process_group_signaler,
+            process_context,
+            ownership,
+        )
+        process_settled = True
+        raise
+    else:
+        # A command can exit and close its pipes while a background process in
+        # its group still mutates the checkout. Completion owns that group too.
+        termination_warning = await terminate_supervised_process(
+            proc,
+            stdout_task,
+            stderr_task,
+            status_task,
+            control_fd,
+            process_group_signaler,
+            process_context,
+            ownership,
+        )
+        process_settled = True
+    finally:
+        if process_settled and ownership is not None:
+            await ownership.process_settled()
     stdout_bytes, stdout_total, stdout_hash, stdout_truncated = await stdout_task
     stderr_bytes, stderr_total, stderr_hash, stderr_truncated = await stderr_task
+    # A supervised launch error is encoded separately from any real child
+    # exit status. Submission gates retain their existing shell-style result.
+    if exit_code is not None and exit_code <= -SUPERVISOR_LAUNCH_ERROR_OFFSET:
+        exit_code = 127
     status: Literal["passed", "failed", "timeout"] = (
-        "timeout" if timed_out else "passed" if proc.returncode == 0 else "failed"
+        "timeout" if timed_out else "passed" if exit_code == 0 else "failed"
     )
     stdout_text = stdout_bytes.decode("utf-8", errors="replace")
     stderr_text = stderr_bytes.decode("utf-8", errors="replace")
@@ -835,8 +1157,10 @@ async def _run_command(
         source=gate.source,
         timeout_seconds=gate.timeout_seconds,
         status=status,
-        exit_code=None if timed_out else proc.returncode,
+        exit_code=None if timed_out else exit_code,
         duration_ms=max(0, int((perf_counter() - started) * 1000)),
+        process_id=proc.pid,
+        termination_warning=termination_warning,
         stdout_tail=stdout_text,
         stderr_tail=stderr_text,
         stdout_sha256=stdout_hash,
@@ -883,18 +1207,22 @@ def _final_diagnostic(result: SubmissionGateCommandResult) -> tuple[str, bool]:
     return combined[-SUBMISSION_GATE_DIAGNOSTIC_CHARS:], True
 
 
-async def _start_gate_process_cancellation_safe(
+async def start_supervised_process(
     command: str,
     *,
     worktree_path: Path,
     environment: Mapping[str, str],
-) -> asyncio.subprocess.Process:
+    ownership: GateOwnership | None = None,
+    argv_override: list[str] | None = None,
+    protect_dependency_environment: bool = True,
+) -> tuple[asyncio.subprocess.Process, int, int]:
     process_environment = dict(environment)
-    protected_environment = process_environment.pop(
-        "ORCHESTRATOR_GATE_READ_ONLY_DEPENDENCY_ENVIRONMENT",
-        None,
+    protected_environment = (
+        process_environment.pop("ORCHESTRATOR_GATE_READ_ONLY_DEPENDENCY_ENVIRONMENT", None)
+        if protect_dependency_environment
+        else None
     )
-    argv = ["/bin/sh", "-c", command]
+    argv = argv_override if argv_override is not None else ["/bin/sh", "-c", command]
     if protected_environment is not None and sys.platform == "darwin":
         profile = "\n".join(
             (
@@ -904,31 +1232,81 @@ async def _start_gate_process_cancellation_safe(
             )
         )
         argv = ["/usr/bin/sandbox-exec", "-p", profile, *argv]
+    status_read_fd, status_write_fd = os.pipe()
+    control_read_fd, control_write_fd = os.pipe()
     start_task = asyncio.create_task(
         asyncio.create_subprocess_exec(
+            sys.executable,
+            "-c",
+            _GATE_SUPERVISOR_CODE,
+            str(status_write_fd),
+            str(control_read_fd),
             *argv,
             cwd=worktree_path,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             start_new_session=True,
             env=process_environment,
+            pass_fds=(status_write_fd, control_read_fd),
         )
     )
+    cancelled = False
     try:
-        return await asyncio.shield(start_task)
-    except asyncio.CancelledError:
-        proc = await _finish_owned_task(start_task)
+        try:
+            proc = await asyncio.shield(start_task)
+        except asyncio.CancelledError:
+            cancelled = True
+            proc = await join_owned_task(start_task)
+    except BaseException:
+        os.close(status_read_fd)
+        os.close(control_write_fd)
+        raise
+    finally:
+        os.close(status_write_fd)
+        os.close(control_read_fd)
+
+    async def abort_held_supervisor() -> None:
+        # Closing this pipe before the start byte guarantees the supervisor
+        # exits without spawning the command, even if the server disappears.
+        os.close(control_write_fd)
         assert proc.stdout is not None
         assert proc.stderr is not None
-        await _terminate_gate_process(
-            proc,
-            asyncio.create_task(_bounded_stream_tail(proc.stdout)),
-            asyncio.create_task(_bounded_stream_tail(proc.stderr)),
+        await asyncio.gather(
+            proc.wait(),
+            _bounded_stream_tail(proc.stdout),
+            _bounded_stream_tail(proc.stderr),
+            read_supervised_command_status(status_read_fd),
+            return_exceptions=True,
         )
+
+    if cancelled:
+        await join_owned_task(asyncio.create_task(abort_held_supervisor()))
+        raise asyncio.CancelledError
+    try:
+        if ownership is not None:
+            await ownership.started(proc.pid)
+        # The command is released only after the exact supervisor receipt is
+        # durable. EOF before this byte makes the supervisor abort its launch.
+        os.write(control_write_fd, b"S")
+    except BaseException:
+        await join_owned_task(asyncio.create_task(abort_held_supervisor()))
         raise
+    return proc, status_read_fd, control_write_fd
 
 
-async def _finish_owned_task[T](task: asyncio.Task[T]) -> T:
+async def read_supervised_command_status(status_fd: int) -> int | None:
+    def read_status() -> int | None:
+        with os.fdopen(status_fd, "rb") as stream:
+            data = stream.readline(32)
+        try:
+            return int(data)
+        except ValueError:
+            return None
+
+    return await asyncio.to_thread(read_status)
+
+
+async def join_owned_task[T](task: asyncio.Task[T]) -> T:
     """Drain ownership after cancellation, including further cancel requests."""
     while not task.done():
         try:
@@ -938,17 +1316,36 @@ async def _finish_owned_task[T](task: asyncio.Task[T]) -> T:
     return task.result()
 
 
-async def _terminate_gate_process(
+async def terminate_supervised_process(
     proc: asyncio.subprocess.Process,
     stdout_task: asyncio.Task[tuple[bytes, int, str, bool]],
     stderr_task: asyncio.Task[tuple[bytes, int, str, bool]],
-) -> None:
+    status_task: asyncio.Task[int | None],
+    control_fd: int,
+    process_group_signaler: Callable[[int, int], None] | None = None,
+    process_context: _GateProcessContext | None = None,
+    ownership: GateOwnership | None = None,
+    *,
+    process_label: str = "Submission gate",
+) -> str | None:
     """Retain the exact process group until its leader and pipes settle."""
-    task = asyncio.create_task(_kill_and_drain_gate_process(proc, stdout_task, stderr_task))
+    task = asyncio.create_task(
+        _kill_and_drain_gate_process(
+            proc,
+            stdout_task,
+            stderr_task,
+            status_task,
+            control_fd,
+            process_group_signaler,
+            process_context,
+            ownership,
+            process_label,
+        )
+    )
     try:
-        await asyncio.shield(task)
+        return await asyncio.shield(task)
     except asyncio.CancelledError:
-        await _finish_owned_task(task)
+        await join_owned_task(task)
         raise
 
 
@@ -956,20 +1353,239 @@ async def _kill_and_drain_gate_process(
     proc: asyncio.subprocess.Process,
     stdout_task: asyncio.Task[tuple[bytes, int, str, bool]],
     stderr_task: asyncio.Task[tuple[bytes, int, str, bool]],
-) -> None:
+    status_task: asyncio.Task[int | None],
+    control_fd: int,
+    process_group_signaler: Callable[[int, int], None] | None = None,
+    process_context: _GateProcessContext | None = None,
+    ownership: GateOwnership | None = None,
+    process_label: str = "Submission gate",
+) -> str | None:
     wait_task = asyncio.create_task(proc.wait())
-    pending: set[asyncio.Future[Any]] = {wait_task, stdout_task, stderr_task}
-    while pending:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        # One group signal can leave a concurrently created descendant alive.
-        # Keep signalling the owned group while inherited pipes remain open;
-        # process returncode alone does not prove group settlement.
-        _, pending = await asyncio.wait(pending, timeout=0.01)
+    pending: set[asyncio.Future[Any]] = {wait_task, stdout_task, stderr_task, status_task}
+    warning: str | None = None
+    denial_report: asyncio.Task[None] | None = None
+    signal_group = process_group_signaler or os.killpg
+
+    def note_denial(exc: OSError) -> None:
+        nonlocal warning, denial_report
+        if warning is not None:
+            return
+        owner_name = "gate" if process_label == "Submission gate" else "check"
+        warning = (
+            f"unable to signal {owner_name} process group {proc.pid}: {exc}; "
+            "waiting for the process group and inherited output pipes to settle"
+        )[:1_024]
+        if process_context is not None:
+            logger.error(
+                "Submission gate cleanup denied for run=%s node=%s execution=%s "
+                "pid=%s timeout_seconds=%s command_sha256=%s: %s",
+                process_context.run_id,
+                process_context.node_id,
+                process_context.execution_id,
+                proc.pid,
+                process_context.timeout_seconds,
+                hashlib.sha256(process_context.command.encode("utf-8")).hexdigest(),
+                warning,
+            )
+        else:
+            logger.error("%s cleanup denied: %s", process_label, warning)
+        if ownership is not None:
+            denial_report = asyncio.create_task(ownership.cleanup_denied(warning))
+
+    signal_sent = False
+    supervisor_released = False
+    control_open = True
+    try:
+        while True:
+            denied = False
+            stopped = False
+            try:
+                if proc.returncode is None and not signal_sent and not supervisor_released:
+                    # Freeze before killing: otherwise a concurrently forking
+                    # shell can create a child just after the group signal.
+                    signal_group(proc.pid, signal.SIGSTOP)
+                    stopped = True
+                    await asyncio.sleep(0.02)
+                    signal_group(proc.pid, signal.SIGSTOP)
+                    signal_group(proc.pid, signal.SIGKILL)
+                    signal_sent = True
+                    stopped = False
+            except ProcessLookupError:
+                pass
+            except OSError as exc:
+                denied = True
+                note_denial(exc)
+                if stopped:
+                    try:
+                        signal_group(proc.pid, signal.SIGCONT)
+                    except OSError:
+                        pass
+                    else:
+                        stopped = False
+                # Once the command and both pipes have completed, a denied
+                # signal need not strand an otherwise empty group. Let the
+                # supervisor exit, then observe the group without signalling a
+                # possibly reused ID; any lingering child keeps the gate fenced.
+                if (
+                    not stopped
+                    and control_open
+                    and status_task.done()
+                    and stdout_task.done()
+                    and stderr_task.done()
+                ):
+                    try:
+                        os.write(control_fd, b"x")
+                    except BrokenPipeError:
+                        pass
+                    os.close(control_fd)
+                    control_open = False
+                    supervisor_released = True
+            if pending:
+                _, pending = await asyncio.wait(pending, timeout=0.1 if denied else 0.01)
+            else:
+                await asyncio.sleep(0.1 if denied else 0.01)
+            try:
+                signal_group(proc.pid, 0)
+            except ProcessLookupError:
+                group_exists = False
+            except OSError as exc:
+                # A denied observation is not evidence of group exit.
+                note_denial(exc)
+                group_exists = True
+            else:
+                group_exists = True
+            if not pending and not group_exists:
+                break
+    finally:
+        if control_open:
+            os.close(control_fd)
     wait_task.result()
-    await asyncio.gather(stdout_task, stderr_task, return_exceptions=True)
+    await asyncio.gather(stdout_task, stderr_task, status_task, return_exceptions=True)
+    if denial_report is not None:
+        await denial_report
+    return warning
+
+
+async def _prepare_owned_gate_workspace(
+    *,
+    source_worktree: Path,
+    commit_sha: str,
+    expected_tree_sha: str,
+    host_environment: Mapping[str, str] | None,
+    ownership: GateOwnership | None,
+    first_command: SubmissionGateCommand,
+) -> ReadOnlyExecutionWorkspace:
+    if ownership is None:
+        return await _prepare_workspace_cancellation_safe(
+            source_worktree=source_worktree,
+            commit_sha=commit_sha,
+            expected_tree_sha=expected_tree_sha,
+            host_environment=host_environment,
+        )
+    ownership_id = ownership.new_ownership_id()
+    root = create_owned_workspace_root(ownership_id, kind="gate")
+    try:
+        await ownership.workspace_preparing(
+            command=first_command.command,
+            source=first_command.source,
+            timeout_seconds=first_command.timeout_seconds,
+            checkout=root / "snapshot",
+            ownership_id=ownership_id,
+        )
+    except asyncio.CancelledError:
+        # The preparation receipt was joined, but no Git work was launched.
+        async def settle_unstarted() -> None:
+            await asyncio.to_thread(
+                remove_unstarted_owned_workspace, root, ownership_id, kind="gate"
+            )
+            await ownership.workspace_ready()
+            await ownership.workspace_cleanup()
+            await ownership.workspace_settled()
+
+        await join_owned_task(asyncio.create_task(settle_unstarted()))
+        raise
+    except Exception:
+        await asyncio.to_thread(remove_unstarted_owned_workspace, root, ownership_id, kind="gate")
+        raise
+    try:
+        workspace = await _prepare_workspace_cancellation_safe(
+            source_worktree=source_worktree,
+            commit_sha=commit_sha,
+            expected_tree_sha=expected_tree_sha,
+            host_environment=host_environment,
+            workspace_root=root,
+            preserve_on_cancel=True,
+        )
+    except _GateWorkspaceNotStartedError:
+        # No worktree command received this path, so only the preallocated
+        # empty root needs removal; no Git hook can have touched it.
+        async def settle_unstarted_preparation() -> None:
+            await asyncio.to_thread(
+                remove_unstarted_owned_workspace, root, ownership_id, kind="gate"
+            )
+            await ownership.workspace_preparation_failed_cleaned()
+
+        await join_owned_task(asyncio.create_task(settle_unstarted_preparation()))
+        raise
+    except BaseException as exc:
+        # A Git checkout or hook can spawn a detached process before failing.
+        # Joining its parent does not prove the workspace is safe to remove.
+        await join_owned_task(
+            asyncio.create_task(
+                ownership.workspace_preparation_unconfirmed(f"{type(exc).__name__}: {exc}")
+            )
+        )
+        if isinstance(exc, Exception):
+            raise WorktreeSettlementError(
+                "gate workspace preparation process quiescence is unconfirmed for checkout "
+                f"{(root / 'snapshot').resolve()}: {type(exc).__name__}: {exc}"
+            ) from exc
+        raise
+    try:
+        await ownership.workspace_ready()
+    except asyncio.CancelledError:
+        await join_owned_task(
+            asyncio.create_task(
+                ownership.workspace_preparation_unconfirmed(
+                    "Cancellation followed Git workspace preparation."
+                )
+            )
+        )
+        raise
+    return workspace
+
+
+async def _cleanup_owned_gate_workspace(
+    source_worktree: Path,
+    workspace: ReadOnlyExecutionWorkspace,
+    ownership: GateOwnership | None,
+) -> None:
+    async def cleanup_and_settle() -> None:
+        if ownership is not None:
+            ownership.require_workspace(workspace.root, workspace.checkout)
+            await ownership.workspace_cleanup()
+        try:
+            if ownership is not None:
+                ownership.require_workspace(workspace.root, workspace.checkout)
+            await _cleanup_workspace_cancellation_safe(source_worktree, workspace)
+        except BaseException as exc:
+            if ownership is not None:
+                await ownership.workspace_cleanup_unconfirmed(f"{type(exc).__name__}: {exc}")
+            raise
+        if ownership is not None:
+            await ownership.workspace_settled()
+
+    try:
+        task = asyncio.create_task(cleanup_and_settle())
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            await join_owned_task(task)
+            raise
+    except ProcessQuiescenceError as exc:
+        raise WorktreeSettlementError(
+            f"gate checkout cleanup is unconfirmed for {workspace.checkout}: {exc}"
+        ) from exc
 
 
 async def _prepare_workspace_cancellation_safe(
@@ -978,6 +1594,8 @@ async def _prepare_workspace_cancellation_safe(
     commit_sha: str,
     expected_tree_sha: str,
     host_environment: Mapping[str, str] | None,
+    workspace_root: Path | None = None,
+    preserve_on_cancel: bool = False,
 ) -> ReadOnlyExecutionWorkspace:
     task = asyncio.create_task(
         asyncio.to_thread(
@@ -986,13 +1604,23 @@ async def _prepare_workspace_cancellation_safe(
             commit_sha,
             expected_tree_sha,
             host_environment,
+            workspace_root,
         )
     )
     try:
         return await asyncio.shield(task)
-    except asyncio.CancelledError:
-        workspace = await _finish_owned_task(task)
-        await _cleanup_workspace_cancellation_safe(source_worktree, workspace)
+    except asyncio.CancelledError as cancellation:
+        try:
+            workspace = await join_owned_task(task)
+        except _GateWorkspaceNotStartedError:
+            if not preserve_on_cancel:
+                raise cancellation
+            raise
+        if not preserve_on_cancel:
+            raise WorktreeSettlementError(
+                "snapshot workspace preparation was cancelled; process quiescence is unconfirmed "
+                f"for checkout {workspace.checkout.resolve()}"
+            ) from cancellation
         raise
 
 
@@ -1006,7 +1634,7 @@ async def _cleanup_workspace_cancellation_safe(
     try:
         await asyncio.shield(task)
     except asyncio.CancelledError:
-        await _finish_owned_task(task)
+        await join_owned_task(task)
         raise
 
 
@@ -1015,23 +1643,27 @@ def _prepare_submission_gate_workspace(
     commit_sha: str,
     expected_tree_sha: str,
     host_environment: Mapping[str, str] | None,
+    workspace_root: Path | None = None,
 ) -> ReadOnlyExecutionWorkspace:
     deadline = perf_counter() + SUBMISSION_GATE_WORKSPACE_SETUP_TIMEOUT_SECONDS
     if not _is_git_oid(commit_sha) or not _is_git_oid(expected_tree_sha):
-        raise SubmissionQualityGateError(
+        raise _GateWorkspaceNotStartedError(
             "submission quality gate snapshot commit/tree identity is invalid"
         )
-    actual_tree = _run_gate_git(
-        source_worktree,
-        ["rev-parse", "--verify", f"{commit_sha}^{{tree}}"],
-        deadline=deadline,
-    ).stdout.strip()
+    try:
+        actual_tree = _run_gate_git(
+            source_worktree,
+            ["rev-parse", "--verify", f"{commit_sha}^{{tree}}"],
+            deadline=deadline,
+        ).stdout.strip()
+    except SubmissionQualityGateError as exc:
+        raise _GateWorkspaceNotStartedError(str(exc)) from exc
     if actual_tree != expected_tree_sha:
-        raise SubmissionQualityGateError(
+        raise _GateWorkspaceNotStartedError(
             "submission quality gate snapshot commit does not match the expected tree"
         )
 
-    root = Path(tempfile.mkdtemp(prefix="orchestrator-submission-gate-"))
+    root = workspace_root or Path(tempfile.mkdtemp(prefix="orchestrator-submission-gate-"))
     checkout = root / "snapshot"
     runtime = root / "runtime"
     try:
@@ -1046,12 +1678,37 @@ def _prepare_submission_gate_workspace(
                 "submission quality gate could not create its exact snapshot workspace: "
                 f"{result.stderr.strip()}"
             )
+        actual_head = _run_gate_git(
+            checkout, ["rev-parse", "--verify", "HEAD"], deadline=deadline
+        ).stdout.strip()
+        if actual_head != commit_sha:
+            raise SubmissionQualityGateError(
+                "submission quality gate checkout does not name its accepted commit"
+            )
+        try:
+            verify_snapshot_checkout(
+                checkout,
+                expected_commit_sha=commit_sha,
+                expected_tree_sha=expected_tree_sha,
+                deadline=deadline,
+            )
+        except SnapshotCheckoutError as exc:
+            raise SubmissionQualityGateError(str(exc)) from exc
         environment = _isolated_gate_environment(
             runtime,
             checkout=checkout,
             source_worktree=source_worktree,
             host_environment=host_environment,
         )
+        try:
+            verify_snapshot_checkout(
+                checkout,
+                expected_commit_sha=commit_sha,
+                expected_tree_sha=expected_tree_sha,
+                deadline=deadline,
+            )
+        except SnapshotCheckoutError as exc:
+            raise SubmissionQualityGateError(str(exc)) from exc
         if perf_counter() > deadline:
             raise SubmissionQualityGateError(
                 "submission quality gate workspace setup exceeded its strict "
@@ -1062,9 +1719,12 @@ def _prepare_submission_gate_workspace(
             checkout=checkout,
             environment=environment,
         )
-    except BaseException:
-        workspace = ReadOnlyExecutionWorkspace(root=root, checkout=checkout, environment={})
-        _cleanup_submission_gate_workspace(source_worktree, workspace)
+    except Exception as exc:
+        if workspace_root is None:
+            raise WorktreeSettlementError(
+                "snapshot workspace preparation failed; process quiescence is unconfirmed "
+                f"for checkout {checkout.resolve()}: {type(exc).__name__}: {exc}"
+            ) from exc
         raise
 
 
@@ -1374,7 +2034,7 @@ def _run_gate_git(
         )
     try:
         result = subprocess.run(
-            ["git", *args],
+            ["git", "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", *args],
             cwd=source_worktree,
             capture_output=True,
             text=True,
@@ -1385,6 +2045,7 @@ def _run_gate_git(
                 "HOME": os.devnull,
                 "GIT_CONFIG_NOSYSTEM": "1",
                 "GIT_CONFIG_GLOBAL": os.devnull,
+                "GIT_NO_REPLACE_OBJECTS": "1",
             },
         )
     except subprocess.TimeoutExpired as exc:
@@ -1457,6 +2118,7 @@ __all__ = [
     "SUBMISSION_GATE_MAX_COMMANDS",
     "SUBMISSION_GATE_OUTPUT_BYTES",
     "SUBMISSION_GATE_TIMEOUT_SECONDS",
+    "SUPERVISOR_LAUNCH_ERROR_OFFSET",
     "PROJECT_SUBMISSION_GATE_TIMEOUT_SECONDS",
     "GateRejectionEvidence",
     "ReadOnlyExecutionWorkspace",
@@ -1472,9 +2134,13 @@ __all__ = [
     "cleanup_read_only_execution_workspace",
     "enforce_submission_quality_gate",
     "gate_rejection_evidence",
+    "join_owned_task",
+    "read_supervised_command_status",
     "resolve_submission_gate_commands",
     "resolve_submission_gate_applicability",
     "prepare_read_only_execution_workspace",
+    "start_supervised_process",
     "submission_gate_commands_from_baseline",
     "submission_gate_failure_fingerprint",
+    "terminate_supervised_process",
 ]

@@ -43,6 +43,14 @@ class InvalidExecutionContractError(SubmissionQualityGateError):
     """Raised when immutable node execution authority is malformed."""
 
 
+class FinalAuditSnapshotDriftError(GraphRuntimeError):
+    """The final auditor's source differs from its accepted Git tree."""
+
+
+class FinalAuditSnapshotUnavailableError(GraphRuntimeError):
+    """The final auditor's accepted source identity cannot be verified."""
+
+
 class StaleProjectionError(GraphRuntimeError):
     """Raised when a command appends against a stale run-local position."""
 
@@ -105,6 +113,14 @@ class RecoveryCompletionRejectedError(GraphRuntimeError):
 
 class ProcessQuiescenceError(GraphRuntimeError):
     """Raised when an owned runner cannot be stopped before recovery."""
+
+
+class WorktreeSettlementError(ProcessQuiescenceError):
+    """A checkout owner has no safe durable disposition for its execution."""
+
+
+class FinalAuditSettlementError(WorktreeSettlementError):
+    """An audit's no-start ownership has no safe durable disposition."""
 
 
 class RunnerProcessMissingError(GraphRuntimeError):

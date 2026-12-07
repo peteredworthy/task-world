@@ -65,6 +65,7 @@ from orchestrator.graph.commands.callbacks import (
 )
 from orchestrator.graph.commands.final_gate_policy import (
     authoritative_batch_verification_report_ids,
+    authoritative_final_acceptance_snapshot,
 )
 from orchestrator.graph.commands.boundary import (
     ExecutionAdmissionResult,
@@ -110,6 +111,7 @@ from orchestrator.graph.commands.records import (
     handle_evaluate_join,
 )
 from orchestrator.graph.commands.schedule import (
+    final_audit_check_authority,
     handle_reconcile,
     handle_schedule_tick,
     handle_seed_compiled_events,
@@ -318,6 +320,7 @@ def apply_command(
 
 
 __all__ = [
+    "final_audit_check_authority",
     "GraphContinuationDecision",
     "GraphContinuationFacts",
     "GraphContinuationIdentity",
@@ -334,6 +337,7 @@ __all__ = [
     "execution_admission",
     "apply_command",
     "authoritative_batch_verification_report_ids",
+    "authoritative_final_acceptance_snapshot",
     "COMMAND_SPECS",
     "serialize_event_payload",
     "submit_patch_operation_fingerprint",

@@ -1633,6 +1633,7 @@ async def test_parallel_worker_start_acknowledgements_retry_stale_positions(
 
 
 @pytest.mark.asyncio
+@pytest.mark.graph_qualification
 async def test_graph_runner_verifier_fail_needs_revision(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
@@ -1644,11 +1645,12 @@ async def test_graph_runner_verifier_fail_needs_revision(
     clock = FixedClock()
     ids = SequentialIds()
     run_id = "graph-runner-fail"
-    controller = await _seed_active_run(session_factory, run_id, clock, ids)
+    controller = await _seed_active_run(session_factory, run_id, clock, ids, task_units=False)
+    planner = RecordingPlannerAgent()
     executor = GraphDispatchExecutor(
         session_factory,
         controller,
-        AgentFactory({"worker": SubmitAgent(), "verifier": GradingAgent("C")}),
+        AgentFactory({"worker": SubmitAgent(), "verifier": GradingAgent("C"), "planner": planner}),
         worktree_path=repo,
         artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
     )
@@ -1659,10 +1661,21 @@ async def test_graph_runner_verifier_fail_needs_revision(
 
     events = await _read_events(session_factory, run_id)
     region_id = task_region_id("step-1", "task-1")
-    assert project_task_states(events) == {
-        region_id: "needs_revision",
-        f"recovery-{region_id}": "pending",
-    }
+    assert project_task_states(events)[region_id] == "needs_revision"
+    assert not planner.node_ids
+    await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+    events = await _read_events(session_factory, run_id)
+    recovery_nodes = [
+        str(event.payload["node_id"])
+        for event in events
+        if event.event_type == "node_created"
+        and event.payload.get("recovery_reason") == "failed_verification"
+    ]
+    assert len(recovery_nodes) == 1
+    assert planner.node_ids == recovery_nodes
+    assert (
+        node_states_view(await controller.read_projection(run_id))[recovery_nodes[0]] == "completed"
+    )
 
 
 @pytest.mark.asyncio

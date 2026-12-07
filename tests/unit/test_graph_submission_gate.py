@@ -15,6 +15,7 @@ from time import perf_counter
 from zipfile import ZipFile
 
 import pytest
+import uvloop
 import yaml
 
 from orchestrator.graph import build_projection, node_payload_view
@@ -54,6 +55,105 @@ def _snapshot_identity(repo: Path) -> tuple[str, str]:
         text=True,
     ).stdout.strip()
     return commit, tree
+
+
+def test_uvloop_completed_gate_does_not_wait_for_its_supervisor(tmp_path: Path) -> None:
+    """The server's uvloop transport sees EOF when the gate command exits."""
+    commit, tree = _snapshot_identity(tmp_path)
+    baseline = uvloop.run(
+        capture_submission_gate_baseline(
+            run_id="run-uvloop-completion",
+            node_id="worker-uvloop-completion",
+            execution_id="execution-uvloop-completion",
+            lease_id="lease-uvloop-completion",
+            lease_generation=1,
+            base_snapshot_id="base-uvloop-completion",
+            base_tree_sha=tree,
+            node_payload={
+                "acceptance_commands": ["printf gate-out; printf gate-err >&2"],
+                "acceptance_command_timeout_seconds": 3,
+            },
+            dynamic_feature=None,
+            worktree_path=tmp_path,
+            snapshot_commit_sha=commit,
+        )
+    )
+
+    assert baseline.results[0].status == "passed"
+    assert baseline.results[0].stdout_tail == "gate-out"
+    assert baseline.results[0].stderr_tail == "gate-err"
+
+
+@pytest.mark.parametrize("mode", ("timeout", "cancel", "denied"))
+def test_uvloop_gate_retains_ownership_until_cleanup(tmp_path: Path, mode: str) -> None:
+    """Timeout, cancellation and denied signals still drain real gate processes."""
+    commit, tree = _snapshot_identity(tmp_path)
+    marker_path = tmp_path / "gate-ready"
+    command = f"printf '%s %s\\n' $$ \"$HOME\" > {shlex.quote(str(marker_path))}; sleep 30"
+
+    async def exercise() -> None:
+        denial = asyncio.Event()
+        allow_signal = mode != "denied"
+
+        def signal_group(pgid: int, sig: int) -> None:
+            if not allow_signal:
+                denial.set()
+                raise PermissionError(1, "Operation not permitted")
+            os.killpg(pgid, sig)
+
+        task = asyncio.create_task(
+            capture_submission_gate_baseline(
+                run_id=f"run-uvloop-{mode}",
+                node_id="worker-uvloop-cleanup",
+                execution_id="execution-uvloop-cleanup",
+                lease_id="lease-uvloop-cleanup",
+                lease_generation=1,
+                base_snapshot_id="base-uvloop-cleanup",
+                base_tree_sha=tree,
+                node_payload={
+                    "acceptance_commands": [command],
+                    "acceptance_command_timeout_seconds": 30 if mode == "cancel" else 0.5,
+                },
+                dynamic_feature=None,
+                worktree_path=tmp_path,
+                snapshot_commit_sha=commit,
+                process_group_signaler=signal_group,
+            )
+        )
+        try:
+            async with asyncio.timeout(10):
+                while (marker := _complete_gate_ready_marker(marker_path)) is None:
+                    if task.done():
+                        await task
+                    await asyncio.sleep(0.01)
+                pid, home = int(marker[0]), Path(marker[1])
+                group = os.getpgid(pid)
+                if mode == "cancel":
+                    task.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await asyncio.shield(task)
+                else:
+                    if mode == "denied":
+                        await denial.wait()
+                        assert not task.done()
+                        assert _gate_process_exists(pid)
+                        assert home.exists()
+                        allow_signal = True
+                    baseline = await asyncio.shield(task)
+                    assert baseline.results[0].status == "timeout"
+                    if mode == "denied":
+                        assert "Operation not permitted" in (
+                            baseline.results[0].termination_warning or ""
+                        )
+                assert not _gate_process_group_exists(group)
+                assert not home.exists()
+        finally:
+            allow_signal = True
+            if not task.done():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    uvloop.run(exercise())
 
 
 def test_malformed_project_config_structure_fails_closed(tmp_path: Path) -> None:
@@ -1214,6 +1314,230 @@ def _gate_process_group_exists(pgid: int) -> bool:
 
 @pytest.mark.asyncio
 @pytest.mark.graph_qualification
+@pytest.mark.parametrize("repeat_cancel", (False, True))
+async def test_gate_retains_workspace_when_group_termination_is_denied(
+    tmp_path: Path, repeat_cancel: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Denied signalling cannot turn a live gate child into a settled attempt."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "tracked.txt").write_text("tracked\n", encoding="utf-8")
+    commit, tree = _snapshot_identity(repo)
+    ready = tmp_path / "ready"
+    child = tmp_path / "child"
+    command = (
+        ": TASK_WORLD_GATE_PRIVATE_TOKEN; "
+        f"printf '%s %s\\n' $$ \"$HOME\" > {shlex.quote(str(ready))}; "
+        f"sleep 30 & child=$!; printf '%s\\n' \"$child\" > {shlex.quote(str(child))}; "
+        'wait "$child"'
+    )
+    permission_denied = asyncio.Event()
+    allowed = False
+
+    def signal_group(pgid: int, sig: int) -> None:
+        if not allowed:
+            permission_denied.set()
+            raise PermissionError(1, "Operation not permitted")
+        os.killpg(pgid, sig)
+
+    task = asyncio.create_task(
+        capture_submission_gate_baseline(
+            run_id="run-denied",
+            node_id="worker-denied",
+            execution_id="exec-denied",
+            lease_id="lease-denied",
+            lease_generation=1,
+            base_snapshot_id="base-denied",
+            base_tree_sha=tree,
+            node_payload={
+                "acceptance_commands": [command],
+                "acceptance_command_timeout_seconds": 0.5,
+            },
+            dynamic_feature=None,
+            worktree_path=repo,
+            snapshot_commit_sha=commit,
+            process_group_signaler=signal_group,
+        )
+    )
+    pgid: int | None = None
+    try:
+        async with asyncio.timeout(10):
+            while (marker := _complete_gate_ready_marker(ready)) is None or not child.exists():
+                if task.done():
+                    await task
+                await asyncio.sleep(0.01)
+            pgid, home = os.getpgid(int(marker[0])), Path(marker[1])
+            child_pid = int(child.read_text().strip())
+            await permission_denied.wait()
+            await asyncio.sleep(0.05)
+            assert not task.done(), "failed signal must not release the live child or its checkout"
+            assert _gate_process_exists(child_pid)
+            assert home.exists(), "workspace disappeared before its child drained"
+            assert "Operation not permitted" in caplog.text
+            assert str(pgid) in caplog.text
+            assert "TASK_WORLD_GATE_PRIVATE_TOKEN" not in caplog.text
+            if repeat_cancel:
+                for _ in range(3):
+                    task.cancel()
+                    await asyncio.sleep(0)
+                assert not task.done(), "repeated cancellation must still join cleanup"
+            allowed = True
+            if repeat_cancel:
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+            else:
+                baseline = await task
+                assert baseline.status == "failed"
+                result = baseline.results[0]
+                assert result.status == "timeout"
+                assert result.process_id == pgid
+                assert result.termination_warning is not None
+                assert "Operation not permitted" in result.termination_warning
+            assert not home.exists()
+            assert not _gate_process_group_exists(pgid)
+    finally:
+        allowed = True
+        if pgid is not None:
+            try:
+                os.killpg(pgid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+@pytest.mark.parametrize("denied", (False, True))
+async def test_completed_gate_reaps_child_that_closed_output_pipes(
+    tmp_path: Path, denied: bool
+) -> None:
+    """Exited shell and closed pipes do not prove its process group is quiescent."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "tracked.txt").write_text("tracked\n", encoding="utf-8")
+    commit, tree = _snapshot_identity(repo)
+    ready = tmp_path / "ready-no-pipes"
+    child = tmp_path / "child-no-pipes"
+    command = (
+        f"printf '%s %s\\n' $$ \"$HOME\" > {shlex.quote(str(ready))}; "
+        f"sleep 2 </dev/null >/dev/null 2>&1 & printf '%s\\n' \"$!\" > {shlex.quote(str(child))}; "
+        "exit 0"
+    )
+    permission_denied = asyncio.Event()
+    allowed = not denied
+
+    def signal_group(pgid: int, sig: int) -> None:
+        if sig and not allowed:
+            permission_denied.set()
+            raise PermissionError(1, "Operation not permitted")
+        os.killpg(pgid, sig)
+
+    task = asyncio.create_task(
+        capture_submission_gate_baseline(
+            run_id="run-no-pipes",
+            node_id="worker-no-pipes",
+            execution_id="exec-no-pipes",
+            lease_id="lease-no-pipes",
+            lease_generation=1,
+            base_snapshot_id="base-no-pipes",
+            base_tree_sha=tree,
+            node_payload={"acceptance_commands": [command]},
+            dynamic_feature=None,
+            worktree_path=repo,
+            snapshot_commit_sha=commit,
+            process_group_signaler=signal_group,
+        )
+    )
+    pgid: int | None = None
+    try:
+        if denied:
+            async with asyncio.timeout(10):
+                await permission_denied.wait()
+                marker = _complete_gate_ready_marker(ready)
+                assert marker is not None
+                child_pid = int(child.read_text().strip())
+                pgid = os.getpgid(child_pid)
+                assert not task.done()
+                assert _gate_process_exists(child_pid)
+                assert Path(marker[1]).exists()
+                allowed = True
+        baseline = await task
+        marker = _complete_gate_ready_marker(ready)
+        assert marker is not None
+        pgid = baseline.results[0].process_id
+        assert pgid is not None
+        child_pid = int(child.read_text().strip())
+        assert baseline.status == "passed"
+        assert not _gate_process_exists(child_pid), "gate returned with a living group member"
+        assert not _gate_process_group_exists(pgid)
+        assert not Path(marker[1]).exists()
+    finally:
+        allowed = True
+        if pgid is None:
+            marker = _complete_gate_ready_marker(ready)
+            if child.exists():
+                try:
+                    pgid = os.getpgid(int(child.read_text().strip()))
+                except ProcessLookupError:
+                    pass
+        if pgid is not None:
+            try:
+                os.killpg(pgid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+async def test_completed_gate_without_children_finishes_if_signalling_is_denied(
+    tmp_path: Path,
+) -> None:
+    """A clean command does not need a signal merely to release its supervisor."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "tracked.txt").write_text("tracked\n", encoding="utf-8")
+    commit, tree = _snapshot_identity(repo)
+    denied = asyncio.Event()
+    allow_emergency_cleanup = False
+
+    def signal_group(pgid: int, sig: int) -> None:
+        if sig and not allow_emergency_cleanup:
+            denied.set()
+            raise PermissionError(1, "Operation not permitted")
+        os.killpg(pgid, sig)
+
+    task = asyncio.create_task(
+        capture_submission_gate_baseline(
+            run_id="run-clean-denied",
+            node_id="worker-clean-denied",
+            execution_id="exec-clean-denied",
+            lease_id="lease-clean-denied",
+            lease_generation=1,
+            base_snapshot_id="base-clean-denied",
+            base_tree_sha=tree,
+            node_payload={"acceptance_commands": ["true"]},
+            dynamic_feature=None,
+            worktree_path=repo,
+            snapshot_commit_sha=commit,
+            process_group_signaler=signal_group,
+        )
+    )
+    try:
+        await asyncio.wait_for(denied.wait(), timeout=10)
+        done, _ = await asyncio.wait((task,), timeout=3)
+        assert done, "a completed childless gate should release its supervisor voluntarily"
+        baseline = await task
+        assert baseline.status == "passed"
+        assert baseline.results[0].exit_code == 0
+        assert baseline.results[0].termination_warning is not None
+    finally:
+        allow_emergency_cleanup = True
+        await task
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
 async def test_cancelled_gate_settles_children_created_at_ready_boundary(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -1247,11 +1571,12 @@ async def test_cancelled_gate_settles_children_created_at_ready_boundary(tmp_pat
                 await task
             await asyncio.sleep(0)
         pid_text, home_text = ready
+        pgid = os.getpgid(int(pid_text))
         task.cancel()
         await asyncio.wait((task,), timeout=2.0)
         child_text = child.read_text().strip() if child.exists() else ""
         child_pid = int(child_text) if child_text.isdecimal() else None
-        group_exists = _gate_process_group_exists(int(pid_text))
+        group_exists = _gate_process_group_exists(pgid)
         leader_exists = _gate_process_exists(int(pid_text))
         child_exists = child_pid is not None and _gate_process_exists(child_pid)
         await_chain = []
@@ -1277,7 +1602,7 @@ async def test_cancelled_gate_settles_children_created_at_ready_boundary(tmp_pat
         # API's cancellation/cleanup ownership under the outer test watchdog.
         if not physically_settled:
             try:
-                os.killpg(int(pid_text), signal.SIGKILL)
+                os.killpg(pgid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
         with pytest.raises(asyncio.CancelledError):

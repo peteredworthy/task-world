@@ -45,6 +45,8 @@ from tests.integration.test_graph_runner_recovery_dispatch import (
     FixedClock,
     PostSubmissionWriterFactory,
     PostSubmissionWriterRunner,
+    _CrashBeforeRecoveryRestore,
+    _RecoveryBoundaryCrash,
     _active_worker_lease,
     _init_repo,
 )
@@ -70,6 +72,7 @@ async def test_production_recovery_preserves_generated_metadata_and_cleans_runne
     engine = create_engine(tmp_path / "state.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    restorer = DelayedRealRecoveryRestorer()
     try:
         lease_snapshot = snapshot(worktree, "lease base")
         controller, lease = await _active_worker_lease(sessions, lease_snapshot.id, run_id=run_id)
@@ -80,7 +83,27 @@ async def test_production_recovery_preserves_generated_metadata_and_cleans_runne
             (path / ".claude" / "runner-residue.json").write_text("{}\n")
 
         runner = PostSubmissionWriterRunner(worktree, after_submit=runner_residue)
-        restorer = DelayedRealRecoveryRestorer()
+        executor = GraphDispatchExecutor(
+            sessions,
+            controller,
+            PostSubmissionWriterFactory(runner),
+            worktree_path=worktree,
+            artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+            runner_recovery_restorer=_CrashBeforeRecoveryRestore(),
+        )
+        dispatcher = OutboxDispatcher(sessions, executor, FixedClock())
+        await dispatcher.dispatch_pending(
+            run_id=run_id, allowed_kinds=frozenset({"agent_dispatch"})
+        )
+        await asyncio.wait_for(runner.submission_staged.wait(), timeout=5)
+        # A real crash boundary leaves the request and outbox effect durable;
+        # a new runtime owns a fresh lock and must safely redeliver it.
+        with pytest.raises(_RecoveryBoundaryCrash):
+            await executor.wait_for_all(timeout_seconds=10)
+        attempt = execution_attempts_view(await controller.read_projection(run_id))[
+            str(lease["execution_id"])
+        ]
+        assert attempt.state == "recovery_requested"
         worktree_lock = asyncio.Lock()
         executor = GraphDispatchExecutor(
             sessions,
@@ -92,15 +115,6 @@ async def test_production_recovery_preserves_generated_metadata_and_cleans_runne
             worktree_execution_lock=worktree_lock,
         )
         dispatcher = OutboxDispatcher(sessions, executor, FixedClock())
-        await dispatcher.dispatch_pending(
-            run_id=run_id, allowed_kinds=frozenset({"agent_dispatch"})
-        )
-        await asyncio.wait_for(runner.submission_staged.wait(), timeout=5)
-        await executor.wait_for_all(timeout_seconds=10)
-        attempt = execution_attempts_view(await controller.read_projection(run_id))[
-            str(lease["execution_id"])
-        ]
-        assert attempt.state == "recovery_requested"
         await dispatcher.dispatch_pending(run_id=run_id, allowed_kinds=frozenset({"runner_close"}))
         await dispatcher.dispatch_pending(
             run_id=run_id, allowed_kinds=frozenset({"snapshot_publish"})
@@ -149,6 +163,7 @@ async def test_production_recovery_preserves_generated_metadata_and_cleans_runne
         assert not (worktree / "runner-created.txt").exists()
         assert not (worktree / ".claude" / "runner-residue.json").exists()
     finally:
+        restorer.release.set()
         await engine.dispose()
 
 

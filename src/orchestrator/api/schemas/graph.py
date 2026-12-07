@@ -352,6 +352,41 @@ class GraphHealthResponse(ApiModel):
     detail_meta: dict[str, dict[str, int | bool]]
 
 
+class GraphGateCleanupIssueResponse(ApiModel):
+    """A current gate cleanup or checkout requiring attention."""
+
+    node_id: str
+    execution_id: str
+    phase: Literal["baseline", "submission"] | None
+    state: Literal["cleanup_denied", "workspace_preparing", "workspace_cleanup"]
+    reason: str
+    process_group_id: int | None
+    checkout: str | None
+
+
+class GraphSemanticWorkspaceIssueResponse(ApiModel):
+    """One semantic runner workspace whose ownership remains unresolved."""
+
+    node_id: str
+    execution_id: str
+    lease_id: str
+    lease_generation: int
+    ownership_id: str
+    state: Literal["workspace_preparing", "workspace_ready", "workspace_cleanup"]
+    workspace_root: str
+    checkout: str
+    reason: str
+
+
+class GraphGateCleanupStatusResponse(ApiModel):
+    """Current cleanup facts for the dashboard's bounded polling path."""
+
+    gate_cleanup_issue: GraphGateCleanupIssueResponse | None
+    gate_cleanup_issue_status: Literal["complete", "partial"]
+    semantic_workspace_issues: list[GraphSemanticWorkspaceIssueResponse]
+    semantic_workspace_issue_status: Literal["complete", "partial"]
+
+
 class GraphRuntimeHealthResponse(ApiModel):
     """Bounded durable runtime ownership and submission protocol readback."""
 
@@ -367,6 +402,10 @@ class GraphRuntimeHealthResponse(ApiModel):
     dispositions: dict[str, int]
     gate_audits: list[dict[str, Any]]
     next_gate_audit_cursor: int | None
+    gate_cleanup_issue: GraphGateCleanupIssueResponse | None
+    gate_cleanup_issue_status: Literal["complete", "partial"]
+    semantic_workspace_issues: list[GraphSemanticWorkspaceIssueResponse]
+    semantic_workspace_issue_status: Literal["complete", "partial"]
 
 
 class ResolveValidationEnvironmentBlockageRequest(ApiModel):

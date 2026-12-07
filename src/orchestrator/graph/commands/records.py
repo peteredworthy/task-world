@@ -262,7 +262,12 @@ def handle_dispatch_failed(
             failure_record_payload(
                 node_id=payload.node_id,
                 phase="dispatch",
-                failure_class="invalid_plan_failure",
+                failure_class=(
+                    "infrastructure_failure"
+                    if payload.error_class
+                    in {"final_audit_snapshot_drift", "final_audit_snapshot_unavailable"}
+                    else "invalid_plan_failure"
+                ),
                 error_class=payload.error_class,
                 retryable=False,
                 lease_id=payload.lease_id,
@@ -306,6 +311,24 @@ def apply_agent_died(
             return [command_rejected(make_event, "agent_died", "missing execution_id")]
         if execution_id != lease_execution_id:
             return [command_rejected(make_event, "agent_died", "execution_incompatible")]
+
+    if isinstance(lease_execution_id, str):
+        attempt = execution_attempts_view(projection).get(lease_execution_id)
+        if (
+            attempt is not None
+            and attempt.lease_id == lease_id
+            and attempt.state not in {"finalized", "recovered"}
+        ):
+            # A durable baseline means this execution owns filesystem state.
+            # Missing in-process liveness is not proof that recovery restored
+            # it; only the managed recovery protocol can settle this lease.
+            return [
+                command_rejected(
+                    make_event,
+                    "agent_died",
+                    "managed execution requires durable runner recovery",
+                )
+            ]
 
     node_id = str(lease.node_id)
     generation = lease.generation

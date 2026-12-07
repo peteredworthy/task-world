@@ -100,6 +100,7 @@ from orchestrator.graph.projection_queries import (
     node_roles_view,
     node_states_view,
     node_task_regions_view,
+    output_record_payload_view,
     output_record_payloads_view,
     semantic_schema_declarations_view,
     planner_sessions_view,
@@ -646,12 +647,23 @@ def _output_record_contract_conflict(
                 )
         if is_check_result_record_payload(record_payload):
             try:
-                CheckResultRecord.model_validate(record_payload)
+                check_result = CheckResultRecord.model_validate(record_payload)
             except ValueError as exc:
                 return safe_exception_reason(
                     exc,
                     code="invalid_check_result_record",
                     message=f"check_result record at index {index} is invalid",
+                )
+            status = check_result.value.status
+            classification = check_result.value.classification
+            if (
+                (status == "passed" and classification != "passed")
+                or (status == "timeout" and classification != "timeout")
+                or (status == "failed" and classification in {"passed", "timeout"})
+            ):
+                return (
+                    f"check_result record at index {index} has inconsistent "
+                    f"status {status!r} and classification {classification!r}"
                 )
         if is_verification_report_record_payload(record_payload):
             citation_conflict = _evaluated_record_citation_conflict(
@@ -1415,20 +1427,37 @@ def _candidate_is_bound_to_verifier(
     candidate_id: str,
 ) -> bool:
     bindings = input_bindings_for_node_view(projection, verifier_node_id)
-    candidate_ports = ["candidate_under_test", "semantic_artifact"]
+    candidate_ports = ["candidate_under_test", "candidate", "semantic_artifact"]
     candidate_ports.extend(port for port in bindings if port.startswith("verification_report_"))
-    for port in candidate_ports:
-        binding = bindings.get(port)
-        if binding is not None and candidate_id in binding.record_ids:
-            return True
+    bound_ids = {
+        record_id
+        for port in candidate_ports
+        if (binding := bindings.get(port)) is not None
+        for record_id in binding.record_ids
+    }
     node = node_payload_view(projection, verifier_node_id) or {}
     if node.get("semantic_stage") == "final_audit":
-        cited_candidates = _evaluated_record_citations(projection, verifier_node_id).get(
-            "candidate_record_ids", []
+        bound_ids.update(
+            _evaluated_record_citations(projection, verifier_node_id).get(
+                "candidate_record_ids", []
+            )
         )
-        if candidate_id in cited_candidates:
-            return True
-    return False
+    # A logical ID may also be the immutable ID of a different candidate.
+    # In that case the alias cannot identify the bound record unambiguously;
+    # the verifier must name its exact bound record instead.
+    named_record = output_record_payload_view(projection, candidate_id)
+    if isinstance(named_record, CandidateRecord) and candidate_id not in bound_ids:
+        return False
+    matching = [
+        record_id
+        for record_id in bound_ids
+        if record_id == candidate_id
+        or (
+            isinstance(record := output_record_payload_view(projection, record_id), CandidateRecord)
+            and record.candidate_id == candidate_id
+        )
+    ]
+    return len(matching) == 1
 
 
 def _candidate_id_from_payload(payload: dict[str, Any] | FileStateRecord) -> str | None:

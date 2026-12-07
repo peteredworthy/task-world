@@ -13,12 +13,19 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from orchestrator.git.errors import GitCommandError, SnapshotPathLimitError, WorktreeError
+from orchestrator.git.errors import (
+    GitCommandError,
+    SnapshotPathLimitError,
+    SnapshotSubmoduleUnsupportedError,
+    WorktreeError,
+)
 from orchestrator.git.worktree import WORKTREE_METADATA_PATHS
 
 SNAPSHOT_REF_PREFIX = "refs/orchestrator/snapshots"
 DEFAULT_SNAPSHOT_UNTRACKED_ITEMS = 10_000
 DEFAULT_SNAPSHOT_UNTRACKED_BYTES = 256 * 1024
+MAX_AUDIT_TREE_ITEMS = 1_000_000
+MAX_AUDIT_TREE_BYTES = 128 * 1024 * 1024
 
 SNAPSHOT_REF_LIST_FORMAT = "--format=%(refname) %(objectname) %(tree)"
 
@@ -175,6 +182,104 @@ def prepare_snapshot(
         commit_sha=commit_sha,
         ref=f"{SNAPSHOT_REF_PREFIX}/{snapshot_id}",
     )
+
+
+def worktree_tree_against_snapshot(
+    worktree_path: str | Path,
+    *,
+    expected_commit_sha: str,
+    exclude_untracked_cache_paths: list[str] | None = None,
+    max_untracked_items: int = DEFAULT_SNAPSHOT_UNTRACKED_ITEMS,
+    max_untracked_bytes: int = DEFAULT_SNAPSHOT_UNTRACKED_BYTES,
+) -> str:
+    """Capture a comparable tree without changing HEAD, the real index, or refs.
+
+    Starting from the accepted tree keeps its ignored files tracked in the
+    temporary index. Updating that index from the physical checkout then detects
+    their modification or removal, as well as additional ordinary source files.
+    Server metadata and untracked tool caches are excluded from this comparison.
+    The result is Git tree equivalence for these paths, not a promise that the
+    checkout cannot change after the observation or that ignored files are absent.
+    """
+    path = _require_worktree_path(worktree_path)
+    if len(expected_commit_sha) not in {40, 64} or any(
+        char not in "0123456789abcdef" for char in expected_commit_sha
+    ):
+        raise WorktreeError("Snapshot comparison requires a full Git commit identity")
+    env = {**_git_env(), "GIT_NO_REPLACE_OBJECTS": "1"}
+    cache_roots = _canonical_cache_roots(exclude_untracked_cache_paths or [])
+    cache_excludes = [f":(top,exclude,literal){root}" for root in cache_roots]
+    _require_audit_tree_without_submodules(path, expected_commit_sha, env)
+    with tempfile.TemporaryDirectory(prefix="orchestrator-audit-index-") as tmpdir:
+        indexed_env = {**env, "GIT_INDEX_FILE": str(Path(tmpdir) / "index")}
+        sparse_disabled = ["-c", "core.sparseCheckout=false", "-c", "index.sparse=false"]
+        _run_git(path, [*sparse_disabled, "read-tree", expected_commit_sha], indexed_env)
+        _run_git(path, [*sparse_disabled, "add", "-u"], indexed_env)
+        untracked_paths = _collect_untracked_paths(
+            path,
+            ["ls-files", "--others", "--exclude-standard", "-z", "--", ":(top)**", *cache_excludes],
+            indexed_env,
+            max_items=max_untracked_items,
+            max_bytes=max_untracked_bytes,
+        )
+        source_paths = [item for item in untracked_paths if item not in WORKTREE_METADATA_PATHS]
+        for batch in _pathspec_batches([_literal_pathspec(item) for item in source_paths]):
+            _run_git(path, [*sparse_disabled, "add", "--", *batch], indexed_env)
+        return _run_git(path, [*sparse_disabled, "write-tree"], indexed_env).stdout.strip()
+
+
+def _require_audit_tree_without_submodules(
+    path: Path, commit_sha: str, env: dict[str, str]
+) -> None:
+    """Refuse gitlinks: their nested worktrees are not covered by this check."""
+    args = ["ls-tree", "--full-tree", "-r", "-z", commit_sha]
+    with tempfile.TemporaryFile() as stderr_file:
+        process = subprocess.Popen(
+            [_git_executable(), *args],
+            cwd=path,
+            stdout=subprocess.PIPE,
+            stderr=stderr_file,
+            env=env,
+        )
+        assert process.stdout is not None
+        buffer = b""
+        total_bytes = 0
+        entries = 0
+        try:
+            while chunk := process.stdout.read(8192):
+                total_bytes += len(chunk)
+                if total_bytes > MAX_AUDIT_TREE_BYTES:
+                    raise SnapshotPathLimitError(
+                        limit=MAX_AUDIT_TREE_BYTES, observed=total_bytes, metric="tracked bytes"
+                    )
+                buffer += chunk
+                while b"\0" in buffer:
+                    entry, buffer = buffer.split(b"\0", 1)
+                    entries += 1
+                    if entries > MAX_AUDIT_TREE_ITEMS:
+                        raise SnapshotPathLimitError(
+                            limit=MAX_AUDIT_TREE_ITEMS, observed=entries, metric="tracked items"
+                        )
+                    header, separator, _path = entry.partition(b"\t")
+                    fields = header.split(b" ")
+                    if not separator or len(fields) != 3:
+                        raise WorktreeError("snapshot comparison received a malformed Git tree")
+                    if fields[0] == b"160000":
+                        raise SnapshotSubmoduleUnsupportedError(
+                            "snapshot comparison does not support submodule trees"
+                        )
+            if buffer:
+                raise WorktreeError("snapshot comparison received a malformed Git tree")
+            process.wait()
+            stderr_file.seek(0)
+            stderr = stderr_file.read().decode(errors="replace")
+            if process.returncode != 0:
+                raise GitCommandError("git " + " ".join(args), process.returncode, stderr)
+        except BaseException:
+            if process.poll() is None:
+                process.terminate()
+                process.wait()
+            raise
 
 
 def publish_snapshot(worktree_path: str | Path, prepared: PreparedSnapshot) -> SnapshotResult:
@@ -356,7 +461,7 @@ def verify_snapshot_ref(
     ref = f"{SNAPSHOT_REF_PREFIX}/{snapshot_id}"
     if expected_ref != ref:
         raise WorktreeError("Snapshot verification ref does not match its snapshot id")
-    env = _git_env()
+    env = {**_git_env(), "GIT_NO_REPLACE_OBJECTS": "1"}
     observed = _read_snapshot_ref(path, ref, env)
     if observed is None:
         raise WorktreeError("Snapshot verification ref does not exist")

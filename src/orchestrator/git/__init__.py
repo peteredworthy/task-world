@@ -30,6 +30,7 @@ from orchestrator.git.errors import (
     WorktreeError,
     WorktreeNotFoundError,
     SnapshotPathLimitError,
+    SnapshotSubmoduleUnsupportedError,
 )
 from orchestrator.git.ops import (
     BackMergeResult,
@@ -100,6 +101,7 @@ from orchestrator.git.snapshot import (
     snapshot_path_metadata,
     snapshot_paths_metadata,
     snapshot,
+    worktree_tree_against_snapshot,
 )
 from orchestrator.git.testing import TestRunResult, TestRunner, TestSummary
 from orchestrator.git.utils import (
@@ -186,6 +188,7 @@ __all__ = [
     "WorktreeError",
     "WorktreeNotFoundError",
     "SnapshotPathLimitError",
+    "SnapshotSubmoduleUnsupportedError",
     "WorktreeInfo",
     "WorktreeManager",
     "WorktreeCommitError",
@@ -238,4 +241,5 @@ __all__ = [
     "snapshot",
     "snapshot_path_metadata",
     "snapshot_paths_metadata",
+    "worktree_tree_against_snapshot",
 ]

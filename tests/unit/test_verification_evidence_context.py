@@ -24,6 +24,12 @@ from orchestrator.graph_runtime.prompts import _bounded_decision_json, _decision
 from tests.unit.graph_test_utils import event as graph_event
 from tests.unit.test_graph_decisions import _all_a_answer, _verification_events
 from tests.unit.test_initial_planning_decision import _discovery_context
+from tests.unit.graph_task_unit_harness import (
+    UnitRun,
+    member_delivery_payload,
+    rejections,
+    unit_routine,
+)
 
 
 pytestmark = pytest.mark.graph_qualification
@@ -194,6 +200,136 @@ def test_final_audit_hydrates_and_cites_same_candidate_transitive_records() -> N
         compiled.verification_record is not None
         and compiled.verification_record.outcome == "passed"
     )
+
+
+def test_final_audit_resolves_distinct_logical_and_cited_record_ids() -> None:
+    events = []
+    for item in _audit_events():
+        payload = deepcopy(item.payload)
+        if payload.get("record_id") in {
+            "candidate-core-record",
+            "file-state-core-record",
+            "check-core-record-1",
+            "check-final-record",
+            "batch-report",
+        }:
+            payload["candidate_id"] = "candidate-logical"
+        events.append(item.model_copy(update={"payload": payload}))
+    # Add a real accepted candidate whose immutable record ID collides with
+    # the audited candidate's different logical ID.
+    foreign = UnitRun(unit_routine(steps=1, checks=()), task_units=False).start()
+    foreign_worker = "worker-s-01-t-01"
+    assert foreign_worker in foreign.tick(base_snapshot_id="baseline")
+    foreign_lease = foreign.leases.pop(foreign_worker)
+    foreign_callback = member_delivery_payload(
+        foreign.projection,
+        foreign_worker,
+        foreign_lease,
+        verdict="pass",
+        sequence=1,
+        observed_graph_position=len(foreign.events) - 1,
+    )
+    foreign_callback["payload"]["output_records"][0]["record_id"] = "candidate-logical"
+    assert not rejections(foreign.command("submit_callback", foreign_callback))
+    for item in foreign.events:
+        if not (
+            (item.event_type == "node_created" and item.payload.get("node_id") == foreign_worker)
+            or (
+                item.event_type in {"file_state_accepted", "output_record_accepted"}
+                and item.payload.get("producer_node_id") == foreign_worker
+            )
+        ):
+            continue
+        payload = deepcopy(item.payload)
+        if item.event_type in {"file_state_accepted", "output_record_accepted"}:
+            payload["graph_position"] = len(events) + 1
+        events.append(
+            item.model_copy(
+                update={
+                    "run_id": "decision-run",
+                    "position": len(events) + 1,
+                    "event_id": f"foreign-collision-{len(events) + 1}",
+                    "payload": payload,
+                }
+            )
+        )
+    projection = build_projection(events)
+    resolved = resolve_verification_decision_context(projection, "planner-plan")
+    assert resolved.candidate_record_ids == ("candidate-core-record",)
+    assert [item.record_id for item in resolved.mandatory_check_receipts] == ["check-final-record"]
+    compiled = compile_verification_decision(
+        projection,
+        node_id="planner-plan",
+        decision_request_id="audit-distinct-candidate-id",
+        base_graph_position=len(events),
+        answer=_all_a_answer(len(resolved.obligation_table)),
+    )
+    assert compiled.verification_record is not None
+    assert compiled.verification_record.candidate_id == "candidate-core-record"
+    assert compiled.verification_record.candidate_record_ids == ["candidate-core-record"]
+    assert compiled.verification_record.file_state_record_ids == ["file-state-core-record"]
+    assert compiled.verification_record.outcome == "passed"
+    position = max(event.position for event in events)
+    callback_events = [
+        *events,
+        graph_event("run_lifecycle_changed", {"to_state": "active"}, position=position + 1),
+        graph_event(
+            "node_state_changed",
+            {"node_id": "planner-plan", "new_state": "running"},
+            position=position + 2,
+        ),
+        graph_event(
+            "lease_granted",
+            {
+                "node_id": "planner-plan",
+                "lease_id": "verifier-lease",
+                "generation": 1,
+                "execution_id": "verifier-execution",
+                "base_snapshot_id": "candidate-snapshot",
+            },
+            position=position + 3,
+        ),
+    ]
+    report = compiled.verification_record.model_dump(mode="json")
+    for field in (
+        "candidate_record_id",
+        "candidate_record_ids",
+        "file_state_record_ids",
+        "evaluated_record_ids",
+        "provenance",
+    ):
+        report.pop(field, None)
+    callback = apply_command(
+        build_projection(callback_events),
+        callback_events,
+        "submit_callback",
+        {
+            "node_id": "planner-plan",
+            "execution_id": "verifier-execution",
+            "lease_id": "verifier-lease",
+            "lease_generation": 1,
+            "base_snapshot_id": "candidate-snapshot",
+            "observed_graph_position": position + 3,
+            "idempotency_key": "distinct-candidate-callback",
+            "payload": {
+                "output_records": [compiled.semantic_records[0].model_dump(mode="json"), report]
+            },
+            "is_mutating": True,
+            "complete_node": False,
+        },
+        GraphCommandContext(run_id="decision-run", current_graph_position=position + 3),
+        FakeClock(),
+        SequentialIdGenerator(),
+    )
+    assert callback[0].event_type == "callback_accepted", callback
+    accepted = next(
+        event.payload
+        for event in callback
+        if event.event_type == "output_record_accepted"
+        and event.payload.get("record_type") == "verification_report"
+    )
+    assert accepted["candidate_record_ids"] == ["candidate-core-record"]
+    assert accepted["file_state_record_ids"] == ["file-state-core-record"]
 
 
 def test_final_audit_retains_transitive_requirement_authority_separately_from_proof_aliases() -> (

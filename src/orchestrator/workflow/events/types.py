@@ -104,7 +104,9 @@ class GraphRunnerRuntimeObserved(WorkflowEvent):
     lease_id: str
     lease_generation: int
     runner_type: str = Field(default="unknown", min_length=1, max_length=128)
+    capability_mode: Literal["host_process", "non_process_owning", "unsupported"] | None = None
     state: Literal[
+        "preparing",
         "not_yet_reported",
         "exact_identity_available",
         "invalid_metadata",
@@ -257,6 +259,24 @@ class GraphSubmissionGateAudited(WorkflowEvent):
     status: str
     failure_fingerprint: str | None = None
     report: dict[str, Any]
+
+
+class GraphSemanticWorkspaceObserved(WorkflowEvent):
+    """Durable ownership of one semantic runner's disposable checkout."""
+
+    event_type: str = "graph_semantic_workspace_observed"
+    node_id: str = Field(min_length=1)
+    execution_id: str = Field(min_length=1)
+    lease_id: str = Field(min_length=1)
+    lease_generation: int = Field(ge=1)
+    ownership_id: str = Field(min_length=1, max_length=64)
+    state: Literal[
+        "workspace_preparing", "workspace_ready", "workspace_cleanup", "workspace_settled"
+    ]
+    workspace_root: str = Field(min_length=1, max_length=4096)
+    checkout: str = Field(min_length=1, max_length=4096)
+    reason: str | None = Field(default=None, max_length=1000)
+    operator_attention_required: bool = False
 
 
 class AgentChangedEvent(WorkflowEvent):

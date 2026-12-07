@@ -14,12 +14,16 @@ from hypothesis.stateful import RuleBasedStateMachine, rule
 
 from orchestrator.config import StepConfig
 from orchestrator.graph import (
+    Actor,
+    ActorKind,
+    PatchCommandContext,
     TASK_REVISION_EXHAUSTED,
     TASK_UNIT_UNDECIDED,
     FakeClock,
     SequentialIdGenerator,
     TaskUnitFacts,
     compile_routine,
+    apply_command,
     input_bindings_view,
     node_attempts_view,
     project_node_max_attempts,
@@ -29,6 +33,7 @@ from orchestrator.graph import (
     project_graph_outcome,
     project_graph_projection_snapshot,
     reduce_event,
+    task_region_snapshot_authority_view,
     validate_graph_routine,
 )
 
@@ -39,6 +44,7 @@ from tests.unit.graph_task_unit_harness import (
     Verdict,
     drive,
     durable_event,
+    member_delivery_payload,
     rejections,
     unit_routine,
 )
@@ -80,6 +86,146 @@ def _submit_worker(run: UnitRun) -> None:
 
 def _s1_unit(run: UnitRun) -> TaskUnitFacts:
     return run.unit_for(S1_WORKER)
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.parametrize(
+    ("verdict", "classification"),
+    [
+        ("pass", "failed"),
+        ("pass", "timeout"),
+        ("pass", "environment_error"),
+        ("pass", "tool_error"),
+        ("pass", "tool_unavailable"),
+        ("fail", "passed"),
+        ("fail", "timeout"),
+    ],
+)
+def test_check_rejects_contradictory_classification(verdict: Verdict, classification: str) -> None:
+    run = _run(steps=1, rubric=False)
+    _submit_worker(run)
+    assert run.tick() == [S1_CHECK]
+    lease = run.leases.pop(S1_CHECK)
+    payload = member_delivery_payload(
+        run.projection,
+        S1_CHECK,
+        lease,
+        verdict=verdict,
+        sequence=1,
+        observed_graph_position=len(run.events) - 1,
+    )
+    record = payload["payload"]["output_records"][0]
+    record["value"]["classification"] = classification
+
+    result = run.command("submit_callback", payload)
+
+    assert rejections(result), "check status must agree with its classification"
+    assert not any(event.event_type == "output_record_accepted" for event in result.events)
+    assert _s1_unit(run).unit.status == "open"
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.parametrize("evaluator", ["check", "verifier"])
+@pytest.mark.parametrize("verdict", ["pass", "fail"])
+def test_evaluator_decides_candidate_with_distinct_record_id(
+    evaluator: str, verdict: Verdict
+) -> None:
+    run = UnitRun(
+        unit_routine(
+            steps=1,
+            rubric=evaluator == "verifier",
+            checks=("lint",) if evaluator == "check" else (),
+        )
+    ).start()
+    assert run.tick() == [S1_WORKER]
+    lease = run.leases.pop(S1_WORKER)
+    payload = member_delivery_payload(
+        run.projection,
+        S1_WORKER,
+        lease,
+        verdict="pass",
+        sequence=1,
+        observed_graph_position=len(run.events) - 1,
+    )
+    candidate_id = _s1_unit(run).unit.current_candidate_id
+    payload["payload"]["output_records"][0]["record_id"] = "candidate-record-distinct"
+    worker_result = run.command("submit_callback", payload)
+    assert not rejections(worker_result)
+    assert _s1_unit(run).latest_candidate_id == candidate_id
+    assert _s1_unit(run).latest_candidate_record_id == "candidate-record-distinct"
+
+    node_id = S1_CHECK if evaluator == "check" else S1_VERIFIER
+    assert run.tick() == [node_id]
+    result = run.deliver(node_id, verdict=verdict)
+    assert not rejections(result), [event.payload for event in rejections(result)]
+    evaluation = next(
+        event.payload
+        for event in result.events
+        if event.event_type == "output_record_accepted"
+        and event.payload.get("producer_node_id") == node_id
+    )
+    assert evaluation["candidate_id"] == candidate_id
+    assert evaluation["candidate_record_id"] == "candidate-record-distinct"
+    assert evaluation["candidate_record_ids"] == ["candidate-record-distinct"]
+    assert any(
+        event.event_type == ("task_unit_closed" if verdict == "pass" else "task_revision_opened")
+        for event in result.events
+    )
+    unit = _s1_unit(run).unit
+    assert (unit.status, unit.revision) == (("closed", 1) if verdict == "pass" else ("open", 2))
+    if verdict == "fail":
+        assert unit.revisions[0].source_record_ids == (evaluation["record_id"],)
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.parametrize("evaluator", ["check", "verifier"])
+def test_evaluator_rejects_stale_candidate_after_distinct_record_revision(evaluator: str) -> None:
+    run = UnitRun(
+        unit_routine(
+            steps=1,
+            rubric=evaluator == "verifier",
+            checks=("lint",) if evaluator == "check" else (),
+        )
+    ).start()
+    node_id = S1_CHECK if evaluator == "check" else S1_VERIFIER
+    old_candidate_id = _s1_unit(run).unit.current_candidate_id
+    assert run.tick() == [S1_WORKER]
+    assert not rejections(run.deliver(S1_WORKER))
+    assert run.tick() == [node_id]
+    assert not rejections(run.deliver(node_id, verdict="fail"))
+    assert _s1_unit(run).unit.revision == 2
+
+    assert run.tick() == [S1_WORKER]
+    lease = run.leases.pop(S1_WORKER)
+    worker = member_delivery_payload(
+        run.projection,
+        S1_WORKER,
+        lease,
+        verdict="pass",
+        sequence=2,
+        observed_graph_position=len(run.events) - 1,
+    )
+    worker["payload"]["output_records"][0]["record_id"] = "candidate-record-revision-2"
+    assert not rejections(run.command("submit_callback", worker))
+    assert run.tick() == [node_id]
+    bad = member_delivery_payload(
+        run.projection,
+        node_id,
+        run.leases[node_id],
+        verdict="pass",
+        sequence=3,
+        observed_graph_position=len(run.events) - 1,
+    )
+    record = bad["payload"]["output_records"][0]
+    if evaluator == "check":
+        record["candidate_record_ids"] = [old_candidate_id]
+    else:
+        record["candidate_id"] = old_candidate_id
+    rejected = run.command("submit_callback", bad)
+    assert rejections(rejected), rejected.events
+    assert _s1_unit(run).unit.status == "open"
+    assert not rejections(run.deliver(node_id, verdict="pass"))
+    assert _s1_unit(run).unit.status == "closed"
 
 
 def test_compile_declares_one_unit_per_task_only_when_enabled() -> None:
@@ -326,6 +472,24 @@ def test_a_task_without_evaluators_closes_as_soon_as_it_is_delivered() -> None:
     assert run.tick() == [S2_WORKER]
 
 
+@pytest.mark.graph_qualification
+@pytest.mark.parametrize("checks", [(), ("lint",)], ids=["no-evaluators", "check-only"])
+def test_closed_unit_without_verifier_exposes_its_accepted_snapshot(
+    checks: tuple[str, ...],
+) -> None:
+    run = _run(steps=1, rubric=False, checks=checks)
+    _submit_worker(run)
+    if checks:
+        _evaluate(run, {S1_CHECK: "pass"})
+    facts = _s1_unit(run)
+    assert facts.unit.status == "closed"
+    assert facts.task_state == "accepted"
+    authority = task_region_snapshot_authority_view(run.projection)[facts.unit_id]
+    assert authority.accepted_snapshot is not None
+    assert authority.accepted_snapshot.candidate_id == facts.unit.accepted_candidate_id
+    assert authority.accepted_snapshot.verification_outcome is None
+
+
 def _fail_first_revision(run: UnitRun, node_id: str) -> Verdict:
     return "fail" if run.unit_for(node_id).unit.revision == 1 else "pass"
 
@@ -566,6 +730,7 @@ def test_an_operator_extension_reopens_the_unit_with_more_revisions_and_guidance
     assert run.tick() == [S1_WORKER]
 
 
+@pytest.mark.graph_qualification
 def test_an_operator_acceptance_closes_the_unit_and_releases_the_next_step() -> None:
     run = _run(revision_budget=1)
     _exhaust_first_unit(run)
@@ -587,12 +752,65 @@ def test_an_operator_acceptance_closes_the_unit_and_releases_the_next_step() -> 
         True,
         "accepted",
     )
+    authority = task_region_snapshot_authority_view(run.projection)[facts.unit_id]
+    assert authority.accepted_snapshot is not None
+    assert authority.accepted_snapshot.candidate_id == facts.unit.accepted_candidate_id
+    assert authority.accepted_snapshot.verification_outcome == "failed"
+    observer = "planner-after-operator-acceptance"
+    patch = apply_command(
+        run.projection,
+        run.events,
+        "submit_patch",
+        {
+            "patch_id": "operator-accepted-successor",
+            "base_graph_position": len(run.events) - 1,
+            "ops": [
+                {
+                    "op": "create_node",
+                    "node": {
+                        "node_id": observer,
+                        "kind": "planner",
+                        "role": "planner",
+                        "state": "planned",
+                        "base_snapshot_selection": "latest_accepted",
+                    },
+                },
+                {
+                    "op": "create_edge",
+                    "edge_id": "operator-successor-routine-snapshot",
+                    "from_node_id": "routine-snapshot",
+                    "from_port": "snapshot",
+                    "to_node_id": observer,
+                    "to_port": "routine_snapshot",
+                    "accepted_record_selector": {
+                        "record_type": "routine_snapshot",
+                        "schema": "RoutineSnapshot",
+                    },
+                },
+            ],
+        },
+        PatchCommandContext(
+            run_id=run.run_id,
+            current_graph_position=len(run.events) - 1,
+            proposed_by_node_id="planner-operator-test",
+            actor_role="planner",
+            actor=Actor(kind=ActorKind.CONTROLLER),
+        ),
+        run.clock,
+        run.ids,
+    )
+    assert patch[0].event_type == "graph_patch_accepted", str(patch[0].payload)
+    for patch_event in patch:
+        patch_event = durable_event(patch_event, len(run.events))
+        run.projection = reduce_event(run.projection, patch_event, enforce_relationships=True)
+        run.events.append(patch_event)
     assert {node: run.states()[node] for node in (S1_WORKER, S1_VERIFIER, S1_CHECK)} == {
         S1_WORKER: "completed",
         S1_VERIFIER: "completed",
         S1_CHECK: "completed",
     }
-    assert run.tick() == [S2_WORKER]
+    assert set(run.tick()) == {S2_WORKER, observer}
+    assert run.leases[observer]["base_snapshot_id"] == authority.accepted_snapshot.snapshot_id
     assert not [
         blocker
         for blocker in project_final_invariant_blockers(run.events, projection=run.projection)

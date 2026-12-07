@@ -699,6 +699,7 @@ def test_graph_api_enumeration_has_no_arbitrary_managed_boundary_ingress() -> No
         "/api/runs/{run_id}/graph/events",
         "/api/runs/{run_id}/graph/file-state",
         "/api/runs/{run_id}/graph/final-blockers",
+        "/api/runs/{run_id}/graph/gate-cleanup",
         "/api/runs/{run_id}/graph/health",
         "/api/runs/{run_id}/graph/nodes/{node_id}",
         "/api/runs/{run_id}/graph/patch",

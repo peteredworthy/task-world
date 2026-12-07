@@ -727,7 +727,17 @@ async def _exercise_decision_v1_crash_matrix(
             utcnow=clock.now,
         )
         await executor.dispatch(dispatch_item)
-        await executor.wait_for_all(timeout_seconds=10)
+        expected_crash = (
+            "close transport result was lost"
+            if crash_during_close_delivery
+            else "after successful close delivery, before terminal observation"
+            if crash_after_close_delivery
+            else point
+        )
+        # The executor reports its owned task failure; a simulated process loss
+        # must actually reach the requested boundary before we test recovery.
+        with pytest.raises(_ProcessCrash, match=expected_crash):
+            await executor.wait_for_all(timeout_seconds=10)
         if point in {"after_witness_pre_finalization", "after_commit_pre_ack"}:
             async with sessions() as session:
                 events_at_failure = await GraphEventStore(session).read_run(run_id)
@@ -1336,14 +1346,17 @@ async def test_returned_live_child_does_not_finalize_before_owned_exit(
         await executor.dispatch(dispatch_item)
         await executor.wait_for_all(timeout_seconds=10)
         assert runner.child is not None
-        assert marker.exists()
+        await asyncio.wait_for(runner.child.wait(), 5)
+        assert runner.child.returncode is not None
+        assert not marker.exists()
         attempt = execution_attempts_view(await controller.read_projection(run_id))[
             lease.execution_id
         ]
-        assert attempt.state != "finalized"
+        assert attempt.state == "recovered"
         async with sessions() as session:
             events = await GraphEventStore(session).read_run(run_id)
         assert not any(event.event_type == "runner_completion_witnessed" for event in events)
+        assert any(event.event_type == "runner_recovery_completed" for event in events)
     finally:
         if runner is not None and runner.child is not None and runner.child.returncode is None:
             runner.child.kill()
@@ -1611,7 +1624,7 @@ async def test_rejection_budget_survives_redelivery_restart_recovery_and_replays
 
         requested = await controller.read_projection(run_id)
         requested_attempt = execution_attempts_view(requested)[lease.execution_id]
-        assert requested_attempt.state == "recovery_requested"
+        assert requested_attempt.state == "recovered"
         assert requested_attempt.recovery_reason == "submission_repair_exhausted"
         assert runner.authored_delivery_count == 2
         assert runner.rejection_stop_calls == 1
@@ -1813,7 +1826,7 @@ async def test_conflicting_delivery_stops_runner_without_new_effects_and_survive
         )
         restarted = await restarted_controller.read_projection(run_id)
         attempt = execution_attempts_view(restarted)[lease.execution_id]
-        assert attempt.state == "recovery_requested"
+        assert attempt.state == "recovered"
         assert attempt.recovery_reason == "submission_format_rejected"
         assert len(attempt.decision_answer_rejections) == 1
         assert not [
@@ -1933,7 +1946,7 @@ async def _exercise_noncorrectable_decision_recovery(
 
         requested_projection = await controller.read_projection(run_id)
         attempt = execution_attempts_view(requested_projection)[lease.execution_id]
-        assert attempt.state == "recovery_requested"
+        assert attempt.state == "recovered"
         assert attempt.recovery_reason == recovery_reason
 
         dispatcher = OutboxDispatcher(sessions, executor, FakeClock(), retry_jitter_seconds=0)

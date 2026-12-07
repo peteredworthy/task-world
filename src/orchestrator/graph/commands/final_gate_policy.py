@@ -7,6 +7,7 @@ from typing import Any, cast
 from orchestrator.graph.models import (
     CandidateRecord,
     CheckResultRecord,
+    FileStateRecord,
     VerificationReportRecord,
 )
 from orchestrator.graph.projection_models import GraphProjection
@@ -22,9 +23,183 @@ from orchestrator.graph.projection_queries import (
 )
 from orchestrator.graph.semantic_applicability import (
     accepted_declared_batch_ids,
+    effective_implementation_plan_records,
     implementation_plan_authority_errors,
     correction_superseded_task_region_id,
 )
+from orchestrator.graph.semantic_artifacts import declared_plan_batch_ids
+
+
+def _current_final_acceptance_plan_order(
+    projection: GraphProjection, declared_batch_ids: Any
+) -> tuple[str, ...] | None:
+    """Resolve the current accepted batch order without trusting an old node."""
+    if implementation_plan_authority_errors(projection):
+        raise ValueError("final acceptance has invalid selected implementation plan authority")
+    orders: set[tuple[str, ...]] = set()
+    for plan in effective_implementation_plan_records(projection).values():
+        try:
+            order = tuple(declared_plan_batch_ids(plan))
+        except ValueError:
+            # Valid semantic plans can intentionally declare no batch contract.
+            continue
+        if order:
+            orders.add(order)
+    if not orders:
+        return None
+    if declared_batch_ids is None:
+        if len(orders) != 1:
+            raise ValueError("final acceptance has ambiguous current plan batch order")
+        return next(iter(orders))
+    if not isinstance(declared_batch_ids, list) or not all(
+        isinstance(item, str) and item for item in cast(list[Any], declared_batch_ids)
+    ):
+        raise ValueError("final acceptance has invalid declared batch order")
+    declared = tuple(cast(list[str], declared_batch_ids))
+    matching = {order for order in orders if set(order) == set(declared)}
+    if matching != {declared}:
+        raise ValueError("final acceptance batch order conflicts with current plan authority")
+    return declared
+
+
+def authoritative_final_acceptance_snapshot(
+    projection: GraphProjection,
+    node_id: str,
+) -> tuple[FileStateRecord, VerificationReportRecord]:
+    """Resolve the sole current final-batch snapshot or fail closed."""
+    bindings = input_bindings_view(projection).get(node_id, {})
+    bound_reports_by_port: list[tuple[str, str]] = []
+    for port, binding in bindings.items():
+        if not port.startswith("verification_report_") and port != "verification_evidence":
+            continue
+        if len(binding.record_ids) != 1:
+            raise ValueError(f"final acceptance requires exactly one verification report at {port}")
+        bound_reports_by_port.append((port, binding.record_ids[0]))
+    bound_reports_by_port.sort(key=lambda item: _final_acceptance_port_order(item[0]))
+    bound_report_ids = list(dict.fromkeys(record_id for _port, record_id in bound_reports_by_port))
+    if not bound_report_ids:
+        raise ValueError("final acceptance requires bound batch verification reports")
+
+    records = output_record_payloads_view(projection)
+    for record_id in bound_report_ids:
+        report = records.get(record_id)
+        if not isinstance(report, VerificationReportRecord) or report.outcome != "passed":
+            raise ValueError("final acceptance requires exact passing batch verification reports")
+
+    declared_batch_ids = (node_payload_view(projection, node_id) or {}).get("declared_batch_ids")
+    plan_order = _current_final_acceptance_plan_order(projection, declared_batch_ids)
+    final_batch_id: Any = None
+    if plan_order is not None:
+        final_batch_id = plan_order[-1]
+    elif (
+        isinstance(declared_batch_ids, list)
+        and declared_batch_ids
+        and isinstance(declared_batch_ids[-1], str)
+    ):
+        final_batch_id = declared_batch_ids[-1]
+    elif bound_reports_by_port:
+        final_bound_report = records.get(bound_reports_by_port[-1][1])
+        if isinstance(final_bound_report, VerificationReportRecord):
+            final_producer = (
+                node_payload_view(
+                    projection,
+                    final_bound_report.producer_node_id,
+                )
+                or {}
+            )
+            final_batch_id = final_producer.get("declared_batch_id")
+    if not isinstance(final_batch_id, str):
+        raise ValueError("final acceptance cannot identify the final declared batch")
+
+    if plan_order is not None:
+        configured_batch_ids = set(plan_order)
+    elif isinstance(declared_batch_ids, list):
+        configured_batch_ids = {
+            item for item in cast(list[Any], declared_batch_ids) if isinstance(item, str)
+        }
+    else:
+        configured_batch_ids = {
+            batch_id
+            for record_id in bound_report_ids
+            if isinstance(record := records.get(record_id), VerificationReportRecord)
+            and isinstance(
+                batch_id := (node_payload_view(projection, record.producer_node_id) or {}).get(
+                    "declared_batch_id"
+                ),
+                str,
+            )
+        }
+    current_reports, ambiguous_batches = authoritative_batch_verification_report_ids(
+        projection, configured_batch_ids
+    )
+    if (
+        final_batch_id not in configured_batch_ids
+        or ambiguous_batches
+        or set(current_reports) != configured_batch_ids
+    ):
+        raise ValueError(
+            "final acceptance requires exactly one authoritative report for every declared batch"
+        )
+    if set(current_reports.values()) != set(bound_report_ids):
+        raise ValueError("final acceptance is bound to stale batch verification evidence")
+    report = records[current_reports[final_batch_id]]
+    if not isinstance(report, VerificationReportRecord):
+        raise ValueError("final acceptance authority resolved to a non-verification record")
+
+    candidate_ids = list(dict.fromkeys(report.candidate_record_ids))
+    singular_candidate_id = report.candidate_record_id
+    if singular_candidate_id is not None and singular_candidate_id not in candidate_ids:
+        candidate_ids.append(singular_candidate_id)
+    if len(candidate_ids) != 1:
+        raise ValueError(
+            "final acceptance requires exactly one final candidate record in its verification report"
+        )
+    candidate = records.get(candidate_ids[0])
+    if not isinstance(candidate, CandidateRecord):
+        raise ValueError("final acceptance verification cites a missing final candidate record")
+
+    file_state_ids = list(dict.fromkeys(report.file_state_record_ids))
+    if len(file_state_ids) != 1:
+        raise ValueError(
+            "final acceptance requires exactly one final file-state record in its verification report"
+        )
+    candidate_file_state_ids = list(
+        dict.fromkeys(
+            [
+                *candidate.file_state_record_ids,
+                *candidate.value.file_state_record_ids,
+                *(
+                    [candidate.file_state_record_id]
+                    if candidate.file_state_record_id is not None
+                    else []
+                ),
+                *(
+                    [candidate.value.file_state_record_id]
+                    if candidate.value.file_state_record_id is not None
+                    else []
+                ),
+            ]
+        )
+    )
+    if candidate_file_state_ids != file_state_ids:
+        raise ValueError(
+            "final acceptance verification does not cite the final candidate's exact file state"
+        )
+    file_state = file_state_records_view(projection).get(file_state_ids[0])
+    if file_state is None or file_state.compromised is True or file_state.verdict != "captured":
+        raise ValueError("final acceptance final file-state record is unavailable or ineligible")
+    if file_state.candidate_id not in {None, report.candidate_id, candidate.candidate_id}:
+        raise ValueError("final acceptance final file state has mismatched candidate provenance")
+    return file_state, report
+
+
+def _final_acceptance_port_order(port: str) -> tuple[int, int | str]:
+    prefix = "verification_report_batch_"
+    if port.startswith(prefix):
+        suffix = port[len(prefix) :]
+        if suffix.isdigit():
+            return (0, int(suffix))
+    return (1, port)
 
 
 def semantic_final_gate_blockers(
@@ -127,6 +302,7 @@ def semantic_final_gate_blockers(
         for record_id in gate_record_ids
         if isinstance(record := records.get(record_id), CheckResultRecord)
         and record.value.status == "passed"
+        and record.value.classification == "passed"
         and payloads.get(record.producer_node_id, {}).get("semantic_stage") == "final_acceptance"
         and payloads.get(record.producer_node_id, {}).get("command_binding")
         == "dynamic_feature_acceptance"
@@ -342,6 +518,7 @@ def _runtime_batch_report_topology_valid(
             (check := records.get(record_id)) is not None
             and check.producer_node_id == check_source
             and _record_terminal_value(check.model_dump(mode="json"), "status") == "passed"
+            and _record_terminal_value(check.model_dump(mode="json"), "classification") == "passed"
             and record_id in report.evaluated_record_ids
             for record_id in bound_check_ids
         )
@@ -384,5 +561,6 @@ def _record_terminal_value(payload: dict[str, Any], field: str) -> Any:
 
 __all__ = [
     "authoritative_batch_verification_report_ids",
+    "authoritative_final_acceptance_snapshot",
     "semantic_final_gate_blockers",
 ]

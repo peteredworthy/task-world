@@ -164,7 +164,7 @@ async def _assert_fr17_surfaces(run_id: str, surfaces: dict[str, Any]) -> None:
     assert recovery_node["kind"] == "recovery"
     assert recovery_node["input_ports"]["failure_record"] == ["failure-record-1"]
     assert recovery_node["output_records"][0]["record_type"] == "recovery_plan"
-    assert recovery_node["active_lease"]["state"] == "released"
+    assert recovery_node["active_lease"] is None
     assert recovery_node["preconditions"] == ["failure_record_bound"]
     assert recovery_node["command_definition"]["id"] == "recover-runtime"
     assert recovery_node["callback_history"] == []

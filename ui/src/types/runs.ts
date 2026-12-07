@@ -1,5 +1,34 @@
 import type { AgentRunnerType, Priority, RunStatus, TaskStatus } from './enums';
 
+export interface GraphGateCleanupIssue {
+  node_id: string;
+  execution_id: string;
+  phase: 'baseline' | 'submission' | null;
+  state: 'cleanup_denied' | 'workspace_preparing' | 'workspace_cleanup';
+  reason: string;
+  process_group_id: number | null;
+  checkout: string | null;
+}
+
+export interface GraphSemanticWorkspaceIssue {
+  node_id: string;
+  execution_id: string;
+  lease_id: string;
+  lease_generation: number;
+  ownership_id: string;
+  state: 'workspace_preparing' | 'workspace_ready' | 'workspace_cleanup';
+  workspace_root: string;
+  checkout: string;
+  reason: string;
+}
+
+export interface GraphRuntimeGateHealth {
+  gate_cleanup_issue: GraphGateCleanupIssue | null;
+  gate_cleanup_issue_status: 'complete' | 'partial';
+  semantic_workspace_issues: GraphSemanticWorkspaceIssue[];
+  semantic_workspace_issue_status: 'complete' | 'partial';
+}
+
 export interface GradeSummaryItem {
   grade: string | null;
   priority: Priority;

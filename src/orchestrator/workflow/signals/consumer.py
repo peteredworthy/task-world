@@ -219,6 +219,7 @@ class SignalConsumer:
         graph_execution_quiescence_preparer: Callable[[str, bool, bool], None] | None = None,
         graph_execution_quiescer: Callable[[str, bool, bool], Awaitable[None]] | None = None,
         graph_safe_effect_drainer: Callable[[str, str, bool], Awaitable[None]] | None = None,
+        graph_semantic_workspace_reconciler: Callable[[str], Awaitable[None]] | None = None,
         graph_owner_checker: Callable[[str], bool] | None = None,
         graph_lifecycle_view_reader: Callable[[str], Awaitable[GraphRunLifecycleView]]
         | None = None,
@@ -246,6 +247,7 @@ class SignalConsumer:
         self._graph_execution_quiescence_preparer = graph_execution_quiescence_preparer
         self._graph_execution_quiescer = graph_execution_quiescer
         self._graph_safe_effect_drainer = graph_safe_effect_drainer
+        self._graph_semantic_workspace_reconciler = graph_semantic_workspace_reconciler
         self._graph_owner_checker = graph_owner_checker
         self._graph_lifecycle_view_reader = graph_lifecycle_view_reader
         self._create_graph_lifecycle_service = (
@@ -1318,6 +1320,7 @@ class SignalConsumer:
         ensure_executable_agent_runner(current_run.agent_runner_type)
         if self._stop_event.is_set():
             raise _ConsumerStopping()
+        await self._reconcile_semantic_workspaces(run_id)
         if self._workflow_preparer is not None:
             prepared = await self._workflow_preparer(run_id, payload)
             if not prepared:
@@ -1414,9 +1417,9 @@ class SignalConsumer:
                 physical_owner=self.graph_driver_ownership(run_id).owned,
             )
             before = decide_graph_continuation_delivery(facts, requested_continuation)
-            if before.disposition == "reject":
+            if before.disposition in {"reject", "noop"}:
                 logger.info(
-                    "SignalConsumer: graph clarification continuation for %s rejected "
+                    "SignalConsumer: graph clarification continuation for %s settled "
                     "before preparation: %s",
                     run_id,
                     before.reason,
@@ -1424,6 +1427,14 @@ class SignalConsumer:
                 return
         if self._stop_event.is_set():
             raise _ConsumerStopping()
+        if self.graph_driver_ownership(run_id).owned:
+            from orchestrator.graph_runtime import read_graph_lifecycle_view
+
+            current_view = await read_graph_lifecycle_view(session, run_id)
+            if current_view.run_state in {"active", "resuming"}:
+                return
+            raise GraphLifecycleQuiescenceError("graph driver still owns the prior execution")
+        await self._reconcile_semantic_workspaces(run_id)
         if self._workflow_preparer is not None:
             prepared = await self._workflow_preparer(run_id, payload)
             if not prepared:
@@ -1560,6 +1571,7 @@ class SignalConsumer:
             if disposition.disposition == "retry_finalization":
                 from orchestrator.workflow.graph_finalization import GraphRunFinalizer
 
+                await self._reconcile_semantic_workspaces(run_id)
                 await GraphRunFinalizer(self._session_factory).ensure_receipt(run_id)
                 return "retry_finalization"
         if state == "failed" and not (payload or {}).get("operator_request_id"):
@@ -1780,6 +1792,10 @@ class SignalConsumer:
                         runner_loss,
                         retry_after_recovery,
                     )
+                # A finalized/released attempt can still own Git cleanup.
+                # Refuse lifecycle application even without a configured
+                # effect drainer until that separate owner has settled.
+                await self._reconcile_semantic_workspaces(run_id)
                 if self._graph_safe_effect_drainer is not None:
                     await self._graph_safe_effect_drainer(
                         run_id,
@@ -1809,6 +1825,16 @@ class SignalConsumer:
                 raise GraphLifecycleQuiescenceError(
                     f"graph lifecycle quiescence failed for run {run_id}: {exc}"
                 ) from exc
+
+    async def _reconcile_semantic_workspaces(self, run_id: str) -> None:
+        if self._graph_semantic_workspace_reconciler is not None:
+            await self._graph_semantic_workspace_reconciler(run_id)
+            return
+        from orchestrator.graph_runtime import require_semantic_workspaces_settled
+
+        await require_semantic_workspaces_settled(
+            self._session_factory, run_id, now=self._liveness_clock.now
+        )
 
     async def _active_graph_lease_count(self, run_id: str) -> int:
         from orchestrator.graph import leases_view
