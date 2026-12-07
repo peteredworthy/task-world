@@ -262,6 +262,17 @@ async def test_planner_worker_clarification_resumes_its_checkpoint(
             assert len(actions) == 1
             task_id = actions[0]["task_id"]
             request = actions[0]["clarification_request"]
+            detail = await client.get(f"/api/runs/{run_id}")
+            assert detail.status_code == 200, detail.text
+            (task,) = [
+                task
+                for step in detail.json()["steps"]
+                for task in step["tasks"]
+                if task["task_region_id"] == "region-new"
+            ]
+            assert task["status"] == "pending_user_action"
+            assert task["pending_action_type"] == "clarification"
+            assert task["pending_clarification_count"] == 1
             question = request["questions"][0]
             response = await client.post(
                 f"/api/runs/{run_id}/tasks/{task_id}/clarifications/{request['id']}/respond",

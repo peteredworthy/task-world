@@ -29,7 +29,7 @@ export function getPauseReasonMessage(run: Pick<RunResponse, 'pause_reason' | 'a
     waiting_for_approval: 'Paused — waiting for step approval',
     awaiting_approval: 'Paused — waiting for step approval',
     awaiting_user_input: 'Paused — waiting for user input',
-    task_builder_paused: 'Builder paused. Resume to continue from the saved worktree.',
+    task_builder_paused: 'The builder paused at a saved checkpoint.',
     fan_out_child_failed: 'Paused — one or more fan-out children failed',
     fan_out_orphaned: 'Paused — fan-out task needs recovery',
     rate_limit: 'Paused — API rate or credit limit hit',

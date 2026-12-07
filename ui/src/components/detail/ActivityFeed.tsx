@@ -17,6 +17,7 @@ interface ActivityFeedProps {
   graphTaskNodeIds?: Record<string, string>;
   graphNodeTaskOwners?: Record<string, string>;
   onOpenGraphNode?: (nodeId: string) => void;
+  onResume?: () => void;
   expandCompletedSteps?: boolean;
 }
 
@@ -362,6 +363,7 @@ export function ActivityFeed({
   graphTaskNodeIds,
   graphNodeTaskOwners,
   onOpenGraphNode,
+  onResume,
   expandCompletedSteps = false,
 }: ActivityFeedProps) {
   const groups: ActivityGroup[] = groupEventsByTask(events);
@@ -373,20 +375,18 @@ export function ActivityFeed({
   }
   const statusOnlyTasks = (activeTasks ?? []).filter(t => !eventTaskIds.has(t.task_id));
 
-  if (groups.length === 0 && statusOnlyTasks.length === 0) {
+  const useExpandableCards = !!run && !onSelectTask;
+  const allSteps = run?.steps ?? [];
+  const hasTaskSummaries = useExpandableCards && allSteps.some(step =>
+    step.tasks.some(task => !task.parent_task_id && task.status !== 'pending'),
+  );
+  if (groups.length === 0 && statusOnlyTasks.length === 0 && !hasTaskSummaries) {
     return (
       <div className="text-center py-8 text-text-muted text-sm">
         No activity yet
       </div>
     );
   }
-
-  // When run is provided and onSelectTask is NOT provided, use expandable TaskDetailCards
-  // grouped by step sections.
-  const useExpandableCards = !!run && !onSelectTask;
-
-  // Look up step data from run
-  const allSteps = run ? run.steps : [];
 
   // --- Step-sectioned rendering (when run is provided) ---
   if (useExpandableCards) {
@@ -438,7 +438,7 @@ export function ActivityFeed({
             const uniqueTaskId = allSteps.flatMap(item => item.tasks).filter(item => item.id === taskId).length === 1;
             const statusOnly = uniqueTaskId ? statusOnlyByTaskId.get(taskId) : undefined;
 
-            if (scopedEvents.length) {
+            if (scopedEvents.length || statusOnly || taskSummary.status !== 'pending') {
               stepTaskCards.push(
                 <TaskDetailCard
                   key={taskOwner}
@@ -449,28 +449,9 @@ export function ActivityFeed({
                   graphTaskState={graphTaskStates?.[taskOwner]}
                   graphNodeId={graphTaskNodeIds?.[taskOwner]}
                   onOpenGraphNode={onOpenGraphNode}
+                  onResume={onResume}
                   status={taskSummary.status}
                   events={scopedEvents}
-                  gradeSummary={taskSummary.grade_summary}
-                  attemptsSummary={taskSummary.attempts_summary}
-                  runId={run!.id}
-                  stepTasks={step.tasks}
-                />,
-              );
-            } else if (statusOnly || taskSummary.status !== 'pending') {
-              // Show the card even if no events, if status is non-pending or it appeared in activeTasks
-              stepTaskCards.push(
-                <TaskDetailCard
-                  key={taskOwner}
-                  taskId={taskId}
-                  stepId={ownerStepId}
-                  taskTitle={taskTitle}
-                  stepTitle={stepTitle}
-                  graphTaskState={graphTaskStates?.[taskOwner]}
-                  graphNodeId={graphTaskNodeIds?.[taskOwner]}
-                  onOpenGraphNode={onOpenGraphNode}
-                  status={taskSummary.status}
-                  events={[]}
                   gradeSummary={taskSummary.grade_summary}
                   attemptsSummary={taskSummary.attempts_summary}
                   runId={run!.id}

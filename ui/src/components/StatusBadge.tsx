@@ -12,6 +12,7 @@ export function RunStatusBadge({ status }: { status: RunStatus | 'finalizing' | 
 
 const TASK_STATUS_LABELS: Partial<Record<TaskStatus, string>> = {
   fan_out_running: 'Fan-out',
+  pending_user_action: 'Action required',
 };
 
 export function TaskStatusBadge({ status }: { status: TaskStatus }) {

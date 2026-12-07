@@ -10,10 +10,12 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from orchestrator.graph import task_region_id, task_units_view
+from orchestrator.api import create_app
 from orchestrator.artifacts import FilesystemArtifactStore, StoredArtifactRef
 from orchestrator.config.enums import AgentRunnerType
 from orchestrator.config.models import RoutineConfig
@@ -70,6 +72,8 @@ from orchestrator.runners.types import (
     RunnerRuntimeObservationCapability,
     SubmitCallback,
 )
+from orchestrator.state import create_run_from_routine
+from tests.run_metadata_fixtures import persist_run_fixture
 
 pytestmark = pytest.mark.e2e
 
@@ -1880,7 +1884,7 @@ async def test_builder_stall_holds_the_worktree_and_resumes_the_same_review_revi
     tmp_path: Path,
     runner_repo_template: Path,
 ) -> None:
-    _, sessions = file_db
+    engine, sessions = file_db
     repo = tmp_path / "repo-stalled-builder"
     _copy_repo(runner_repo_template, repo)
     clock = FixedClock()
@@ -1916,9 +1920,35 @@ async def test_builder_stall_holds_the_worktree_and_resumes_the_same_review_revi
         run_id, project_graph_projection_snapshot([], projection=projection)
     ).blocked_reason
     assert blocked and blocked.startswith("task_builder_paused:")
-    for command in ("pause", "pause", "resume", "resume"):
+    for command in ("pause", "pause"):
         await controller.handle_command(run_id, await controller.current_position(run_id), command)
 
+    run = create_run_from_routine(routine, repo_name=repo.name, source_branch="main")
+    run.id = run_id
+    run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
+    async with sessions() as session:
+        await persist_run_fixture(session, run)
+        await session.commit()
+    assert engine.url.database is not None
+    app = create_app(db_path=engine.url.database)
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.get(f"/api/runs/{run_id}")
+            assert response.status_code == 200, response.text
+            body = response.json()
+            builder_task, sibling_task = body["steps"][0]["tasks"]
+            assert body["status"] == "paused"
+            assert "resume" in body["available_actions"]
+            assert builder_task["status"] == "paused"
+            assert builder_task["pending_action_type"] is None
+            assert sibling_task["status"] == "pending"
+            pending = await client.get(f"/api/runs/{run_id}/pending-actions")
+            assert pending.status_code == 200 and pending.json() == []
+    finally:
+        await app.state.engine.dispose()
+
+    for command in ("resume", "resume"):
+        await controller.handle_command(run_id, await controller.current_position(run_id), command)
     for _ in range(5):
         await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
 

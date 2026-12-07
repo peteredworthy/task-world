@@ -24,6 +24,7 @@ TERMINAL_RUN_STATUSES: frozenset[RunStatus] = frozenset(
 class TaskStatus(str, Enum):
     PENDING = "pending"
     BUILDING = "building"
+    PAUSED = "paused"
     PENDING_USER_ACTION = "pending_user_action"
     VERIFYING = "verifying"
     RECOVERING = "recovering"

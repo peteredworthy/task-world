@@ -3,7 +3,7 @@
 from typing import Any
 
 from orchestrator.api.schemas.runs import AttemptOutcome, GradeSummaryItem, StepSummary, TaskSummary
-from orchestrator.config import GateType, RoutineConfig
+from orchestrator.config import GateType, RoutineConfig, TaskStatus
 from orchestrator.graph import step_graph_node_id, task_region_id
 from orchestrator.graph_runtime import GraphTaskProgressValue, GraphTaskUnitProgressValue
 
@@ -27,6 +27,7 @@ def _task_progress_fields(
     pending_actions: list[dict[str, Any]],
     available_actions: list[str] | None,
     fallback_max_attempts: int | None,
+    unit: GraphTaskUnitProgressValue | None,
 ) -> dict[str, Any]:
     """Use the same canonical progress and compound ownership for every task."""
     clarification_count = sum(
@@ -42,7 +43,7 @@ def _task_progress_fields(
         and action.get("task_id") == task_id
         for action in pending_actions
     )
-    return {
+    fields = {
         "task_region_id": region_id,
         "graph_state": state,
         "status": "failed"
@@ -67,16 +68,23 @@ def _task_progress_fields(
             "clarification" if clarification_count else "task_unit_exhausted" if exhausted else None
         ),
     }
+    if unit is not None:
+        fields.update(_task_unit_fields(unit, requires_input=clarification_count > 0 or exhausted))
+    return fields
 
 
-def _task_unit_fields(unit: GraphTaskUnitProgressValue) -> dict[str, Any]:
+def _task_unit_fields(unit: GraphTaskUnitProgressValue, *, requires_input: bool) -> dict[str, Any]:
     """A task unit's own facts replace the region's: phase and revision N of M.
 
     The region's task state reads `needs_revision` while a later revision
     builds, and node attempt counters restart with each revision.
     """
+    status: str = unit.phase
+    if unit.status == "open" and status == "pending_user_action" and not requires_input:
+        # An open unit's suspended worker has a saved builder checkpoint.
+        status = TaskStatus.PAUSED.value
     return {
-        "status": unit.phase,
+        "status": status,
         "current_attempt": unit.revision,
         "max_attempts": unit.revision_budget,
         "graph_progress_available": True,
@@ -122,9 +130,8 @@ def graph_step_summaries(
                 pending_actions,
                 available_actions,
                 task.retry.max_attempts,
+                unit_progress.get(region_id),
             )
-            if (unit := unit_progress.get(region_id)) is not None:
-                fields.update(_task_unit_fields(unit))
             tasks.append(
                 TaskSummary(
                     id=task.id,
@@ -221,6 +228,7 @@ def graph_step_summaries(
                         pending_actions,
                         available_actions,
                         None,
+                        unit_progress.get(region_id),
                     ),
                 )
             )

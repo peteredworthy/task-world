@@ -307,6 +307,8 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
   const embeddedName = (run.routine_embedded as Record<string, unknown> | null)?.name as string | undefined;
   const routineName = routine?.name || embeddedName || run.routine_id || 'Run';
   const events = activityData?.events ?? [];
+  const canResume = run.available_actions?.includes('resume') && !['finalizing', 'finalization_failed'].includes(run.status);
+  const openResumeDialog = () => setShowResumeDialog(true);
   // Check if the run is stuck (failed task blocking progress)
   const { stuck: isStuck, failedTask: stuckTaskName } = isRunStuck(run);
 
@@ -350,11 +352,16 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
               {run.status === 'paused' && run.pause_reason && (run.pause_reason !== 'manual_pause' || run.last_error) && (
                 <div className="mt-1.5 text-xs text-status-paused">
                   {run.pause_reason !== 'manual_pause' && <div>{getPauseReasonMessage(run)}</div>}
-                  {run.last_error && (
+                  {run.last_error && (run.pause_reason === 'task_builder_paused' ? (
+                    <details className="mt-1 text-text-muted">
+                      <summary className="cursor-pointer">Pause details</summary>
+                      <p className="mt-1 max-w-prose whitespace-pre-wrap break-words font-mono">{run.last_error}</p>
+                    </details>
+                  ) : (
                     <div className="mt-1 text-xs text-gray-400 font-mono truncate max-w-md" title={run.last_error}>
                       {run.last_error}
                     </div>
-                  )}
+                  ))}
                 </div>
               )}
             </div>
@@ -374,9 +381,9 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
                   {pauseRun.isPending ? 'Pausing...' : 'Pause'}
                 </button>
               )}
-              {run.available_actions?.includes('resume') && !['finalizing', 'finalization_failed'].includes(run.status) && (
+              {canResume && (
                 <button
-                  onClick={() => setShowResumeDialog(true)}
+                  onClick={openResumeDialog}
                   className="px-3 py-1.5 text-xs font-medium text-text-primary bg-accent-purple rounded-md hover:bg-accent-purple/80 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                   aria-label={run.status === 'failed' ? 'Reopen this run' : 'Resume this run'}
                 >
@@ -721,6 +728,7 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
                 graphTaskNodeIds={run.is_graph_backed ? graphTaskNodeIds : undefined}
                 graphNodeTaskOwners={run.is_graph_backed ? graphNodeTaskOwners : undefined}
                 onOpenGraphNode={handleOpenGraphNode}
+                onResume={canResume ? openResumeDialog : undefined}
                  expandCompletedSteps
                />
                {run.is_graph_backed && (
