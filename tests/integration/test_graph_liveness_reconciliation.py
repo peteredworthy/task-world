@@ -1725,8 +1725,10 @@ async def test_reaped_reported_host_root_is_recoverable_after_crash(
             "p=pathlib.Path(sys.argv[2]);\nwhile True:\n"
             " p.open('a', buffering=1).write('write\\n'); time.sleep(.01)"
         )
+        # Keep the root alive until the test has sampled its process identity.
         root_code = (
-            "import subprocess,sys; subprocess.Popen([sys.executable,'-c',sys.argv[1],"
+            "import subprocess,sys; sys.stdin.buffer.read(); "
+            "subprocess.Popen([sys.executable,'-c',sys.argv[1],"
             "sys.argv[2],sys.argv[3]], start_new_session=True, stdin=subprocess.DEVNULL,"
             "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)"
         )
@@ -1737,9 +1739,12 @@ async def test_reaped_reported_host_root_is_recoverable_after_crash(
             writer_code,
             str(writer_pid_path),
             str(marker),
+            stdin=asyncio.subprocess.PIPE,
         )
         root_identity = read_runner_process_identity(root.pid)
         assert root_identity is not None
+        assert root.stdin is not None
+        root.stdin.close()
         await asyncio.wait_for(root.wait(), timeout=5)
         async with asyncio.timeout(5):
             while not writer_pid_path.exists() or not marker.exists():

@@ -223,7 +223,7 @@ def _node_events(
 
 
 @pytest.mark.timeout(300)
-async def test_a2_an_exit_without_submitting_is_revised_from_its_files_without_checks(
+async def test_a2_clean_exits_continue_from_saved_files_until_submission(
     tmp_path: Path,
 ) -> None:
     counts: Counter[str] = Counter()
@@ -234,6 +234,9 @@ async def test_a2_an_exit_without_submitting_is_revised_from_its_files_without_c
             if counts["worker"] == 1:
                 # Writes a draft, then ends the turn without calling submit.
                 return [Shell("printf 'draft\\n' > notes.txt")]
+            if counts["worker"] == 2:
+                # Inspects the checkpoint and stops before making further changes.
+                return [Shell("cat notes.txt")]
             return [Shell("cat notes.txt"), Shell("printf 'final\\n' >> notes.txt"), SUBMIT]
         return [grade("A"), SUBMIT]
 
@@ -251,11 +254,19 @@ async def test_a2_an_exit_without_submitting_is_revised_from_its_files_without_c
         run["last_error"],
         [_outputs(turn) for turn in model.conversations],
     )
-    assert [c.role for c in model.conversations] == ["worker", "worker", "verifier"]
-    revision = model.conversations[1]
-    assert "Builder continuation in review revision 1" in revision.prompt
-    assert "ended without submitting" in revision.prompt
-    assert "draft" in _outputs(revision)[0]
+    assert [c.role for c in model.conversations] == ["worker", "worker", "worker", "verifier"]
+    for continuation in model.conversations[1:3]:
+        assert "Builder continuation in review revision 1" in continuation.prompt
+        assert "ended without submitting" in continuation.prompt
+        assert "draft" in _outputs(continuation)[0]
+    worker = "worker-step-1-task-notes"
+    checkpoints = _node_events(events, "task_builder_checkpointed", worker)
+    assert [(c["revision"], c["changed_path_count"], c["paused"]) for c in checkpoints] == [
+        (1, 1, False),
+        (1, 0, False),
+    ]
+    worker_leases = _node_events(events, "lease_granted", worker)
+    assert len({lease["execution_id"] for lease in worker_leases}) == 3
     # The check only sees the submitted candidate for revision 1.
     check = "check-step-1-task-notes-auto_verify-has-final"
     assert len(_node_events(events, "lease_granted", check)) == 1
@@ -275,6 +286,8 @@ async def test_real_builder_stall_pauses_without_publishing_a_candidate(tmp_path
 
     assert run["status"] == "paused", run["last_error"]
     assert run["pause_reason"] == "task_builder_paused"
+    assert "Builder ended without submitting." in run["last_error"]
+    assert "resume" in run["available_actions"]
     assert [conversation.role for conversation in model.conversations] == ["worker"]
     (checkpoint,) = [
         event["payload"] for event in events if event["event_type"] == "task_builder_checkpointed"

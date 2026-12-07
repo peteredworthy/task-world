@@ -6812,7 +6812,11 @@ def project_graph_projection_snapshot(
         },
         undecided_units=_undecided_units(projection),
         paused_builders={
-            node_id: checkpoint.report[:400] or checkpoint.reason
+            node_id: (
+                "Builder ended without submitting. Work was saved in a checkpoint."
+                if checkpoint.reason == "clean_exit"
+                else checkpoint.report[:400] or checkpoint.reason
+            )
             for node_id, checkpoint in paused_task_builders_view(projection).items()
         },
     )

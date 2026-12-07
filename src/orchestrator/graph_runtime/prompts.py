@@ -1493,8 +1493,10 @@ def _worker_like_prompt(context: GraphDispatchContext) -> str:
             )
         if task_unit_worker_candidate_view(context.graph_projection, context.node_id) is not None:
             required_lines.append(
-                "When a missing input or capability blocks the build, request clarification if "
-                "available and state the specific blocker. The pause retains your worktree."
+                "Carry the work through implementation and the required checks, then call "
+                "submit before ending. When a missing input or capability blocks the build, "
+                "request clarification if available and state the specific blocker. The pause "
+                "retains your worktree."
             )
         checkpoint = task_builder_checkpoint_view(context.graph_projection, context.node_id)
         if checkpoint is not None:
@@ -1504,7 +1506,8 @@ def _worker_like_prompt(context: GraphDispatchContext) -> str:
             required_lines.append(
                 f"Builder continuation in review revision {checkpoint.revision}: the previous "
                 f"builder {previous_outcome}. Its work is in this worktree. Read the "
-                "checkpoint report in work_contract.builder_checkpoint before continuing."
+                "checkpoint report in work_contract.builder_checkpoint and pick up the next "
+                "unfinished action in the worktree."
             )
         required_lines.append(
             "work_contract: "
@@ -1660,7 +1663,11 @@ def _worker_contract_packet(context: GraphDispatchContext) -> dict[str, Any]:
     if checkpoint is not None:
         packet["builder_checkpoint"] = {
             "reason": checkpoint.reason,
-            "report": _bounded_text(checkpoint.report, max_chars=MAX_REVISION_TEXT_CHARS),
+            "report": (
+                checkpoint.report[-MAX_REVISION_TEXT_CHARS:]
+                if checkpoint.reason == "clean_exit"
+                else _bounded_text(checkpoint.report, max_chars=MAX_REVISION_TEXT_CHARS)
+            ),
             "changed_path_count": checkpoint.changed_path_count,
             "changed_paths": list(checkpoint.changed_paths),
         }

@@ -623,9 +623,12 @@ class ScriptedUnitWorkerAgent(SubmitAgent):
         if step == "crash":
             raise RuntimeError(f"{node_id} attempt {attempt} crashed")
         if step in {"exit", "stall"}:
+            report = f"{node_id} attempt {attempt}: half done, out of turns."
+            if step == "stall":
+                report = "Recorded builder activity.\n" * 85 + report
             return ExecutionResult(
                 success=True,
-                output_lines=[f"{node_id} attempt {attempt}: half done, out of turns."],
+                output_lines=[report],
             )
         await on_submit()
         return ExecutionResult(
@@ -1898,7 +1901,9 @@ async def test_builder_stall_holds_the_worktree_and_resumes_the_same_review_revi
     )
     builder = "worker-step-1-task-1"
     sibling = "worker-step-1-task-2"
-    worker = ScriptedUnitWorkerAgent({builder: ["exit", "stall", "submit"], sibling: ["submit"]})
+    worker = ScriptedUnitWorkerAgent(
+        {builder: ["exit", "stall", "exit", "stall", "submit"], sibling: ["submit"]}
+    )
     executor = GraphDispatchExecutor(
         sessions,
         controller,
@@ -1908,18 +1913,29 @@ async def test_builder_stall_holds_the_worktree_and_resumes_the_same_review_revi
     )
     dispatcher = OutboxDispatcher(sessions, executor, clock)
 
+    for _ in range(2):
+        await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    projection = await controller.read_projection(run_id)
+    assert worker.attempts == {builder: 2}
+    assert node_states_view(projection)[builder] == "planned"
+    assert not accepted_output_records_by_node_port_view(projection).get(builder)
+
     for _ in range(3):
         await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
 
     projection = await controller.read_projection(run_id)
     states = node_states_view(projection)
     assert states[builder] == "suspended"
-    assert worker.attempts == {builder: 2}
+    assert worker.attempts == {builder: 4}
     assert not accepted_output_records_by_node_port_view(projection).get(builder)
     blocked = project_graph_outcome(
         run_id, project_graph_projection_snapshot([], projection=projection)
     ).blocked_reason
-    assert blocked and blocked.startswith("task_builder_paused:")
+    assert blocked == (
+        f"task_builder_paused: {builder} "
+        "(Builder ended without submitting. Work was saved in a checkpoint.)"
+    )
     for command in ("pause", "pause"):
         await controller.handle_command(run_id, await controller.current_position(run_id), command)
 
@@ -1955,9 +1971,18 @@ async def test_builder_stall_holds_the_worktree_and_resumes_the_same_review_revi
     projection = await controller.read_projection(run_id)
     facts = task_units_view(projection)[task_region_id("step-1", "task-1")]
     assert (facts.unit.status, facts.unit.revision) == ("closed", 1)
-    assert worker.files_at_start[builder][-1] == [f"{builder}-attempt-1.txt"]
+    assert "then call submit before ending" in worker.prompts[builder][0]
+    assert "pick up the next unfinished action" in worker.prompts[builder][2]
+    assert "attempt 2: half done, out of turns." in worker.prompts[builder][2]
+    assert worker.files_at_start[builder][-1] == [
+        f"{builder}-attempt-1.txt",
+        f"{builder}-attempt-3.txt",
+    ]
     assert worker.attempts[sibling] == 1
-    assert [item.changed_path_count for item in facts.unit.builder_checkpoints] == [1, 0]
+    assert [
+        (item.revision, item.changed_path_count, item.paused)
+        for item in facts.unit.builder_checkpoints
+    ] == [(1, 1, False), (1, 0, False), (1, 1, False), (1, 0, True)]
 
 
 @pytest.mark.asyncio

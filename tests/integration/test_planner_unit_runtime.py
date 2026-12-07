@@ -92,7 +92,7 @@ async def test_planner_worker_checkpoint_continues_without_spending_a_review_rev
     controller = await _seed_active_run(sessions, run_id, clock, ids, task_units=True)
     dynamic_worker = "worker-implementation-region-new"
     worker = ScriptedUnitWorkerAgent(
-        {"worker-step-1-task-1": ["submit"], dynamic_worker: ["exit", "stall", "submit"]}
+        {"worker-step-1-task-1": ["submit"], dynamic_worker: ["exit", "stall", "stall", "submit"]}
     )
     verifier = SequencedGradingAgent(["A", "A"])
     executor = GraphDispatchExecutor(
@@ -202,6 +202,10 @@ async def test_planner_worker_checkpoint_continues_without_spending_a_review_rev
     )
     await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
     projection = await controller.read_projection(run_id)
+    assert node_states_view(projection)[dynamic_worker] == "planned"
+    assert not accepted_output_records_by_node_port_view(projection).get(dynamic_worker)
+    await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+    projection = await controller.read_projection(run_id)
     assert node_states_view(projection)[dynamic_worker] == "suspended"
     assert not accepted_output_records_by_node_port_view(projection).get(dynamic_worker)
     for command in ("pause", "pause", "resume", "resume"):
@@ -218,6 +222,16 @@ async def test_planner_worker_checkpoint_continues_without_spending_a_review_rev
     assert worker.files_at_start[dynamic_worker][0] == []
     assert worker.files_at_start[dynamic_worker][-1] == [f"{dynamic_worker}-attempt-1.txt"]
     events = await _read_events(sessions, run_id)
+    assert [
+        (saved.revision, saved.changed_path_count, saved.paused)
+        for saved in unit.builder_checkpoints
+    ] == [(1, 1, False), (1, 0, False), (1, 0, True)]
+    continuation_bases = [
+        event.payload["base_snapshot_id"]
+        for event in events
+        if event.event_type == "lease_granted" and event.payload["node_id"] == dynamic_worker
+    ][1:]
+    assert continuation_bases == [saved.snapshot_id for saved in unit.builder_checkpoints]
     assert not any(
         event.event_type == "task_revision_opened" and event.payload.get("unit_id") == "region-new"
         for event in events

@@ -1,6 +1,8 @@
 import type { RunResponse } from '../types/runs';
 
-export function getPauseReasonMessage(run: Pick<RunResponse, 'pause_reason' | 'agent_runner_type'>): string {
+export function getPauseReasonMessage(
+  run: Pick<RunResponse, 'pause_reason' | 'agent_runner_type' | 'available_actions'>,
+): string {
   if (!run.pause_reason) return '';
 
   if (run.pause_reason === 'no_executor_running') {
@@ -29,7 +31,9 @@ export function getPauseReasonMessage(run: Pick<RunResponse, 'pause_reason' | 'a
     waiting_for_approval: 'Paused — waiting for step approval',
     awaiting_approval: 'Paused — waiting for step approval',
     awaiting_user_input: 'Paused — waiting for user input',
-    task_builder_paused: 'The builder paused at a saved checkpoint.',
+    task_builder_paused: run.available_actions?.includes('resume')
+      ? 'The builder paused at a saved checkpoint. Select Resume to continue.'
+      : 'The builder paused at a saved checkpoint.',
     fan_out_child_failed: 'Paused — one or more fan-out children failed',
     fan_out_orphaned: 'Paused — fan-out task needs recovery',
     rate_limit: 'Paused — API rate or credit limit hit',

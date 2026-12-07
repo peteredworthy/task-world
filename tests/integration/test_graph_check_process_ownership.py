@@ -523,6 +523,8 @@ async def test_graph_check_keeps_api_lease_and_checkout_until_denied_cleanup_set
             and event.payload.get("value", {}).get("status") == "passed"
             for event in recorded
         )
+        # The accepted check can be observed before the driver finishes publishing its events.
+        await asyncio.wait_for(task, timeout=15)
         response = await client.get(f"/api/runs/{run_id}/graph/nodes/check-1")
         assert response.status_code == 200, response.text
         assert response.json()["active_lease"] is None

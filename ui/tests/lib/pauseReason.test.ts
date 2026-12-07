@@ -46,4 +46,14 @@ describe('getPauseReasonMessage', () => {
   it('falls back to Paused (reason) for unknown reasons', () => {
     expect(getPauseReasonMessage(run('some_future_reason'))).toBe('Paused (some_future_reason)');
   });
+
+  it('offers Resume for a saved builder checkpoint when the server authorizes it', () => {
+    const pausedRun = run('task_builder_paused');
+    expect(getPauseReasonMessage({ ...pausedRun, available_actions: ['resume'] })).toBe(
+      'The builder paused at a saved checkpoint. Select Resume to continue.',
+    );
+    expect(getPauseReasonMessage({ ...pausedRun, available_actions: [] })).toBe(
+      'The builder paused at a saved checkpoint.',
+    );
+  });
 });

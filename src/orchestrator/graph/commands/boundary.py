@@ -1056,8 +1056,9 @@ def handle_checkpoint_task_builder(
         return _conflict(make_event, command, "builder checkpoint conflicts")
 
     lease = lease_by_id(projection, payload.lease_id)
+    state = run_state(projection)
     if (
-        run_state(projection) not in {"active", "pausing"}
+        state not in {"active", "pausing"}
         or lease is None
         or lease.state != "active"
         or attempt.state not in {"baseline_captured", "submission_staged", "completion_witnessed"}
@@ -1080,6 +1081,14 @@ def handle_checkpoint_task_builder(
         if baseline.get(path) != current.get(path)
     ]
     paused = payload.reason not in {"clean_exit", "local_repair"} or not changed_paths
+    if payload.reason == "clean_exit" and not changed_paths and state == "active":
+        continued_path_counts = {
+            saved.changed_path_count
+            for saved in facts.unit.builder_checkpoints
+            if saved.revision == facts.unit.revision and not saved.paused
+        }
+        # Saved progress permits one unchanged continuation in this review revision.
+        paused = not continued_path_counts or 0 in continued_path_counts
     return [
         make_event(
             "task_builder_checkpointed",
