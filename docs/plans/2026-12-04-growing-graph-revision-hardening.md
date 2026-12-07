@@ -1,5 +1,14 @@
 # Growing-graph revision hardening
 
+## Current status (2026-12-07)
+
+The growing-graph implementation and recovery fixes are on `main` through
+`1654073e0`. Task World restarted on that code. The original Slice 1 run
+`10636e72` is cancelled, and its checkpoint is retained for reference.
+Start new work from `main`. The
+[recovery review](../reviews/2026-12-06-run-consistency.md#follow-on-work)
+defines the open work on operator recovery and manual review ownership.
+
 ## Goal and baseline
 
 Task World already creates planner-built graphs at runtime. The task revision

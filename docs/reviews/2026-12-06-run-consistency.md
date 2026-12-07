@@ -1,9 +1,22 @@
 # Run consistency investigation
 
-## Live run
+## Current state (2026-12-07)
 
-Run `10636e72-cf1f-469d-8f29-89c3c8a8f88a` is paused with its worktree at
-`worktrees/r248`. The last two worker attempts timed out while running a
+The recovery branch was fast-forwarded into `main` at `1654073e0`. Task World
+restarted from that code. The backend health check and frontend returned HTTP
+200. The final host graph qualification passed 1,144 cases. The growing-graph
+implementation and its verification are recorded in the
+[hardening plan](../plans/2026-12-04-growing-graph-revision-hardening.md).
+
+The original Slice 1 run `10636e72-cf1f-469d-8f29-89c3c8a8f88a` was
+cancelled after the restart. Task World reports it as `cancelled` with no
+lifecycle actions. Its history and worktree `worktrees/r248` retain checkpoint
+`4183aca14` for reference. Start follow-on work in fresh runs from `main`.
+
+## Original incident
+
+Before cancellation, the run was paused at **Implement the Change**. The last
+two worker attempts timed out while running a
 pre-agent submission gate. In both cases, process-group cleanup raised
 `PermissionError: [Errno 1] Operation not permitted`; the resulting task error
 was dropped and later appeared in graph readback as a missing execution.
@@ -18,10 +31,9 @@ not recorded, so that command is a likely cause of the timeout rather than a
 proven attribution. There was no Codex process receipt for either failed
 attempt. An earlier, separate failure reported denied `sandbox-exec` access.
 
-No matching test process or open file under `r248` was visible during the
-read-only inspection. That does not replace a recorded identity and exit fact.
-The run and worktree have been preserved; no health evidence has been invented
-and the stale run has not been blindly resumed. The separate isolated run
+The read-only inspection found no matching test process or open file under
+`r248`. The historical record lacks an exact gate process identity and exit
+receipt. The separate isolated run
 `01fd8f52-dc53-428b-afb8-899bd2f922a7` was deliberately paused during overlapping
 tests and is not evidence of the same failure.
 
@@ -78,10 +90,12 @@ prove that SQLite caused the live run's gate timeout.
 
 ## Recovered checkpoint
 
-The live API still reports run `10636e72-cf1f-469d-8f29-89c3c8a8f88a` as
-paused with `graph_blocked`. `worker-s-03-t-01` is blocked, has no active
-lease, and has produced no candidate for its required checks and verifier.
-This records the original run's state before the fresh recovery qualification.
+Before cancellation, the live API reported `graph_blocked` with no active
+leases. The implementation worker had no candidate for its required checks
+and verifier. An infrastructure failure recorded the missing execution
+callback on lease generation 9, and the recovery plan required evidence for
+a retry from the saved checkpoint. The standard Resume action retained that
+blocker.
 
 The resumed qualification covered the later owner-marker and restart changes
 from the recovery checkout based on `213b33007`. The broad sandbox test run
@@ -292,3 +306,25 @@ owner indefinitely while its worker thread is drained.
 The broader runtime-health endpoint also retains an on-demand historical query
 cost described in [runtime-health-query-cost.md](runtime-health-query-cost.md);
 the new dashboard notice polls a separate bounded endpoint.
+
+## Follow-on work
+
+Run these changes in separate Task World worktrees from the same `main`
+revision. Review each candidate before integrating it.
+
+### Operator recovery for a lost execution
+
+Add an operator path for future `runtime_death_recovery_required` failures.
+Tie any retry to the exact failure, revoked lease and retained snapshot.
+Require evidence that the previous execution and its workspaces have settled,
+and authorize at most one retry for that failure within the existing budget.
+Exercise the supported operator path with disposable Git and SQLite state.
+Cover stale identities and incomplete ownership evidence as refusal cases.
+
+### Shared ownership for manual review writes
+
+Use the existing worktree ownership boundary for manual review operations that
+write to the run checkout. Start with file revert and prune apply. Verify that
+an active runner or unsettled checkout owner prevents a review mutation and
+that an idle run can still complete the operation. Prove both outcomes through
+the review API using disposable Git worktrees.

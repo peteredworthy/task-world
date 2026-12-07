@@ -12,7 +12,7 @@ units finished all three B2 runs. The live GardenGame follow-up completed on
 2026-12-03 with passing candidate checks and independent verification.
 [GardenGame completion evidence](#7-gardengame-live-completion-2026-12-03)
 
-The follow-on candidate now includes a state machine that emits planner
+The follow-on hardening on main includes a state machine that emits planner
 patches and checks the invariants on growing graphs, a behavioral legacy
 recovery test, and joined product-path revision and mixed-recovery cases.
 These are follow-ups, not additional numbered slices. Task World verification
