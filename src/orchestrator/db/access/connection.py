@@ -8,7 +8,7 @@ from types import TracebackType
 from typing import Any
 
 from sqlalchemy import event, inspect, select, text
-from sqlalchemy.engine import Connection
+from sqlalchemy.engine import Connection, ExceptionContext
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -65,7 +65,7 @@ _SQLITE_BUSY_TIMEOUT_MS = 5000
 
 
 def _harden_sqlite_connection(engine: AsyncEngine) -> None:
-    """Establish persistent WAL once and busy_timeout on every new connection."""
+    """Configure SQLite concurrency and preserve rollback ownership on cancellation."""
 
     wal_lock = threading.Lock()
     wal_initialized = False
@@ -90,26 +90,25 @@ def _harden_sqlite_connection(engine: AsyncEngine) -> None:
         finally:
             cursor.close()
 
+    def keep_transaction_for_rollback(context: ExceptionContext) -> None:
+        connection = context.connection
+        if (
+            isinstance(context.original_exception, asyncio.CancelledError)
+            and context.statement is not None
+            and connection is not None
+            and not connection.invalidated
+            and connection.in_transaction()
+        ):
+            # aiosqlite still owns the queued SQLite operation. Keep its
+            # connection attached so session cleanup can roll back after the
+            # statement. Invalidation can leave a live cursor holding the lock.
+            context.is_disconnect = False
+
+    event.listen(engine.sync_engine, "handle_error", keep_transaction_for_rollback)
+
 
 class _ResilientAsyncSession(AsyncSession):
-    """AsyncSession that tolerates dead connections during close().
-
-    With NullPool + aiosqlite, the underlying connection can already be gone
-    by the time close() tries to rollback.  This happens in two scenarios:
-
-    1. **Server shutdown/reload**: ``engine.dispose()`` races with background
-       tasks that still hold sessions.  The rollback inside ``close()`` hits a
-       dead aiosqlite connection → ``OperationalError``.
-
-    2. **CancelledError during close**: ``asyncio.CancelledError`` interrupts
-       ``await session.close()`` mid-rollback, leaving the session half-closed.
-       SQLAlchemy's GC later schedules ``close()`` as a fire-and-forget
-       ``asyncio.Task``.  That task fails → "Task exception was never
-       retrieved".
-
-    Catching both ``OperationalError`` and ``CancelledError`` here silences
-    these harmless but noisy warnings.
-    """
+    """Join session cleanup before propagating cancellation."""
 
     async def __aexit__(
         self,

@@ -14,7 +14,11 @@ from orchestrator.graph_runtime.errors import ProcessQuiescenceError
 
 _WORKSPACE_PREFIX = "orchestrator-submission-gate-"
 _MARKER = ".task-world-workspace-owner"
-WorkspaceKind = Literal["semantic", "gate"]
+WorkspaceKind = Literal["semantic", "gate", "check"]
+
+
+def _workspace_prefix(kind: WorkspaceKind) -> str:
+    return "orchestrator-check-snapshot-" if kind == "check" else _WORKSPACE_PREFIX
 
 
 def _marker_content(ownership_id: str, kind: WorkspaceKind) -> bytes:
@@ -27,7 +31,7 @@ def _marker_content(ownership_id: str, kind: WorkspaceKind) -> bytes:
 
 def create_owned_workspace_root(ownership_id: str, *, kind: WorkspaceKind) -> Path:
     """Allocate a private workspace and bind it to its durable owner before Git."""
-    root = Path(tempfile.mkdtemp(prefix=_WORKSPACE_PREFIX, dir=Path("/tmp").resolve()))
+    root = Path(tempfile.mkdtemp(prefix=_workspace_prefix(kind), dir=Path("/tmp").resolve()))
     fd = os.open(root / _MARKER, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as marker:
         marker.write(_marker_content(ownership_id, kind))
@@ -43,11 +47,12 @@ def owned_workspace_paths(
     root = Path(workspace_root)
     snapshot = Path(checkout)
     trusted_root = Path("/tmp").resolve()
+    prefix = _workspace_prefix(kind)
     if (
         not root.is_absolute()
         or root.parent not in {Path("/tmp"), trusted_root}
-        or not root.name.startswith(_WORKSPACE_PREFIX)
-        or len(root.name) <= len(_WORKSPACE_PREFIX)
+        or not root.name.startswith(prefix)
+        or len(root.name) <= len(prefix)
         or snapshot != root / "snapshot"
         or root.is_symlink()
         or snapshot.is_symlink()

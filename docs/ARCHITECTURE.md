@@ -275,6 +275,7 @@ task-world/
 	│   │   ├── conflict_resolution.py # Durable auxiliary runner jobs for paused back-merge conflicts
 	│   │   ├── worktree_preparation.py # Graph start/resume worktree seeding and stale-base policy
 	│   │   ├── check_execution.py # Disposable check workspace, dependencies, output, and cleanup
+	│   │   ├── check_ownership.py # Built-in check workspace and supervised command receipts
 	│   │   ├── gate_ownership.py # Canonical ownership receipts for submission-gate workspaces and processes
 	│   │   ├── semantic_workspace_ownership.py # Semantic checkout receipts through restart and cleanup
 	│   │   ├── owned_workspace_paths.py # Stable temporary location and exact owner markers
@@ -557,6 +558,14 @@ hold the checkout when process or Git settlement is uncertain. Recovery verifies
 the exact owner marker in the stable system temporary directory before removing
 a workspace. The run detail polls a bounded canonical tail for cleanup attention
 and reports when the evidence is partial.
+
+Built-in graph checks record ownership of their checkout and each supervised
+dependency or check command. During restart reconciliation, the driver checks
+the exact lease and recorded process group before removing a disposable
+checkout and settling its lease. A missing supervisor identity or interrupted
+Git operation retains the reservation for inspection. A settled interrupted
+check enters the normal runtime-death recovery policy. A healthy check settles
+its owner before publishing its result.
 
 Independent liveness reconciliation scans ACTIVE graph runs in bounded keyset
 pages. Its retry budget is derived from semantic graph progress and canonical

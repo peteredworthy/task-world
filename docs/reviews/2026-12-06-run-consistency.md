@@ -148,6 +148,92 @@ was alive and showed the notice clear after cleanup. With 10,000 unrelated-run
 and 10,000 same-run historical events, the new polled endpoint used a bounded
 canonical tail and reported partial data when it could not establish the state.
 
+### Ordinary check ownership after executor replacement
+
+Graph dispatch records `graph_check_workspace_observed` against the exact run,
+node, execution, lease and generation. A snapshot-bound check records its owner
+and marked checkout before Git adds the worktree. An unbound check records the
+run checkout and never removes it. Dependency installation and the check
+command record separate intents with the invocation digest, working directory
+and timeout. The supervisor records its process identity before receiving the
+start byte. Normal completion settles the process and checkout before
+publishing the result.
+
+The production driver's startup path calls `recover(..., defer_agent_dispatch=True)`
+and `reconcile_runtime`. The workspace preflight fences pending Git effects
+while a previous owner is unresolved. A recorded group is observed without
+signalling it. A launch without a recorded identity and Git preparation or
+removal without a settlement receipt retain an explicit reservation. When the
+group is gone and checkout ownership can be validated, recovery removes the
+exact disposable checkout and writes its settlement receipt. The exact
+interrupted lease then follows the existing `agent_died` recovery policy,
+which records `runtime_death_recovery_required` with retryable evidence for
+an interrupted check within its retry budget. Recovery does not replay the
+old dispatch or infer a check result from process exit.
+
+The counterexample in `tests/integration/test_graph_check_restart_ownership.py`
+uses a real Git snapshot, file-backed SQLite and a benign child started by the
+production outbox executor. It kills the original executor process and runs
+startup reconciliation with a replacement. Before the change, the test failed
+after the group exited: `reconcile_runtime` still reported
+`execution exec-4 has an ambiguous prior dispatch and no durable managed ownership evidence`.
+The node-detail API had shown the same active lease while the child lived,
+and the replacement had no ownership evidence to settle it afterward.
+
+After the change the focused command passed all five cases:
+
+```sh
+uv run pytest --run-slow -q -n 0 --timeout=180 tests/integration/test_graph_check_restart_ownership.py
+```
+
+The ASGI node-detail reader showed the same active lease through the live
+check and npm installer cases, then no active lease after exact cleanup.
+Canonical event readback matched the checkout, lease generation and supervisor
+identity to the observed process, and showed a retryable blocker after
+settlement. Separate cases interrupted a Git checkout filter during preparation
+and stopped at the Git removal invocation. Repeated recovery observed the same
+lease and workspace reservation. The healthy case published a passing result
+and settled the owner. The adjacent check process, artifact publication,
+snapshot integrity, startup, semantic workspace, gate restart and dispatch
+suites passed 183 cases. Group absence
+is a point-in-time observation of the recorded group. It gives no evidence
+about detached descendants or Git operations whose settlement was never
+recorded.
+
+Task World run `26c502ae-29c5-4b23-bb0a-c3df86af3160` built this change from
+`6628b96f8` using the selected Codex Server runner. The project test command
+passed during baseline capture and again in the submission gate. The new
+regression file was absent at baseline, then passed in the submission gate.
+The independent verifier reran all five cases in 10.98 seconds, reproduced
+the live-group fence and later settlement through `GraphRunDriver`, and graded
+all three requirements A. Both runner attempts finalized, the graph run
+completed, and `run_worktree_commit_completed` recorded
+`7700b4414b233b53c4418abe9003656fa044d356`. The resulting tree matches the
+candidate snapshot reviewed by the verifier.
+
+### SQLite write ownership during deadline cancellation
+
+The host qualification after integration timed out in
+`test_evaluation_timely_submit_cannot_finalize_after_turn_expiry`. The test's
+journal reached runner exit and stopped before recovery. A process sample
+showed SQLite waiting on its busy handler. A traced repeat reproduced three
+stalls in disposable driver runs. Each showed `BEGIN IMMEDIATE` succeeding
+before cancellation interrupted a statement on that connection. SQLAlchemy
+invalidated it, so session cleanup tried to roll back without the original
+connection. Both the deadline diagnostic and recovery then hit the write lock.
+
+The file-backed SQLite engine now keeps the live connection attached when a
+statement is cancelled inside a transaction. Cleanup rolls back on that same
+connection after the queued SQLite operation. The deterministic regression in
+`tests/integration/test_database.py` holds a real SQLite read inside a write
+transaction and attempts recovery while handling the cancellation. The
+replacement `BEGIN IMMEDIATE` failed with `database is locked` before the fix
+and succeeded afterward. All 32 traced deadline cases and 14 focused database
+and deadline tests passed after the correction. The traces recorded rollback
+on the cancelled connection before recovery acquired the writer.
+The unchanged graph qualification gate then passed 1,144 cases, including
+8 serial timing cases and 1,136 parallel cases.
+
 Substantive limits remain:
 
 1. A real gate command launched a child that called `setsid()` and closed its
@@ -156,8 +242,8 @@ Substantive limits remain:
    detached descendants. Checkout hooks are now suppressed at the disposable
    gate and check boundaries, but Git filters and commands can still start
    detached children. Interrupted gate checkout preparation or cleanup remains
-   reserved when such children cannot be ruled out; ordinary checks also lack
-   durable pre-spawn process receipts for automatic restart recovery. A stuck
+   reserved when such children cannot be ruled out. Ordinary checks also
+   retain an interrupted launch without a recorded supervisor identity. A stuck
    filesystem read can retain an owner indefinitely while cancellation waits
    for the verification thread; uncertain preparation remains fenced. A
    contained execution backend with a verifiable process-tree contract remains
@@ -196,8 +282,8 @@ and normal-completion policy need a coordinated repair; the selected Codex
 Server path was tested separately.
 
 Startup now defers agent dispatch until the production driver's reconciliation
-has checked durable ownership. Previously claimed checks without process
-receipts remain blocked rather than being assumed stopped. The final startup
+has checked durable ownership. Previously claimed checks without durable
+ownership receipts remain blocked. The final startup
 identity reread is not an atomic admission transaction against unrelated
 concurrent graph writers; low-level non-driver callers of `recover()` must
 order reconciliation themselves. A stuck Git or filesystem call can retain an

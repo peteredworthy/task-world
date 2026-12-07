@@ -24,6 +24,7 @@ from orchestrator.graph_runtime.semantic_workspace_ownership import (
     SemanticWorkspaceOwnership,
     latest_semantic_workspace,
     latest_semantic_workspaces,
+    latest_workspace_owners,
     has_unsettled_semantic_workspaces,
     require_semantic_workspaces_settled,
 )
@@ -315,6 +316,7 @@ __all__ = [
     "SemanticWorkspaceOwnership",
     "latest_semantic_workspace",
     "latest_semantic_workspaces",
+    "latest_workspace_owners",
     "has_unsettled_semantic_workspaces",
     "require_semantic_workspaces_settled",
     "observe_reported_runner_process",

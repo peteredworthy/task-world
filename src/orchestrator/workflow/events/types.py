@@ -279,6 +279,29 @@ class GraphSemanticWorkspaceObserved(WorkflowEvent):
     operator_attention_required: bool = False
 
 
+class GraphCheckProcessObserved(BaseModel):
+    """The most recent command admitted by a check workspace owner."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    state: Literal["intent", "started", "cleanup_denied", "settled"]
+    source: Literal["check", "dependency"]
+    argv_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    cwd: str = Field(min_length=1, max_length=4096)
+    timeout_seconds: float = Field(gt=0, allow_inf_nan=False)
+    process_group_id: int | None = Field(default=None, gt=0)
+    process_create_time: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    process_command_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
+class GraphCheckWorkspaceObserved(GraphSemanticWorkspaceObserved):
+    """Durable checkout and supervised command ownership for a built-in check."""
+
+    model_config = ConfigDict(extra="forbid")
+    event_type: str = "graph_check_workspace_observed"
+    source_worktree: str = Field(min_length=1, max_length=4096)
+    process: GraphCheckProcessObserved | None = None
+
+
 class AgentChangedEvent(WorkflowEvent):
     """Emitted when agent is switched on resume."""
 

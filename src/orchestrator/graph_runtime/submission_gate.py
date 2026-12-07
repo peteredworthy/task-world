@@ -17,7 +17,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
-from typing import Any, Literal, cast
+from typing import Protocol, Any, Literal, cast
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -1207,12 +1207,17 @@ def _final_diagnostic(result: SubmissionGateCommandResult) -> tuple[str, bool]:
     return combined[-SUBMISSION_GATE_DIAGNOSTIC_CHARS:], True
 
 
+class SupervisedProcessOwnership(Protocol):
+    async def started(self, pid: int) -> None: ...
+    async def cleanup_denied(self, reason: str) -> None: ...
+
+
 async def start_supervised_process(
     command: str,
     *,
     worktree_path: Path,
     environment: Mapping[str, str],
-    ownership: GateOwnership | None = None,
+    ownership: SupervisedProcessOwnership | None = None,
     argv_override: list[str] | None = None,
     protect_dependency_environment: bool = True,
 ) -> tuple[asyncio.subprocess.Process, int, int]:
@@ -1324,7 +1329,7 @@ async def terminate_supervised_process(
     control_fd: int,
     process_group_signaler: Callable[[int, int], None] | None = None,
     process_context: _GateProcessContext | None = None,
-    ownership: GateOwnership | None = None,
+    ownership: SupervisedProcessOwnership | None = None,
     *,
     process_label: str = "Submission gate",
 ) -> str | None:
@@ -1357,7 +1362,7 @@ async def _kill_and_drain_gate_process(
     control_fd: int,
     process_group_signaler: Callable[[int, int], None] | None = None,
     process_context: _GateProcessContext | None = None,
-    ownership: GateOwnership | None = None,
+    ownership: SupervisedProcessOwnership | None = None,
     process_label: str = "Submission gate",
 ) -> str | None:
     wait_task = asyncio.create_task(proc.wait())

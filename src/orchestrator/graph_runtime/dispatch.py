@@ -155,6 +155,12 @@ from orchestrator.graph_runtime.check_execution import (
     CheckWorkspaceExecutionRequest,
     externalize_output,
     execute_check_workspace,
+    settle_owned_check_workspace,
+)
+from orchestrator.graph_runtime.check_ownership import (
+    CheckWorkspaceOwnership,
+    check_ownership_id,
+    require_check_process_settled,
 )
 from orchestrator.graph_runtime.completion import (
     CompletionContext,
@@ -232,7 +238,8 @@ from orchestrator.graph_runtime.gate_ownership import (
 from orchestrator.graph_runtime.semantic_workspace_ownership import (
     SemanticWorkspaceOwnership,
     latest_semantic_workspace,
-    latest_semantic_workspaces,
+    latest_workspace_owner,
+    latest_workspace_owners,
     semantic_workspace_paths,
     same_semantic_workspace_owner,
 )
@@ -291,7 +298,12 @@ from orchestrator.runners import (
 from orchestrator.graph_runtime.clarifications import request_graph_clarification
 from orchestrator.graph_runtime.run_budget import read_execution_budget_state
 from orchestrator.graph_runtime.errors import GraphExecutionBudgetExhaustedError
-from orchestrator.workflow import EventSignalTransport, SignalQueue, ClarificationQuestion
+from orchestrator.workflow import (
+    ClarificationQuestion,
+    EventSignalTransport,
+    GraphCheckWorkspaceObserved,
+    SignalQueue,
+)
 
 MAX_GRAPH_PROMPT_CHARS = _prompts.MAX_GRAPH_PROMPT_CHARS
 logger = logging.getLogger(__name__)
@@ -2559,6 +2571,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         self._crash_barrier = crash_barrier or DisabledCrashBarrier()
         self._agent_dispatch_admission = agent_dispatch_admission
         self._check_process_group_signaler = check_process_group_signaler
+        self._retained_check_execution: str | None = None
         if runner_health_interval <= 0:
             raise ValueError("runner_health_interval must be positive")
         self._runner_health_interval = runner_health_interval
@@ -2734,6 +2747,18 @@ class GraphDispatchExecutor(SideEffectExecutor):
         local_owner_joined = (local_task is current_task or is_owner_cleanup) and not (
             require_durable_previous
         )
+        check_owner = await latest_workspace_owner(
+            self._session_factory,
+            run_id,
+            check_ownership_id(execution_id),
+            GraphCheckWorkspaceObserved,
+        )
+        if check_owner is not None:
+            await self._validate_check_owner(run_id, check_owner)
+            if check_owner.execution_id != execution_id or check_owner.state != "workspace_settled":
+                raise ProcessQuiescenceError(f"check ownership is unsettled for {execution_id}")
+            require_check_process_settled(check_owner)
+            return
         async with self._session_factory() as session:
             rows = list(
                 await session.scalars(
@@ -2815,15 +2840,89 @@ class GraphDispatchExecutor(SideEffectExecutor):
             local_owner_joined=local_owner_joined,
         )
 
+    async def _validate_check_owner(self, run_id: str, event: GraphCheckWorkspaceObserved) -> None:
+        projection = await self._controller.read_projection(run_id)
+        lease = leases_view(projection).get(event.lease_id)
+        if (
+            event.run_id != run_id
+            or event.ownership_id != check_ownership_id(event.execution_id)
+            or event.source_worktree != str(Path(self._worktree_path).resolve())
+            or node_kinds_view(projection).get(event.node_id) != "check"
+            or lease is None
+            or lease.node_id != event.node_id
+            or lease.execution_id != event.execution_id
+            or lease.generation != event.lease_generation
+        ):
+            raise ProcessQuiescenceError("check workspace has no matching durable execution owner")
+
+    async def settled_check_execution(
+        self, run_id: str, node_id: str, lease_id: str, execution_id: str, generation: int
+    ) -> bool:
+        event = await latest_workspace_owner(
+            self._session_factory,
+            run_id,
+            check_ownership_id(execution_id),
+            GraphCheckWorkspaceObserved,
+        )
+        if event is None:
+            return False
+        await self._validate_check_owner(run_id, event)
+        if (event.node_id, event.lease_id, event.execution_id, event.lease_generation) != (
+            node_id,
+            lease_id,
+            execution_id,
+            generation,
+        ):
+            raise ProcessQuiescenceError("check workspace conflicts with its recovered lease")
+        if event.state != "workspace_settled":
+            raise ProcessQuiescenceError(f"check workspace at {event.checkout} remains reserved")
+        require_check_process_settled(event)
+        return True
+
+    async def _reconcile_check_workspace(self, event: GraphCheckWorkspaceObserved) -> None:
+        await self._validate_check_owner(event.run_id, event)
+        ownership = CheckWorkspaceOwnership(
+            self._session_factory,
+            run_id=event.run_id,
+            node_id=event.node_id,
+            execution_id=event.execution_id,
+            lease_id=event.lease_id,
+            lease_generation=event.lease_generation,
+            now=self._utcnow,
+            initial=event,
+        )
+        try:
+            if self._process_registry is not None and self._process_registry.is_running(
+                event.execution_id
+            ):
+                raise ProcessQuiescenceError(
+                    f"check execution {event.execution_id} still has a runtime owner"
+                )
+            if self._retained_check_execution is not None:
+                raise ProcessQuiescenceError(
+                    f"local check worktree ownership is retained by {self._retained_check_execution}; "
+                    "restart the executor to reconcile ownership"
+                )
+            async with self._worktree_execution_lock:
+                await settle_owned_check_workspace(
+                    self._worktree_path, ownership, worktree_boundary=self._run_worktree_boundary
+                )
+        except ProcessQuiescenceError as exc:
+            await ownership.unconfirmed(str(exc))
+            raise
+
     async def reconcile_semantic_workspaces(self, run_id: str) -> None:
-        """Fence unresolved semantic checkouts before any restart Git effect."""
-        workspaces = await latest_semantic_workspaces(self._session_factory, run_id)
+        """Fence unresolved semantic and check workspaces before restart Git effects."""
+        workspaces = await latest_workspace_owners(self._session_factory, run_id)
         for event in workspaces:
             if event.state == "workspace_settled":
                 continue
             local_task = self._running.get(event.execution_id)
             if local_task is not None and not local_task.done():
                 # This executor's live owner still serializes its own checkout.
+                continue
+            if isinstance(event, GraphCheckWorkspaceObserved):
+                await self._reconcile_check_workspace(event)
                 continue
             ownership = SemanticWorkspaceOwnership(
                 self._session_factory,
@@ -3152,6 +3251,10 @@ class GraphDispatchExecutor(SideEffectExecutor):
         existing = self._running.get(context.execution_id)
         if existing is not None and not existing.done():
             return
+        if context.node_kind == "check" and (context.dispatch_delivery_attempts or 0) > 1:
+            raise ProcessQuiescenceError(
+                f"check execution {context.execution_id} requires ownership reconciliation before retry"
+            )
         durable_attempt = execution_attempts_view(context.graph_projection).get(
             context.execution_id
         )
@@ -4041,12 +4144,34 @@ class GraphDispatchExecutor(SideEffectExecutor):
         await self._worktree_execution_lock.acquire()
         retain_lock = False
         try:
-            await self._run_check(context)
+            ownership = None
+            if context.dispatch_outbox_id is not None:
+                projection = await self._controller.read_projection(context.run_id)
+                lease = leases_view(projection).get(context.lease_id)
+                if lease is None or lease.state != "active":
+                    return
+                if (lease.node_id, lease.execution_id, lease.generation) != (
+                    context.node_id,
+                    context.execution_id,
+                    context.lease_generation,
+                ):
+                    raise WorktreeSettlementError("check dispatch conflicts with its current lease")
+                ownership = CheckWorkspaceOwnership(
+                    self._session_factory,
+                    run_id=context.run_id,
+                    node_id=context.node_id,
+                    execution_id=context.execution_id,
+                    lease_id=context.lease_id,
+                    lease_generation=context.lease_generation,
+                    now=self._utcnow,
+                )
+            await self._run_check(context, ownership=ownership)
         except WorktreeSettlementError as exc:
             # The exception identifies a checkout whose physical ownership is
             # unresolved. Keep both its lock and execution owner visible while
             # persisting the reason, including through repeated cancellation.
             retain_lock = True
+            self._retained_check_execution = context.execution_id
             logger.error("Check execution %s retained its worktree: %s", context.execution_id, exc)
             await self._join_recovery_cleanup(
                 context.execution_id,
@@ -4891,7 +5016,9 @@ class GraphDispatchExecutor(SideEffectExecutor):
             await store.append(event)
             await commit_with_event_outbox(session)
 
-    async def _run_check(self, context: GraphDispatchContext) -> None:
+    async def _run_check(
+        self, context: GraphDispatchContext, *, ownership: CheckWorkspaceOwnership | None = None
+    ) -> None:
         try:
             await self._acknowledge_start(context)
             if context.node_payload.get("semantic_stage") == "final_acceptance":
@@ -4915,6 +5042,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     self._artifact_store,
                     worktree_boundary=self._run_worktree_boundary,
                     process_group_signaler=self._check_process_group_signaler,
+                    ownership=ownership,
                 )
                 await self._submit_check_result(context, record)
         except WorktreeSettlementError:
@@ -7024,6 +7152,7 @@ async def reconcile_runtime(
             continue
         run_id = str(lease["run_id"])
         lease_id = str(lease["lease_id"])
+        recovery_reason = "runtime_process_missing_after_restart"
         if getattr(report, "agent_dispatch_deferred", False):
             generation = lease.get("generation")
             node_id = str(lease.get("node_id") or "")
@@ -7062,10 +7191,14 @@ async def reconcile_runtime(
                 # Zero committed claims, not absence of a process receipt,
                 # establishes that this exact outbox intent was never sent.
                 continue
-            raise ProcessQuiescenceError(
-                f"execution {execution_id} has an ambiguous prior dispatch and no durable "
-                "managed ownership evidence"
-            )
+            if not await dispatcher.settled_check_execution(
+                run_id, node_id, lease_id, execution_id, generation
+            ):
+                raise ProcessQuiescenceError(
+                    f"execution {execution_id} has an ambiguous prior dispatch and no durable "
+                    "managed ownership evidence"
+                )
+            recovery_reason = "check_workspace_settled_after_restart"
         delay_seconds = 0.1
         for attempt in range(MAX_STALE_COMMAND_RETRIES):
             if not await _recovered_lease_still_active(
@@ -7083,7 +7216,7 @@ async def reconcile_runtime(
                     {
                         "lease_id": lease_id,
                         "execution_id": execution_id,
-                        "reason": "runtime_process_missing_after_restart",
+                        "reason": recovery_reason,
                     },
                     context=GraphCommandContext(
                         run_id=run_id,
@@ -7608,6 +7741,7 @@ async def _execute_check_command(
     *,
     worktree_boundary: Callable[..., Awaitable[Any]] | None = None,
     process_group_signaler: Callable[[int, int], None] | None = None,
+    ownership: CheckWorkspaceOwnership | None = None,
 ) -> dict[str, Any]:
     command_definition = _check_command_definition(
         context.node_payload,
@@ -7680,6 +7814,7 @@ async def _execute_check_command(
         store,
         worktree_boundary=worktree_boundary,
         process_group_signaler=process_group_signaler,
+        ownership=ownership,
     )
     if context.node_payload.get("semantic_stage") == "final_acceptance":
         _final_file_state, final_report = _authoritative_final_acceptance_snapshot(context)

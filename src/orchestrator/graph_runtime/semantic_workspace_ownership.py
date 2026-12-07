@@ -1,4 +1,4 @@
-"""Canonical ownership for semantic runner checkouts across process restarts."""
+"""Canonical ownership for check and semantic workspaces across restarts."""
 
 from __future__ import annotations
 
@@ -26,11 +26,12 @@ from orchestrator.db import (
 )
 from orchestrator.graph_runtime.errors import ProcessQuiescenceError
 from orchestrator.graph_runtime.owned_workspace_paths import owned_workspace_paths
-from orchestrator.workflow import GraphSemanticWorkspaceObserved
+from orchestrator.workflow import GraphCheckWorkspaceObserved, GraphSemanticWorkspaceObserved
 
 SEMANTIC_WORKSPACE_OWNER_LIMIT = 1024
 logger = logging.getLogger(__name__)
 _OWNER_FIELDS = (
+    "event_type",
     "run_id",
     "node_id",
     "execution_id",
@@ -45,7 +46,13 @@ _OWNER_FIELDS = (
 def same_semantic_workspace_owner(
     first: GraphSemanticWorkspaceObserved, second: GraphSemanticWorkspaceObserved
 ) -> bool:
-    return all(getattr(first, field) == getattr(second, field) for field in _OWNER_FIELDS)
+    return all(getattr(first, field) == getattr(second, field) for field in _OWNER_FIELDS) and (
+        not isinstance(first, GraphCheckWorkspaceObserved)
+        or (
+            isinstance(second, GraphCheckWorkspaceObserved)
+            and first.source_worktree == second.source_worktree
+        )
+    )
 
 
 def semantic_workspace_paths(event: GraphSemanticWorkspaceObserved) -> tuple[Path, Path]:
@@ -55,11 +62,12 @@ def semantic_workspace_paths(event: GraphSemanticWorkspaceObserved) -> tuple[Pat
     )
 
 
-async def latest_semantic_workspaces(
+async def latest_workspace_owners(
     sessions: async_sessionmaker[AsyncSession],
     run_id: str,
     *,
     after_identity_check: Callable[[], Awaitable[None]] | None = None,
+    include_checks: bool = True,
 ) -> tuple[GraphSemanticWorkspaceObserved, ...]:
     """Read unresolved latest receipts, bounded independently of settled history."""
     unresolved: list[GraphSemanticWorkspaceObserved] = []
@@ -68,15 +76,20 @@ async def latest_semantic_workspaces(
         # default. Keep identity validation and latest selection on one WAL
         # snapshot so a concurrent receipt cannot hide a conflict between them.
         await session.execute(text("BEGIN"))
-        if await session.scalar(_conflicting_workspace_identity(run_id)) is not None:
+        if (
+            await session.scalar(
+                _conflicting_workspace_identity(run_id, include_checks=include_checks)
+            )
+            is not None
+        ):
             raise ProcessQuiescenceError(
                 "semantic workspace owner has conflicting durable identities"
             )
         if after_identity_check is not None:
             await after_identity_check()
-        rows = await session.stream(_latest_workspace_rows(run_id))
-        async for aggregate_id, payload in rows:
-            event = _validate_latest_workspace(aggregate_id, payload)
+        rows = await session.stream(_latest_workspace_rows(run_id, include_checks=include_checks))
+        async for aggregate_id, event_type, payload in rows:
+            event = _validate_latest_workspace(aggregate_id, event_type, payload)
             if event.state != "workspace_settled":
                 unresolved.append(event)
                 if len(unresolved) > SEMANTIC_WORKSPACE_OWNER_LIMIT:
@@ -86,7 +99,18 @@ async def latest_semantic_workspaces(
     return tuple(unresolved)
 
 
-def _workspace_groups(run_id: str | None = None) -> tuple[Any, Any]:
+async def latest_semantic_workspaces(
+    sessions: async_sessionmaker[AsyncSession],
+    run_id: str,
+    *,
+    after_identity_check: Callable[[], Awaitable[None]] | None = None,
+) -> tuple[GraphSemanticWorkspaceObserved, ...]:
+    return await latest_workspace_owners(
+        sessions, run_id, after_identity_check=after_identity_check, include_checks=False
+    )
+
+
+def _workspace_groups(run_id: str | None, *, include_checks: bool) -> tuple[Any, Any]:
     owner_identity = func.json_array(
         *(
             func.json_extract(EventV2Model.payload, f"$.{field}")
@@ -99,59 +123,95 @@ def _workspace_groups(run_id: str | None = None) -> tuple[Any, Any]:
                 "lease_generation",
                 "workspace_root",
                 "checkout",
+                "source_worktree",
             )
         )
     )
+    event_types = ["graph_semantic_workspace_observed"]
+    if include_checks:
+        event_types.append("graph_check_workspace_observed")
     grouped = select(func.max(EventV2Model.position)).where(
-        EventV2Model.event_type == "graph_semantic_workspace_observed"
+        EventV2Model.event_type.in_(event_types)
     )
     if run_id is not None:
         grouped = grouped.where(EventV2Model.aggregate_id == run_id)
     return grouped.group_by(
         EventV2Model.aggregate_id,
+        EventV2Model.event_type,
         func.json_extract(EventV2Model.payload, "$.ownership_id"),
     ), owner_identity
 
 
-def _conflicting_workspace_identity(run_id: str | None = None) -> Any:
-    grouped, identity = _workspace_groups(run_id)
+def _conflicting_workspace_identity(
+    run_id: str | None = None, *, include_checks: bool = True
+) -> Any:
+    grouped, identity = _workspace_groups(run_id, include_checks=include_checks)
     return grouped.having(func.count(func.distinct(identity)) != 1).limit(1)
 
 
-def _latest_workspace_rows(run_id: str | None = None) -> Any:
-    positions, _identity = _workspace_groups(run_id)
+def _latest_workspace_rows(run_id: str | None = None, *, include_checks: bool = True) -> Any:
+    positions, _identity = _workspace_groups(run_id, include_checks=include_checks)
     return (
-        select(EventV2Model.aggregate_id, EventV2Model.payload)
+        select(EventV2Model.aggregate_id, EventV2Model.event_type, EventV2Model.payload)
         .where(EventV2Model.position.in_(positions))
         .order_by(EventV2Model.position)
     )
 
 
-def _validate_latest_workspace(aggregate_id: str, payload: str) -> GraphSemanticWorkspaceObserved:
+def _validate_latest_workspace(
+    aggregate_id: str, event_type: str, payload: str
+) -> GraphSemanticWorkspaceObserved:
     try:
-        event = GraphSemanticWorkspaceObserved.model_validate_json(payload)
+        model = (
+            GraphCheckWorkspaceObserved
+            if event_type == "graph_check_workspace_observed"
+            else GraphSemanticWorkspaceObserved
+        )
+        event = model.model_validate_json(payload)
     except ValueError as exc:
         raise ProcessQuiescenceError("semantic workspace receipt is malformed") from exc
-    if event.run_id != aggregate_id or event.event_type != "graph_semantic_workspace_observed":
+    if event.run_id != aggregate_id or event.event_type != event_type:
         raise ProcessQuiescenceError("semantic workspace receipt has a conflicting run identity")
     return event
+
+
+async def latest_workspace_owner[T: GraphSemanticWorkspaceObserved](
+    sessions: async_sessionmaker[AsyncSession],
+    run_id: str,
+    ownership_id: str,
+    model: type[T],
+) -> T | None:
+    async with sessions() as session:
+        row = await session.scalar(
+            _owner_receipt(run_id, ownership_id, str(model.model_fields["event_type"].default))
+        )
+    if row is None:
+        return None
+    event = model.model_validate_json(row.payload)
+    if event.run_id != run_id or event.event_type != row.event_type:
+        raise ProcessQuiescenceError("workspace receipt has a conflicting durable identity")
+    return event
+
+
+def _owner_receipt(run_id: str, ownership_id: str, event_type: str) -> Any:
+    return (
+        select(EventV2Model)
+        .where(
+            EventV2Model.aggregate_id == run_id,
+            EventV2Model.event_type == event_type,
+            func.json_extract(EventV2Model.payload, "$.ownership_id") == ownership_id,
+        )
+        .order_by(EventV2Model.position.desc())
+        .limit(1)
+    )
 
 
 async def latest_semantic_workspace(
     sessions: async_sessionmaker[AsyncSession], run_id: str, ownership_id: str
 ) -> GraphSemanticWorkspaceObserved | None:
-    async with sessions() as session:
-        row = await session.scalar(
-            select(EventV2Model)
-            .where(
-                EventV2Model.aggregate_id == run_id,
-                EventV2Model.event_type == "graph_semantic_workspace_observed",
-                func.json_extract(EventV2Model.payload, "$.ownership_id") == ownership_id,
-            )
-            .order_by(EventV2Model.position.desc())
-            .limit(1)
-        )
-    return GraphSemanticWorkspaceObserved.model_validate_json(row.payload) if row else None
+    return await latest_workspace_owner(
+        sessions, run_id, ownership_id, GraphSemanticWorkspaceObserved
+    )
 
 
 async def has_unsettled_semantic_workspaces(
@@ -169,8 +229,11 @@ async def has_unsettled_semantic_workspaces(
         if after_identity_check is not None:
             await after_identity_check()
         rows = await session.stream(_latest_workspace_rows())
-        async for aggregate_id, payload in rows:
-            if _validate_latest_workspace(aggregate_id, payload).state != "workspace_settled":
+        async for aggregate_id, event_type, payload in rows:
+            if (
+                _validate_latest_workspace(aggregate_id, event_type, payload).state
+                != "workspace_settled"
+            ):
                 return True
     return False
 
@@ -182,8 +245,13 @@ async def require_semantic_workspaces_settled(
     now: Callable[[], datetime] | None = None,
 ) -> None:
     """Refuse finalization while any exact semantic workspace is unresolved."""
-    unresolved = await latest_semantic_workspaces(sessions, run_id)
+    unresolved = await latest_workspace_owners(sessions, run_id)
     for event in unresolved:
+        if isinstance(event, GraphCheckWorkspaceObserved):
+            raise ProcessQuiescenceError(
+                f"check workspace {event.state} is not settled at {event.checkout}: "
+                f"{event.reason or 'reconcile check ownership before retrying'}"
+            )
         reason = f"semantic workspace {event.state} is not settled at {event.checkout}"
         if now is not None and not event.operator_attention_required:
             recorded = await SemanticWorkspaceOwnership(
@@ -300,7 +368,7 @@ class SemanticWorkspaceOwnership:
     async def _transition(self, expected: str, state: str) -> None:
         if self._current is None or self._current.state != expected:
             raise ProcessQuiescenceError("semantic workspace ownership transition is invalid")
-        event = GraphSemanticWorkspaceObserved.model_validate(
+        event = type(self._current).model_validate(
             {
                 **self._current.model_dump(),
                 "timestamp": self._now(),
@@ -329,18 +397,12 @@ class SemanticWorkspaceOwnership:
                             # never resurrect an already settled workspace.
                             await session.execute(text("BEGIN IMMEDIATE"))
                             row = await session.scalar(
-                                select(EventV2Model)
-                                .where(
-                                    EventV2Model.aggregate_id == event.run_id,
-                                    EventV2Model.event_type == "graph_semantic_workspace_observed",
-                                    func.json_extract(EventV2Model.payload, "$.ownership_id")
-                                    == event.ownership_id,
-                                )
-                                .order_by(EventV2Model.position.desc())
-                                .limit(1)
+                                _owner_receipt(event.run_id, event.ownership_id, event.event_type)
                             )
                             current = (
-                                GraphSemanticWorkspaceObserved.model_validate_json(row.payload)
+                                _validate_latest_workspace(
+                                    row.aggregate_id, row.event_type, row.payload
+                                )
                                 if row is not None
                                 else None
                             )
@@ -352,6 +414,10 @@ class SemanticWorkspaceOwnership:
                                 current is None
                                 or not same_semantic_workspace_owner(current, expected)
                                 or current.state != expected.state
+                                or (
+                                    isinstance(expected, GraphCheckWorkspaceObserved)
+                                    and current != expected
+                                )
                             ):
                                 await session.rollback()
                                 return False

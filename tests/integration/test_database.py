@@ -1,12 +1,15 @@
 """Integration tests for database setup and ORM models."""
 
+import asyncio
 import json
 from collections.abc import AsyncGenerator
 from datetime import datetime, timezone
 from pathlib import Path
+from threading import Event
 
 import pytest
-from sqlalchemy import inspect, select, text
+from sqlalchemy import event, inspect, select, text
+from sqlalchemy.engine import AdaptedConnection, ExceptionContext
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -61,6 +64,65 @@ async def test_init_db_creates_tables() -> None:
     assert "attempts" not in tables
     assert "events_v2" in tables
     await engine.dispose()
+
+
+@pytest.mark.graph_qualification
+async def test_cancelled_sqlite_read_releases_its_write_transaction(tmp_path: Path) -> None:
+    """Recovery can write while it still handles the cancelled reader's exception."""
+    engine = create_engine(tmp_path / "cancelled-read.db")
+    sessions = create_session_factory(engine)
+    loop = asyncio.get_running_loop()
+    query_started = asyncio.Event()
+    cancellation_observed = asyncio.Event()
+    release_query = Event()
+    statement = "SELECT hold_read() UNION ALL SELECT 2"
+
+    def hold_read() -> int:
+        loop.call_soon_threadsafe(query_started.set)
+        assert release_query.wait(5)
+        return 1
+
+    def register_read(dbapi_connection: AdaptedConnection, _record: object) -> None:
+        dbapi_connection.run_async(
+            lambda connection: connection.create_function("hold_read", 0, hold_read)
+        )
+
+    def observe_cancellation(context: ExceptionContext) -> None:
+        if context.statement == statement and isinstance(
+            context.original_exception, asyncio.CancelledError
+        ):
+            cancellation_observed.set()
+
+    event.listen(engine.sync_engine, "connect", register_read)
+    event.listen(engine.sync_engine, "handle_error", observe_cancellation)
+    await init_db(engine)
+
+    async def read_then_recover() -> None:
+        try:
+            async with sessions() as writer:
+                await writer.execute(text("BEGIN IMMEDIATE"))
+                await writer.execute(text(statement))
+        except asyncio.CancelledError:
+            async with sessions() as recovery:
+                await recovery.execute(text("PRAGMA busy_timeout=100"))
+                await recovery.execute(text("BEGIN IMMEDIATE"))
+                await recovery.rollback()
+            raise
+
+    task = asyncio.create_task(read_then_recover())
+    try:
+        await asyncio.wait_for(query_started.wait(), 5)
+        task.cancel()
+        await asyncio.wait_for(cancellation_observed.wait(), 5)
+        release_query.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(asyncio.shield(task), 5)
+    finally:
+        release_query.set()
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await engine.dispose()
 
 
 async def test_crud_run(session: AsyncSession) -> None:

@@ -26,7 +26,16 @@ from typing import Any, Literal, cast
 
 from orchestrator.artifacts import ArtifactStore
 from orchestrator.graph import StoredArtifactRef
+from orchestrator.graph_runtime.check_ownership import (
+    CheckWorkspaceOwnership,
+    check_workspace_paths,
+    require_check_process_settled,
+)
 from orchestrator.graph_runtime.errors import WorktreeSettlementError
+from orchestrator.graph_runtime.owned_workspace_paths import (
+    create_owned_workspace_root,
+    remove_unstarted_owned_workspace,
+)
 from orchestrator.graph_runtime.snapshot_checkout import (
     SnapshotCheckoutError,
     read_snapshot_git_records,
@@ -34,6 +43,7 @@ from orchestrator.graph_runtime.snapshot_checkout import (
     snapshot_git_environment,
     verify_snapshot_checkout,
 )
+from orchestrator.workflow import GraphCheckWorkspaceObserved
 from orchestrator.graph_runtime.submission_gate import (
     SUPERVISOR_LAUNCH_ERROR_OFFSET,
     join_owned_task,
@@ -138,6 +148,7 @@ async def execute_check_workspace(
     process_group_signaler: Callable[[int, int], None] | None = None,
     process_environment: Mapping[str, str] | None = None,
     dependency_timeout_seconds: float = CHECK_DEPENDENCY_TIMEOUT_SECONDS,
+    ownership: CheckWorkspaceOwnership | None = None,
 ) -> CheckWorkspaceExecutionResult:
     """Run one check without ever mutating its source checkout.
 
@@ -147,7 +158,7 @@ async def execute_check_workspace(
     """
     if dependency_timeout_seconds <= 0:
         raise ValueError("dependency timeout must be positive")
-    worktree = await _prepare_workspace_cancellation_safe(request, worktree_boundary)
+    worktree = await _prepare_workspace_cancellation_safe(request, worktree_boundary, ownership)
     retain_workspace = False
     try:
         provisioning = await _provision_check_dependencies(
@@ -157,9 +168,12 @@ async def execute_check_workspace(
             process_group_signaler=process_group_signaler,
             process_environment=process_environment,
             timeout_seconds=dependency_timeout_seconds,
+            ownership=ownership,
         )
         if worktree.temporary_path is not None:
             try:
+                if ownership is not None:
+                    await ownership.verification_preparing()
                 await _run_sync_cancellation_safe(
                     _verify_provisioned_check_worktree,
                     request,
@@ -167,6 +181,8 @@ async def execute_check_workspace(
                     tuple(provisioning),
                     worktree_boundary=worktree_boundary,
                 )
+                if ownership is not None:
+                    await ownership.ready()
             except Exception as exc:
                 retain_workspace = True
                 raise CheckWorkspaceIntegrityError(
@@ -185,6 +201,7 @@ async def execute_check_workspace(
             worktree,
             process_group_signaler=process_group_signaler,
             process_environment=process_environment,
+            ownership=ownership,
         )
         duration_ms = int((perf_counter() - started) * 1000)
         status: Literal["passed", "failed", "timeout"] = (
@@ -198,58 +215,166 @@ async def execute_check_workspace(
             dependency_provisioning=provisioning,
             process_launch_error=launch_error,
         )
-        stdout_tail, stdout_ref = await externalize_output(
-            stdout,
-            store,
-            worktree_boundary=worktree_boundary,
-        )
-        stderr_tail, stderr_ref = await externalize_output(
-            stderr,
-            store,
-            worktree_boundary=worktree_boundary,
-        )
-        return CheckWorkspaceExecutionResult(
-            worktree=worktree,
-            dependency_provisioning=tuple(provisioning),
-            status=status,
-            classification=classification,
-            process_launch_error=(
-                f"{type(launch_error).__name__}: {launch_error}"
-                if launch_error is not None
-                else None
-            ),
-            exit_code=exit_code,
-            duration_ms=duration_ms,
-            stdout_tail=stdout_tail,
-            stdout_ref=stdout_ref,
-            stderr_tail=stderr_tail,
-            stderr_ref=stderr_ref,
-            stdout_output=stdout,
-            stderr_output=stderr,
-        )
     except WorktreeSettlementError:
         retain_workspace = True
         raise
     finally:
         if not retain_workspace:
-            await _cleanup_workspace_cancellation_safe(request, worktree, worktree_boundary)
+            await _cleanup_workspace_cancellation_safe(
+                request, worktree, worktree_boundary, ownership
+            )
+    stdout_tail, stdout_ref = await externalize_output(
+        stdout,
+        store,
+        worktree_boundary=worktree_boundary,
+    )
+    stderr_tail, stderr_ref = await externalize_output(
+        stderr,
+        store,
+        worktree_boundary=worktree_boundary,
+    )
+    return CheckWorkspaceExecutionResult(
+        worktree=worktree,
+        dependency_provisioning=tuple(provisioning),
+        status=status,
+        classification=classification,
+        process_launch_error=(
+            f"{type(launch_error).__name__}: {launch_error}" if launch_error is not None else None
+        ),
+        exit_code=exit_code,
+        duration_ms=duration_ms,
+        stdout_tail=stdout_tail,
+        stdout_ref=stdout_ref,
+        stderr_tail=stderr_tail,
+        stderr_ref=stderr_ref,
+        stdout_output=stdout,
+        stderr_output=stderr,
+    )
 
 
 async def _prepare_workspace_cancellation_safe(
     request: CheckWorkspaceExecutionRequest,
     worktree_boundary: WorktreeBoundary | None,
+    ownership: CheckWorkspaceOwnership | None,
 ) -> CheckExecutionWorktree:
-    task = asyncio.create_task(
-        _run_sync(_prepare_check_execution_worktree, request, worktree_boundary=worktree_boundary)
-    )
+    async def prepare() -> CheckExecutionWorktree:
+        tree = await _run_sync(
+            _validate_check_snapshot, request, worktree_boundary=worktree_boundary
+        )
+        if ownership is None:
+            return await _run_sync(
+                _prepare_check_execution_worktree,
+                request,
+                tree,
+                None,
+                worktree_boundary=worktree_boundary,
+            )
+        source = Path(request.source_worktree_path)
+        root = (
+            await asyncio.to_thread(
+                create_owned_workspace_root, ownership.new_ownership_id(), kind="check"
+            )
+            if tree is not None
+            else None
+        )
+        try:
+            await ownership.claim(source, root)
+        except Exception as exc:
+            # A failed write may already have committed. Preserve the marker
+            # so any durable claim still refers to the exact allocated path.
+            raise CheckWorkspacePreparationError(
+                f"check workspace claim could not be established at {root or source}"
+            ) from exc
+        try:
+            _, checkout = await _run_sync(
+                check_workspace_paths,
+                ownership.receipt,
+                source,
+                worktree_boundary=worktree_boundary,
+            )
+            workspace = await _run_sync(
+                _prepare_check_execution_worktree,
+                request,
+                tree,
+                checkout,
+                worktree_boundary=worktree_boundary,
+            )
+            if root is not None:
+                await ownership.ready()
+            return workspace
+        except Exception as exc:
+            raise CheckWorkspacePreparationError(
+                f"check workspace preparation did not settle at {ownership.receipt.checkout}: {exc}"
+            ) from exc
+
+    task = asyncio.create_task(prepare())
     try:
         return await asyncio.shield(task)
     except asyncio.CancelledError as exc:
         workspace = await join_owned_task(task)
         if workspace.temporary_path is not None:
+            if ownership is not None:
+                await join_owned_task(
+                    asyncio.create_task(
+                        ownership.preparation_unconfirmed(
+                            "Cancellation interrupted Git preparation."
+                        )
+                    )
+                )
             raise CheckWorkspacePreparationError(
                 f"check workspace preparation cancelled; retained {workspace.path}"
             ) from exc
+        if ownership is not None:
+            await _cleanup_workspace_cancellation_safe(
+                request, workspace, worktree_boundary, ownership
+            )
+        raise
+
+
+def _remove_owned_check_checkout(source_worktree: Path, event: GraphCheckWorkspaceObserved) -> None:
+    root, checkout = check_workspace_paths(event, source_worktree)
+    if root != checkout:
+        _cleanup_check_execution_worktree(str(source_worktree), str(checkout))
+        remove_unstarted_owned_workspace(root, event.ownership_id, kind="check")
+
+
+async def settle_owned_check_workspace(
+    source_worktree: str,
+    ownership: CheckWorkspaceOwnership,
+    *,
+    worktree_boundary: WorktreeBoundary | None,
+) -> None:
+    """Remove an exact owned checkout only after Git and process ownership settle."""
+    event = ownership.receipt
+    if event.state != "workspace_ready":
+        raise CheckWorkspaceCleanupError(
+            f"check workspace {event.state} was interrupted before its Git operation "
+            f"settled at {event.checkout}; the workspace remains reserved"
+        )
+    source = Path(source_worktree)
+    require_check_process_settled(event)
+
+    async def cleanup() -> None:
+        try:
+            await ownership.process_settled()
+            await ownership.cleanup()
+            await _run_sync(
+                _remove_owned_check_checkout,
+                source,
+                ownership.receipt,
+                worktree_boundary=worktree_boundary,
+            )
+            await ownership.settled()
+        except Exception as exc:
+            raise CheckWorkspaceCleanupError(
+                f"check workspace cleanup is unconfirmed at {event.checkout}: {exc}"
+            ) from exc
+
+    task = asyncio.create_task(cleanup())
+    try:
+        await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await join_owned_task(task)
         raise
 
 
@@ -257,20 +382,26 @@ async def _cleanup_workspace_cancellation_safe(
     request: CheckWorkspaceExecutionRequest,
     workspace: CheckExecutionWorktree,
     worktree_boundary: WorktreeBoundary | None,
+    ownership: CheckWorkspaceOwnership | None,
 ) -> None:
-    task = asyncio.create_task(
-        _run_sync(
+    if ownership is not None:
+        try:
+            await settle_owned_check_workspace(
+                request.source_worktree_path, ownership, worktree_boundary=worktree_boundary
+            )
+        except WorktreeSettlementError:
+            raise
+        except Exception as exc:
+            raise CheckWorkspaceCleanupError(
+                f"check workspace cleanup is unconfirmed at {workspace.path}: {exc}"
+            ) from exc
+    else:
+        await _run_sync_cancellation_safe(
             _cleanup_check_execution_worktree,
-            request,
-            workspace,
+            request.source_worktree_path,
+            workspace.temporary_path,
             worktree_boundary=worktree_boundary,
         )
-    )
-    try:
-        await asyncio.shield(task)
-    except asyncio.CancelledError:
-        await join_owned_task(task)
-        raise
 
 
 async def _run_sync(
@@ -305,15 +436,49 @@ async def _run_check_process(
     process_environment: Mapping[str, str] | None = None,
     process_label: str = "Check command",
     owner_workspace_path: str | None = None,
+    ownership: CheckWorkspaceOwnership | None = None,
 ) -> tuple[str, str, int | None, bool, OSError | None]:
     if request.shell:
         missing = _missing_simple_shell_executable(request.command_text, workspace.path)
         if missing is not None:
             return "", str(missing), None, False, missing
+    argv = (
+        ["/bin/sh", "-c", cast(str, request.invocation)]
+        if request.shell
+        else list(cast(list[str], request.invocation))
+    )
+    cwd = Path(workspace.path)
+    if ownership is not None:
+        try:
+            await ownership.intent(
+                argv=argv,
+                source="dependency" if owner_workspace_path is not None else "check",
+                timeout_seconds=request.timeout_seconds,
+                cwd=cwd,
+            )
+        except asyncio.CancelledError:
+            # No supervisor has been launched.
+            await _record_check_process_settled(ownership)
+            raise
+        except Exception as exc:
+            raise CheckWorkspaceProcessSettlementError(
+                f"check launch intent could not be recorded at {cwd}: {exc}"
+            ) from exc
     try:
-        proc, status_fd, control_fd = await _start_check_process(
-            request, workspace, process_environment=process_environment
-        )
+        try:
+            proc, status_fd, control_fd = await start_supervised_process(
+                request.command_text,
+                worktree_path=cwd,
+                environment=os.environ if process_environment is None else process_environment,
+                argv_override=argv,
+                protect_dependency_environment=False,
+                ownership=ownership,
+            )
+        except BaseException:
+            # The startup helper joins a held supervisor before reporting failure.
+            if ownership is not None:
+                await _record_check_process_settled(ownership)
+            raise
     except OSError as exc:
         return "", str(exc), None, False, exc
     assert proc.stdout is not None
@@ -334,16 +499,21 @@ async def _run_check_process(
                 control_fd,
                 process_group_signaler,
                 process_label=process_label,
+                ownership=ownership,
             )
         except asyncio.CancelledError:
             # The supervisor helper joins its owned task before propagating
             # cancellation, so this path has already settled the group.
+            if ownership is not None:
+                await _record_check_process_settled(ownership)
             raise
         except Exception as exc:
             raise CheckWorkspaceProcessSettlementError(
                 f"{process_label} process cleanup is unconfirmed; "
                 f"workspace retained at {owner_workspace_path or workspace.path}: {exc}"
             ) from exc
+        if ownership is not None:
+            await _record_check_process_settled(ownership)
 
     try:
         async with asyncio.timeout(request.timeout_seconds):
@@ -463,24 +633,13 @@ def _missing_simple_shell_executable(command_text: str, workspace_path: str) -> 
     return FileNotFoundError(f"check executable {executable!r} is unavailable")
 
 
-async def _start_check_process(
-    request: CheckWorkspaceExecutionRequest,
-    workspace: CheckExecutionWorktree,
-    *,
-    process_environment: Mapping[str, str] | None = None,
-) -> tuple[asyncio.subprocess.Process, int, int]:
-    argv = (
-        ["/bin/sh", "-c", cast(str, request.invocation)]
-        if request.shell
-        else list(cast(list[str], request.invocation))
-    )
-    return await start_supervised_process(
-        request.command_text,
-        worktree_path=Path(workspace.path),
-        environment=os.environ if process_environment is None else process_environment,
-        argv_override=argv,
-        protect_dependency_environment=False,
-    )
+async def _record_check_process_settled(ownership: CheckWorkspaceOwnership) -> None:
+    try:
+        await ownership.process_settled()
+    except Exception as exc:
+        raise CheckWorkspaceProcessSettlementError(
+            f"check process settlement could not be recorded at {ownership.receipt.checkout}: {exc}"
+        ) from exc
 
 
 async def externalize_output(
@@ -515,9 +674,7 @@ async def _externalize_check_output(
     return output[-CHECK_OUTPUT_TAIL_CHARS:], ref
 
 
-def _prepare_check_execution_worktree(
-    request: CheckWorkspaceExecutionRequest,
-) -> CheckExecutionWorktree:
+def _validate_check_snapshot(request: CheckWorkspaceExecutionRequest) -> str | None:
     if all(
         value is None
         for value in (
@@ -527,7 +684,7 @@ def _prepare_check_execution_worktree(
             request.expected_tree_sha,
         )
     ):
-        return CheckExecutionWorktree(path=request.source_worktree_path)
+        return None
     if (
         request.snapshot_id is None
         or request.snapshot_ref is None
@@ -561,7 +718,21 @@ def _prepare_check_execution_worktree(
     if request.expected_tree_sha is not None and request.expected_tree_sha != tree_sha:
         raise ValueError("check snapshot commit does not name its accepted tree")
     _verify_check_snapshot_ref(request, git_environment)
-    tempdir = str(Path(tempfile.mkdtemp(prefix="orchestrator-check-snapshot-")).resolve())
+    return tree_sha
+
+
+def _prepare_check_execution_worktree(
+    request: CheckWorkspaceExecutionRequest,
+    tree_sha: str | None,
+    checkout: Path | None,
+) -> CheckExecutionWorktree:
+    if tree_sha is None:
+        return CheckExecutionWorktree(path=str(checkout or request.source_worktree_path))
+    assert request.expected_commit_sha is not None
+    git_environment = snapshot_git_environment()
+    tempdir = str(
+        checkout or Path(tempfile.mkdtemp(prefix="orchestrator-check-snapshot-")).resolve()
+    )
     try:
         result = subprocess.run(
             snapshot_git_command(
@@ -661,10 +832,9 @@ def _verify_check_snapshot_ref(
 
 
 def _cleanup_check_execution_worktree(
-    request: CheckWorkspaceExecutionRequest,
-    workspace: CheckExecutionWorktree,
+    source_worktree_path: str,
+    tempdir: str | None,
 ) -> None:
-    tempdir = workspace.temporary_path
     if tempdir is None:
         return
     deadline = perf_counter() + 30
@@ -672,7 +842,7 @@ def _cleanup_check_execution_worktree(
     try:
         result = subprocess.run(
             snapshot_git_command("worktree", "remove", "--force", tempdir),
-            cwd=request.source_worktree_path,
+            cwd=source_worktree_path,
             capture_output=True,
             text=True,
             timeout=30,
@@ -694,7 +864,7 @@ def _cleanup_check_execution_worktree(
                 registered = True
 
         read_snapshot_git_records(
-            Path(request.source_worktree_path),
+            Path(source_worktree_path),
             ("worktree", "list", "--porcelain", "-z"),
             environment,
             deadline,
@@ -720,6 +890,7 @@ async def _provision_check_dependencies(
     process_group_signaler: Callable[[int, int], None] | None,
     process_environment: Mapping[str, str] | None,
     timeout_seconds: float,
+    ownership: CheckWorkspaceOwnership | None,
 ) -> list[DependencyProvisionResult]:
     requested_manager, package_dirs = await _run_sync_cancellation_safe(
         _plan_check_dependency_packages,
@@ -756,6 +927,7 @@ async def _provision_check_dependencies(
             process_environment=process_environment,
             process_label="Dependency setup",
             owner_workspace_path=workspace.path,
+            ownership=ownership,
         )
         if launch_error is not None:
             detail = f"{plan.manager} setup could not launch ({plan.identity}): {launch_error}"

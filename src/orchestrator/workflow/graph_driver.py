@@ -48,6 +48,7 @@ from orchestrator.graph import (
     Clock,
     IdGenerator,
 )
+from orchestrator.workflow.events import GraphCheckWorkspaceObserved
 from orchestrator.graph_runtime import (
     GraphController,
     GraphDispatchContext,
@@ -62,7 +63,7 @@ from orchestrator.graph_runtime import (
     MANAGED_LEASE_TTL_SECONDS,
     OutboxDispatcher,
     ProcessQuiescenceError,
-    latest_semantic_workspaces,
+    latest_workspace_owners,
     require_semantic_workspaces_settled,
     StaleProjectionError,
     build_graph_runtime,
@@ -951,11 +952,14 @@ class GraphRunDriver:
         return outcome
 
     async def reconcile_semantic_workspaces(self, run_id: str) -> None:
-        """Recover ready semantic workspaces before lifecycle or Git effects."""
-        workspaces = await latest_semantic_workspaces(self._session_factory, run_id)
+        """Recover owned workspaces before lifecycle or Git effects."""
+        workspaces = await latest_workspace_owners(self._session_factory, run_id)
         if not workspaces:
             return
-        if any(event.state != "workspace_ready" for event in workspaces):
+        if any(
+            event.state != "workspace_ready" and not isinstance(event, GraphCheckWorkspaceObserved)
+            for event in workspaces
+        ):
             await require_semantic_workspaces_settled(
                 self._session_factory, run_id, now=self._clock.now
             )
