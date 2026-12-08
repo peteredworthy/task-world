@@ -737,7 +737,7 @@ async def _exercise_decision_v1_crash_matrix(
         # The executor reports its owned task failure; a simulated process loss
         # must actually reach the requested boundary before we test recovery.
         with pytest.raises(_ProcessCrash, match=expected_crash):
-            await executor.wait_for_all(timeout_seconds=10)
+            await executor.wait_for_all()
         if point in {"after_witness_pre_finalization", "after_commit_pre_ack"}:
             async with sessions() as session:
                 events_at_failure = await GraphEventStore(session).read_run(run_id)

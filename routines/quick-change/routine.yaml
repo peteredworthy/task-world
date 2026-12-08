@@ -145,8 +145,8 @@ routine:
             2. Carry out all changes needed to satisfy every criterion in success-criteria.md.
             3. Implement every criterion and complete the checks assigned to the builder.
                If the execution instructions declare host validation, submit the ready
-               candidate with that check pending. Task World runs the declared command
-               against the candidate and returns any rejection to address before review.
+               candidate with that check pending. Task World runs it against the candidate.
+               Correct reported candidate failures. If validation is blocked, stop for operator review.
           requirements:
             - id: "R1"
               desc: "Every success criterion in docs/{{feature}}/success-criteria.md is satisfied"

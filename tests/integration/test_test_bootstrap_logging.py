@@ -68,7 +68,7 @@ print(json.dumps(result))
         stderr=asyncio.subprocess.PIPE,
     )
     try:
-        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=20)
+        stdout, stderr = await process.communicate()
     finally:
         if process.returncode is None:
             process.kill()

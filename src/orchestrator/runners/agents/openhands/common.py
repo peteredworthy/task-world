@@ -495,7 +495,8 @@ def build_openhands_prompt(
         )
         submit_guidance = (
             "  Submit the ready candidate with host validation pending. "
-            "Correct any rejection before resubmitting.\n\n"
+            "Correct candidate failures before resubmitting. "
+            "If Task World reports that validation is blocked, stop for operator review.\n\n"
         )
     else:
         completion_steps = (

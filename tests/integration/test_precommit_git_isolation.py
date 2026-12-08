@@ -33,6 +33,7 @@ def test_module_fixture_uses_its_own_repository_under_git_hook_environment(
             "pytest",
             "-n",
             "0",
+            "--timeout=0",
             "-q",
             "tests/integration/test_planner_unit_runtime.py::"
             "test_planner_worker_checkpoint_continues_without_spending_a_review_revision",
@@ -41,7 +42,6 @@ def test_module_fixture_uses_its_own_repository_under_git_hook_environment(
         env=environment,
         capture_output=True,
         text=True,
-        timeout=60,
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr

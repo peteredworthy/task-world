@@ -875,7 +875,8 @@ def build_codex_server_prompt(
                 )
                 submit_guidance = (
                     "  Submit the ready candidate with host validation pending. "
-                    "Correct any rejection before resubmitting.\n"
+                    "Correct candidate failures before resubmitting. "
+                    "If Task World reports that validation is blocked, stop for operator review.\n"
                 )
             else:
                 completion_steps = (

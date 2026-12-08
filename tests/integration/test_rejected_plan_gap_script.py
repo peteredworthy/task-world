@@ -21,7 +21,6 @@ def test_rejected_plan_reproducer_entrypoint_resolves_without_pythonpath() -> No
         capture_output=True,
         text=True,
         check=False,
-        timeout=10,
     )
 
     assert result.returncode == 0, result.stderr

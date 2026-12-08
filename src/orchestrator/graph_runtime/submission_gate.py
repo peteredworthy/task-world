@@ -1258,9 +1258,12 @@ async def _run_command(
     # exit status. Submission gates retain their existing shell-style result.
     if exit_code is not None and exit_code <= -SUPERVISOR_LAUNCH_ERROR_OFFSET:
         exit_code = 127
-    status: Literal["passed", "failed", "timeout"] = (
-        "timeout" if timed_out else "passed" if exit_code == 0 else "failed"
-    )
+    if timed_out:
+        status, failure_category = "timeout", "validation_environment_blockage"
+    elif exit_code == 0:
+        status, failure_category = "passed", None
+    else:
+        status, failure_category = "failed", "candidate_check_failure"
     stdout_text = stdout_bytes.decode("utf-8", errors="replace")
     stderr_text = stderr_bytes.decode("utf-8", errors="replace")
     failed_test_ids, failed_test_evidence, failed_test_ids_truncated = _parse_failed_test_evidence(
@@ -1287,7 +1290,7 @@ async def _run_command(
         stderr_bytes=stderr_total,
         stdout_truncated=stdout_truncated,
         stderr_truncated=stderr_truncated,
-        failure_category="candidate_check_failure" if status != "passed" else None,
+        failure_category=failure_category,
         failed_test_ids=failed_test_ids,
         failed_test_evidence=failed_test_evidence,
         failed_test_ids_truncated=failed_test_ids_truncated,
@@ -1320,6 +1323,12 @@ def _final_diagnostic(result: SubmissionGateCommandResult) -> tuple[str, bool]:
     combined = "\n".join(
         value.strip() for value in (result.stdout_tail, result.stderr_tail) if value.strip()
     )
+    if result.status == "timeout":
+        summary = f"Validation {_timeout_outcome(result)}. Pause for operator review."
+        if not combined:
+            return summary, False
+        available = SUBMISSION_GATE_DIAGNOSTIC_CHARS - len(summary) - 1
+        return f"{summary}\n{combined[-available:]}", len(combined) > available
     if len(combined) <= SUBMISSION_GATE_DIAGNOSTIC_CHARS:
         return combined, False
     return combined[-SUBMISSION_GATE_DIAGNOSTIC_CHARS:], True
@@ -2224,17 +2233,25 @@ async def _bounded_stream_tail(
 
 def _failure_message(result: SubmissionGateCommandResult) -> str:
     outcome = (
-        "timed out after the configured limit"
+        _timeout_outcome(result)
         if result.status == "timeout"
         else f"failed with exit code {result.exit_code}"
+    )
+    action = (
+        "Pause for operator review before retrying this candidate."
+        if result.failure_category == "validation_environment_blockage"
+        else "Correct the failure and submit again in this session."
     )
     output = (result.stdout_tail + "\n" + result.stderr_tail).strip()
     suffix = f"\nBounded output tail:\n{output}" if output else ""
     return (
-        f"submission quality gate {outcome}; source={result.source}; "
-        f"command={result.command!r}. Correct the failure and submit again in this session."
-        f"{suffix}"
+        f"submission quality gate {outcome}; source={result.source}; command={result.command!r}. "
+        f"{action}{suffix}"
     )
+
+
+def _timeout_outcome(result: SubmissionGateCommandResult) -> str:
+    return f"timed out at the configured {result.timeout_seconds:g}-second deadline"
 
 
 __all__ = [

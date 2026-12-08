@@ -1562,8 +1562,9 @@ def _worker_like_prompt(context: GraphDispatchContext) -> str:
                 + json.dumps(_bounded_text(context.host_validation_command))
                 + "\nComplete your implementation and builder-owned checks, then call submit "
                 "while the server-owned check is pending. Record that check as pending until "
-                "the server returns its result. Use rejection feedback to correct the candidate "
-                "and resubmit. Request clarification for blockers outside this handoff."
+                "the server returns its result. Correct candidate failures before resubmitting. "
+                "If Task World reports that validation is blocked, stop for operator review. "
+                "Request clarification for blockers outside this handoff."
             )
         checkpoint = task_builder_checkpoint_view(context.graph_projection, context.node_id)
         if checkpoint is not None:

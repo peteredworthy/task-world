@@ -554,6 +554,14 @@ canonical candidate audit. When the full reports would fill the graph event
 envelope, the witness records command summaries with command and output hashes.
 The canonical baseline and submission audits retain the available diagnostics.
 
+The repository's supervised project test command caps pytest's automatic worker
+count at six and relies on the command deadline for tests without explicit timeout
+markers. Repositories can set `test_command_timeout_seconds` in
+`.task-world/config.yaml` for their validation host. When the supervisor stops a
+command at its deadline, Task World records a validation blockage with the audit
+reference and retains the candidate for operator review. It rejects the incomplete
+check without charging the model's repair allowance.
+
 A repository can set `host_validation_command` in `.task-world/config.yaml`.
 This adds a required project command to the same gate. Task World tells the
 managed builder about the command from its durable pre-agent baseline. The

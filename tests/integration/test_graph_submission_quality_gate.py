@@ -68,6 +68,9 @@ from orchestrator.runners import (
     RunnerExecutionCloseDelivery,
     RunnerExecutionCloseRequest,
     RunnerRuntimeObservationCapability,
+    SubmissionAcknowledgement,
+    SubmissionInvocation,
+    SubmissionRejectedError,
 )
 from orchestrator.runners import RELIABLE_PLAN_REQUIRED_TOOL_NAMES
 from tests.integration.test_graph_runner_e2e import (
@@ -75,6 +78,7 @@ from tests.integration.test_graph_runner_e2e import (
     FixedClock,
     GradingAgent,
     SequentialIds,
+    SubmitAgent,
     _init_repo,
     _read_events,
     _schedule_dispatch_and_wait,
@@ -1420,6 +1424,128 @@ async def test_gate_rejects_before_stage_then_persists_exact_witness_after_corre
         # neither consumed its lease nor created a competing execution.
         assert len(leases_view(projection)) == 1
         assert node_states_view(projection)["worker-step-1-task-1"] == "completed"
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+async def test_gate_deadline_checkpoints_exact_candidate_without_charging_a_model_repair(
+    tmp_path: Path,
+) -> None:
+    class DeadlineGateAgent(SubmitAgent):
+        acknowledgement: SubmissionAcknowledgement | None = None
+
+        async def execute(
+            self,
+            context: ExecutionContext,
+            on_checklist_update: ChecklistUpdateCallback,
+            on_submit: SubmitCallback,
+            on_output: LogLineCallback | None = None,
+            on_grade: GradeCallback | None = None,
+            on_agent_metadata: AgentMetadataCallback | None = None,
+            on_escalation: EscalationCallback | None = None,
+        ) -> ExecutionResult:
+            self._bind_execution(context)
+            (Path(context.working_dir) / "README.md").write_text("candidate\n", encoding="utf-8")
+            try:
+                await on_submit(
+                    SubmissionInvocation(
+                        execution_id=context.execution_id,
+                        answer_attempt_id="deadline-answer",
+                        transport_channel="scripted_runner",
+                        transport_session_id="deadline-session",
+                        transport_request_id="deadline-request",
+                        arguments=None,
+                    )
+                )
+            except SubmissionRejectedError as exc:
+                self.acknowledgement = exc.acknowledgement
+                raise
+            raise AssertionError("incomplete validation unexpectedly accepted the candidate")
+
+    engine = create_engine(tmp_path / "submission-deadline.db")
+    await init_db(engine)
+    sessions = create_session_factory(engine)
+    async with sessions() as session:
+        await seed_default_agents(session)
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    (repo / ".task-world").mkdir()
+    command = (
+        "if grep -qx candidate README.md; then printf 'checking candidate\\n'; exec sleep 30; fi"
+    )
+    _commit_file(
+        repo,
+        ".task-world/config.yaml",
+        json.dumps({"test_command": command, "test_command_timeout_seconds": 1}),
+        "declare a validation deadline",
+    )
+    run_id = "submission-deadline"
+    clock = FixedClock()
+    agent = DeadlineGateAgent()
+    try:
+        controller = await _seed_active_run(
+            sessions, run_id, clock, SequentialIds(), task_units=True
+        )
+        executor = GraphDispatchExecutor(
+            sessions,
+            controller,
+            AgentFactory({"worker": agent}),
+            worktree_path=repo,
+            artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+        )
+        dispatcher = OutboxDispatcher(sessions, executor, clock)
+        await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+        acknowledgement = agent.acknowledgement
+        assert acknowledgement is not None
+        assert acknowledgement.disposition == "rejected"
+        assert acknowledgement.rejection_category == "validation_environment_blocked"
+        assert acknowledgement.failure_diagnostic is not None
+        assert acknowledgement.failure_diagnostic.category == "infrastructure_environment"
+        assert acknowledgement.failure_diagnostic.correction_allowed is False
+        assert acknowledgement.failure_diagnostic.next_action == "resolve_environment"
+        evidence = acknowledgement.rejection_evidence
+        assert evidence is not None
+        assert evidence.timed_out is True
+        assert evidence.exit_code is None
+        assert evidence.semantic_failure_fingerprint is None
+        assert "timed out at the configured 1-second deadline" in evidence.final_diagnostic
+        assert "operator review" in evidence.final_diagnostic
+        assert "checking candidate" in evidence.final_diagnostic
+
+        events = await _read_events(sessions, run_id)
+        assert not any(
+            event.event_type in {"decision_answer_rejected", "runner_submission_staged"}
+            for event in events
+        )
+        (checkpoint,) = [
+            event for event in events if event.event_type == "task_builder_checkpointed"
+        ]
+        assert checkpoint.payload["reason"] == "validation_blocked"
+        assert checkpoint.payload["paused"] is True
+        saved_candidate = subprocess.check_output(
+            ["git", "show", f"{checkpoint.payload['commit_sha']}:README.md"],
+            cwd=repo,
+            text=True,
+        )
+        assert saved_candidate == "candidate\n"
+
+        async with sessions() as session:
+            baseline, submission = await GraphSubmissionGateAuditRepository(session).list_for_run(
+                run_id, limit=20
+            )
+        assert baseline.status == "passed"
+        assert submission.phase == "submission"
+        assert submission.status == "failed"
+        assert submission.report["results"][0]["status"] == "timeout"
+        assert submission.candidate_tree_sha == checkpoint.payload["tree_sha"]
+        assert evidence.durable_audit_reference == f"graph-event:{run_id}:{submission.id}"
+
+        projection = await controller.read_projection(run_id)
+        assert node_states_view(projection)[checkpoint.payload["node_id"]] == "suspended"
+        assert all(lease.state != "active" for lease in leases_view(projection).values())
     finally:
         await engine.dispose()
 
