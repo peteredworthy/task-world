@@ -621,6 +621,10 @@ boundary as a pre-commit hook.
 
 Graph runs store their plan in the embedded routine and graph events. The
 current ORM schema has no `steps`, `tasks`, or `attempts` tables.
+Routine context names survive project API export and embedded run creation.
+At dispatch, a missing name can be recovered from the run's embedded task
+when its ordered sources match the compiled sources. The compiled bindings
+still control which paths and sections the runtime reads.
 `api/presenters/graph_steps.py`
 serves the existing `run.steps[].tasks[]` response shape from the embedded
 routine and current bounded graph task/node snapshot. Graph status, pause

@@ -34,6 +34,7 @@ from orchestrator.db import (
     AgentRunnerModelProfileDefaultModel,
     ConcurrencyConflictError,
     EventV2Model,
+    RunRepository,
     SqliteEventStore,
     create_engine,
     create_session_factory,
@@ -136,6 +137,7 @@ from orchestrator.graph import (
 )
 from orchestrator.graph_runtime import prompts as _prompts
 from orchestrator.graph_runtime.task_context import task_context_values_for_node
+from orchestrator.state import Run
 from orchestrator.graph_runtime.controller import (
     GraphCommandResult,
     GraphController,
@@ -1231,6 +1233,11 @@ async def assemble_graph_dispatch_context(
     if not isinstance(base_snapshot_id, str) or not base_snapshot_id:
         raise ValueError("agent dispatch payload missing base_snapshot_id")
     node_role = _node_role(node_kind, node_payload)
+
+    async def read_run() -> Run:
+        async with session_factory() as session:
+            return await RunRepository(session).get(item.run_id)
+
     return GraphDispatchContext(
         run_id=item.run_id,
         node_id=node_id,
@@ -1256,8 +1263,8 @@ async def assemble_graph_dispatch_context(
         agent_system_prompt=agent_system_prompt,
         effective_profile=effective_profile,
         model_profile_defaults=model_profile_defaults,
-        task_context_values=task_context_values_for_node(
-            projection, node_id, node_role, node_payload, worktree_path
+        task_context_values=await task_context_values_for_node(
+            projection, node_id, node_role, node_payload, worktree_path, read_run=read_run
         ),
     )
 

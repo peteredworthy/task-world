@@ -2032,6 +2032,78 @@ async def test_graph_runner_renders_task_context_from_an_earlier_step_file(
 
 @pytest.mark.asyncio
 @pytest.mark.graph_qualification
+async def test_graph_runner_restores_frozen_context_alias_for_every_task_phase(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+    runner_repo_template: Path,
+) -> None:
+    _, sessions = file_db
+    repo = tmp_path / "repo-frozen-context"
+    _copy_repo(runner_repo_template, repo)
+    intent = "Preserve the accepted requirement during recovery."
+    path = repo / "docs" / "changes" / "scope.md"
+    path.parent.mkdir(parents=True)
+    path.write_text(f"## Intent\n{intent}\n## Other\nOutside the requested section.\n")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "Add context source"], cwd=repo, check=True)
+
+    frozen = _routine(max_attempts=1).model_dump(mode="json", by_alias=True)
+    task = frozen["steps"][0]["tasks"][0]
+    task["task_context"] = "INTENT:\n{{context.saved_intent}}"
+    task["context_from"] = [{"artifact": "docs/{{feature}}/scope.md", "section": "Intent"}]
+    compiled_without_alias = RoutineConfig.model_validate(frozen)
+    # The old compile had already lost the name, while run creation retained
+    # the exact project-routine response used as its starting template.
+    task["context_from"][0]["as_name"] = "saved_intent"
+    config = {"feature": "changes", "task_units": True}
+    run = create_run_from_routine(
+        compiled_without_alias, repo_name=repo.name, source_branch="main", config=config
+    )
+    run.routine_embedded = frozen
+    clock, ids = FixedClock(), SequentialIds()
+    run_id = run.id
+    async with sessions() as session:
+        await persist_run_fixture(session, run)
+        await session.commit()
+    await seed_run(
+        sessions,
+        compiled_without_alias,
+        run_id=run_id,
+        clock=clock,
+        id_gen=ids,
+        run_config=config,
+        task_units=True,
+    )
+    controller = GraphController(sessions, clock, ids, auto_dispatch=False)
+    accepted = await controller.handle_command(
+        run_id, await controller.current_position(run_id), "accept_run"
+    )
+    await controller.handle_command(run_id, accepted.projection_position, "start")
+
+    builder = "worker-step-1-task-1"
+    worker = ContextWritingWorkerAgent({builder: {"change.txt": "done\n"}})
+    verifier = SequencedGradingAgent(["F"])
+    escalation = EscalationPlannerAgent("pause", "Wait for operator review.")
+    executor = GraphDispatchExecutor(
+        sessions,
+        controller,
+        AgentFactory({"worker": worker, "verifier": verifier, "oversight": escalation}),
+        worktree_path=repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+    )
+    dispatcher = OutboxDispatcher(sessions, executor, clock)
+    for _ in range(5):
+        await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    assert len(worker.prompts[builder]) == len(verifier.prompts) == len(escalation.prompts) == 1
+    for prompt in (worker.prompts[builder][0], verifier.prompts[0], escalation.prompts[0]):
+        assert f"INTENT:\n{intent}" in prompt
+        assert "{{context.saved_intent}}" not in prompt
+        assert "Outside the requested section." not in prompt
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
 @pytest.mark.timeout(180)
 async def test_graph_runner_accepts_grades_given_by_requirement_record_id(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],

@@ -106,7 +106,7 @@ def _run(routine: RoutineConfig) -> UnitRun:
     return run.start()
 
 
-def _context(run: UnitRun, node_id: str, worktree: Path) -> GraphDispatchContext:
+async def _context(run: UnitRun, node_id: str, worktree: Path) -> GraphDispatchContext:
     lease = run.leases[node_id]
     role = node_roles_view(run.projection).get(node_id, "")
     payload = node_payload_view(run.projection, node_id) or {}
@@ -125,7 +125,7 @@ def _context(run: UnitRun, node_id: str, worktree: Path) -> GraphDispatchContext
         dispatch_event_id=f"dispatch-{node_id}",
         graph_projection=run.projection,
         graph_events=list(run.events),
-        task_context_values=task_context_values_for_node(
+        task_context_values=await task_context_values_for_node(
             run.projection, node_id, role, payload, worktree
         ),
     )
@@ -228,14 +228,14 @@ def test_a_missing_required_source_fails_dispatch_and_an_optional_one_is_noted(
             load_task_context_values(tmp_path, required, ["{{context.intent}}"])
 
 
-def test_the_worker_prompt_carries_the_context_instead_of_the_placeholder(
+async def test_the_worker_prompt_carries_the_context_instead_of_the_placeholder(
     tmp_path: Path,
 ) -> None:
     worktree = _worktree(tmp_path, {"docs/intent.md": INTENT, "docs/criteria.md": CRITERIA})
     run = _run(_routine())
     assert run.tick() == [WORKER]
 
-    prompt = render_graph_node_prompt(_context(run, WORKER, worktree))
+    prompt = render_graph_node_prompt(await _context(run, WORKER, worktree))
 
     assert f"INTENT:\n{INTENT}" in prompt
     assert "SUCCESS CRITERIA:\n- The clock stops while paused." in prompt
@@ -243,7 +243,7 @@ def test_the_worker_prompt_carries_the_context_instead_of_the_placeholder(
     assert "{{context." not in prompt
 
 
-def test_the_verifier_sees_the_context_once_with_the_packet_pointing_at_it(
+async def test_the_verifier_sees_the_context_once_with_the_packet_pointing_at_it(
     tmp_path: Path,
 ) -> None:
     worktree = _worktree(tmp_path, {"docs/intent.md": INTENT, "docs/criteria.md": CRITERIA})
@@ -252,7 +252,7 @@ def test_the_verifier_sees_the_context_once_with_the_packet_pointing_at_it(
     _deliver(run, WORKER)
     assert VERIFIER in run.tick()
 
-    prompt = render_graph_node_prompt(_context(run, VERIFIER, worktree))
+    prompt = render_graph_node_prompt(await _context(run, VERIFIER, worktree))
 
     assert prompt.count(INTENT) == 1
     objective_line = next(line for line in prompt.splitlines() if line.startswith("Objective: "))
@@ -265,7 +265,7 @@ def test_the_verifier_sees_the_context_once_with_the_packet_pointing_at_it(
     assert "{{context." not in prompt
 
 
-def test_the_escalation_planner_reads_the_unit_task_context(tmp_path: Path) -> None:
+async def test_the_escalation_planner_reads_the_unit_task_context(tmp_path: Path) -> None:
     worktree = _worktree(tmp_path, {"docs/intent.md": INTENT, "docs/criteria.md": CRITERIA})
     run = _run(_routine(revision_budget=1))
     assert run.tick() == [WORKER]
@@ -276,17 +276,17 @@ def test_the_escalation_planner_reads_the_unit_task_context(tmp_path: Path) -> N
         _deliver(run, node_id, "fail" if node_id == VERIFIER else "pass")
     assert run.tick() == [ESCALATION]
 
-    prompt = render_graph_node_prompt(_context(run, ESCALATION, worktree))
+    prompt = render_graph_node_prompt(await _context(run, ESCALATION, worktree))
 
     assert f"INTENT:\n{INTENT}" in prompt
     assert "{{context." not in prompt
 
 
-def test_text_without_placeholders_reads_no_files(tmp_path: Path) -> None:
+async def test_text_without_placeholders_reads_no_files(tmp_path: Path) -> None:
     run = _run(_routine(task_context="Implement the change."))
     assert run.tick() == [WORKER]
 
-    context = _context(run, WORKER, tmp_path)
+    context = await _context(run, WORKER, tmp_path)
 
     assert context.task_context_values == {}
     assert "Implement the change." in render_graph_node_prompt(context)

@@ -118,7 +118,11 @@ from orchestrator.graph.event_registry import (
     validate_event_ownership,
 )
 from orchestrator.graph.event_emission import event_factory, serialize_event_payload
-from orchestrator.graph.compiler import compile_routine, validate_graph_routine
+from orchestrator.graph.compiler import (
+    compile_routine,
+    resolve_routine_inputs,
+    validate_graph_routine,
+)
 from orchestrator.graph.decisions import (
     required_batch_commands_view,
     validate_plan_required_commands,
@@ -1050,6 +1054,7 @@ __all__ = [
     "declared_tool_cache_roots",
     "completion_decision_passed",
     "compile_routine",
+    "resolve_routine_inputs",
     "validate_graph_routine",
     "default_file_state_policy",
     "empty_frozen_map",

@@ -2253,6 +2253,8 @@ def task_unit_escalation_brief_view(
         )
         return {
             "unit_id": unit_id,
+            "step_id": payload.get("step_id"),
+            "task_id": payload.get("task_id"),
             "title": payload.get("title"),
             "task_context": payload.get("task_context"),
             "attempts_used": unit.revision,

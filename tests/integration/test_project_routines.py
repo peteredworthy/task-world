@@ -11,11 +11,19 @@ from orchestrator.api.app import create_app
 from orchestrator.config import (
     GlobalConfig,
     PathsConfig,
+    RoutineConfig,
     RoutineSource,
     discover_routines_in_repo,
     get_routine_from_repo,
 )
-from orchestrator.db import init_db
+from orchestrator.db import RunRepository, init_db
+from orchestrator.graph import FakeClock, SequentialIdGenerator, task_context_sources_view
+from orchestrator.graph_runtime import (
+    GraphController,
+    assemble_graph_dispatch_context,
+    render_graph_node_prompt,
+    seed_run,
+)
 
 from tests.integration.git_helpers import _git
 
@@ -362,6 +370,96 @@ async def test_get_routine(
     assert data["id"] == "target-routine"
     assert data["name"] == "Target Routine"
     assert "config" in data
+
+
+@pytest.mark.graph_qualification
+async def test_project_routine_round_trip_keeps_context_alias_in_worker_prompt(
+    client_with_repo: tuple[AsyncClient, Path],
+    app_with_repos: tuple,
+) -> None:
+    client, repo = client_with_repo
+    routine_path = repo / "routines" / "bound-context.yaml"
+    routine_path.parent.mkdir()
+    routine_path.write_text(
+        """id: bound-context
+name: Bound context
+inputs:
+  - name: feature
+    required: true
+steps:
+  - id: S-01
+    title: Scope the task
+    tasks:
+      - id: T-01
+        title: Read its original intent
+        task_context: 'INTENT: {{context.original_intent}}'
+        context_from:
+          - artifact: 'docs/{{feature}}/scope.md'
+            as: original_intent
+        requirements:
+          - id: R-01
+            desc: Review the supplied intent
+""",
+        encoding="utf-8",
+    )
+    source = repo / "docs" / "changes" / "scope.md"
+    source.parent.mkdir(parents=True)
+    source.write_text("Keep the garden clock paused while applying settings.\n", encoding="utf-8")
+    _git(["add", "."], cwd=repo)
+    _git(["commit", "-m", "Declare named context for a routine"], cwd=repo)
+
+    routine = await client.get("/api/repos/test-project/routines/bound-context?branch=main")
+    assert routine.status_code == 200, routine.text
+    created = await client.post(
+        "/api/runs",
+        json={
+            "repo_name": "test-project",
+            "branch": "main",
+            "routine_embedded": routine.json()["config"],
+            "config": {"feature": "changes", "task_units": True},
+        },
+    )
+    assert created.status_code == 201, created.text
+    run_id = created.json()["id"]
+    app, _ = app_with_repos
+    sessions = app.state.session_factory
+    clock, ids = FakeClock(), SequentialIdGenerator()
+    async with sessions() as session:
+        stored = await RunRepository(session).get(run_id)
+    await seed_run(
+        sessions,
+        RoutineConfig.model_validate(stored.routine_embedded),
+        run_id=run_id,
+        clock=clock,
+        id_gen=ids,
+        run_config=stored.config,
+        task_units=True,
+    )
+    controller = GraphController(sessions, clock, ids, auto_dispatch=False)
+    accepted = await controller.handle_command(
+        run_id, await controller.current_position(run_id), "accept_run"
+    )
+    started = await controller.handle_command(run_id, accepted.projection_position, "start")
+    scheduled = await controller.handle_command(
+        run_id, started.projection_position, "schedule_tick", {"max_grants": 1}
+    )
+    dispatched = [item for item in scheduled.outbox_items if item.kind == "agent_dispatch"]
+    assert dispatched, [
+        (event.event_type, event.payload)
+        for result in (accepted, started, scheduled)
+        for event in result.events
+    ]
+    (item,) = dispatched
+    context = await assemble_graph_dispatch_context(sessions, item, worktree_path=str(repo))
+    sources = task_context_sources_view(
+        context.graph_projection, context.node_payload["task_region_id"]
+    )
+    assert [(source["as"], source["artifact"]) for source in sources] == [
+        ("original_intent", "docs/changes/scope.md")
+    ]
+    prompt = render_graph_node_prompt(context)
+    assert "INTENT: Keep the garden clock paused while applying settings." in prompt
+    assert "{{context.original_intent}}" not in prompt
 
 
 async def test_get_routine_not_found(

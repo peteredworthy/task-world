@@ -199,7 +199,7 @@ class _Compiler:
         self._task_units = task_units
         self._routine_template = routine
         self._run_config = dict(run_config or {})
-        self._routine = _resolve_routine_inputs(routine, self._run_config)
+        self._routine = resolve_routine_inputs(routine, self._run_config)
         self._clock = clock
         self._id_gen = id_gen
         self._run_id = run_id
@@ -1391,7 +1391,7 @@ _RUNTIME_TEMPLATE_VARIABLES = frozenset(
 )
 
 
-def _resolve_routine_inputs(
+def resolve_routine_inputs(
     routine: RoutineConfig,
     run_config: dict[str, Any],
 ) -> RoutineConfig:

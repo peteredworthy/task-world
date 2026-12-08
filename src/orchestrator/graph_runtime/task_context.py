@@ -15,18 +15,24 @@ which keeps routines that list `context_from` without placeholders unchanged.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import asyncio
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 import re
 from typing import Any
 
+from pydantic import ValidationError
+
+from orchestrator.config import RoutineConfig
 from orchestrator.graph import (
     GraphProjection,
     node_task_regions_view,
+    resolve_routine_inputs,
     task_context_sources_view,
     task_unit_escalation_brief_view,
 )
 from orchestrator.graph_runtime.errors import InvalidExecutionContractError
+from orchestrator.state import Run, RunNotFoundError
 
 # All rendered sources together. The legacy builder allowed about 8,000 tokens;
 # this is half that, so a verifier's objective and packet still fit one prompt.
@@ -45,12 +51,14 @@ def context_placeholder_keys(name: str) -> tuple[str, str]:
     return (name, f"context.{name}")
 
 
-def task_context_values_for_node(
+async def task_context_values_for_node(
     projection: GraphProjection,
     node_id: str,
     node_role: str,
     node_payload: Mapping[str, Any],
     worktree_path: str | Path,
+    *,
+    read_run: Callable[[], Awaitable[Run]] | None = None,
 ) -> dict[str, str]:
     """Read the `context_from` files a node's task text refers to.
 
@@ -63,18 +71,71 @@ def task_context_values_for_node(
         for text in (node_payload.get("task_context"), node_payload.get("objective"))
         if isinstance(text, str)
     ]
+    owner = node_payload
     region = node_task_regions_view(projection).get(node_id)
     if node_role == "escalation_planner":
         brief = task_unit_escalation_brief_view(projection, node_id)
         if brief is not None:
+            owner = brief
             region = str(brief["unit_id"])
             if isinstance(brief.get("task_context"), str):
                 texts.append(brief["task_context"])
     if region is None or not any("{{" in text for text in texts):
         return {}
-    return load_task_context_values(
-        worktree_path, task_context_sources_view(projection, region), texts
+    sources = task_context_sources_view(projection, region)
+    step_id, task_id = owner.get("step_id"), owner.get("task_id")
+    if (
+        read_run is not None
+        and isinstance(step_id, str)
+        and isinstance(task_id, str)
+        and any(source.get("as") is None for source in sources)
+    ):
+        try:
+            run = await read_run()
+        except RunNotFoundError:
+            # Standalone graph callers may not persist an embedded routine.
+            pass
+        else:
+            sources = _restore_context_aliases(sources, run, step_id, task_id)
+    return await asyncio.to_thread(load_task_context_values, worktree_path, sources, texts)
+
+
+def _restore_context_aliases(
+    sources: list[dict[str, Any]], run: Run, step_id: str, task_id: str
+) -> list[dict[str, Any]]:
+    """Recover names lost before compilation from the run's own embedded routine."""
+    if run.routine_embedded is None:
+        return sources
+    try:
+        authored = resolve_routine_inputs(
+            RoutineConfig.model_validate(run.routine_embedded), run.config
+        )
+    except ValidationError:
+        return sources
+    task = next(
+        (
+            task
+            for step in authored.steps
+            if step.id == step_id
+            for task in step.tasks
+            if task.id == task_id
+        ),
+        None,
     )
+    if task is None or len(task.context_from) != len(sources):
+        return sources
+
+    restored: list[dict[str, Any]] = []
+    for source, declared in zip(sources, task.context_from, strict=True):
+        expected = declared.model_dump(mode="json", by_alias=True)
+        compiled_name = source.get("as")
+        if source != {**expected, "as": compiled_name} or (
+            compiled_name is not None and compiled_name != declared.as_name
+        ):
+            # Each source must match the original declaration in its bound slot.
+            return sources
+        restored.append({**source, "as": declared.as_name})
+    return restored
 
 
 def load_task_context_values(

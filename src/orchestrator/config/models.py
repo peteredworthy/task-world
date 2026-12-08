@@ -9,7 +9,14 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Annotated, Any, Literal, cast
 
-from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    AliasChoices,
+    BaseModel,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from orchestrator.config.enums import (
     Complexity,
@@ -305,7 +312,9 @@ class ContextSource(BaseModel):
     """Configuration for context from an artifact."""
 
     artifact: str  # Path pattern (supports {{variables}})
-    as_name: str | None = Field(default=None, alias="as")  # Variable name in context
+    as_name: str | None = Field(
+        default=None, alias="as", validation_alias=AliasChoices("as", "as_name")
+    )  # Variable name in context
     required: bool = True
     section: str | None = None  # Extract specific section
     max_tokens: int | None = None  # Limit for this artifact
