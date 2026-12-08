@@ -6,7 +6,8 @@ import asyncio
 import fcntl
 import hashlib
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TypeVar
 
@@ -37,6 +38,14 @@ class WorktreeMutationCoordinator:
         lock_file: str | Path | None = None,
     ) -> _T:
         """Run ``operation`` with exclusive, cancellation-safe checkout ownership."""
+        async with self.hold(worktree_path, lock_file=lock_file):
+            return await self._await_drained(asyncio.ensure_future(operation()))
+
+    @asynccontextmanager
+    async def hold(
+        self, worktree_path: str | Path, *, lock_file: str | Path | None = None
+    ) -> AsyncIterator[None]:
+        """Own the checkout when the caller already handles cancellation and draining."""
         selected = (
             Path(lock_file)
             if lock_file is not None
@@ -44,8 +53,7 @@ class WorktreeMutationCoordinator:
         )
         descriptor = await self._open_and_acquire(selected, create_parent=lock_file is not None)
         try:
-            worker = asyncio.ensure_future(operation())
-            return await self._await_drained(worker)
+            yield
         finally:
             os.close(descriptor)
 

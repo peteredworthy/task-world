@@ -302,6 +302,7 @@ from orchestrator.workflow import (
     EventSignalTransport,
     GraphCheckWorkspaceObserved,
     SignalQueue,
+    WorktreeMutationCoordinator,
 )
 
 MAX_GRAPH_PROMPT_CHARS = _prompts.MAX_GRAPH_PROMPT_CHARS
@@ -2575,6 +2576,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         self._worktree_execution_lock = (
             worktree_execution_lock if worktree_execution_lock is not None else asyncio.Lock()
         )
+        self._worktree_mutations = WorktreeMutationCoordinator()
         self._utcnow = utcnow or controller.now
         self._crash_barrier = crash_barrier or DisabledCrashBarrier()
         self._agent_dispatch_admission = agent_dispatch_admission
@@ -3760,8 +3762,16 @@ class GraphDispatchExecutor(SideEffectExecutor):
         self, context: GraphDispatchContext, cancellation: ExecutionCancellation
     ) -> AsyncIterator[None]:
         """Settle an unstarted lease even if cancellation wins lock admission."""
+        checkout_owner = AsyncExitStack()
         try:
             await self._worktree_execution_lock.acquire()
+            try:
+                await checkout_owner.enter_async_context(
+                    self._worktree_mutations.hold(context.worktree_path)
+                )
+            except BaseException:
+                self._worktree_execution_lock.release()
+                raise
         except asyncio.CancelledError:
             if self._managed_execution_override is False:
                 await self._settle_pre_agent_cancellation(
@@ -3835,6 +3845,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             if original_error is not None:
                 raise original_error
         finally:
+            await checkout_owner.aclose()
             if not retain_lock:
                 self._worktree_execution_lock.release()
 
@@ -3853,6 +3864,11 @@ class GraphDispatchExecutor(SideEffectExecutor):
         """
         cancellation = cancellation or ExecutionCancellation(runner_cancel=runner.cancel)
         async with self._owned_worktree_execution(context, cancellation):
+            if context.dispatch_outbox_id is not None:
+                current = await self._controller.read_projection(context.run_id)
+                lease = leases_view(current).get(context.lease_id)
+                if lease is None or lease.state != "active":
+                    return
             policy = _authority_file_state_policy(context)
             cache_policy = _authority_cache_policy(context)
             try:
@@ -4158,28 +4174,31 @@ class GraphDispatchExecutor(SideEffectExecutor):
         await self._worktree_execution_lock.acquire()
         retain_lock = False
         try:
-            ownership = None
-            if context.dispatch_outbox_id is not None:
-                projection = await self._controller.read_projection(context.run_id)
-                lease = leases_view(projection).get(context.lease_id)
-                if lease is None or lease.state != "active":
-                    return
-                if (lease.node_id, lease.execution_id, lease.generation) != (
-                    context.node_id,
-                    context.execution_id,
-                    context.lease_generation,
-                ):
-                    raise WorktreeSettlementError("check dispatch conflicts with its current lease")
-                ownership = CheckWorkspaceOwnership(
-                    self._session_factory,
-                    run_id=context.run_id,
-                    node_id=context.node_id,
-                    execution_id=context.execution_id,
-                    lease_id=context.lease_id,
-                    lease_generation=context.lease_generation,
-                    now=self._utcnow,
-                )
-            await self._run_check(context, ownership=ownership)
+            async with self._worktree_mutations.hold(context.worktree_path):
+                ownership = None
+                if context.dispatch_outbox_id is not None:
+                    projection = await self._controller.read_projection(context.run_id)
+                    lease = leases_view(projection).get(context.lease_id)
+                    if lease is None or lease.state != "active":
+                        return
+                    if (lease.node_id, lease.execution_id, lease.generation) != (
+                        context.node_id,
+                        context.execution_id,
+                        context.lease_generation,
+                    ):
+                        raise WorktreeSettlementError(
+                            "check dispatch conflicts with its current lease"
+                        )
+                    ownership = CheckWorkspaceOwnership(
+                        self._session_factory,
+                        run_id=context.run_id,
+                        node_id=context.node_id,
+                        execution_id=context.execution_id,
+                        lease_id=context.lease_id,
+                        lease_generation=context.lease_generation,
+                        now=self._utcnow,
+                    )
+                await self._run_check(context, ownership=ownership)
         except WorktreeSettlementError as exc:
             # The exception identifies a checkout whose physical ownership is
             # unresolved. Keep both its lock and execution owner visible while

@@ -34,6 +34,7 @@ from orchestrator.graph_runtime.process_ownership import (
     stop_exact_runner_process,
 )
 from orchestrator.runners import AgentRunner, ExecutionContext, create_agent_runner
+from orchestrator.workflow import WorktreeMutationCoordinator
 
 logger = logging.getLogger(__name__)
 
@@ -267,7 +268,10 @@ class GraphConflictResolutionJobs:
                 worktree_path = Path(run.worktree_path)
                 runner_type = AgentRunnerType(row.runner_type)
                 runner_config = dict(row.runner_config)
-            files = await get_conflict_files(worktree_path)
+            # The job already owns the durable active slot. Join any review
+            # write admitted before that slot became visible before launching.
+            async with WorktreeMutationCoordinator().hold(worktree_path):
+                files = await get_conflict_files(worktree_path)
             if not files:
                 await self._finish(job_id, success=True, error=None)
                 return

@@ -306,6 +306,10 @@ from orchestrator.graph_runtime.maintained_writers import (
 )
 from orchestrator.graph_runtime.snapshot_publication import SnapshotPublicationEffect
 from orchestrator.graph_runtime.snapshot_cleanup import SnapshotCleanupEffect
+from orchestrator.graph_runtime.review_ownership import (
+    require_review_runner_idle,
+    require_review_worktree_idle,
+)
 from orchestrator.graph_runtime.runner_recovery import (
     RunnerRecoveryEffect,
     RunnerRecoveryRestorer,
@@ -319,6 +323,8 @@ __all__ = [
     "latest_workspace_owners",
     "has_unsettled_semantic_workspaces",
     "require_semantic_workspaces_settled",
+    "require_review_runner_idle",
+    "require_review_worktree_idle",
     "observe_reported_runner_process",
     "stop_reported_runner_process",
     "RunnerProcessIdentity",

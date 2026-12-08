@@ -3,6 +3,7 @@
 import asyncio
 import subprocess
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Any
@@ -43,7 +44,7 @@ from orchestrator.api.schemas.review import (
 from orchestrator.config.global_config import GlobalConfig
 from orchestrator.config.models import RoutineConfig
 from orchestrator.config.template_vars import resolve_plain_variables
-from orchestrator.db import commit_with_event_outbox, create_wired_event_store_v2
+from orchestrator.db import RunRepository, commit_with_event_outbox, create_wired_event_store_v2
 from orchestrator.git import (
     BlockResolution as ConflictBlockResolution,
     CachedDiffOps,
@@ -69,6 +70,9 @@ from orchestrator.graph_runtime import (
     ConflictResolutionUnavailableError,
     GraphConflictResolutionJobs,
     GraphEventStore,
+    ProcessQuiescenceError,
+    require_review_runner_idle,
+    require_review_worktree_idle,
 )
 from orchestrator.state.models import Run
 from orchestrator.workflow import (
@@ -79,6 +83,7 @@ from orchestrator.workflow import (
     PruneApplied,
     TestRunCompleted,
     TestRunStarted,
+    WorktreeMutationCoordinator,
 )
 from orchestrator.workflow.service import WorkflowService
 
@@ -212,6 +217,36 @@ def _require_worktree(worktree_path_str: str | None) -> Path:
             detail="Run worktree path does not exist",
         )
     return worktree_path
+
+
+async def _run_review_write[T](
+    run_id: str,
+    sessions: async_sessionmaker[AsyncSession],
+    mutations: WorktreeMutationCoordinator,
+    write: Callable[[Run, Path], Awaitable[T]],
+) -> T:
+    async with sessions() as session:
+        run = await RunRepository(session).get(run_id)
+    path = _require_worktree(run.worktree_path)
+
+    async def write_owned() -> T:
+        async with sessions() as session:
+            current_run = await RunRepository(session).get(run_id)
+        if current_run.worktree_path != run.worktree_path:
+            raise HTTPException(status_code=409, detail="Run worktree changed while waiting")
+        current_path = _require_worktree(current_run.worktree_path)
+        await require_review_worktree_idle(sessions, run_id, str(current_path))
+        return await write(current_run, current_path)
+
+    try:
+        # A live runner can hold the lock for its entire turn. Refuse known
+        # conflicts immediately, then check fresh state under lock for writes.
+        await require_review_runner_idle(sessions, run_id)
+        return await mutations.run(path, write_owned)
+    except ProcessQuiescenceError as exc:
+        raise HTTPException(status_code=409, detail=f"Worktree ownership conflict: {exc}") from exc
+    except GitCommandError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @router.get("/{run_id}/review/diff", response_model=DiffResponse)
@@ -405,32 +440,25 @@ async def prune_apply(
     run_id: str,
     body: PruneSelection,
     session: Annotated[AsyncSession, Depends(get_session)],
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
+    session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
+    mutations: Annotated[WorktreeMutationCoordinator, Depends()],
     emitter: Annotated[PersistentEventEmitter, Depends(get_event_emitter)],
 ) -> PruneApplyResponse:
     """Apply prune selections and create a dedicated commit for auditability."""
-    run = await service.get_run(run_id)
-    worktree_path = _require_worktree(run.worktree_path)
-
-    try:
-        base_sha = await _get_base_sha(run, worktree_path)
-    except GitCommandError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-
     # Separate selections by mode
     file_paths = [fp.path for fp in body.files if fp.mode == "file"]
     hunk_files = [fp for fp in body.files if fp.mode == "hunk" and fp.hunks]
     line_files = [fp for fp in body.files if fp.mode == "line" and fp.lines]
 
-    if not file_paths and not hunk_files and not line_files:
-        raise HTTPException(status_code=400, detail="No valid prune selections provided")
+    async def apply_owned(run: Run, worktree_path: Path) -> PruneApplyResponse:
+        base_sha = await _get_base_sha(run, worktree_path)
+        if not file_paths and not hunk_files and not line_files:
+            raise HTTPException(status_code=400, detail="No valid prune selections provided")
+        total_files = 0
+        total_hunks = 0
+        total_lines = 0
+        last_commit_sha = ""
 
-    total_files = 0
-    total_hunks = 0
-    total_lines = 0
-    last_commit_sha = ""
-
-    try:
         # File-level: batch into a single commit
         if file_paths:
             commit_sha, stats = await apply_prune(
@@ -473,32 +501,31 @@ async def prune_apply(
             total_hunks += stats.hunks_removed
             total_lines += stats.lines_removed
 
-    except GitCommandError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        # Log PRUNE_APPLIED event
+        await _emit_committed(
+            emitter,
+            session,
+            PruneApplied(
+                timestamp=datetime.now(timezone.utc),
+                run_id=run_id,
+                event_type="prune_applied",
+                commit_sha=last_commit_sha,
+                files_affected=total_files,
+                hunks_removed=total_hunks,
+                lines_removed=total_lines,
+            ),
+        )
 
-    # Log PRUNE_APPLIED event
-    await _emit_committed(
-        emitter,
-        session,
-        PruneApplied(
-            timestamp=datetime.now(timezone.utc),
-            run_id=run_id,
-            event_type="prune_applied",
+        event_id = str(uuid.uuid4())
+        return PruneApplyResponse(
             commit_sha=last_commit_sha,
             files_affected=total_files,
             hunks_removed=total_hunks,
             lines_removed=total_lines,
-        ),
-    )
+            event_id=event_id,
+        )
 
-    event_id = str(uuid.uuid4())
-    return PruneApplyResponse(
-        commit_sha=last_commit_sha,
-        files_affected=total_files,
-        hunks_removed=total_hunks,
-        lines_removed=total_lines,
-        event_id=event_id,
-    )
+    return await _run_review_write(run_id, session_factory, mutations, apply_owned)
 
 
 # ---------------------------------------------------------------------------
@@ -510,25 +537,21 @@ async def prune_apply(
 async def revert_file_endpoint(
     run_id: str,
     body: RevertFileRequest,
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
+    session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
+    mutations: Annotated[WorktreeMutationCoordinator, Depends()],
 ) -> dict[str, str]:
     """Revert a single file to its base-branch state and create a commit."""
-    file_path = body.file_path
 
-    run = await service.get_run(run_id)
-    worktree_path = _require_worktree(run.worktree_path)
-
-    try:
+    async def revert_owned(run: Run, worktree_path: Path) -> dict[str, str]:
         base_sha = await _get_base_sha(run, worktree_path)
-        commit_sha = await revert_file(worktree_path, file_path, base_sha)
-    except GitCommandError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        commit_sha = await revert_file(worktree_path, body.file_path, base_sha)
+        return {
+            "commit_sha": commit_sha,
+            "file_path": body.file_path,
+            "reverted_to": base_sha,
+        }
 
-    return {
-        "commit_sha": commit_sha,
-        "file_path": file_path,
-        "reverted_to": base_sha,
-    }
+    return await _run_review_write(run_id, session_factory, mutations, revert_owned)
 
 
 # ---------------------------------------------------------------------------
