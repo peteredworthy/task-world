@@ -549,6 +549,10 @@ is "unrelated" have no effect. `graph_submission_gate_audited` workflow events
 are canonical for baseline, failed, and successful attempts. The
 `graph_submission_gate_audits` SQL table is a disposable bounded read model keyed
 by canonical event position, not an independent source of truth.
+Submission witnesses bind command outcomes to the staged snapshot and cite the
+canonical candidate audit. When the full reports would fill the graph event
+envelope, the witness records command summaries with command and output hashes.
+The canonical baseline and submission audits retain the available diagnostics.
 
 A repository can set `host_validation_command` in `.task-world/config.yaml`.
 This adds a required project command to the same gate. Task World tells the

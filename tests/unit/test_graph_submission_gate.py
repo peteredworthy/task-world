@@ -627,6 +627,7 @@ async def test_passed_report_binds_exact_staged_boundary_identity(tmp_path: Path
         commit_sha="a" * 40,
         tree_sha="b" * 40,
         boundary_hash="sha256:" + "c" * 64,
+        durable_audit_reference="graph-event:run-1:1",
     )
 
     assert witness.disposition == "passed"

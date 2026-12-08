@@ -65,6 +65,7 @@ from orchestrator.graph_runtime.errors import InvalidExecutionContractError
 from orchestrator.graph_runtime.horizon_templates import horizon_region_templates
 from orchestrator.graph_runtime.submission_gate import (
     PROJECT_HOST_VALIDATION_SOURCE,
+    SubmissionGateCommandSummary,
     SubmissionValidationWitness,
 )
 from orchestrator.graph_runtime.task_context import MAX_TASK_CONTEXT_CHARS
@@ -497,7 +498,7 @@ def _bounded_text(value: object, *, max_chars: int = MAX_GRAPH_PROMPT_FIELD_CHAR
     return f"{text[: max_chars - len(suffix)]}{suffix}"
 
 
-def _candidate_host_validation(context: GraphDispatchContext) -> dict[str, str] | None:
+def _candidate_host_validation(context: GraphDispatchContext) -> dict[str, str | bool] | None:
     """Show the recorded host check for the exact accepted candidate snapshot."""
     for execution_id, attempt in execution_attempts_view(context.graph_projection).items():
         if (
@@ -522,12 +523,17 @@ def _candidate_host_validation(context: GraphDispatchContext) -> dict[str, str] 
             return None
         for result in witness.commands:
             if result.source == PROJECT_HOST_VALIDATION_SOURCE:
-                return {
+                receipt: dict[str, str | bool] = {
                     "command": _bounded_text(result.command),
                     "status": result.status,
                     "snapshot_id": witness.validated_boundary.snapshot_id,
                     "tree_sha": witness.validated_boundary.tree_sha,
                 }
+                if isinstance(result, SubmissionGateCommandSummary) and result.command_truncated:
+                    receipt["command_truncated"] = True
+                    if witness.durable_audit_reference is not None:
+                        receipt["durable_audit_reference"] = witness.durable_audit_reference
+                return receipt
     return None
 
 

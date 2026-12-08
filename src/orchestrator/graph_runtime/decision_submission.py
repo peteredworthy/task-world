@@ -203,7 +203,7 @@ class DecisionSubmissionRuntime[Context: DecisionSubmissionContext](Protocol):
         status: str,
         failure_fingerprint: str | None,
         report: dict[str, Any],
-    ) -> Awaitable[None]: ...
+    ) -> Awaitable[str]: ...
     def handle_command_retry_stale(
         self,
         run_id: str,
@@ -851,7 +851,7 @@ class DecisionSubmissionOrchestrator[Context: DecisionSubmissionContext]:
                         setattr(exc, "durable_audit_reference", durable_audit_reference)
                         setattr(exc, "candidate_tree_sha", staged.snapshot.tree_sha)
                         raise
-                    await self.runtime.persist_submission_gate_audit(
+                    audit_reference = await self.runtime.persist_submission_gate_audit(
                         context,
                         phase="submission",
                         base_tree_sha=submission_gate_baseline.base_tree_sha,
@@ -867,6 +867,7 @@ class DecisionSubmissionOrchestrator[Context: DecisionSubmissionContext]:
                         commit_sha=staged.snapshot.commit_sha,
                         tree_sha=staged.snapshot.tree_sha,
                         boundary_hash=staged.boundary_hash,
+                        durable_audit_reference=audit_reference,
                         baseline=submission_gate_baseline,
                     ).model_dump(mode="json")
                 controller_output_records.append(

@@ -22,7 +22,12 @@ from typing import Protocol, Any, Literal, cast
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from orchestrator.graph import GraphProjection, classify_write_worker_semantics, edges_view
+from orchestrator.graph import (
+    MAX_EVENT_ENVELOPE_BYTES,
+    GraphProjection,
+    classify_write_worker_semantics,
+    edges_view,
+)
 from orchestrator.graph_runtime.errors import (
     InvalidExecutionContractError,
     ProcessQuiescenceError,
@@ -52,6 +57,8 @@ SUBMISSION_GATE_MAX_FAILED_TEST_IDS = 64
 SUBMISSION_GATE_DIAGNOSTIC_CHARS = 2_048
 PROJECT_HOST_VALIDATION_SOURCE = "project_host_validation_command"
 SUPERVISOR_LAUNCH_ERROR_OFFSET = 1_000
+_INLINE_VALIDATION_WITNESS_BYTES = MAX_EVENT_ENVELOPE_BYTES // 2
+_WITNESS_COMMAND_PREVIEW_BYTES = 256
 
 logger = logging.getLogger(__name__)
 
@@ -275,6 +282,38 @@ class SubmissionGateBoundaryIdentity(BaseModel):
     boundary_hash: str
 
 
+class SubmissionGateCommandSummary(BaseModel):
+    """Command identity and outcome when the available diagnostics live in the audit."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    command: str
+    command_truncated: bool
+    command_sha256: str
+    source: str
+    timeout_seconds: float
+    status: Literal["passed", "failed", "timeout"]
+    exit_code: int | None
+    duration_ms: int
+    stdout_sha256: str
+    stderr_sha256: str
+    stdout_bytes: int
+    stderr_bytes: int
+    stdout_truncated: bool
+    stderr_truncated: bool
+
+
+class _SubmissionGateBaselineSummary(BaseModel):
+    """The baseline associated with the compact command receipts."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    base_tree_sha: str
+    status: Literal["passed", "failed", "no_configured_commands"]
+    results: tuple[SubmissionGateCommandSummary, ...]
+    failure_fingerprints: tuple[str, ...]
+
+
 class SubmissionValidationWitness(BaseModel):
     """Stage-ready immutable witness tying gate results to exact graph authority."""
 
@@ -288,9 +327,12 @@ class SubmissionValidationWitness(BaseModel):
     lease_generation: int = Field(ge=1)
     base_snapshot_id: str
     disposition: Literal["passed", "baseline_exempted", "no_configured_commands"]
-    commands: tuple[SubmissionGateCommandResult, ...]
+    commands: tuple[SubmissionGateCommandResult | SubmissionGateCommandSummary, ...]
     validated_boundary: SubmissionGateBoundaryIdentity
-    baseline: SubmissionGateBaseline | None = None
+    baseline: SubmissionGateBaseline | _SubmissionGateBaselineSummary | None = None
+    durable_audit_reference: str | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 @dataclass(frozen=True)
@@ -962,10 +1004,11 @@ def bind_submission_gate_witness(
     commit_sha: str,
     tree_sha: str,
     boundary_hash: str,
+    durable_audit_reference: str,
     baseline: SubmissionGateBaseline | None = None,
 ) -> SubmissionValidationWitness:
     """Bind completed command provenance to the exact boundary being staged."""
-    return SubmissionValidationWitness(
+    witness = SubmissionValidationWitness(
         run_id=report.run_id,
         node_id=report.node_id,
         execution_id=report.execution_id,
@@ -982,6 +1025,51 @@ def bind_submission_gate_witness(
             boundary_hash=boundary_hash,
         ),
         baseline=baseline,
+        durable_audit_reference=durable_audit_reference,
+    )
+    # Leave room for the staged boundary, callback reference, and other event
+    # fields. The canonical audits already retain the available command output.
+    if len(witness.model_dump_json().encode("utf-8")) <= _INLINE_VALIDATION_WITNESS_BYTES:
+        return witness
+    return witness.model_copy(
+        update={
+            "commands": tuple(_summarize_gate_result(result) for result in report.results),
+            "baseline": (
+                _SubmissionGateBaselineSummary(
+                    base_tree_sha=baseline.base_tree_sha,
+                    status=baseline.status,
+                    results=tuple(_summarize_gate_result(result) for result in baseline.results),
+                    failure_fingerprints=baseline.failure_fingerprints,
+                )
+                if baseline is not None
+                else None
+            ),
+        }
+    )
+
+
+def _summarize_gate_result(result: SubmissionGateCommandResult) -> SubmissionGateCommandSummary:
+    command = result.command[:_WITNESS_COMMAND_PREVIEW_BYTES]
+    while (
+        len(json.dumps(command, ensure_ascii=False).encode("utf-8"))
+        > _WITNESS_COMMAND_PREVIEW_BYTES
+    ):
+        command = command[: len(command) // 2]
+    return SubmissionGateCommandSummary(
+        command=command,
+        command_truncated=command != result.command,
+        command_sha256=result.command_sha256,
+        source=result.source,
+        timeout_seconds=result.timeout_seconds,
+        status=result.status,
+        exit_code=result.exit_code,
+        duration_ms=result.duration_ms,
+        stdout_sha256=result.stdout_sha256,
+        stderr_sha256=result.stderr_sha256,
+        stdout_bytes=result.stdout_bytes,
+        stderr_bytes=result.stderr_bytes,
+        stdout_truncated=result.stdout_truncated,
+        stderr_truncated=result.stderr_truncated,
     )
 
 

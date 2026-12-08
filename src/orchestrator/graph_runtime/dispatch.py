@@ -1933,8 +1933,8 @@ class _DecisionSubmissionRuntimeAdapter:
         status: str,
         failure_fingerprint: str | None,
         report: dict[str, Any],
-    ) -> None:
-        await self._persist_gate_audit(
+    ) -> str:
+        return await self._persist_gate_audit(
             context,
             phase=phase,
             base_tree_sha=base_tree_sha,
@@ -2218,7 +2218,7 @@ class _GeneralSubmissionRuntimeAdapter:
         status: str,
         failure_fingerprint: str | None,
         report: dict[str, Any],
-    ) -> Any:
+    ) -> str:
         return await self._gate_audit_persister(
             self._dispatch_context(context),
             phase=phase,

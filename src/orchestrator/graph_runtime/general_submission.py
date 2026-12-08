@@ -49,7 +49,6 @@ from orchestrator.graph_runtime.gate_ownership import GateOwnership
 from orchestrator.graph_runtime.submission_gate import (
     SubmissionGateBaseline,
     SubmissionGateCommandResult,
-    SubmissionGateReport,
     bind_submission_gate_witness,
     enforce_submission_quality_gate,
     gate_rejection_evidence,
@@ -178,7 +177,7 @@ class GeneralSubmissionRuntime(Protocol):
         status: str,
         failure_fingerprint: str | None,
         report: dict[str, Any],
-    ) -> Any: ...
+    ) -> str: ...
     async def wait_after_staging(self, context: GeneralSubmissionContext) -> None: ...
     def submission_contract(
         self, context: GeneralSubmissionContext
@@ -357,8 +356,7 @@ class GeneralSubmissionOrchestrator:
             force_include_paths=list(boundary.force_include_paths),
             lock_held=True,
         )
-        report: SubmissionGateReport | None = None
-        baseline: SubmissionGateBaseline | None = None
+        validation_witness: dict[str, Any] | None = None
         if quality_gate and self.runtime.requires_submission_quality_gate(context):
             baseline = await self.runtime.load_submission_gate_baseline(context)
             try:
@@ -395,7 +393,7 @@ class GeneralSubmissionOrchestrator:
                     ),
                 )
                 raise
-            await self.runtime.persist_submission_gate_audit(
+            audit_reference = await self.runtime.persist_submission_gate_audit(
                 context,
                 phase="submission",
                 base_tree_sha=baseline.base_tree_sha,
@@ -404,6 +402,16 @@ class GeneralSubmissionOrchestrator:
                 failure_fingerprint=None,
                 report=report.model_dump(mode="json"),
             )
+            validation_witness = bind_submission_gate_witness(
+                report,
+                snapshot_id=staged.snapshot.id,
+                snapshot_ref=staged.snapshot.ref,
+                commit_sha=staged.snapshot.commit_sha,
+                tree_sha=staged.snapshot.tree_sha,
+                boundary_hash=staged.boundary_hash,
+                durable_audit_reference=audit_reference,
+                baseline=baseline,
+            ).model_dump(mode="json")
         submitted.append(
             await self.runtime.run_worktree_boundary(
                 file_state_output_record,
@@ -446,16 +454,8 @@ class GeneralSubmissionOrchestrator:
                     "cache_roots": staged.cache_roots,
                     "cache_status_evidence": staged.cache_status_evidence,
                 }
-                if report is not None and baseline is not None:
-                    data["validation_witness"] = bind_submission_gate_witness(
-                        report,
-                        snapshot_id=staged.snapshot.id,
-                        snapshot_ref=staged.snapshot.ref,
-                        commit_sha=staged.snapshot.commit_sha,
-                        tree_sha=staged.snapshot.tree_sha,
-                        boundary_hash=staged.boundary_hash,
-                        baseline=baseline,
-                    ).model_dump(mode="json")
+                if validation_witness is not None:
+                    data["validation_witness"] = validation_witness
                 if ref.size_bytes != payload_size:
                     raise ValueError("artifact store returned a noncanonical callback size")
                 return await self.runtime.handle_command_retry_stale(
