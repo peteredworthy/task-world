@@ -1887,6 +1887,7 @@ def _isolated_gate_environment(
         "NPM_CONFIG_CACHE": runtime / "cache" / "npm",
         "PRE_COMMIT_HOME": runtime / "cache" / "pre-commit",
         "RUFF_CACHE_DIR": runtime / "cache" / "ruff",
+        # Gate subprocesses reuse bytecode here without writing beside source or dependencies.
         "PYTHONPYCACHEPREFIX": runtime / "cache" / "pycache",
     }
     for path in set(directories.values()) - {virtual_environment}:
@@ -1904,7 +1905,6 @@ def _isolated_gate_environment(
                 checkout=checkout,
             ),
             "PYTHONPATH": os.pathsep.join((str(checkout / "src"), str(checkout))),
-            "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONNOUSERSITE": "1",
             "PYTEST_ADDOPTS": "",
             "PIP_CONFIG_FILE": os.devnull,

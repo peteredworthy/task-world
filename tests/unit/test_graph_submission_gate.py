@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -1024,6 +1025,92 @@ async def test_gate_uses_exact_snapshot_and_sanitized_disposable_environment(
     assert (repo / "gate-created").exists() is False
     assert hostile_journal.exists() is False
     assert (repo / "version.txt").read_text(encoding="utf-8") == "leased-worktree\n"
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+async def test_gate_reuses_python_bytecode_only_within_its_disposable_workspace(
+    tmp_path: Path,
+) -> None:
+    uv_executable = shutil.which("uv")
+    assert uv_executable is not None
+    probe_command = f"{shlex.quote(uv_executable)} run --no-project python check_gate_cache.py"
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    module = repo / "gate_cache_probe.py"
+    module.write_text('VALUE = "committed"\n', encoding="utf-8")
+    (repo / "check_gate_cache.py").write_text(
+        """\
+from importlib.util import cache_from_source
+from pathlib import Path
+import pathlib
+import sys
+
+prefix = Path(sys.pycache_prefix)
+source = Path("gate_cache_probe.py").resolve()
+bytecode = Path(cache_from_source(str(source)))
+reuse = sys.argv[1] == "reuse"
+assert prefix == Path.home().parent / "cache" / "pycache"
+assert Path(pathlib.__cached__).is_relative_to(prefix)
+assert bytecode.is_relative_to(prefix)
+assert bytecode.exists() == reuse, f"Unexpected bytecode cache state: {bytecode}"
+previous_mtime = bytecode.stat().st_mtime_ns if reuse else None
+
+import gate_cache_probe
+
+assert gate_cache_probe.VALUE == "committed"
+assert bytecode.is_file(), f"Python did not write private bytecode: {bytecode}"
+if reuse:
+    assert bytecode.stat().st_mtime_ns == previous_mtime
+assert not (source.parent / "__pycache__").exists()
+print(bytecode)
+""",
+        encoding="utf-8",
+    )
+    commit, tree = _snapshot_identity(repo)
+    module.write_text('VALUE = "dirty-leased-worktree"\n', encoding="utf-8")
+    untrusted_cache = tmp_path / "host-cache"
+    arguments = {
+        "run_id": "run-bytecode",
+        "node_id": "worker-bytecode",
+        "execution_id": "exec-bytecode",
+        "lease_id": "lease-bytecode",
+        "lease_generation": 1,
+        "base_snapshot_id": "base-bytecode",
+        "base_tree_sha": tree,
+        "node_payload": {
+            "acceptance_commands": [
+                f"{probe_command} cold",
+                f"{probe_command} reuse",
+            ],
+        },
+        "dynamic_feature": None,
+        "worktree_path": repo,
+        "snapshot_commit_sha": commit,
+        "host_environment": {
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONPYCACHEPREFIX": str(untrusted_cache),
+        },
+    }
+
+    baseline = await capture_submission_gate_baseline(**arguments)
+    assert baseline.status == "passed", [result.stderr_tail for result in baseline.results]
+    report = await enforce_submission_quality_gate(**arguments, candidate_tree_sha=tree)
+
+    assert report.status == "passed"
+    baseline_cold, baseline_reuse = (
+        Path(result.stdout_tail.strip()) for result in baseline.results
+    )
+    candidate_cold, candidate_reuse = (
+        Path(result.stdout_tail.strip()) for result in report.results
+    )
+    assert baseline_cold == baseline_reuse
+    assert candidate_cold == candidate_reuse
+    assert baseline_cold != candidate_cold
+    assert not baseline_cold.exists()
+    assert not candidate_cold.exists()
+    assert not untrusted_cache.exists()
+    assert not (repo / "__pycache__").exists()
 
 
 @pytest.mark.asyncio

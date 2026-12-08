@@ -565,9 +565,11 @@ This command covers the host tests declared by the repository. The repository
 instructions still specify any additional builder-owned checks.
 
 Submission gates and disposable semantic runner checkouts record physical
-ownership before Git prepares their workspaces. A gate's supervised command can
-start after its process receipt is committed. Ownership survives runner
-finalization until checkout removal is confirmed. Startup and lifecycle effects
+ownership before Git prepares their workspaces. Python processes can reuse
+bytecode in each workspace's private runtime cache, which is removed with that
+workspace. A gate's supervised command can start after its process receipt is
+committed. Ownership survives runner finalization until checkout removal is
+confirmed. Startup and lifecycle effects
 hold the checkout when process or Git settlement is uncertain. Recovery verifies
 the exact owner marker in the stable system temporary directory before removing
 a workspace. The run detail polls a bounded canonical tail for cleanup attention
