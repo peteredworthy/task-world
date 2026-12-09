@@ -12,6 +12,7 @@ from orchestrator.graph import (
     build_projection,
     completion_decision_passed,
     file_state_records_view,
+    final_audit_predecessor_handoffs,
     input_bindings_view,
     leases_view,
     node_kinds_view,
@@ -298,6 +299,65 @@ async def test_decision_unit_revision_releases_successor_with_accepted_evidence(
         assert (
             final_audit.outcome == "passed"
             and accepted_report.record_id in final_audit.evaluated_record_ids
+        )
+        audit_context = next(
+            ctx
+            for ctx in harness.factory.execution_contexts
+            if ctx.node_id == final_audit.producer_node_id
+        )
+        handoff_heading = "Accepted predecessor handoffs:\n"
+        assert handoff_heading in audit_context.prompt
+        handoffs, _ = json.JSONDecoder().raw_decode(
+            audit_context.prompt.split(handoff_heading, 1)[1]
+        )
+        (handoff,) = handoffs
+        api_lease = next(
+            event
+            for event in events
+            if event.event_type == "lease_granted"
+            and event.payload["node_id"] == api.worker_node_id
+        )
+        assert handoff["predecessor_candidate_record_id"] == accepted_candidate.record_id
+        assert handoff["predecessor_file_state_record_id"] == accepted_file.record_id
+        assert handoff["predecessor_verification_record_id"] == accepted_report.record_id
+        assert handoff["predecessor_check_record_ids"] == [accepted_check.record_id]
+        assert handoff["predecessor_snapshot_id"] == accepted_file.snapshot_id
+        assert handoff["dependent_candidate_record_id"] == api_candidate.record_id
+        assert handoff["dependent_lease_granted_position"] == api_lease.position
+        assert handoff["dependent_lease_base_snapshot_id"] == api_lease.payload["base_snapshot_id"]
+        assert handoff["dependent_file_state_base_snapshot_id"] == api_file.base_snapshot_id
+        assert accepted_check.graph_position is not None
+        assert (
+            accepted_check.graph_position
+            < handoff["predecessor_verification_passed_position"]
+            <= handoff["dependent_input_bound_position"]
+            < handoff["dependent_lease_granted_position"]
+        )
+        assert all(record_id not in json.dumps(handoff) for record_id in earlier_records)
+        audit_evidence = _scripted_decision_evidence(audit_context.prompt, verifier=True)
+        assert audit_evidence["batch_assessment"] is None
+        assert audit_evidence["candidate_record_ids"] == [api_candidate.record_id]
+        assert [item["record_id"] for item in audit_evidence["mandatory_check_receipts"]] == [
+            final_check.record_id
+        ]
+        assert accepted_check.record_id not in audit_evidence["evidence_aliases"].values()
+        audit_detail = await harness.client.get(
+            f"/api/runs/{run_id}/graph/nodes/{final_audit.producer_node_id}?payload_mode=full"
+        )
+        assert audit_detail.status_code == 200, audit_detail.text
+        assert (
+            "accepted_predecessor_handoffs"
+            in audit_detail.json()["prompt_summary"]["prompt_sections"]
+        )
+
+        stale_base_lease = api_lease.model_copy(
+            update={"payload": {**api_lease.payload, "base_snapshot_id": first_file.snapshot_id}}
+        )
+        stale_lease_projection = build_projection(
+            [stale_base_lease if event is api_lease else event for event in events]
+        )
+        assert not final_audit_predecessor_handoffs(
+            stale_lease_projection, final_audit.producer_node_id
         )
         assert completion_decision_passed(projection)
         checkout = Path(public.json()["worktree_path"])

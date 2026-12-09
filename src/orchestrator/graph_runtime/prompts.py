@@ -23,6 +23,7 @@ from orchestrator.graph import (
     environment_failures_view,
     execution_attempts_view,
     file_state_records_view,
+    final_audit_predecessor_handoffs,
     input_bindings_view,
     input_bindings_for_node_view,
     last_deferred_reasons_view,
@@ -90,6 +91,7 @@ MAX_REVISION_TEXT_CHARS = 1_200
 MAX_REVISION_CHANGED_PATHS = 40
 _PASSING_GRADES = frozenset({"a", "pass", "passed", "ok", "yes"})
 _PREVIOUS_REVIEW_HEADING = "Previous review packet:"
+_FINAL_AUDIT_HANDOFF_HEADING = "Accepted predecessor handoffs:"
 
 RECORD_DISPLAY_RULE = (
     "display_mirrors restores named fields from SOURCE into OWNER for OWNER_from_SOURCE; "
@@ -1174,6 +1176,20 @@ def _prompt_for_node(context: GraphDispatchContext) -> str:
                 if revision_packet
                 else []
             )
+            handoffs = final_audit_predecessor_handoffs(context.graph_projection, context.node_id)
+            handoff_lines = (
+                [
+                    "",
+                    _FINAL_AUDIT_HANDOFF_HEADING,
+                    _bounded_json(
+                        [handoff.model_dump(mode="json") for handoff in handoffs],
+                        max_chars=MAX_GRAPH_PROMPT_FIELD_CHARS,
+                    ),
+                    "Use the observed snapshot identities and positions to judge the predecessor relationship. Cite the offered evidence aliases in your findings.",
+                ]
+                if handoffs
+                else []
+            )
             return _bounded_prompt(
                 "\n".join(
                     [
@@ -1184,6 +1200,7 @@ def _prompt_for_node(context: GraphDispatchContext) -> str:
                             family="verification_decision",
                         ),
                         *revision_lines,
+                        *handoff_lines,
                         "",
                         "Return exactly one finding for every obligation through submit(outputs={decision: ...}).",
                         "Use only the supplied obligation and evidence aliases; the runtime derives outcome, candidate identity, and report provenance.",
@@ -1437,6 +1454,11 @@ def _prompt_sections_for_context(
             and f"\n{_PREVIOUS_REVIEW_HEADING}\n" in rendered_prompt
         ):
             sections.append("previous_findings")
+        if (
+            packet_type == "decision_packet"
+            and f"\n{_FINAL_AUDIT_HANDOFF_HEADING}\n" in rendered_prompt
+        ):
+            sections.append("accepted_predecessor_handoffs")
         return sections
     if context.node_kind == "summarizer":
         return ["summarizer_context_packet"]

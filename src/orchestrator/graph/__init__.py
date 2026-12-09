@@ -76,6 +76,7 @@ from orchestrator.graph.commands import (
 from orchestrator.graph.commands.final_gate_policy import semantic_final_gate_blockers
 from orchestrator.graph.commands.schedule import resolve_node_base_snapshot
 from orchestrator.graph.final_audit_evidence import final_audit_check_candidate_id
+from orchestrator.graph.verification_decision import final_audit_predecessor_handoffs
 from orchestrator.graph.command_models import (
     AcknowledgeStartCommand,
     AgentDiedCommand,
@@ -1019,6 +1020,7 @@ __all__ = [
     "authoritative_batch_verification_report_ids",
     "authoritative_final_acceptance_snapshot",
     "final_audit_check_candidate_id",
+    "final_audit_predecessor_handoffs",
     "resolve_node_base_snapshot",
     "active_requirement_versions_view",
     "accepted_no_successor_patches_by_node_view",

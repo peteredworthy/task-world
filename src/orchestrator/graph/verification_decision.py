@@ -69,6 +69,7 @@ from orchestrator.graph.projection_queries import (
     edge_by_id,
     evidence_closure_for_node,
     execution_attempts_view,
+    lease_by_id,
     lease_grant_positions_view,
     passed_verification_results_by_record_id_view,
     verifier_verdicts_view,
@@ -235,6 +236,24 @@ class VerificationPredecessorBatch(_DecisionModel):
             self.file_state_record_id,
             *(item.record_id for item in self.mandatory_check_receipts),
         )
+
+
+class FinalAuditPredecessorHandoff(_DecisionModel):
+    """Observed lease and snapshot identities for an accepted final-audit lineage."""
+
+    predecessor_candidate_record_id: str
+    predecessor_file_state_record_id: str
+    predecessor_verification_record_id: str
+    predecessor_check_record_ids: tuple[str, ...]
+    predecessor_check_positions: tuple[int, ...]
+    predecessor_snapshot_id: str
+    predecessor_verification_passed_position: int
+    dependent_candidate_record_id: str
+    dependent_lease_granted_position: int
+    dependent_lease_base_snapshot_id: str
+    dependent_file_state_record_id: str
+    dependent_file_state_base_snapshot_id: str
+    dependent_input_bound_position: int
 
 
 class ResolvedVerificationDecisionContext(_DecisionModel):
@@ -1256,6 +1275,137 @@ def _predecessor_batch_evidence(
     return tuple(available), tuple(unavailable)
 
 
+def final_audit_predecessor_handoffs(
+    projection: GraphProjection, node_id: str
+) -> tuple[FinalAuditPredecessorHandoff, ...]:
+    """Read accepted handoffs for display alongside the final decision contract."""
+    node = node_payload_view(projection, node_id) or {}
+    if node.get("semantic_stage") != "final_audit":
+        return ()
+    records = output_record_payloads_view(projection)
+    bindings = input_bindings_for_node_view(projection, node_id)
+    candidates = _verification_candidate_ids(records, bindings, "final_audit")
+    if len(candidates) != 1:
+        return ()
+    candidate_id = candidates[0]
+    try:
+        receipts = _validated_mandatory_check_receipts(
+            projection,
+            node_id=node_id,
+            semantic_stage="final_audit",
+            candidate_record_id=candidate_id,
+        )
+        file_state_id, _, _ = _exact_candidate_file_state(projection, candidate_id)
+    except DecisionContractResolutionError:
+        return ()
+    receipt = next(
+        (item for item in receipts if item.input_port == "dynamic_feature_acceptance"), None
+    )
+    if receipt is None or receipt.status != "passed":
+        return ()
+    final_check = records.get(receipt.record_id)
+    if not isinstance(final_check, CheckResultRecord) or final_check.graph_position is None:
+        return ()
+
+    assessment = _final_audit_batch_assessment(projection, records, final_check, candidate_id)
+    predecessors, _ = _predecessor_batch_evidence(
+        projection, candidate_record_id=candidate_id, assessment=assessment
+    )
+    file_states = file_state_records_view(projection)
+    file_state = file_states[file_state_id]
+    attempts = execution_attempts_view(projection)
+    cited = set(final_check.evaluated_record_ids)
+    handoffs: list[FinalAuditPredecessorHandoff] = []
+    for predecessor in predecessors:
+        attempt = attempts[predecessor.current_execution_id]
+        lease = lease_by_id(projection, attempt.lease_id)
+        prior_state = file_states[predecessor.file_state_record_id]
+        if (
+            lease is None
+            or lease.execution_id != attempt.execution_id
+            or lease.node_id != predecessor.current_producer_node_id
+            or lease.generation != attempt.lease_generation
+            or attempt.completion_disposition != "finalized_accepted"
+            or attempt.staged_snapshot_id != file_state.snapshot_id
+            or not prior_state.snapshot_id
+            or prior_state.snapshot_id != lease.base_snapshot_id
+            or prior_state.snapshot_id != file_state.base_snapshot_id
+            or not set(predecessor.evidence_record_ids()) <= cited
+            or predecessor.report_record_id not in final_check.verification_report_record_ids
+            or predecessor.file_state_record_id not in final_check.file_state_record_ids
+            or predecessor.candidate_record_id not in final_check.candidate_record_ids
+        ):
+            continue
+        handoffs.append(
+            FinalAuditPredecessorHandoff(
+                predecessor_candidate_record_id=predecessor.candidate_record_id,
+                predecessor_file_state_record_id=predecessor.file_state_record_id,
+                predecessor_verification_record_id=predecessor.report_record_id,
+                predecessor_check_record_ids=tuple(
+                    item.record_id for item in predecessor.mandatory_check_receipts
+                ),
+                predecessor_check_positions=predecessor.check_positions,
+                predecessor_snapshot_id=prior_state.snapshot_id,
+                predecessor_verification_passed_position=predecessor.verification_passed_position,
+                dependent_candidate_record_id=candidate_id,
+                dependent_lease_granted_position=predecessor.current_lease_granted_position,
+                dependent_lease_base_snapshot_id=prior_state.snapshot_id,
+                dependent_file_state_record_id=file_state_id,
+                dependent_file_state_base_snapshot_id=prior_state.snapshot_id,
+                dependent_input_bound_position=predecessor.input_bound_position,
+            )
+        )
+    return tuple(handoffs)
+
+
+def _final_audit_batch_assessment(
+    projection: GraphProjection,
+    records: Mapping[str, object],
+    final_check: CheckResultRecord,
+    candidate_id: str,
+) -> VerificationBatchAssessment | None:
+    """Find the accepted effectful review of the exact final candidate."""
+    if final_check.graph_position is None:
+        return None
+    passed = passed_verification_results_by_record_id_view(projection)
+    cited = set(final_check.evaluated_record_ids)
+    matches: list[tuple[str, str]] = []
+    for record_id in final_check.verification_report_record_ids:
+        report = records.get(record_id)
+        result = passed.get(record_id)
+        if (
+            not isinstance(report, VerificationReportRecord)
+            or record_id not in cited
+            or report.outcome != "passed"
+            or report.candidate_id != candidate_id
+            or report.candidate_record_id != candidate_id
+            or report.candidate_record_ids != [candidate_id]
+            or report.graph_position is None
+            or report.graph_position >= final_check.graph_position
+            or result is None
+            or result.node_id != report.producer_node_id
+            or result.candidate_id != candidate_id
+        ):
+            continue
+        verifier = node_payload_view(projection, report.producer_node_id) or {}
+        stage = verifier.get("semantic_stage")
+        if stage not in {"effectful_batch", "corrective_work"}:
+            continue
+        if _verification_candidate_ids(
+            records, input_bindings_for_node_view(projection, report.producer_node_id), stage
+        ) == [candidate_id]:
+            matches.append((report.producer_node_id, stage))
+    if len(matches) != 1:
+        return None
+    node_id, stage = matches[0]
+    try:
+        return _verification_batch_assessment(
+            projection, node_id=node_id, candidate_record_id=candidate_id, stage=stage
+        )
+    except DecisionContractResolutionError:
+        return None
+
+
 def resolve_verification_decision_context(
     projection: GraphProjection,
     node_id: str,
@@ -1777,6 +1927,7 @@ def compile_verification_decision(
 
 
 __all__ = [
+    "FinalAuditPredecessorHandoff",
     "MandatoryCheckReceipt",
     "ResolvedVerificationDecisionContext",
     "VERIFICATION_JUDGMENT_SCHEMA_ID",
@@ -1784,6 +1935,7 @@ __all__ = [
     "VerificationJudgmentArtifact",
     "VerificationObligation",
     "compile_verification_decision",
+    "final_audit_predecessor_handoffs",
     "resolve_verification_decision_context",
     "verification_judgment_declaration",
     "verification_decision_citations",
