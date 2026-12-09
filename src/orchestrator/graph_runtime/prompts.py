@@ -33,6 +33,7 @@ from orchestrator.graph import (
     planner_sessions_view,
     planner_freshness_packet_view,
     planner_patch_facts_view,
+    output_record_payload_view,
     output_record_payloads_view,
     record_payloads_view,
     ready_nodes_view,
@@ -52,7 +53,12 @@ from orchestrator.graph import (
     task_unit_escalation_brief_view,
     task_unit_worker_candidate_view,
     RequirementRecord,
+    SemanticArtifactRecord,
     TaskRevisionFeedback,
+    VerificationJudgmentArtifact,
+    VerificationReportRecord,
+    VERIFICATION_JUDGMENT_SCHEMA_ID,
+    VERIFICATION_JUDGMENT_SCHEMA_VERSION,
 )
 from orchestrator.graph import check_command_invocation, resolve_check_command_definition
 from orchestrator.graph import (
@@ -83,6 +89,7 @@ MAX_REVISION_PACKET_CHARS = 12_000
 MAX_REVISION_TEXT_CHARS = 1_200
 MAX_REVISION_CHANGED_PATHS = 40
 _PASSING_GRADES = frozenset({"a", "pass", "passed", "ok", "yes"})
+_PREVIOUS_REVIEW_HEADING = "Previous review packet:"
 
 RECORD_DISPLAY_RULE = (
     "display_mirrors restores named fields from SOURCE into OWNER for OWNER_from_SOURCE; "
@@ -608,47 +615,64 @@ def _verifier_packet(context: GraphDispatchContext) -> dict[str, Any]:
     }
     if context.clarification_decisions:
         packet["human_clarification_decisions"] = list(context.clarification_decisions)
-    feedback = task_revision_feedback_view(context.graph_projection, context.node_id)
-    # Only a revision opened by a review carries findings for the verifier to
-    # re-test; an incomplete attempt was never reviewed.
-    if feedback is not None and feedback.verification_reports:
-        findings, omitted = _bounded_revision_findings(
-            _revision_findings(feedback, for_worker=False)
-        )
-        packet["revision"] = {
-            "number": feedback.revision,
-            "of": feedback.revision_budget,
-            "previous_candidate_id": feedback.base_candidate_id,
-        }
-        packet["previous_findings"] = findings
-        if omitted:
-            packet["omitted_previous_findings"] = omitted
+    packet.update(_verifier_revision_packet(context))
     return packet
 
 
-_VERIFIER_REVISION_RULES = (
-    "previous_findings in the packet are claims from the last review to re-test, not requirements.",
-    "The task objective, its requirements and the rubric are the grading authority. "
-    "The previous verdict is not.",
-    "For each previous finding, first decide whether it traces to a requirement or a "
-    "rubric item. If it does not, drop it, say so in the reason of the grade it was "
-    "raised against, and do not fail the candidate on it.",
-    "Re-check each previous finding that does trace to one, and say whether it is "
-    "resolved, still open, or regressed.",
-    "Grade the full rubric again, not only the previous findings. Fail a grade only for "
-    "a requirement or rubric item, and cite that item in the grade's reason.",
-)
+def _verifier_revision_packet(
+    context: GraphDispatchContext, *, decision: bool = False
+) -> dict[str, Any]:
+    feedback = task_revision_feedback_view(context.graph_projection, context.node_id)
+    # Only a revision opened by a review carries findings for the verifier to
+    # re-test; an incomplete attempt was never reviewed.
+    if feedback is None or not feedback.verification_reports:
+        return {}
+    findings, omitted = _bounded_revision_findings(
+        _revision_findings(
+            feedback,
+            for_worker=False,
+            decision_projection=context.graph_projection if decision else None,
+        )
+    )
+    packet: dict[str, Any] = {
+        "revision": {
+            "number": feedback.revision,
+            "of": feedback.revision_budget,
+            "previous_candidate_id": feedback.base_candidate_id,
+        },
+        "previous_findings": findings,
+    }
+    if omitted:
+        packet["omitted_previous_findings"] = omitted
+    return packet
 
 
-def _verifier_revision_lines(packet: dict[str, Any]) -> list[str]:
+def _verifier_revision_lines(packet: dict[str, Any], *, decision: bool = False) -> list[str]:
     revision = packet.get("revision")
     if not isinstance(revision, dict):
         return []
     revision_facts = cast(dict[str, Any], revision)
+    drop_rule = (
+        "Drop a prior finding when no current obligation covers it. Mention a dropped "
+        "finding in a reason only when a current obligation relates to it. Submit only "
+        "the offered obligations."
+        if decision
+        else "If it does not, drop it, say so in the reason of the grade it was "
+        "raised against, and do not fail the candidate on it."
+    )
     return [
         f"Revision {revision_facts['number']} of {revision_facts['of']}: the previous "
         f"candidate {revision_facts['previous_candidate_id']} failed review.",
-        *_VERIFIER_REVISION_RULES,
+        "previous_findings in the packet are claims from the last review to re-test, not requirements.",
+        "The task objective, its requirements and the rubric are the grading authority. "
+        "The previous verdict is not.",
+        "For each previous finding, first decide whether it traces to a requirement or a "
+        "rubric item.",
+        drop_rule,
+        "Re-check each previous finding that does trace to one, and say whether it is "
+        "resolved, still open, or regressed.",
+        "Grade the full rubric again, not only the previous findings. Fail a grade only for "
+        "a requirement or rubric item, and cite that item in the grade's reason.",
     ]
 
 
@@ -1138,6 +1162,18 @@ def _prompt_for_node(context: GraphDispatchContext) -> str:
         applicability = resolve_decision_applicability(context.graph_projection, context.node_id)
         if applicability is not None and applicability.family == "verification_decision":
             packet = _decision_packet(context)
+            revision_packet = _verifier_revision_packet(context, decision=True)
+            revision_lines = (
+                [
+                    "",
+                    *_verifier_revision_lines(revision_packet, decision=True),
+                    "Cite only the current decision packet's evidence aliases in your findings.",
+                    _PREVIOUS_REVIEW_HEADING,
+                    json.dumps(revision_packet, sort_keys=True),
+                ]
+                if revision_packet
+                else []
+            )
             return _bounded_prompt(
                 "\n".join(
                     [
@@ -1147,6 +1183,7 @@ def _prompt_for_node(context: GraphDispatchContext) -> str:
                             max_chars=MAX_GRAPH_JSON_SECTION_CHARS,
                             family="verification_decision",
                         ),
+                        *revision_lines,
                         "",
                         "Return exactly one finding for every obligation through submit(outputs={decision: ...}).",
                         "Use only the supplied obligation and evidence aliases; the runtime derives outcome, candidate identity, and report provenance.",
@@ -1301,13 +1338,15 @@ def _prompt_for_node(context: GraphDispatchContext) -> str:
 
 def _prompt_summary_for_node(context: GraphDispatchContext) -> dict[str, Any]:
     packet = _packet_for_prompt_summary(context)
+    packet_type = _packet_type_for_context(context)
+    rendered_prompt = _prompt_for_node(context)
     summary: dict[str, Any] = {
         "node_id": context.node_id,
         "node_kind": context.node_kind,
         "node_role": context.node_role,
-        "packet_type": _packet_type_for_context(context),
+        "packet_type": packet_type,
         "packet_keys": sorted(packet),
-        "prompt_sections": _prompt_sections_for_context(context),
+        "prompt_sections": _prompt_sections_for_context(context, packet_type, rendered_prompt),
         "available_tools": _available_tools_for_context(context) or [],
         "lease": {
             "lease_id": context.lease_id,
@@ -1316,7 +1355,7 @@ def _prompt_summary_for_node(context: GraphDispatchContext) -> dict[str, Any]:
             "base_snapshot_id": context.base_snapshot_id,
         },
         "input_ports": _prompt_summary_input_ports(context),
-        "bound_records": _prompt_summary_bound_records(context),
+        "bound_records": _prompt_summary_bound_records(context, rendered_prompt),
     }
     task_region_id = context.node_payload.get("task_region_id")
     if isinstance(task_region_id, str):
@@ -1388,9 +1427,17 @@ def _packet_type_for_context(context: GraphDispatchContext) -> str:
     return context.node_kind
 
 
-def _prompt_sections_for_context(context: GraphDispatchContext) -> list[str]:
+def _prompt_sections_for_context(
+    context: GraphDispatchContext, packet_type: str, rendered_prompt: str
+) -> list[str]:
     if context.node_kind == "verifier":
-        return ["rubric", "verifier_context_packet"]
+        sections = ["rubric", "verifier_context_packet"]
+        if (
+            packet_type == "decision_packet"
+            and f"\n{_PREVIOUS_REVIEW_HEADING}\n" in rendered_prompt
+        ):
+            sections.append("previous_findings")
+        return sections
     if context.node_kind == "summarizer":
         return ["summarizer_context_packet"]
     if context.node_kind == "planner":
@@ -1439,9 +1486,10 @@ def _prompt_summary_input_ports(context: GraphDispatchContext) -> dict[str, list
     return input_ports
 
 
-def _prompt_summary_bound_records(context: GraphDispatchContext) -> dict[str, list[dict[str, Any]]]:
+def _prompt_summary_bound_records(
+    context: GraphDispatchContext, rendered_prompt: str
+) -> dict[str, list[dict[str, Any]]]:
     evidence = _planner_evidence(context, context.graph_projection)
-    rendered_prompt = _prompt_for_node(context)
     compact: dict[str, list[dict[str, Any]]] = {}
     for port, records in evidence["bound_records"].items():
         compact[port] = [
@@ -1790,27 +1838,20 @@ def _worker_revision_packet(feedback: TaskRevisionFeedback) -> dict[str, Any]:
     return packet
 
 
-def _revision_findings(feedback: TaskRevisionFeedback, *, for_worker: bool) -> list[dict[str, Any]]:
+def _revision_findings(
+    feedback: TaskRevisionFeedback,
+    *,
+    for_worker: bool,
+    decision_projection: GraphProjection | None = None,
+) -> list[dict[str, Any]]:
     findings: list[dict[str, Any]] = []
     for report in feedback.verification_reports:
-        finding: dict[str, Any] = {
-            "source": "verifier",
-            "record_id": report.record_id,
-            "failing_grades": [
-                {
-                    "requirement_id": grade.requirement_id,
-                    "grade": grade.grade,
-                    "reason": _bounded_text(grade.reason or "", max_chars=MAX_REVISION_TEXT_CHARS),
-                }
-                for grade in report.value.grades
-                if grade.grade.strip().lower() not in _PASSING_GRADES
-            ],
-        }
-        if report.value.reason:
-            finding["reason"] = _bounded_text(
-                report.value.reason, max_chars=MAX_REVISION_TEXT_CHARS
-            )
-        findings.append(finding)
+        typed_finding = (
+            _typed_revision_finding(decision_projection, report)
+            if decision_projection is not None
+            else None
+        )
+        findings.append(typed_finding or _revision_report_finding(report))
     for candidate in feedback.incomplete_candidates if for_worker else ():
         findings.append(
             {
@@ -1843,6 +1884,81 @@ def _revision_findings(feedback: TaskRevisionFeedback, *, for_worker: bool) -> l
             }
         )
     return findings
+
+
+def _revision_report_finding(report: VerificationReportRecord) -> dict[str, Any]:
+    finding = {
+        "source": "verifier",
+        "record_id": report.record_id,
+        "failing_grades": [
+            {
+                "requirement_id": grade.requirement_id,
+                "grade": grade.grade,
+                "reason": _bounded_text(grade.reason or "", max_chars=MAX_REVISION_TEXT_CHARS),
+            }
+            for grade in report.value.grades
+            if grade.grade.strip().lower() not in _PASSING_GRADES
+        ],
+    }
+    if report.value.reason:
+        finding["reason"] = _bounded_text(report.value.reason, max_chars=MAX_REVISION_TEXT_CHARS)
+    return finding
+
+
+def _typed_revision_finding(
+    projection: GraphProjection, report: VerificationReportRecord
+) -> dict[str, Any] | None:
+    """Recover acceptance and rubric findings from the exact prior decision."""
+    judgment_id = report.value.judgment_artifact_record_id
+    if judgment_id is None:
+        return None
+    record = output_record_payload_view(projection, judgment_id)
+    if (
+        not isinstance(record, SemanticArtifactRecord)
+        or record.producer_node_id != report.producer_node_id
+        or record.value.semantic_role != "verification_judgment"
+        or record.value.schema_id != VERIFICATION_JUDGMENT_SCHEMA_ID
+        or record.value.schema_version != VERIFICATION_JUDGMENT_SCHEMA_VERSION
+        or record.value.validation_status != "validated"
+        or record.value.authority_status != "accepted"
+        or record.value.provenance.get("source") != "decision_compiler"
+    ):
+        return None
+    try:
+        judgment = VerificationJudgmentArtifact.model_validate(record.value.content)
+    except ValidationError:
+        return None
+    if (
+        judgment.candidate_record_ids != (report.candidate_id,)
+        or judgment.outcome != report.outcome
+        or record.value.provenance.get("decision_request_id") != judgment.decision_request_id
+    ):
+        return None
+
+    grades = {grade.obligation: grade for grade in judgment.findings}
+    failing_grades: list[dict[str, Any]] = []
+    for obligation in judgment.obligations:
+        grade = grades.get(obligation.alias)
+        # The grade letters sort from highest (A) to lowest (F).
+        if grade is None or grade.grade <= obligation.minimum_grade:
+            continue
+        failing_grades.append(
+            {
+                "source_record_or_node_identity": obligation.source_record_or_node_identity,
+                "source_field": obligation.source_field,
+                "index": obligation.index,
+                "text": _bounded_text(obligation.text, max_chars=MAX_REVISION_TEXT_CHARS),
+                "minimum_grade": obligation.minimum_grade,
+                "grade": grade.grade,
+                "reason": _bounded_text(grade.reason, max_chars=MAX_REVISION_TEXT_CHARS),
+            }
+        )
+    return {
+        "source": "verifier",
+        "record_id": report.record_id,
+        "judgment_record_id": judgment_id,
+        "failing_grades": failing_grades,
+    }
 
 
 def _bounded_revision_findings(

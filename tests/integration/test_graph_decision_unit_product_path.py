@@ -17,11 +17,16 @@ from orchestrator.graph import (
     node_kinds_view,
     node_payload_view,
     output_record_payloads_view,
+    SemanticArtifactRecord,
     task_region_snapshot_authority_view,
     task_units_view,
+    VerificationJudgmentArtifact,
 )
 from orchestrator.graph_runtime import GraphController
-from tests.integration.test_graph_sequential_product_path import _make_joined_harness
+from tests.integration.test_graph_sequential_product_path import (
+    _make_joined_harness,
+    _scripted_decision_evidence,
+)
 
 pytest_plugins = ("tests.integration.test_graph_sequential_product_path",)
 
@@ -184,6 +189,72 @@ async def test_decision_unit_revision_releases_successor_with_accepted_evidence(
             accepted_file.record_id,
             accepted_check.record_id,
         } <= set(accepted_report.evaluated_record_ids)
+        revision_heading = "Previous review packet:\n"
+        review_prompts = [
+            context.prompt
+            for context in harness.factory.execution_contexts
+            if context.node_id == verifier_id
+        ]
+        assert len(review_prompts) == 2
+        revised_prompt = review_prompts[1]
+        assert revision_heading in revised_prompt
+        assert (
+            sum(
+                revision_heading in context.prompt for context in harness.factory.execution_contexts
+            )
+            == 1
+        )
+        for rule in (
+            "claims from the last review to re-test",
+            "The previous verdict is not.",
+            "Drop a prior finding when no current obligation covers it.",
+            "Submit only the offered obligations.",
+            "resolved, still open, or regressed",
+            "Grade the full rubric again",
+        ):
+            assert rule in revised_prompt
+        revision_packet, _ = json.JSONDecoder().raw_decode(
+            revised_prompt.split(revision_heading, maxsplit=1)[1]
+        )
+        assert revision_packet["revision"] == {
+            "number": 2,
+            "of": core.revision_budget,
+            "previous_candidate_id": first_candidate.record_id,
+        }
+        judgment_id = first_report.value.judgment_artifact_record_id
+        assert judgment_id is not None
+        judgment_record = records[judgment_id]
+        assert isinstance(judgment_record, SemanticArtifactRecord)
+        judgment = VerificationJudgmentArtifact.model_validate(judgment_record.value.content)
+        # Node acceptance grades are preserved in the typed judgment rather than projected
+        # to the requirement-only grades of the verification report.
+        obligation = next(
+            item for item in judgment.obligations if item.source_field == "acceptance"
+        )
+        grade = next(item for item in judgment.findings if item.obligation == obligation.alias)
+        assert grade.grade == "F"
+        prior = revision_packet["previous_findings"][0]
+        assert prior["record_id"] == first_report.record_id
+        assert prior["judgment_record_id"] == judgment_id
+        assert {
+            "source_record_or_node_identity": obligation.source_record_or_node_identity,
+            "source_field": obligation.source_field,
+            "index": obligation.index,
+            "text": obligation.text,
+            "minimum_grade": obligation.minimum_grade,
+            "grade": grade.grade,
+            "reason": grade.reason,
+        } in prior["failing_grades"]
+        revised_evidence = _scripted_decision_evidence(revised_prompt, verifier=True)
+        assert revised_evidence["candidate_record_ids"] == [accepted_candidate.record_id]
+        earlier_records = {first_report.record_id, first_candidate.record_id, first_check.record_id}
+        assert earlier_records.isdisjoint(revised_evidence["evidence_aliases"].values())
+        assert earlier_records.isdisjoint(accepted_report.evaluated_record_ids)
+        verifier_detail = await harness.client.get(
+            f"/api/runs/{run_id}/graph/nodes/{verifier_id}?payload_mode=full"
+        )
+        assert verifier_detail.status_code == 200, verifier_detail.text
+        assert "previous_findings" in verifier_detail.json()["prompt_summary"]["prompt_sections"]
         successor_context = next(
             ctx
             for ctx in harness.factory.contexts
