@@ -1,0 +1,32 @@
+{
+  "results": {
+    "missing_sources": {
+      "worker": "missing failed evaluation for task unit 'successor-planner-successor-decision-70d95127536f6dc-6c9e68531bb53b15'",
+      "verifier": "missing failed evaluation for task unit 'successor-planner-successor-decision-70d95127536f6dc-6c9e68531bb53b15'"
+    },
+    "future_check": {
+      "worker": "revision source 'check-exec-a23fafe4b02b4a4393a6310bfcac8076' postdates the revision",
+      "verifier": "revision source 'check-exec-a23fafe4b02b4a4393a6310bfcac8076' postdates the revision"
+    },
+    "missing_report": {
+      "worker": "missing or invalid revision source 'absent-report'",
+      "verifier": "missing or invalid revision source 'absent-report'"
+    },
+    "unrelated_source": {
+      "worker": "missing or invalid revision source 'candidate-core-1'",
+      "verifier": "missing or invalid revision source 'candidate-core-1'"
+    },
+    "passing_check": {
+      "worker": "unrelated revision check 'check-exec-34cdf0c7d6a14ee6a11c16cf6b989ed3'",
+      "verifier": "unrelated revision check 'check-exec-34cdf0c7d6a14ee6a11c16cf6b989ed3'"
+    }
+  },
+  "run_id": "08016aff-79d9-4a09-907e-2a72965abab0",
+  "intact_source_record_ids": [
+    "verification-f76ecad23288300f6b416276"
+  ],
+  "intact_at_dispatch_and_completion": [
+    "worker",
+    "verifier"
+  ]
+}

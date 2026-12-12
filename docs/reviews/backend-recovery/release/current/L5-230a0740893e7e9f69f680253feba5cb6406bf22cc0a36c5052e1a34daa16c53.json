@@ -1,0 +1,88 @@
+{
+  "case": "L5",
+  "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+  "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+  "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+  "command": [
+    "uv",
+    "run",
+    "python",
+    "-m",
+    "scripts.backend_recovery.observe",
+    "file",
+    "tmp/backend-recovery/release-2"
+  ],
+  "mode": "transport",
+  "result": "passed",
+  "failure": null,
+  "evidence": {
+    "identity": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "transport",
+    "checks": [
+      {
+        "name": "tests.integration.test_backend_recovery_controls.test_escalation_reading_prior_reviews_keeps_reply_and_effects",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "115.050",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\nee5994b9-8c66-49a7-81e3-cf7a8d9f13bb def46b4dfb25fce350401101bf997196e3d47009 2b3cbff02fd271529be95a9a602e6cf80da66145 True True 0\n82cac470-4dd1-44b1-866e-16636e20a586 eda0d9981d83d83c86a996abb7a735d7b792c446 2b3cbff02fd271529be95a9a602e6cf80da66145 False False 0\n983d6965-3c17-4bf8-85c0-bb098510ad19 49289a216458fff91a5cf980a145f9c34174ea3c 2b3cbff02fd271529be95a9a602e6cf80da66145 True False 0\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_backend_recovery_controls.test_incompatible_second_receiver_cannot_create_a_run",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "0.779",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.unit.test_graph_task_unit_prompts.test_the_escalation_planner_is_briefed_on_the_attempts_and_their_findings",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "0.075",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_backend_recovery_controls.test_escalation_reading_prior_reviews_keeps_reply_and_effects",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "97.254",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\ne516b2b1-df6e-40c7-a3a4-9dd54fbee9db ecf43896fee5389b32ccb09bf712352a7401fc00 2b3cbff02fd271529be95a9a602e6cf80da66145 True True 0\n3891ce0c-ffd0-42a0-8541-155a99cd2411 5d16e535ac7bfe0e5c3675b217603047d2ef9cd3 2b3cbff02fd271529be95a9a602e6cf80da66145 False False 0\nc2b44865-943c-4606-a537-3b765ffedea0 6bd917a277b155e548aed6998ef20f5e02b9416e 2b3cbff02fd271529be95a9a602e6cf80da66145 True False 0\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_backend_recovery_controls.test_incompatible_second_receiver_cannot_create_a_run",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "0.786",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.e2e.test_codex_server_task_units.test_a4_exhaustion_escalates_pauses_and_an_operator_extension_finishes_it",
+        "observed": "passed",
+        "run_id": "349bbb85cbdc8ab555db09a390d14ca3fb18693e4601c9ff062ce4ff3df33116",
+        "seconds": "28.571",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      }
+    ],
+    "commands": [
+      [
+        "make",
+        "test",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-w03mx2ao/$@.xml -o junit_logging=system-out"
+      ],
+      [
+        "make",
+        "test-codex-e2e",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-cfaee5pq/$@.xml -o junit_logging=system-out"
+      ]
+    ]
+  }
+}

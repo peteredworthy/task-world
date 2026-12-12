@@ -10,6 +10,7 @@ from orchestrator.graph.callbacks import (
     callback_payload_identity,
 )
 from orchestrator.graph.command_types import IdGenerator
+from orchestrator.graph.compiler import expand_proposal
 from orchestrator.graph.commands.lifecycle import DEFAULT_OVERSIGHT_MAX_ATTEMPTS
 from orchestrator.graph.command_models import (
     DECISION_NODE_KINDS,
@@ -114,6 +115,8 @@ from orchestrator.graph.patch_task_units import (
     suppress_unaccepted_unit_binding,
 )
 from orchestrator.graph.projection_models import GraphProjection
+from orchestrator.graph.program import program_submission_error
+from orchestrator.graph.verification_assessment import declared_grade_failures
 
 GAP_CLASSIFICATION_PORTS = frozenset({"gap_plan", "gap_classification", "classified_gap"})
 ANALYSIS_SUMMARY_PORTS = frozenset({"analysis_summary", "planning_summary", "region_summary"})
@@ -578,6 +581,17 @@ def _output_record_contract_conflict(
     typed_role = node_role if isinstance(node_role, str) else None
     node_payload = node_payload_view(projection, expected_producer_node_id) or {}
     typed_declared_outputs = _typed_declared_outputs(node_payload.get("outputs"))
+    if node_payload.get("program_operation"):
+        kinds = [
+            cast(dict[str, Any], record).get("record_type")
+            for record in typed_raw_records
+            if isinstance(record, dict)
+        ]
+        if kinds.count("semantic_artifact") != 1 or (
+            len(kinds) != 1
+            and not (typed_role == "data_agent" and len(kinds) == 2 and "file_state" in kinds)
+        ):
+            return "program producers must submit exactly one semantic artifact"
     for index, raw_record in enumerate(typed_raw_records):
         if not isinstance(raw_record, dict):
             return f"malformed output record at index {index}"
@@ -771,6 +785,16 @@ def _output_record_contract_conflict(
             )
             if authority_error is not None:
                 return authority_error
+            if node_payload.get("program_operation"):
+                error = program_submission_error(
+                    projection,
+                    request.node_id,
+                    request.execution_id,
+                    request.base_snapshot_id,
+                    artifact,
+                )
+                if error is not None:
+                    return error
             content_error = validate_semantic_artifact_content(
                 artifact,
                 semantic_schema_declarations_view(projection),
@@ -1055,6 +1079,10 @@ def _accepted_output_record_events(
             payload = record.model_dump(mode="json")
             output.append(make_event("output_record_accepted", payload))
             output.extend(
+                make_event(kind, op)
+                for kind, op in expand_proposal(projection, request.run_id, record)
+            )
+            output.extend(
                 _input_bound_events_for_record(
                     projection,
                     record.producer_node_id,
@@ -1228,6 +1256,15 @@ def _verification_record_conflict(
                     "versioned judgment artifact"
                 )
         else:
+            verifier = node_payload_view(projection, expected_producer_node_id) or {}
+            try:
+                failures = declared_grade_failures(
+                    verifier, ((g.requirement_id, g.grade) for g in record.value.grades)
+                )
+            except ValueError as error:
+                return str(error)
+            if failures is not None and bool(failures) != (record.outcome == "failed"):
+                return "verification outcome conflicts with declared thresholds"
             represented_requirement_ids = set(active_requirement_versions_view(projection))
             represented_requirement_ids.update(
                 item.value.id

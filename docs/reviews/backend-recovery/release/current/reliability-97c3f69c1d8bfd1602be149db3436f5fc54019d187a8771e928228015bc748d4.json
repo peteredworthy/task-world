@@ -1,0 +1,70 @@
+{
+  "case": "reliability",
+  "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+  "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+  "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+  "command": [
+    "uv",
+    "run",
+    "python",
+    "-m",
+    "scripts.backend_recovery.observe",
+    "file",
+    "tmp/backend-recovery/release-2"
+  ],
+  "mode": "scripted",
+  "result": "failed",
+  "failure": "Three consecutive real deliveries remain unverified.",
+  "evidence": {
+    "identity": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "scripted",
+    "checks": [
+      {
+        "name": "R1",
+        "run_id": "c9ac6256c4f65cc601a71b1c279e317fee73df79ef49f8506fb2a9e25fc7b57b",
+        "expected": "passed",
+        "observed": "passed"
+      },
+      {
+        "name": "R2",
+        "run_id": "81a3ffd5efa1237da1a00ead4245ce8e3bac21d54bd90096728c761ad0607aa9",
+        "expected": "passed",
+        "observed": "passed"
+      },
+      {
+        "name": "R3",
+        "run_id": "9990093a1c4131f3931190a39e657d1035b2cd143a1b5c949300ebabaf291237",
+        "expected": "passed",
+        "observed": "passed"
+      },
+      {
+        "name": "R4",
+        "run_id": "7942cb01c81aa753ea5f9fd9d2fc49f60f4949549e89ce172526bafa09a9199c",
+        "expected": "passed",
+        "observed": "passed"
+      },
+      {
+        "name": "R5",
+        "run_id": "a248a766e2d025a56e6ad50cb7ada1fe396fa615b08a00be0650f3543a994799",
+        "expected": "passed",
+        "observed": "passed"
+      },
+      {
+        "name": "R6",
+        "run_id": "0f2f7b85144e50799e0fe1663af976b5bba5aac1701f73428ae84cedb62f0d26",
+        "expected": "passed",
+        "observed": "passed"
+      },
+      {
+        "name": "R7",
+        "run_id": "dfaa3bef17e25506f5bc01aec00c1b59e73a112770661f71a2ab217df157c70c",
+        "expected": "passed",
+        "observed": "passed"
+      }
+    ]
+  }
+}

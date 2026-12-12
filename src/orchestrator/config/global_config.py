@@ -10,7 +10,8 @@ import logging
 import yaml
 from pydantic import field_validator
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from orchestrator.config.program import ProgramCommand
 
 from orchestrator.config.models import NudgerConfig as AgentNudgerConfig
 
@@ -121,6 +122,7 @@ class PathsConfig(BaseModel):
 
 
 class GlobalConfig(BaseModel):
+    program_commands: dict[str, ProgramCommand] = Field(default_factory=dict)
     server: ServerConfig = ServerConfig()
     database: DatabaseConfig = DatabaseConfig()
     routines: RoutinesConfig = RoutinesConfig()

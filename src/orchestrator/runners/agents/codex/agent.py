@@ -30,7 +30,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -119,6 +119,24 @@ class CodexCommandExecutionReceipt:
 
 
 CommandCompletionObserver = Callable[[CodexCommandExecutionReceipt], Awaitable[None]]
+
+
+class CodexExecutionObserver(Protocol):
+    """Observe only the graph execution's own turn and tool boundaries."""
+
+    async def sent(self, thread_id: str, text: str) -> None: ...
+    async def acknowledged(self, thread_id: str, turn_id: str) -> None: ...
+    async def command(self, receipt: CodexCommandExecutionReceipt, output: str) -> None: ...
+    async def callback(
+        self,
+        thread_id: str,
+        turn_id: str,
+        request_id: int,
+        tool: str,
+        success: bool,
+        request: bytes,
+        response: bytes,
+    ) -> None: ...
 
 
 _MAX_DYNAMIC_TOOL_RECEIPT_PAYLOAD_BYTES = 96 * 1024
@@ -551,6 +569,7 @@ class CodexServerAgent:
 
     #: Matches AgentOption.name produced by ToolDetector._detect_codex_server().
     name = "Codex Server"
+    reports_tool_response_delivery = True
 
     #: v1 tool allow-list surfaced as a class attribute for inspection/testing.
     TOOL_ALLOWLIST: frozenset[str] = CODEX_SERVER_TOOL_ALLOWLIST
@@ -776,6 +795,7 @@ class CodexServerAgent:
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_complete_recovery: CompleteRecoveryCallback | None = None,
         on_escalation: EscalationCallback | None = None,
+        execution_observer: CodexExecutionObserver | None = None,
     ) -> ExecutionResult:
         """Execute a task via a local Codex app server session over stdio.
 
@@ -821,6 +841,8 @@ class CodexServerAgent:
         start_ms = int(time.monotonic() * 1000)
         is_verifier = on_grade is not None
         recovery_available = on_complete_recovery is not None
+        runner_prompt_sha256 = hashlib.sha256(context.prompt.encode("utf-8")).hexdigest()
+        turn_receipt: dict[str, str | None] | None = None
         full_prompt = build_codex_server_prompt(
             context,
             is_verifier=is_verifier,
@@ -857,6 +879,8 @@ class CodexServerAgent:
                 ),
             )
             observed.usage_reported = bool(turn_usage)
+            if turn_receipt is not None:
+                observed.agent_metadata["codex_turn_acknowledged"] = turn_receipt
             action_log = parser.finalize()
             action_log.agent_model = model
             action_log.input_tokens_include_cache = True
@@ -889,6 +913,8 @@ class CodexServerAgent:
                 req_id = next_id
                 next_id += 1
                 await transport.send(build_jsonrpc_request(req_id, method, params))
+                if method == "turn/start" and execution_observer is not None:
+                    await execution_observer.sent(params["threadId"], params["input"][0]["text"])
                 while True:
                     msg = await transport.recv()
                     if msg.get("id") == req_id:
@@ -927,7 +953,9 @@ class CodexServerAgent:
             # applied to shell commands executed by codex on behalf of the model.
             # It is NOT controlled by CLI flags (those only affect `codex exec`).
             sandbox_mode: str | None
-            if self._restrictions == "none":
+            if context.repository_read_only:
+                sandbox_mode = "read-only"
+            elif self._restrictions == "none":
                 sandbox_mode = "danger-full-access"
             elif self._restrictions == "managed":
                 sandbox_mode = "workspace-write"
@@ -1022,21 +1050,28 @@ class CodexServerAgent:
                     "turn/start failed",
                 )
 
-            turn_id = str(turn_resp.get("result", {}).get("turn", {}).get("id", ""))
-            if not turn_id:
+            turn_id = turn_resp.get("result", {}).get("turn", {}).get("id")
+            if not isinstance(turn_id, str) or not turn_id.strip():
                 raise AgentExecutionError(
                     AgentRunnerType.CODEX_SERVER.value,
                     "turn/start response did not include a turn id",
                 )
             self._active_turn_id = turn_id
+            if execution_observer is not None:
+                await execution_observer.acknowledged(thread_id, turn_id)
 
-            logger.info(
-                "CodexServerAgent: turn started — run=%s task=%s phase=%s thread_id=%s",
-                context.run_id,
-                context.task_id,
-                "verifier" if is_verifier else "builder",
-                thread_id,
-            )
+            # An acknowledgement binds the UTF-8 text in turn/start to this
+            # execution. Preserve both sides of the adapter without logging text.
+            turn_receipt = {
+                "run_id": context.run_id,
+                "task_id": context.task_id,
+                "execution_id": context.execution_id,
+                "thread_id": thread_id,
+                "turn_id": turn_id,
+                "runner_prompt_sha256": runner_prompt_sha256,
+                "turn_prompt_sha256": hashlib.sha256(full_prompt.encode("utf-8")).hexdigest(),
+            }
+            logger.info("codex_turn_acknowledged %s", json.dumps(turn_receipt, sort_keys=True))
 
             # --- Step 4: Process notification stream ---
             done = False
@@ -1069,20 +1104,34 @@ class CodexServerAgent:
                         success=success,
                         output=output,
                     )
-                    if self._dynamic_tool_receipt_observer is not None:
+                    if (
+                        self._dynamic_tool_receipt_observer is not None
+                        or execution_observer is not None
+                    ):
                         # An opted-in evidence probe fails closed if it cannot
                         # record the exact pair. Do not log its exception here;
                         # the outer session boundary supplies a safe diagnostic
                         # and no response is sent after the failure.
                         try:
-                            receipt = _dynamic_tool_receipt(
-                                request_bytes,
-                                response,
-                                thread_id=thread_id,
-                                turn_id=turn_id,
-                                request_id=req_id,
-                            )
-                            await self._dynamic_tool_receipt_observer(receipt)
+                            if execution_observer is not None:
+                                await execution_observer.callback(
+                                    thread_id,
+                                    turn_id,
+                                    req_id,
+                                    tool_name,
+                                    success,
+                                    request_bytes,
+                                    _canonical_json_bytes(response),
+                                )
+                            if self._dynamic_tool_receipt_observer is not None:
+                                receipt = _dynamic_tool_receipt(
+                                    request_bytes,
+                                    response,
+                                    thread_id=thread_id,
+                                    turn_id=turn_id,
+                                    request_id=req_id,
+                                )
+                                await self._dynamic_tool_receipt_observer(receipt)
                         except Exception as exc:
                             # Keep receipt construction/observer failures out of
                             # routing handlers: a ValueError from the probe is not
@@ -1092,6 +1141,8 @@ class CodexServerAgent:
                             ) from exc
                     try:
                         await transport.send(response)
+                        if context.on_tool_response_sent:
+                            context.on_tool_response_sent()
                     except Exception:
                         if not best_effort:
                             raise
@@ -1323,6 +1374,10 @@ class CodexServerAgent:
                     )
                     if receipt is not None and self._command_completion_observer is not None:
                         await self._command_completion_observer(receipt)
+                    if receipt is not None and execution_observer is not None:
+                        await execution_observer.command(
+                            receipt, item.get("aggregatedOutput", item.get("aggregated_output"))
+                        )
                 terminal, status = is_terminal_notification(msg)
                 raw_params = msg.get("params", {})
                 params = cast(dict[str, Any], raw_params) if isinstance(raw_params, dict) else {}

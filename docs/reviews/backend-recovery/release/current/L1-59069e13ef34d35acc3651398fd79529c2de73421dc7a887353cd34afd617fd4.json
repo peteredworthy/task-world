@@ -1,0 +1,104 @@
+{
+  "case": "L1",
+  "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+  "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+  "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+  "command": [
+    "uv",
+    "run",
+    "python",
+    "-m",
+    "scripts.backend_recovery.observe",
+    "file",
+    "tmp/backend-recovery/release-2"
+  ],
+  "mode": "transport",
+  "result": "passed",
+  "failure": null,
+  "evidence": {
+    "identity": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "transport",
+    "checks": [
+      {
+        "name": "tests.integration.test_backend_program.test_committed_receiver_runs_and_replays_on_public_path",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "13.351",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_coding_program.test_fixed_program_revises_and_audits_without_planning",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "39.084",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n{\"id\": \"7c6f0d5f-cdd7-4db5-a2c3-f114509616cb\", \"commit\": \"efd8378212eff81aa2b2498eb128dbdd6c527ee7\", \"tree\": \"2b3cbff02fd271529be95a9a602e6cf80da66145\", \"coverage\": \"4bd677bbef5a5b5195728a81a0a73276af0c82f810b7ffea5a4f321a91f7a567\"}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_coding_program.test_planner_extends_from_accepted_tree_and_preserves_prior_unit",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "49.492",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n{\"id\": \"c9a31ec1-0129-4d3a-9086-5435cecaa8eb\", \"commit\": \"93f19f82836eddd9798949c75a66bedbab6f4d2b\", \"tree\": \"af202363900c31aea2c38f2789b4db352c056199\", \"coverage\": \"dfb614b40c0630c773be684e2d0e860f4c179084cbe673dbf2799d5d4eccce73\"}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_backend_program.test_committed_receiver_runs_and_replays_on_public_path",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "10.111",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_coding_program.test_fixed_program_revises_and_audits_without_planning",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "38.131",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n{\"id\": \"5cd9aad3-37a6-4966-b8b8-d48efbd21cf5\", \"commit\": \"075ddb11244881551cf0c0664b382b4b38527bed\", \"tree\": \"2b3cbff02fd271529be95a9a602e6cf80da66145\", \"coverage\": \"dc3d9c7ebdeef457f6cae436bca4abe603f73e2a49feb92e8c350933240016a4\"}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_coding_program.test_planner_extends_from_accepted_tree_and_preserves_prior_unit",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "52.378",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n{\"id\": \"6e6f686a-2ec2-4c87-8538-6f9e8997949b\", \"commit\": \"f5f408db1ef2f8fdf6ccbf97f488ea4276e56451\", \"tree\": \"af202363900c31aea2c38f2789b4db352c056199\", \"coverage\": \"942526adf8ef45a7903fbb972ed939364ea8845de90b78a96ec773b8e615d458\"}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.e2e.test_codex_server_program.test_program_cli_and_http_reject_old_receiver_and_keep_only_corrected_result",
+        "observed": "passed",
+        "run_id": "349bbb85cbdc8ab555db09a390d14ca3fb18693e4601c9ff062ce4ff3df33116",
+        "seconds": "28.288",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n{\"launch_sha\": \"4d239dcfe6ea248a5eb19f89fbaafca9a88a8ca2\", \"runs\": [[\"/api/runs/05955090-bbca-419c-be68-c321d0e04f10\", {\"contract\": \"count\", \"from\": \"summarize.data\", \"record_id\": \"semantic-artifact-exec-9442cd7953674a438b4eb37a77391cd3-semantic_artifact\", \"content\": {\"count\": 2}, \"sources\": {\"inventory\": {\"edge_id\": \"edge-program-read-semantic_artifact-to-program-summarize-input_inventory\", \"record_id\": \"semantic-artifact-exec-b431fde24641465896c72d138fb4d534-semantic_artifact\", \"producer\": \"program-read\", \"source\": \"read.data\", \"bound_at\": 33}}, \"contract_digest\": \"bba76d87da625bf1b30b98250d9a92ef3ff5e92702c609bc2bf47edbb9d30085\", \"definition_sha256\": \"950243e0b50f2e0fc72a658345fa5be0f0b4bbec19425e7276e8c038a560675c\", \"outstanding_count\": 0}], [\"/api/runs/fe4c1e6c-6359-4446-a2aa-2a8c694c9929\", {\"contract\": \"count\", \"from\": \"summarize.data\", \"record_id\": \"semantic-artifact-exec-e325b30104604da0ad9fe1c26c229190-semantic_artifact\", \"content\": {\"count\": 2}, \"sources\": {\"inventory\": {\"edge_id\": \"edge-program-read-semantic_artifact-to-program-summarize-input_inventory\", \"record_id\": \"semantic-artifact-exec-20e752d2102848edb4cdcf4f4c9ab67d-semantic_artifact\", \"producer\": \"program-read\", \"source\": \"read.data\", \"bound_at\": 33}}, \"contract_digest\": \"bba76d87da625bf1b30b98250d9a92ef3ff5e92702c609bc2bf47edbb9d30085\", \"definition_sha256\": \"950243e0b50f2e0fc72a658345fa5be0f0b4bbec19425e7276e8c038a560675c\", \"outstanding_count\": 0}], [\"/api/runs/6bb0accf-47d5-444d-acac-3bbdaaf47a3c\", {\"contract\": \"count\", \"from\": \"summarize.data\", \"record_id\": \"semantic-artifact-exec-eb097cc5ed274bc9bb9a98eb22403381-semantic_artifact\", \"content\": {\"count\": 2}, \"sources\": {\"inventory\": {\"edge_id\": \"edge-program-read-semantic_artifact-to-program-summarize-input_inventory\", \"record_id\": \"semantic-artifact-exec-c53ea7c02f1d4131babd1c2f4e4ac26e-semantic_artifact\", \"producer\": \"program-read\", \"source\": \"read.data\", \"bound_at\": 33}}, \"contract_digest\": \"bba76d87da625bf1b30b98250d9a92ef3ff5e92702c609bc2bf47edbb9d30085\", \"definition_sha256\": \"950243e0b50f2e0fc72a658345fa5be0f0b4bbec19425e7276e8c038a560675c\", \"outstanding_count\": 0}]], \"prompt_sha256\": [\"164b818c14ae0a01de768b2ca6869def3af650a6a05591c1843a1cffab820575\", \"ec76bf127ada35cdaf03da9528b4ed57b44adb650014b4878f3a0683351552da\", \"164b818c14ae0a01de768b2ca6869def3af650a6a05591c1843a1cffab820575\", \"22387955593652a227bc11845c9e95f9d468ac46b3fbf292816d1f085c4f738e\", \"164b818c14ae0a01de768b2ca6869def3af650a6a05591c1843a1cffab820575\", \"ab976b1283def0825ce36a6ee76b66162dc0d54daf7af43d72d1b7b4a10054a4\"]}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.e2e.test_codex_server_program.test_coding_cli_and_http_produce_the_same_operations_from_separate_grants",
+        "observed": "passed",
+        "run_id": "349bbb85cbdc8ab555db09a390d14ca3fb18693e4601c9ff062ce4ff3df33116",
+        "seconds": "47.031",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n{\"sha\": \"0291f445e60207410b31a768f45182de4eb334db\", \"runs\": [\"ce04db1e-a883-4f76-8726-2bc8bfeda6ee\", \"86131dbf-6a18-478a-a1a9-3e9fac32feea\"], \"definition\": \"3ef86c83da6967f89fb37ebdb47d6166d12c71fb7162134dc563c2ec78c2cc3d\", \"nodes\": [\"root\", \"routine-snapshot\", \"program-inventory\", \"program-plan-1\", \"worker-delivery-answer\", \"requirement-delivery-answer-specification\", \"verifier-delivery-answer\", \"check-delivery-answer-auto_verify-acceptance\", \"program-audit\"], \"edges\": 15}\n\n",
+        "expected": "passed"
+      }
+    ],
+    "commands": [
+      [
+        "make",
+        "test",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-w03mx2ao/$@.xml -o junit_logging=system-out"
+      ],
+      [
+        "make",
+        "test-codex-e2e",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-cfaee5pq/$@.xml -o junit_logging=system-out"
+      ]
+    ]
+  }
+}

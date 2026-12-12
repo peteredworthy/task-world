@@ -60,6 +60,7 @@ def recovery_plan_record_payload(
     base_snapshot_id: str | None,
     attempt_number: int,
     max_attempts: int,
+    check_workspace_settled: bool = False,
 ) -> dict[str, Any]:
     value: dict[str, Any] = {
         "action": "retry",
@@ -76,9 +77,12 @@ def recovery_plan_record_payload(
     value["failure_class"] = failure_class
     if base_snapshot_id is not None:
         value["retry_base_snapshot_id"] = base_snapshot_id
-    value["retry_basis"] = (
-        "retry_backoff_only" if retry_backoff_seconds > 0 else "no_differentiating_action"
-    )
+    if check_workspace_settled:
+        value["retry_basis"] = "check_workspace_settled"
+    else:
+        value["retry_basis"] = (
+            "retry_backoff_only" if retry_backoff_seconds > 0 else "no_differentiating_action"
+        )
     value["attempt_number"] = attempt_number
     if max_attempts > 0:
         value["max_attempts"] = max_attempts

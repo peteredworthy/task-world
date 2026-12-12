@@ -476,7 +476,7 @@ def compile_batch_decision(
                 objective=f"{batch.objective} Implementation notes: {parsed.implementation_notes}",
                 acceptance=list(batch.acceptance),
                 checks=[check.model_dump(mode="json", exclude_none=True) for check in batch.checks],
-                rubric=list(batch.review_points) or list(batch.acceptance),
+                rubric=list(batch.review_points),
                 requirement_ids=[plan_aliases[alias] for alias in batch.requirements],
                 requirement_sources=[
                     cast(RequirementRecord, records[plan_records[alias]]).producer_node_id
@@ -518,7 +518,7 @@ def compile_batch_decision(
                     "checks": [
                         item.model_dump(mode="json", exclude_none=True) for item in batch.checks
                     ],
-                    "rubric": list(batch.review_points) or list(batch.acceptance),
+                    "rubric": list(batch.review_points),
                 },
                 projection=projection,
                 proposed_by_node_id=node_id,

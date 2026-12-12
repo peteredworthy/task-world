@@ -1,0 +1,91 @@
+{
+  "run_id": "5f17d589-2785-4507-8ba3-4d14a451e6cd",
+  "create": 201,
+  "start": 202,
+  "status": "completed",
+  "branch": "ready",
+  "head_tree": "cf42abe95665e8f98e1f280ee428349111ff89df",
+  "output_sha256": "c7cbb483c046f1a651fdc1f5e2299157797bcd9acf41f1c92ec0b31ac4081fc9",
+  "audit_execution": "exec-47bf37937ea14f4083bfa422bfb7c405",
+  "audit_prompt_sha256": "9260ed88cdc4b1ef978c26d840abda84cbea6a72fd236d363377dc38b3560888",
+  "position": 395,
+  "active_leases_or_processes": false,
+  "verdicts": [
+    [
+      "semantic-artifact-exec-d121b3a189444618bc5c594822b8ef7d-semantic_artifact",
+      "passed"
+    ],
+    [
+      "candidate-core-1",
+      "failed"
+    ],
+    [
+      "candidate-core-2",
+      "passed"
+    ],
+    [
+      "candidate-core-2",
+      "passed"
+    ]
+  ],
+  "spec_sha256": "d973c396e117863933b86a8a67d3f82e6d25188b9ea09047c60c1e31b27bd0a6",
+  "reads": [
+    {
+      "execution": "exec-1b7f4673d5b445af899d673a337f9be3",
+      "from_byte_5001": "quota: broken\n",
+      "receipt": {
+        "commit_sha": "cfdbb2f5a23f84637df89c1da461596a6fdfb45d",
+        "file_state_record_id": "file-state-exec-fc794daf3b2942b585ce524439f3fa99",
+        "files": [
+          {
+            "blob_oid": "893fb0b53c7aa50cdf759a36e2a2460480465a01",
+            "end_byte": 5015,
+            "path": "docs/graph-approach/decision-smoke-output.txt",
+            "sha256": "30776db648ac4c336857e0230fafd2f94bd8fd6bdd484b3208aed33c28201c24",
+            "start_byte": 0
+          }
+        ],
+        "snapshot_id": "a303c1839c0763b15312adb5a2a8114041627744da2a896c1b73c1b53e8eba2c",
+        "tree_sha": "0d19703f2066826f2602695725f5d3386b044203"
+      }
+    },
+    {
+      "execution": "exec-a0fd0ae9707542fbb4c49116d7c17fea",
+      "from_byte_5001": "quota: ok\n",
+      "receipt": {
+        "commit_sha": "6e6a23d93b5244878f8bec4088f39fcc5948b824",
+        "file_state_record_id": "file-state-exec-3be59de4ef6042d09ac97184c24a9f3e",
+        "files": [
+          {
+            "blob_oid": "8e8d5739ae19c59a8549e6a2e1e7a6ca054e3485",
+            "end_byte": 5011,
+            "path": "docs/graph-approach/decision-smoke-output.txt",
+            "sha256": "c7cbb483c046f1a651fdc1f5e2299157797bcd9acf41f1c92ec0b31ac4081fc9",
+            "start_byte": 0
+          }
+        ],
+        "snapshot_id": "0d4f6fc1fb09d44f7d42fb3687f3b876a10e8cd306278d9f268378fb67d14431",
+        "tree_sha": "cf42abe95665e8f98e1f280ee428349111ff89df"
+      }
+    },
+    {
+      "execution": "exec-47bf37937ea14f4083bfa422bfb7c405",
+      "from_byte_5001": "quota: ok\n",
+      "receipt": {
+        "commit_sha": "6e6a23d93b5244878f8bec4088f39fcc5948b824",
+        "file_state_record_id": "file-state-exec-3be59de4ef6042d09ac97184c24a9f3e",
+        "files": [
+          {
+            "blob_oid": "8e8d5739ae19c59a8549e6a2e1e7a6ca054e3485",
+            "end_byte": 5011,
+            "path": "docs/graph-approach/decision-smoke-output.txt",
+            "sha256": "c7cbb483c046f1a651fdc1f5e2299157797bcd9acf41f1c92ec0b31ac4081fc9",
+            "start_byte": 0
+          }
+        ],
+        "snapshot_id": "0d4f6fc1fb09d44f7d42fb3687f3b876a10e8cd306278d9f268378fb67d14431",
+        "tree_sha": "cf42abe95665e8f98e1f280ee428349111ff89df"
+      }
+    }
+  ]
+}

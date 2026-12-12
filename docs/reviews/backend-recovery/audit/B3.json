@@ -1,0 +1,111 @@
+{
+  "run_id": "6e71f7b7-2e53-435e-9f52-eca1e13fc8fb",
+  "create": 201,
+  "start": 202,
+  "status": "completed",
+  "branch": "ready",
+  "head_tree": "2733cf7119faff9680f1d1620caeb3c4e187fafe",
+  "output_sha256": "0418edc714d5470b6512fa337b748257ea81b50494341c47914a98fa7cddc07c",
+  "audit_execution": "exec-58232f1efb5046c89ea4e9931d8b03fa",
+  "audit_prompt_sha256": "f82e2d122db7729d7e39e02b0e874741be13ca1d7a893ba26b1ca36a99bc9ff7",
+  "position": 673,
+  "active_leases_or_processes": false,
+  "verdicts": [
+    [
+      "semantic-artifact-exec-f268d33a6c9a455d914893fbc1b9b5b8-semantic_artifact",
+      "passed"
+    ],
+    [
+      "candidate-core-1",
+      "passed"
+    ],
+    [
+      "candidate-api-1",
+      "failed"
+    ],
+    [
+      "candidate-api-2",
+      "failed"
+    ],
+    [
+      "candidate-api-3",
+      "passed"
+    ],
+    [
+      "candidate-api-3",
+      "passed"
+    ]
+  ],
+  "delivered_handoff": {
+    "dependent_candidate_record_id": "candidate-api-3",
+    "dependent_file_state_base_snapshot_id": "941e794f7c40a88d1626eb99e00b2472b07b3d2bf8934a5d3a10751ba10f5447",
+    "dependent_file_state_record_id": "file-state-exec-e36caf0161f24ec28413756e147e22ff",
+    "dependent_input_bound_position": 309,
+    "dependent_lease_base_snapshot_id": "941e794f7c40a88d1626eb99e00b2472b07b3d2bf8934a5d3a10751ba10f5447",
+    "dependent_lease_granted_position": 534,
+    "dependent_lineage": [
+      {
+        "base_snapshot_id": "06d8450eec222998e3efab48de12e3d26382ff2bab7ff4e2c25d569815e46b6c",
+        "candidate_id": "candidate-api-1",
+        "candidate_position": 381,
+        "candidate_record_id": "candidate-api-1",
+        "execution_id": "exec-d0c8b628651d40ca9d591c5542e83820",
+        "file_state_record_id": "file-state-exec-d0c8b628651d40ca9d591c5542e83820",
+        "lease_granted_position": 364,
+        "lease_id": "lease-1af921ba60ff43b2b3d59abfab19de5c",
+        "revision": 1,
+        "revision_opened_position": null,
+        "revision_source_record_ids": [],
+        "snapshot_id": "a42e4f8d1872629a424990c89e35f342b0fcce86d4ccb2330f972add86be2c04",
+        "tree_sha": "9c3d8695924a1e585278963fd9d86ad0e8a55608"
+      },
+      {
+        "base_snapshot_id": "a42e4f8d1872629a424990c89e35f342b0fcce86d4ccb2330f972add86be2c04",
+        "candidate_id": "candidate-api-2",
+        "candidate_position": 466,
+        "candidate_record_id": "candidate-api-2",
+        "execution_id": "exec-7ca63cea9c35450699190e0519fdf1c4",
+        "file_state_record_id": "file-state-exec-7ca63cea9c35450699190e0519fdf1c4",
+        "lease_granted_position": 449,
+        "lease_id": "lease-8f8db92cd9494c819a0ce537835e7d1c",
+        "revision": 2,
+        "revision_opened_position": 438,
+        "revision_source_record_ids": [
+          "verification-75146dae74db1266643073a7"
+        ],
+        "snapshot_id": "941e794f7c40a88d1626eb99e00b2472b07b3d2bf8934a5d3a10751ba10f5447",
+        "tree_sha": "ccd8b5b0aa01216fc6582217604ced1b78a38dc1"
+      },
+      {
+        "base_snapshot_id": "941e794f7c40a88d1626eb99e00b2472b07b3d2bf8934a5d3a10751ba10f5447",
+        "candidate_id": "candidate-api-3",
+        "candidate_position": 551,
+        "candidate_record_id": "candidate-api-3",
+        "execution_id": "exec-e36caf0161f24ec28413756e147e22ff",
+        "file_state_record_id": "file-state-exec-e36caf0161f24ec28413756e147e22ff",
+        "lease_granted_position": 534,
+        "lease_id": "lease-ee3a82fa072944809757202926f3e833",
+        "revision": 3,
+        "revision_opened_position": 523,
+        "revision_source_record_ids": [
+          "verification-2d0126e8c202be92c3eb7305"
+        ],
+        "snapshot_id": "51c8d74f462cb27d4cb8e36733c7b115bc0a60f7e4a2b50daebe36aff7868061",
+        "tree_sha": "2733cf7119faff9680f1d1620caeb3c4e187fafe"
+      }
+    ],
+    "predecessor_candidate_record_id": "candidate-core-1",
+    "predecessor_check_positions": [
+      229,
+      240
+    ],
+    "predecessor_check_record_ids": [
+      "check-exec-963a200b0a1140cca37ed0c97ac3f3df",
+      "check-exec-eab78061ee6644aeb629c37db8eca34a"
+    ],
+    "predecessor_file_state_record_id": "file-state-exec-9a5f405499574744b96395d31f943208",
+    "predecessor_snapshot_id": "06d8450eec222998e3efab48de12e3d26382ff2bab7ff4e2c25d569815e46b6c",
+    "predecessor_verification_passed_position": 261,
+    "predecessor_verification_record_id": "verification-1bd8be298737c00b8f6f0a8f"
+  }
+}

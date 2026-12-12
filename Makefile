@@ -3,6 +3,8 @@
 # All targets use: uv run pytest
 
 .PHONY: test \
+        test-backend-recovery \
+        check-backend-recovery-release \
         test-builder \
         test-host \
         test-graph-qualification \
@@ -48,6 +50,14 @@ test-builder: test
 test-host:
 	uv run pytest -n 0 -q $(HOST_VALIDATION_TESTS)
 
+# Disposable controls only. Whole-release validation also requires separate real trials.
+test-backend-recovery:
+	uv run python -m scripts.backend_recovery baseline
+
+check-backend-recovery-release:
+	@test -n "$(REPORT)" || { echo "Pass REPORT=path/to/report.json"; exit 1; }
+	uv run python -m scripts.backend_recovery check "$(REPORT)"
+
 # UI checks are required even in a fresh checkout. CI installs from the lockfile;
 # local developers get a clear failure if they have not done so yet.
 check-ui-deps:
@@ -82,6 +92,7 @@ test-codex-e2e:
 	codex --version
 	uv run pytest --run-e2e -n 0 --timeout=300 -q \
 		tests/e2e/test_codex_server_task_units.py \
+		tests/e2e/test_codex_server_program.py \
 		tests/e2e/test_codex_server_connected_apps.py \
 		tests/e2e/test_codex_cli_graph.py
 

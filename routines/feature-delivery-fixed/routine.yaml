@@ -1,0 +1,22 @@
+routine:
+  id: feature-delivery-fixed
+  name: Deliver two dependent files
+  graph:
+    version: 1
+    preset: coding-v1
+    scope: [base.txt, dependent.txt]
+    requirements:
+      base: base.txt contains exactly one line reading base-ok.
+      dependent: dependent.txt contains exactly one line reading dependent-ok and the base remains correct.
+    checks: [acceptance]
+    work:
+      - key: base
+        objective: Implement the base file.
+        scope: [base.txt]
+        covers: [base]
+        checks: [base-check]
+      - key: dependent
+        objective: Add the dependent file while preserving the base.
+        scope: [dependent.txt]
+        covers: [dependent]
+        needs: [base]

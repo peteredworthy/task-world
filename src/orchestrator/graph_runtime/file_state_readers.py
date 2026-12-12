@@ -176,7 +176,27 @@ class GraphArtifactReferenceReader:
             .where(RunModel.repo_name == repo_name)
             .limit(1)
         )
-        return referenced is not None
+        if referenced is not None:
+            return True
+        # Private runner receipts must survive another run's collection.
+        # Their hashes never grant access through the public artifact index.
+        private = await self._session.scalar(
+            select(EventV2Model.position)
+            .join(RunModel, RunModel.id == EventV2Model.aggregate_id)
+            .where(
+                EventV2Model.event_type == "graph_runner_evidence_observed",
+                EventV2Model.aggregate_id != excluding_run_id,
+                RunModel.repo_name == repo_name,
+                or_(
+                    func.json_extract(EventV2Model.payload, "$.artifact.content_hash")
+                    == content_hash,
+                    func.json_extract(EventV2Model.payload, "$.companion.content_hash")
+                    == content_hash,
+                ),
+            )
+            .limit(1)
+        )
+        return private is not None
 
     async def read_authorized_artifact_reference(
         self,

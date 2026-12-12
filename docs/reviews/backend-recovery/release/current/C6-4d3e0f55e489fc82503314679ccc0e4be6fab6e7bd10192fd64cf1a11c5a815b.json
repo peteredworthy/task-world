@@ -1,0 +1,96 @@
+{
+  "case": "C6",
+  "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+  "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+  "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+  "command": [
+    "uv",
+    "run",
+    "python",
+    "-m",
+    "scripts.backend_recovery.observe",
+    "file",
+    "tmp/backend-recovery/release-2"
+  ],
+  "mode": "scripted",
+  "result": "passed",
+  "failure": null,
+  "evidence": {
+    "identity": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "scripted",
+    "checks": [
+      {
+        "name": "tests.unit.test_verification_evidence_context.test_initial_plan_cannot_replace_frozen_exact_check_with_prose_and_broad_binding",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "0.062",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_coding_evidence.test_changed_approved_argument_and_amended_grade_count_reach_audit",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "104.284",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\neac26b54-26da-4ed0-a07e-e05383019559 completed None ['program-inventory', 'program-plan-1', 'worker-delivery-base', 'verifier-delivery-base', 'program-plan-2', 'worker-delivery-quota', 'verifier-delivery-quota', 'worker-delivery-quota', 'verifier-delivery-quota', 'program-audit']\n{\"id\": \"eac26b54-26da-4ed0-a07e-e05383019559\", \"grades\": [\"quota\", \"file\", \"base_stable\"], \"check\": {\"argv\": [\"/Users/peter/code/task-world/.venv/bin/python3\", \"-c\", \"import sys\\nfrom pathlib import Path\\nprint(sys.argv[1])\\nif sys.argv[1] == 'require-final':\\n    assert Path('dependent.txt').read_text() == 'dependent-ok\\\\n'\\n\", \"first\"], \"duration_ms\": 128, \"exit_code\": 0, \"record_id\": \"check-exec-135f7c93b67e443d9bd7e84dedabb120\", \"snapshot\": \"c00d00cd538ac44fec8ebce5202ad77bbd38052d1358722bd1d2dd84da0713a0\", \"status\": \"passed\", \"stdout\": \"first\\n\"}, \"coverage\": \"1f78023e19c3805a5118c9310c6abddc3a8dfe6cd7aa6ec9a0b598dc09633723\"}\n6f115ee8-d4f3-48a4-ab77-1691e6d44bd9 completed None ['program-inventory', 'program-plan-1', 'worker-delivery-base', 'verifier-delivery-base', 'program-plan-2', 'worker-delivery-quota', 'verifier-delivery-quota', 'worker-delivery-quota', 'verifier-delivery-quota', 'program-audit']\n{\"id\": \"6f115ee8-d4f3-48a4-ab77-1691e6d44bd9\", \"grades\": [\"quota\", \"file\", \"base_stable\"], \"check\": {\"argv\": [\"/Users/peter/code/task-world/.venv/bin/python3\", \"-c\", \"import sys\\nfrom pathlib import Path\\nprint(sys.argv[1])\\nif sys.argv[1] == 'require-final':\\n    assert Path('dependent.txt').read_text() == 'dependent-ok\\\\n'\\n\", \"second\"], \"duration_ms\": 114, \"exit_code\": 0, \"record_id\": \"check-exec-a51263cf76b7412cb599b7c5125b39a6\", \"snapshot\": \"417254c308b028e6ecc0d80142207b7200386ad9cad260a925252fd75875ce66\", \"status\": \"passed\", \"stdout\": \"second\\n\"}, \"coverage\": \"f135c990ff107d292bd18fb78e46103ab67efd56cdc7117890b7cd9b8711e75e\"}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_coding_evidence.test_separate_same_text_duty_adds_exactly_one_amendment_grade",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "50.059",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n66bdf9b3-d793-40cb-bf22-9a8dc1150205 completed None ['program-inventory', 'program-plan-1', 'worker-delivery-base', 'verifier-delivery-base', 'program-plan-2', 'worker-delivery-quota', 'verifier-delivery-quota', 'worker-delivery-quota', 'verifier-delivery-quota', 'program-audit']\n{\"id\": \"66bdf9b3-d793-40cb-bf22-9a8dc1150205\", \"grades\": [\"quota\", \"file\", \"base_stable\", \"separate\"], \"check\": {\"argv\": [\"/Users/peter/code/task-world/.venv/bin/python3\", \"-c\", \"import sys\\nfrom pathlib import Path\\nprint(sys.argv[1])\\nif sys.argv[1] == 'require-final':\\n    assert Path('dependent.txt').read_text() == 'dependent-ok\\\\n'\\n\", \"second\"], \"duration_ms\": 116, \"exit_code\": 0, \"record_id\": \"check-exec-dd26393c3991433c980f3023d0dc17a3\", \"snapshot\": \"ddd242fd3a96ee9a12a84da0129d4608c8f0fdf09dc43c43da7adafaa2f35b15\", \"status\": \"passed\", \"stdout\": \"second\\n\"}, \"coverage\": \"a4421ff05e297bb50e759e38e8a29cc6b3424cfe333ca43ce0533b4cdefe547b\"}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.unit.test_graph_decisions.test_check_owner_drives_plan_declaration_and_submit_schema",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "0.008",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.unit.test_verification_evidence_context.test_initial_plan_cannot_replace_frozen_exact_check_with_prose_and_broad_binding",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "0.062",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_coding_evidence.test_changed_approved_argument_and_amended_grade_count_reach_audit",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "105.303",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\nb31f6719-af86-4040-b392-c9c1b536c01e completed None ['program-inventory', 'program-plan-1', 'worker-delivery-base', 'verifier-delivery-base', 'program-plan-2', 'worker-delivery-quota', 'verifier-delivery-quota', 'worker-delivery-quota', 'verifier-delivery-quota', 'program-audit']\n{\"id\": \"b31f6719-af86-4040-b392-c9c1b536c01e\", \"grades\": [\"quota\", \"file\", \"base_stable\"], \"check\": {\"argv\": [\"/Users/peter/code/task-world/.venv/bin/python3\", \"-c\", \"import sys\\nfrom pathlib import Path\\nprint(sys.argv[1])\\nif sys.argv[1] == 'require-final':\\n    assert Path('dependent.txt').read_text() == 'dependent-ok\\\\n'\\n\", \"first\"], \"duration_ms\": 132, \"exit_code\": 0, \"record_id\": \"check-exec-54cf8f5e3ac74e8c879ac7e4a40f4cf9\", \"snapshot\": \"9dbf66fed062d769c5480d89aae1ff4ad85f13cfde9f414e501b725965da237a\", \"status\": \"passed\", \"stdout\": \"first\\n\"}, \"coverage\": \"0e342dd9fa6b4dc35bafda3211e3e6d378c98e3d1a5f29235f7fe120f27b9038\"}\na346542c-eca0-4754-becd-7cb741646913 completed None ['program-inventory', 'program-plan-1', 'worker-delivery-base', 'verifier-delivery-base', 'program-plan-2', 'worker-delivery-quota', 'verifier-delivery-quota', 'worker-delivery-quota', 'verifier-delivery-quota', 'program-audit']\n{\"id\": \"a346542c-eca0-4754-becd-7cb741646913\", \"grades\": [\"quota\", \"file\", \"base_stable\"], \"check\": {\"argv\": [\"/Users/peter/code/task-world/.venv/bin/python3\", \"-c\", \"import sys\\nfrom pathlib import Path\\nprint(sys.argv[1])\\nif sys.argv[1] == 'require-final':\\n    assert Path('dependent.txt').read_text() == 'dependent-ok\\\\n'\\n\", \"second\"], \"duration_ms\": 125, \"exit_code\": 0, \"record_id\": \"check-exec-a46319df730d438495682155738a4a45\", \"snapshot\": \"c134db3ad93c6192b75caac7d3b194a4ca814d6fe5a7ee5b4b94215fdf10c381\", \"status\": \"passed\", \"stdout\": \"second\\n\"}, \"coverage\": \"a146a4f4c9bb50bda93fbc946b0aa418cb225ccb64b01060602b7051278a30a9\"}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_coding_evidence.test_separate_same_text_duty_adds_exactly_one_amendment_grade",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "42.157",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n2cbbdfe9-9653-43d3-bc35-99fd78331f89 completed None ['program-inventory', 'program-plan-1', 'worker-delivery-base', 'verifier-delivery-base', 'program-plan-2', 'worker-delivery-quota', 'verifier-delivery-quota', 'worker-delivery-quota', 'verifier-delivery-quota', 'program-audit']\n{\"id\": \"2cbbdfe9-9653-43d3-bc35-99fd78331f89\", \"grades\": [\"quota\", \"file\", \"base_stable\", \"separate\"], \"check\": {\"argv\": [\"/Users/peter/code/task-world/.venv/bin/python3\", \"-c\", \"import sys\\nfrom pathlib import Path\\nprint(sys.argv[1])\\nif sys.argv[1] == 'require-final':\\n    assert Path('dependent.txt').read_text() == 'dependent-ok\\\\n'\\n\", \"second\"], \"duration_ms\": 101, \"exit_code\": 0, \"record_id\": \"check-exec-7c92e8fdbe1e416eb419854eb90c733a\", \"snapshot\": \"0fd9aed14cff3347eacaf8aae0ee7253ba04921c27452709e72e4d264400b067\", \"status\": \"passed\", \"stdout\": \"second\\n\"}, \"coverage\": \"f1a5a38219a73c40e3df66aa4a341bf8ee2e01ef0a3c6cde36d4900633849393\"}\n\n",
+        "expected": "passed"
+      }
+    ],
+    "commands": [
+      [
+        "make",
+        "test",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-w03mx2ao/$@.xml -o junit_logging=system-out"
+      ],
+      [
+        "make",
+        "test-codex-e2e",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-cfaee5pq/$@.xml -o junit_logging=system-out"
+      ]
+    ]
+  }
+}

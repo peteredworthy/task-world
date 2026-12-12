@@ -1,0 +1,136 @@
+{
+  "case": "D3",
+  "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+  "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+  "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+  "command": [
+    "uv",
+    "run",
+    "python",
+    "-m",
+    "scripts.backend_recovery.observe",
+    "file",
+    "tmp/backend-recovery/release-2"
+  ],
+  "mode": "scripted",
+  "result": "passed",
+  "failure": null,
+  "evidence": {
+    "identity": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "scripted",
+    "checks": [
+      {
+        "name": "tests.integration.test_delivery_integration.test_public_integration_failure_opens_scoped_repair_then_fresh_audit",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "73.923",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n{\"run_id\": \"1811836a-de1a-45f0-a906-81723239d101\", \"commit\": \"1db21754477f91d4fca3ddedc28c0ce56f7fde09\", \"sources\": {\"goal\": {\"record_id\": \"routine-snapshot-record\"}, \"check1_1\": {\"record_id\": \"check-exec-cb729af7e29a4b31a8db338661d19063\"}, \"review1\": {\"record_id\": \"verification-exec-383eb82fafcb40a09a9345618d905935\"}, \"check2_1\": {\"record_id\": \"check-exec-f710810413cc4eeea37e5753ac01b93f\"}, \"review2\": {\"record_id\": \"verification-exec-1e9f2703a7844f59b6cc5965b2520952\"}, \"check3_1\": {\"record_id\": \"check-exec-58609632b04842a5b6bf775ce715c56b\"}, \"review3\": {\"record_id\": \"verification-exec-ca6379ec79404d84b63869b7cc0ff1db\"}, \"integration\": {\"record_id\": \"semantic-artifact-exec-1e41406a107742fabe9d018f31109226-semantic_artifact\"}}, \"failed\": {\"record_id\": \"semantic-artifact-exec-9bf8a1624ec640909edddd95a4afdfce-semantic_artifact\"}}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_program_commands.test_no_command_observation_survives_a_process_failure",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "3.470",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_program_commands.test_launch_loss_and_timeout_never_publish_command_observations",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "8.573",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_program_commands.test_commands_publish_an_observed_product_failure_and_its_exact_lineage",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "5.115",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_program_commands.test_preserved_413_drives_mandatory_check_and_reopens_only_the_responsible_task",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "15.619",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_program_commands.test_invalid_oversized_and_wrong_shape_outputs_never_publish_observations",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "14.146",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_program_commands.test_commands_publish_an_observed_product_failure_and_its_exact_lineage",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "6.223",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_program_commands.test_no_command_observation_survives_a_process_failure",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "4.343",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_program_commands.test_launch_loss_and_timeout_never_publish_command_observations",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "9.746",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_program_commands.test_invalid_oversized_and_wrong_shape_outputs_never_publish_observations",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "17.762",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_program_commands.test_preserved_413_drives_mandatory_check_and_reopens_only_the_responsible_task",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "19.014",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_delivery_integration.test_public_integration_failure_opens_scoped_repair_then_fresh_audit",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "75.724",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n{\"run_id\": \"80e9fdba-f8e1-40a8-9bfe-fd1e11889b65\", \"commit\": \"0410de5433ef0e1ab3cae68dd45b9a3f177a8f40\", \"sources\": {\"goal\": {\"record_id\": \"routine-snapshot-record\"}, \"check1_1\": {\"record_id\": \"check-exec-a8bdd8bccf1c447394a69f6de24968e0\"}, \"review1\": {\"record_id\": \"verification-exec-18351965f87847e296a9102ac07443e8\"}, \"check2_1\": {\"record_id\": \"check-exec-eeac385f61db43cb9cfed977a29cc230\"}, \"review2\": {\"record_id\": \"verification-exec-bb832c637d104e97ae1b8e177ef28d94\"}, \"check3_1\": {\"record_id\": \"check-exec-feff1f83c7f24b359061a7b6fd5a195b\"}, \"review3\": {\"record_id\": \"verification-exec-6d5161f6d78f400184aa441c1aa305e6\"}, \"integration\": {\"record_id\": \"semantic-artifact-exec-0b4c4ea98d404daeb683dc66a7f3e095-semantic_artifact\"}}, \"failed\": {\"record_id\": \"semantic-artifact-exec-9dc8a89e19994336a25db6ed0d2ad40d-semantic_artifact\"}}\n\n",
+        "expected": "passed"
+      }
+    ],
+    "commands": [
+      [
+        "make",
+        "test",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-w03mx2ao/$@.xml -o junit_logging=system-out"
+      ],
+      [
+        "make",
+        "test-codex-e2e",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-cfaee5pq/$@.xml -o junit_logging=system-out"
+      ]
+    ]
+  }
+}

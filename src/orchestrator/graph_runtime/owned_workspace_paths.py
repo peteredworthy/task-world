@@ -70,10 +70,16 @@ def owned_workspace_paths(
             or root_stat.st_mode & 0o077
         ):
             raise ProcessQuiescenceError(f"durable {kind} workspace identity is invalid")
-        fd = os.open(
-            resolved_root / _MARKER,
-            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
-        )
+        try:
+            fd = os.open(
+                resolved_root / _MARKER,
+                os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
+            )
+        except FileNotFoundError as exc:
+            raise ProcessQuiescenceError(
+                f"durable {kind} workspace identity is invalid: missing owner marker for "
+                f"{ownership_id}"
+            ) from exc
         try:
             marker_stat = os.fstat(fd)
             if (

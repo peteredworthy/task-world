@@ -1,0 +1,144 @@
+{
+  "case": "L4",
+  "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+  "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+  "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+  "command": [
+    "uv",
+    "run",
+    "python",
+    "-m",
+    "scripts.backend_recovery.observe",
+    "file",
+    "tmp/backend-recovery/release-2"
+  ],
+  "mode": "transport",
+  "result": "passed",
+  "failure": null,
+  "evidence": {
+    "identity": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "transport",
+    "checks": [
+      {
+        "name": "tests.unit.test_graph_decisions.test_typed_revision_receipt_matches_the_reason_offered_to_the_verifier[50]",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "0.447",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.unit.test_graph_decisions.test_typed_revision_receipt_matches_the_reason_offered_to_the_verifier[16000]",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "0.316",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_backend_recovery_feedback.test_oversized_typed_finding_refuses_worker_before_start",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "36.823",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n{\"id\": \"e25b26b1-94bc-49e7-a9fc-5042eac31711\", \"status\": \"paused\", \"starts\": 6, \"events\": 269, \"executions\": [\"exec-c34411f2ca154e3da01d5835e60ac6ff\", \"exec-5198fcd8c0c54d66a215cd89bdfe8e0b\", \"exec-b698e74494034f399624f9f6f096d03c\", \"exec-3a8ae68fcb394ff4b5ca3a345645b73e\", \"exec-bd0f1387543b4b84b2a829f942616b3d\", \"exec-377a39b1ca3e46d0afc475cc43c4f68e\"]}\n{\"refused\": \"worker-batch-decision-172d9f3eda11e31-9103bf0b4d879032\", \"execution\": \"exec-127fb6f0b7ef4c9090b41a208545cad5\", \"cause\": \"revision findings\"}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.unit.test_graph_task_unit_prompts.test_revision_receipt_never_claims_undelivered_report_feedback[16000]",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "0.097",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.unit.test_graph_task_unit_prompts.test_revision_receipt_never_claims_undelivered_report_feedback[50]",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "0.105",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.unit.test_verification_evidence_context.test_long_candidate_ids_remain_literal_selectors_in_packet_and_receipt",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "0.061",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_backend_recovery_feedback.test_report_feedback_reaches_worker_then_refuses_oversized_review_before_start",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "12.941",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n{\"id\": \"92442c53-2564-43e6-9360-8e34efd44579\", \"status\": \"paused\", \"starts\": 3, \"events\": 108, \"executions\": [\"exec-d6e8c16090bc4418bc12e752eb76a75f\", \"exec-1715198eb3a247bdbd7205c252fc4286\", \"exec-18c479905af244589cd4cfc84cac4811\"]}\n{\"refused\": \"verifier-s-01-t-01\", \"execution\": \"exec-d746a8aff1db456e841f27979c64464d\", \"cause\": \"required verifier revision\"}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.unit.test_graph_decisions.test_typed_revision_receipt_matches_the_reason_offered_to_the_verifier[50]",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "0.150",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.unit.test_graph_decisions.test_typed_revision_receipt_matches_the_reason_offered_to_the_verifier[16000]",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "0.162",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.unit.test_verification_evidence_context.test_long_candidate_ids_remain_literal_selectors_in_packet_and_receipt",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "0.058",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.unit.test_graph_task_unit_prompts.test_revision_receipt_never_claims_undelivered_report_feedback[50]",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "0.106",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.unit.test_graph_task_unit_prompts.test_revision_receipt_never_claims_undelivered_report_feedback[16000]",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "0.105",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.e2e.test_codex_server_task_units.test_a17_typed_repair_reaches_both_codex_turns",
+        "observed": "passed",
+        "run_id": "349bbb85cbdc8ab555db09a390d14ca3fb18693e4601c9ff062ce4ff3df33116",
+        "seconds": "54.453",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      }
+    ],
+    "commands": [
+      [
+        "make",
+        "test",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-w03mx2ao/$@.xml -o junit_logging=system-out"
+      ],
+      [
+        "make",
+        "test-codex-e2e",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-cfaee5pq/$@.xml -o junit_logging=system-out"
+      ]
+    ]
+  }
+}

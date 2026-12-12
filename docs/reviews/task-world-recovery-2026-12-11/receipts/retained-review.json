@@ -1,0 +1,117 @@
+{
+  "scope": "Read-only local REST evidence. Offline assessment of the accepted review and its unit. No full graph replay, file inspection, new execution or claim of historical delivery.",
+  "run_id": "8826fe82-0c75-45cc-8f68-5f1deeb1f3ea",
+  "status": "paused",
+  "pause_reason": "graph_execution_budget_exhausted",
+  "health": "ok",
+  "run_status_counts": {
+    "paused": 18,
+    "completed": 7,
+    "cancelled": 3
+  },
+  "event_count": 694,
+  "truncated_full_positions": [
+    5,
+    6,
+    32,
+    86,
+    162,
+    164,
+    241,
+    243,
+    322,
+    324,
+    403,
+    405,
+    484,
+    486,
+    546,
+    638
+  ],
+  "selected_projection_positions": [
+    4,
+    8,
+    546,
+    547,
+    557,
+    578,
+    640,
+    656,
+    675,
+    676,
+    677,
+    678,
+    684
+  ],
+  "summary_only_positions": [
+    546
+  ],
+  "revision_opened": 684,
+  "refusal_at_689": "graph_execution_budget_exhausted: runner starts 16/16",
+  "paused_at": 694,
+  "acknowledged_starts_after_reopening": 0,
+  "report_id": "verification-0542de003e78411dc3636acd",
+  "request_id": "decision-request-3c0a615b5734457d1132150f",
+  "judgment_id": "verification-judgment-0542de003e78411dc3636acd",
+  "requirement_report_grades": [
+    "F"
+  ],
+  "check_id": "check-exec-634386356bf84348922fb960b1d1e758",
+  "check_exit": 0,
+  "worker": "worker-batch-decision-7056151e9efc701-4178bb0db70c2d44",
+  "verifier": "verifier-batch-decision-7056151e9efc701-4178bb0db70c2d44",
+  "both_recipients_match": true,
+  "base_candidate": "candidate-base-1",
+  "failed_checks": [],
+  "failed_grades": [
+    {
+      "source": "requirement-dynamic-feature-acceptance",
+      "source_field": "value.text",
+      "index": 0,
+      "grade": "F",
+      "minimum_grade": "A",
+      "reason_sha256": "2b1c3d4596a05d350278f90213db062a19986773de8e6023ecf823ad0dfda8e9",
+      "citations": [
+        "candidate-base-1",
+        "file-state-exec-1e7b290e6550432586e138a92e679598"
+      ]
+    },
+    {
+      "source": "verifier-batch-decision-7056151e9efc701-4178bb0db70c2d44",
+      "source_field": "acceptance",
+      "index": 1,
+      "grade": "F",
+      "minimum_grade": "A",
+      "reason_sha256": "83c3638474853923ec0613284acee132f6b1e4ac2d2a4afaf9ba823b4708b719",
+      "citations": [
+        "candidate-base-1",
+        "file-state-exec-1e7b290e6550432586e138a92e679598"
+      ]
+    },
+    {
+      "source": "verifier-batch-decision-7056151e9efc701-4178bb0db70c2d44",
+      "source_field": "rubric",
+      "index": 0,
+      "grade": "F",
+      "minimum_grade": "A",
+      "reason_sha256": "f0c42c575c67ee0c81898f137ae2ef5744567715106015fb4985b5d2ab5dc735",
+      "citations": [
+        "candidate-base-1",
+        "file-state-exec-1e7b290e6550432586e138a92e679598"
+      ]
+    },
+    {
+      "source": "verifier-batch-decision-7056151e9efc701-4178bb0db70c2d44",
+      "source_field": "rubric",
+      "index": 1,
+      "grade": "F",
+      "minimum_grade": "A",
+      "reason_sha256": "669316453b8dd597d702750a8ddea46f91aaf1c3b1004a02d9dd4565728ebcd9",
+      "citations": [
+        "candidate-base-1",
+        "check-exec-634386356bf84348922fb960b1d1e758",
+        "file-state-exec-1e7b290e6550432586e138a92e679598"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+routine:
+  id: compare-inventories
+  name: Compare inventories
+  description: Find entries in before.txt that are absent from after.txt.
+  graph:
+    version: 1
+    contracts:
+      inventory:
+        meaning: Nonempty lines in file order, including duplicates
+        schema:
+          type: object
+          required: [names]
+          properties:
+            names: {type: array, items: {type: string}}
+          additionalProperties: false
+      report:
+        meaning: Sorted unique missing entries and a summary, blank until reported
+        schema:
+          type: object
+          required: [missing, summary]
+          properties:
+            missing: {type: array, items: {type: string}, uniqueItems: true}
+            summary: {type: string}
+          additionalProperties: false
+    nodes:
+      before:
+        kind: agent
+        agent: default-builder
+        objective: Read before.txt and return each nonempty line in file order.
+        output: data
+      after:
+        kind: agent
+        agent: default-builder
+        objective: Read after.txt and return each nonempty line in file order.
+        output: data
+      difference:
+        kind: command
+        binding: inventory-difference
+        inputs:
+          before: {from: before.data, contract: inventory}
+          after: {from: after.data, contract: inventory}
+        output: data
+      report:
+        kind: agent
+        agent: default-verifier
+        objective: Preserve the supplied missing entries and summarize them in one sentence.
+        inputs:
+          difference: {from: difference.data, contract: report}
+        output: data
+    result: {from: report.data, contract: report}

@@ -5,6 +5,7 @@ import asyncio
 import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -22,7 +23,14 @@ from orchestrator.artifacts import (
     FilesystemArtifactStore,
     StoredArtifactRef,
 )
-from orchestrator.db import EventV2Model, GraphArtifactReferenceModel, SqliteEventStore, init_db
+from orchestrator.db import (
+    EventV2Model,
+    GraphArtifactReferenceModel,
+    SqliteEventStore,
+    create_wired_event_store_v2,
+    init_db,
+)
+from orchestrator.workflow import GraphRunnerEvidenceObserved
 from orchestrator.config.global_config import GlobalConfig, PathsConfig
 from orchestrator.graph import Actor, ActorKind, EventEnvelope
 from orchestrator.graph_runtime import GraphEventStore
@@ -137,6 +145,103 @@ async def artifact_client(
     finally:
         await client.aclose()
         await app.state.engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+async def test_private_execution_refs_survive_collection_without_steps_or_turn_acknowledgement(
+    artifact_client: tuple[AsyncClient, Any, FilesystemArtifactStore, str],
+) -> None:
+    """No step summary is available. Only exact, observed delivery is public."""
+    client, app, store, token = artifact_client
+    public = await store.put(b"public result", media_type="text/plain")
+    private = await store.put(b"private repair packet", media_type="text/plain")
+    sent = await store.put(b"private adapter prompt", media_type="text/plain")
+    await _seed_reference(app, "trace-run", public)
+    identity: dict[str, Any] = dict(
+        run_id="trace-run",
+        node_id="check-node",
+        execution_id="exec-1",
+        lease_id="lease-1",
+        unit_id="unit-1",
+        revision=2,
+    )
+    async with app.state.session_factory() as session:
+        graph = GraphEventStore(session)
+        await graph.append_events(
+            "trace-run",
+            2,
+            [
+                EventEnvelope(
+                    event_id="start-repair",
+                    run_id="trace-run",
+                    position=3,
+                    event_type="node_state_changed",
+                    schema_version=1,
+                    actor=Actor(kind=ActorKind.CONTROLLER),
+                    timestamp=datetime(2026, 1, 1, tzinfo=UTC),
+                    payload={
+                        "node_id": "check-node",
+                        "new_state": "running",
+                        "trigger": "runtime_start_acknowledged",
+                        "prompt_summary": {
+                            "lease": {"lease_id": "lease-1", "execution_id": "exec-1"},
+                            "input_ports": {
+                                "results": ["check-1", *(f"record-{i}" for i in range(55))]
+                            },
+                            "bound_records": {
+                                "results": [
+                                    {
+                                        "record_id": "check-1",
+                                        "prompt_disposition": "omitted",
+                                        "reason": "would exceed packet limit",
+                                    },
+                                    {"record_id": "record-0", "prompt_disposition": "missing"},
+                                ]
+                            },
+                        },
+                    },
+                )
+            ],
+        )
+        await create_wired_event_store_v2(session).append(
+            [
+                GraphRunnerEvidenceObserved(**identity, stage="packet", artifact=private),
+                GraphRunnerEvidenceObserved(
+                    **identity, stage="turn_sent", thread_id="thread-1", artifact=sent
+                ),
+            ]
+        )
+        await session.commit()
+        collector = ArtifactGarbageCollector(
+            app.state.artifact_test_project / ".orchestrator" / "artifacts", grace_seconds=0
+        )
+        await collector.collect_after_delete(
+            Run(id="other", repo_name="artifact-api"),
+            graph,
+            datetime.now(UTC) + timedelta(days=2),
+        )
+    assert await store.read(private) == b"private repair packet"
+    assert await store.read(sent) == b"private adapter prompt"
+    path = "/api/runs/trace-run/graph/executions/exec-1/trace"
+    assert (await client.get(path)).status_code == 401
+    auth = {"Authorization": f"Bearer {token}"}
+    response = await client.get(path, headers=auth)
+    assert response.status_code == 200, response.text
+    trace = response.json()
+    assert trace["delivery"] == "sent" and trace["turn_id"] is None
+    assert trace["packet"]["content_hash"] == private.content_hash
+    assert trace["turn"]["content_hash"] == sent.content_hash
+    assert trace["checks"][0]["stdout_ref"]["content_hash"] == public.content_hash
+    assert trace["bound_records"]["results"][0]["prompt_disposition"] == "omitted"
+    assert trace["bound_records"]["results"][1]["prompt_disposition"] == "missing"
+    assert trace["omissions"] and len(trace["input_ports"]["results"]) == 50
+    assert "private" not in response.text
+    for ref in (private, sent):
+        reply = await client.get(
+            f"/api/runs/trace-run/artifacts/{ref.content_hash[7:]}", headers=auth
+        )
+        assert reply.status_code == 404
 
 
 @pytest.mark.asyncio

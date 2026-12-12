@@ -11,7 +11,10 @@ from typing import Literal
 
 from orchestrator.graph_runtime.errors import WorktreeSettlementError
 from orchestrator.graph_runtime.owned_workspace_paths import owned_workspace_paths
-from orchestrator.graph_runtime.process_ownership import read_runner_process_identity
+from orchestrator.graph_runtime.process_ownership import (
+    RunnerProcessIdentity,
+    read_runner_process_identity,
+)
 from orchestrator.graph_runtime.semantic_workspace_ownership import SemanticWorkspaceOwnership
 from orchestrator.workflow import GraphCheckProcessObserved, GraphCheckWorkspaceObserved
 
@@ -162,6 +165,51 @@ class CheckWorkspaceOwnership(SemanticWorkspaceOwnership):
         if process is None or process.state != "started":
             raise WorktreeSettlementError("check cleanup denial has no durable process identity")
         await self._observe(process.model_copy(update={"state": "cleanup_denied"}), reason)
+
+    async def wait_for_supervisor_exit(self) -> None:
+        """Let a known check finish within its original timeout after a restart.
+
+        The caller still has to prove that the whole group is gone. Never
+        signal an inherited PID or treat an uninspectable owner as settled.
+        """
+        event = self.receipt
+        process = event.process
+        if (
+            event.state != "workspace_ready"
+            or process is None
+            or process.state != "started"
+            or process.process_group_id is None
+            or process.process_create_time is None
+            or process.process_command_sha256 is None
+        ):
+            return
+        expected = RunnerProcessIdentity(
+            process.process_group_id, process.process_create_time, process.process_command_sha256
+        )
+        remaining = expected.create_time + process.timeout_seconds - self._now().timestamp()
+        if (
+            remaining <= 0
+            or await asyncio.to_thread(read_runner_process_identity, expected.pid) != expected
+        ):
+            return
+        waiting = event.model_copy(
+            update={
+                "timestamp": self._now(),
+                "reason": f"Waiting for check process group {expected.pid} to exit before retry",
+                "operator_attention_required": False,
+            }
+        )
+        if not await self._record(waiting, expected=event):
+            raise WorktreeSettlementError("check workspace owner changed before restart wait")
+        try:
+            async with asyncio.timeout(min(remaining, process.timeout_seconds)):
+                while (
+                    await asyncio.to_thread(read_runner_process_identity, expected.pid) == expected
+                ):
+                    await asyncio.sleep(0.1)
+        except TimeoutError:
+            # The mandatory group check below will retain a live owner.
+            return
 
     async def process_settled(self) -> None:
         process = self.receipt.process

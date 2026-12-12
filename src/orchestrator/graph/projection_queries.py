@@ -75,6 +75,11 @@ from orchestrator.graph.projections import (
     requirement_freshness_facts_from_projection,
 )
 from orchestrator.graph.semantic_artifacts import semantic_schema_declarations
+from orchestrator.graph.verification_assessment import (
+    RevisionAssessment,
+    RevisionEvidenceError,
+    revision_assessment,
+)
 
 
 class EvidenceClosureError(ValueError):
@@ -1834,6 +1839,28 @@ class TaskUnitFacts(BaseModel):
     escalation_plan: tuple[str, str | None, str] | None = None
 
 
+def _failed_report_ids(
+    projection: GraphProjection,
+    unit: TaskUnitValue,
+    candidate_id: str,
+    candidate_record_id: str,
+    *,
+    before: int | None = None,
+) -> list[str]:
+    """Use the same candidate identity at revision opening and on later reads."""
+    return sorted(
+        record_id
+        for record_id, result in projection.verification.failed_results_by_record_id.items()
+        if result.node_id in unit.evaluator_node_ids
+        and (before is None or result.position is None or result.position < before)
+        and (
+            result.candidate_record_id == candidate_record_id
+            if result.candidate_record_id is not None
+            else result.candidate_id in {candidate_id, candidate_record_id}
+        )
+    )
+
+
 def task_units_view(projection: GraphProjection) -> dict[str, TaskUnitFacts]:
     """Return every declared task unit with its members' states and its evaluations.
 
@@ -1853,7 +1880,6 @@ def task_units_view(projection: GraphProjection) -> dict[str, TaskUnitFacts]:
             )
             for node_id in unit.member_node_ids
         }
-        evaluator_ids = set(unit.evaluator_node_ids)
         latest = (
             max(
                 task.candidates,
@@ -1870,20 +1896,13 @@ def task_units_view(projection: GraphProjection) -> dict[str, TaskUnitFacts]:
         latest_record_id = (
             (latest.producer_record_id or latest.candidate_id) if latest is not None else None
         )
-        failing: list[str] = [
-            record_id
-            for record_id, result in sorted(
-                projection.verification.failed_results_by_record_id.items()
-            )
-            if result.node_id in evaluator_ids
-            and latest is not None
+        failing = (
+            _failed_report_ids(projection, unit, candidate_id, latest_record_id)
+            if latest is not None
             and latest.candidate_id == candidate_id
-            and (
-                result.candidate_record_id == latest_record_id
-                if result.candidate_record_id is not None
-                else result.candidate_id in {candidate_id, latest_record_id}
-            )
-        ]
+            and latest_record_id is not None
+            else []
+        )
         for node_id in unit.evaluator_node_ids:
             check = projection.verification.check_results_by_node.get(node_id)
             if (
@@ -1992,7 +2011,7 @@ class TaskRevisionFeedback(BaseModel):
     current_candidate_id: str
     opened_position: int
     current_revision_execution_ids: frozenset[str]
-    verification_reports: tuple[VerificationReportRecord, ...]
+    verifier_assessments: tuple[RevisionAssessment, ...]
     check_results: tuple[CheckResultRecord, ...]
     incomplete_candidates: tuple[CandidateRecord, ...] = ()
     # Changed paths of the incomplete candidate, excluding tool caches, in
@@ -2001,27 +2020,104 @@ class TaskRevisionFeedback(BaseModel):
     # Guidance granted with extra revisions, oldest first.
     guidance: tuple[str, ...] = ()
 
+    @property
+    def verification_reports(self) -> tuple[VerificationReportRecord, ...]:
+        return tuple(item.report for item in self.verifier_assessments)
+
+
+def _revision_assessment(
+    projection: GraphProjection, report: VerificationReportRecord
+) -> RevisionAssessment:
+    check_producers: dict[str, tuple[str, ...]] = {}
+    for edge in projection.topology.edges.values():
+        if (
+            edge.to_node_id == report.producer_node_id
+            and edge.from_port == "check_result"
+            and edge.required
+        ):
+            check_producers[edge.to_port] = (
+                *check_producers.get(edge.to_port, ()),
+                edge.from_node_id,
+            )
+    return revision_assessment(
+        report,
+        node_payload_view(projection, report.producer_node_id) or {},
+        lambda record_id: output_record_payload_view(projection, record_id),
+        check_producers,
+    )
+
 
 def task_revision_feedback_view(
-    projection: GraphProjection, node_id: str
+    projection: GraphProjection, node_id: str, *, revision: int | None = None
 ) -> TaskRevisionFeedback | None:
-    """Return revision feedback for a member of a reopened task unit."""
+    """Validate a specific revision's original sources, defaulting to the current one."""
     for unit_id, task in sorted(projection.tasks.items()):
         unit = task.unit
         if unit is None or node_id not in unit.member_node_ids or not unit.revisions:
             continue
-        latest = unit.revisions[-1]
-        verification_reports: list[VerificationReportRecord] = []
+        number = unit.revision if revision is None else revision
+        if not 2 <= number <= len(unit.revisions) + 1:
+            return None
+        latest = unit.revisions[number - 2]
+        end = unit.revisions[number - 1].position if number < unit.revision else None
+        base_record_id = next(
+            (
+                candidate.producer_record_id or candidate.candidate_id
+                for candidate in task.candidates
+                if candidate.candidate_id == latest.base_candidate_id
+            ),
+            None,
+        )
+        assessments: list[RevisionAssessment] = []
         check_results: list[CheckResultRecord] = []
         incomplete_candidates: list[CandidateRecord] = []
         for record_id in latest.source_record_ids:
             record = projection.records.by_id.get(record_id)
+            if (
+                record is not None
+                and record.graph_position is not None
+                and record.graph_position >= latest.position
+            ):
+                raise RevisionEvidenceError(f"revision source {record_id!r} postdates the revision")
             if isinstance(record, VerificationReportRecord):
-                verification_reports.append(record)
+                if (
+                    record.producer_node_id not in unit.evaluator_node_ids
+                    or record.outcome != "failed"
+                ):
+                    raise RevisionEvidenceError(f"unrelated revision report {record_id!r}")
+                if record.value.judgment_artifact_record_id is not None:
+                    candidate = projection.records.by_id.get(record.candidate_id)
+                    if (
+                        not isinstance(candidate, CandidateRecord)
+                        or candidate.candidate_id != latest.base_candidate_id
+                        or candidate.producer_node_id != unit.worker_node_id
+                    ):
+                        raise RevisionEvidenceError(
+                            f"report {record_id!r} targets invalid candidate {record.candidate_id!r}"
+                        )
+                assessments.append(_revision_assessment(projection, record))
             elif isinstance(record, CheckResultRecord):
+                if (
+                    record.producer_node_id not in unit.evaluator_node_ids
+                    or record.value.status == "passed"
+                    or base_record_id is None
+                    or base_record_id
+                    not in (record.candidate_record_ids or record.value.candidate_record_ids)
+                ):
+                    raise RevisionEvidenceError(f"unrelated revision check {record_id!r}")
                 check_results.append(record)
             elif isinstance(record, CandidateRecord) and record.value.status == "incomplete":
                 incomplete_candidates.append(record)
+            elif not isinstance(record, RecoveryPlanRecord):
+                raise RevisionEvidenceError(f"missing or invalid revision source {record_id!r}")
+        if latest.reason == "failed_evaluation" and not (assessments or check_results):
+            raise RevisionEvidenceError(f"missing failed evaluation for task unit {unit_id!r}")
+        if base_record_id is not None:
+            for report_id in _failed_report_ids(
+                projection, unit, latest.base_candidate_id, base_record_id, before=latest.position
+            ):
+                if report_id not in latest.source_record_ids:
+                    raise RevisionEvidenceError(f"missing revision report {report_id!r}")
         incomplete_ids = {record.candidate_id for record in incomplete_candidates}
         changed_paths = tuple(
             entry.path
@@ -2037,11 +2133,11 @@ def task_revision_feedback_view(
         return TaskRevisionFeedback(
             unit_id=unit_id,
             worker_node_id=unit.worker_node_id,
-            revision=unit.revision,
+            revision=latest.revision,
             revision_budget=unit.revision_budget,
             reason=latest.reason,
             base_candidate_id=latest.base_candidate_id,
-            current_candidate_id=unit.current_candidate_id,
+            current_candidate_id=latest.candidate_id,
             opened_position=latest.position,
             current_revision_execution_ids=frozenset(
                 lease.execution_id
@@ -2050,13 +2146,16 @@ def task_revision_feedback_view(
                 and lease.execution_id is not None
                 and lease.grant_position is not None
                 and lease.grant_position > latest.position
+                and (end is None or lease.grant_position < end)
             ),
-            verification_reports=tuple(verification_reports),
+            verifier_assessments=tuple(assessments),
             check_results=tuple(check_results),
             incomplete_candidates=tuple(incomplete_candidates),
             incomplete_changed_paths=changed_paths,
             guidance=tuple(
-                directive.guidance for directive in unit.directives if directive.guidance
+                directive.guidance
+                for directive in unit.directives
+                if directive.guidance and (end is None or directive.position < end)
             ),
         )
     return None
@@ -2117,7 +2216,6 @@ def file_state_path_manifest_hashes_view(projection: GraphProjection) -> frozens
     return frozenset(projection.execution.file_state_path_manifests)
 
 
-_PASSING_GRADES = frozenset({"a", "pass", "passed", "ok", "yes"})
 MAX_EXHAUSTED_UNIT_FINDINGS = 5
 MAX_EXHAUSTED_UNIT_FINDING_CHARS = 300
 
@@ -2128,10 +2226,19 @@ def _unit_findings(projection: GraphProjection, source_record_ids: tuple[str, ..
     for record_id in source_record_ids:
         record = projection.records.by_id.get(record_id)
         if isinstance(record, VerificationReportRecord):
+            assessment = _revision_assessment(projection, record)
             findings.extend(
                 f"{grade.requirement_id} {grade.grade}: {grade.reason or 'no reason given'}"
-                for grade in record.value.grades
-                if grade.grade.strip().lower() not in _PASSING_GRADES
+                for grade in assessment.report_only_failures
+            )
+            findings.extend(
+                f"{item.source_field}[{item.index}] {grade.grade}: {grade.reason}"
+                for item, grade in assessment.failed_grades
+            )
+            findings.extend(
+                f"check {receipt.command_id} {receipt.status}: {receipt.record_id}"
+                for receipt in assessment.failed_checks
+                if receipt.record_id not in source_record_ids
             )
         elif isinstance(record, CheckResultRecord):
             tail = (record.value.stderr_tail or record.value.stdout_tail).strip()
@@ -2157,6 +2264,12 @@ def exhausted_unit_summaries_view(projection: GraphProjection) -> list[dict[str,
         payload: Mapping[str, Any] = (
             worker.spec.dispatch_payload if worker is not None else FrozenMap()
         )
+        try:
+            findings = _unit_findings(projection, unit.exhausted_source_record_ids)
+        except RevisionEvidenceError as exc:
+            # Projection readback and persistence must still explain the block.
+            # Escalation and revision dispatch use the strict query directly.
+            findings = [f"Review evidence unavailable: {exc}"[:MAX_EXHAUSTED_UNIT_FINDING_CHARS]]
         summaries.append(
             {
                 "unit_id": unit_id,
@@ -2167,9 +2280,7 @@ def exhausted_unit_summaries_view(projection: GraphProjection) -> list[dict[str,
                 "revision": unit.revision,
                 "revision_budget": unit.revision_budget,
                 "current_candidate_id": unit.current_candidate_id,
-                "findings": _unit_findings(projection, unit.exhausted_source_record_ids)[
-                    :MAX_EXHAUSTED_UNIT_FINDINGS
-                ],
+                "findings": findings[:MAX_EXHAUSTED_UNIT_FINDINGS],
             }
         )
     return summaries
@@ -2251,7 +2362,7 @@ def task_unit_escalation_brief_view(
         payload: Mapping[str, Any] = (
             worker.spec.dispatch_payload if worker is not None else FrozenMap()
         )
-        return {
+        brief: dict[str, Any] = {
             "unit_id": unit_id,
             "step_id": payload.get("step_id"),
             "task_id": payload.get("task_id"),
@@ -2275,4 +2386,37 @@ def task_unit_escalation_brief_view(
             ],
             "builder_checkpoint_count": len(unit.builder_checkpoints),
         }
+        snapshot = output_record_payload_view(projection, "routine-snapshot-record")
+        if (
+            isinstance(snapshot, RoutineSnapshotRecord)
+            and snapshot.value.program
+            and snapshot.value.program.get("definition", {}).get("escalation_history") is True
+        ):
+            # Only the reports cited when this unit reopened are historical
+            # inputs. The current failure remains separate in latest_findings.
+            reviews: list[dict[str, Any]] = []
+            for opened in unit.revisions:
+                # Replaying after an extension must not grant the original
+                # planner access to the retry it authorized or later reviews.
+                if unit.directives and opened.position > unit.directives[0].position:
+                    break
+                feedback = task_revision_feedback_view(
+                    projection, unit.worker_node_id, revision=opened.revision
+                )
+                if feedback is None:
+                    raise RevisionEvidenceError(f"missing revision {opened.revision} for {unit_id}")
+                for report in feedback.verification_reports:
+                    reviews.append(
+                        {
+                            "revision": opened.revision - 1,
+                            "record_id": report.record_id,
+                            "candidate_id": opened.base_candidate_id,
+                            "producer_node_id": report.producer_node_id,
+                            "grades": [
+                                grade.model_dump(mode="json") for grade in report.value.grades
+                            ],
+                        }
+                    )
+            brief["prior_reviews"] = reviews
+        return brief
     return None

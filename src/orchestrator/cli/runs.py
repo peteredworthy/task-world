@@ -2,10 +2,12 @@
 
 import asyncio
 import json
+import os
 import signal
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
+from urllib.parse import quote
 
 import click
 import httpx
@@ -108,8 +110,58 @@ def list_runs(ctx: click.Context, repo: str | None, status: str | None) -> None:
     asyncio.run(_list())
 
 
+def _online(ctx: click.Context, url: str | None) -> bool:
+    explicit_db = (
+        ctx.find_root().get_parameter_source("db") == click.core.ParameterSource.COMMANDLINE
+    )
+    if explicit_db and url:
+        raise click.UsageError("Choose --db for offline runs or --url for the server.")
+    return not explicit_db
+
+
+def _run_api(url: str | None, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+    token = os.getenv("ORCHESTRATOR_API_TOKEN")
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    base = url or "http://127.0.0.1:8000"
+    try:
+        with httpx.Client(base_url=base, headers=headers, trust_env=False, timeout=180) as client:
+            response = client.get(path) if body is None else client.post(path, json=body)
+            if response.is_error:
+                raise click.ClickException(f"HTTP {response.status_code} {response.text}")
+            return response.json()
+    except httpx.HTTPError as exc:
+        raise click.ClickException(f"Run API unavailable at {base}: {exc}") from exc
+
+
+def _options(raw: str, flags: tuple[str, ...], fields: dict[str, str]) -> dict[str, Any]:
+    try:
+        supplied = json.loads(raw)
+        if not isinstance(supplied, dict):
+            raise ValueError("expected a JSON object")
+        result = cast(dict[str, Any], supplied)
+        for flag in flags:
+            key, equals, value = flag.partition("=")
+            if not key or not equals or key in result:
+                raise ValueError(f"expected one key=value per field ({key})")
+            result[key] = (
+                json.loads(value) if fields.get(key) in {"integer", "number", "boolean"} else value
+            )
+        return result
+    except ValueError as exc:
+        raise click.BadParameter(str(exc)) from exc
+
+
 @runs.command("create")
 @click.argument("routine_id")
+@click.option(
+    "--url", envvar="ORCHESTRATOR_URL", help="API base URL, defaults to http://127.0.0.1:8000"
+)
+@click.option("--config-json", default="{}", help="Typed launch parameters as a JSON object")
+@click.option("--agent-config-json", default="{}", help="Typed runner settings as a JSON object")
+@click.option("--qualification-reference", help="Single-use server qualification reference")
+@click.option(
+    "--qualify", is_flag=True, help="Request a coding-v1 qualification for this exact launch."
+)
 @click.option("--repo", "-r", required=True, help="Repository name in repos directory")
 @click.option("--branch", "-b", required=True, help="Branch to base worktree on")
 @click.option("--config", "-c", multiple=True, help="Config key=value pairs")
@@ -136,8 +188,44 @@ def create_run(
     config: tuple[str, ...],
     agent: str | None,
     agent_runner_config: tuple[str, ...],
+    url: str | None,
+    config_json: str,
+    agent_config_json: str,
+    qualification_reference: str | None,
+    qualify: bool,
 ) -> None:
-    """Create a new run."""
+    """Create a run through the API. Explicit --db selects legacy offline creation."""
+    if _online(ctx, url):
+        fields = {"acceptance_command_timeout_seconds": "number"}
+        if config:
+            detail = _run_api(url, f"/api/routines/{quote(routine_id, safe='')}")
+            fields.update({p["name"]: p["type"] for p in detail["inputs"] if "type" in p})
+        body = {
+            "routine_id": routine_id,
+            "repo_name": repo,
+            "branch": branch,
+            "agent_runner_type": agent,
+            "config": _options(config_json, config, fields),
+            "agent_runner_config": _options(agent_config_json, agent_runner_config, {}),
+            "reliable_plan_qualification_reference": qualification_reference,
+        }
+        if qualify:
+            if qualification_reference:
+                raise click.UsageError("Choose --qualify or --qualification-reference.")
+            body.pop("reliable_plan_qualification_reference")
+            grant = _run_api(
+                url,
+                "/api/runs/reliable-plan-qualification",
+                {"interaction_contract": "coding-v1", "launch": body},
+            )
+            body["reliable_plan_qualification_reference"] = grant["reference"]
+        result = _run_api(url, "/api/runs", body)
+        click.echo(
+            json.dumps(result, indent=2) if ctx.obj["json"] else f"Created run {result['id']}"
+        )
+        return
+    if config_json != "{}" or agent_config_json != "{}" or qualification_reference or qualify:
+        raise click.UsageError("Use the online API for typed configuration and qualification.")
 
     async def _create() -> None:
         db_path = ctx.obj["db"]
@@ -187,6 +275,8 @@ def create_run(
             if routine_config is None or matched_routine is None:
                 click.echo(f"Error: Routine '{routine_id}' not found", err=True)
                 sys.exit(1)
+            if routine_config.graph:
+                raise click.UsageError("Graph programs require online launch.")
 
             # Create run
             run = create_run_from_routine(
@@ -247,9 +337,19 @@ def create_run(
 
 @runs.command("start")
 @click.argument("run_id")
+@click.option("--url", envvar="ORCHESTRATOR_URL", help="API base URL")
 @click.pass_context
-def start_run(ctx: click.Context, run_id: str) -> None:
+def start_run(ctx: click.Context, run_id: str, url: str | None) -> None:
     """Start a run (DRAFT -> ACTIVE)."""
+
+    if _online(ctx, url):
+        result = _run_api(url, f"/api/runs/{quote(run_id, safe='')}/start", {})
+        click.echo(
+            json.dumps(result, indent=2)
+            if ctx.obj["json"]
+            else f"Start requested for run {result['id']}"
+        )
+        return
 
     async def _start() -> None:
         db_path = ctx.obj["db"]
@@ -494,6 +594,11 @@ def resume_run(
 @click.argument("run_id")
 @click.argument("unit_id")
 @click.argument("action", type=click.Choice(["extend", "accept"]))
+@click.option(
+    "--expected-revision",
+    type=click.IntRange(min=1),
+    help="Revision from pending-actions. Required after an operator extension.",
+)
 @click.option("--by", "budget_extension", type=click.IntRange(1, 10), help="Extra revisions")
 @click.option("--guidance", help="Guidance for the worker's next revisions")
 @click.option("--reason", help="Why the current candidate is accepted")
@@ -504,6 +609,7 @@ def resolve_unit(
     run_id: str,
     unit_id: str,
     action: str,
+    expected_revision: int | None,
     budget_extension: int | None,
     guidance: str | None,
     reason: str | None,
@@ -526,6 +632,8 @@ def resolve_unit(
         as_json = ctx.obj["json"]
         api_url = f"{url.rstrip('/')}/api/runs/{run_id}/graph/units/{unit_id}/resolution"
         body: dict[str, Any] = {"action": action}
+        if expected_revision is not None:
+            body["expected_revision"] = expected_revision
         if budget_extension is not None:
             body["budget_extension"] = budget_extension
         if guidance:

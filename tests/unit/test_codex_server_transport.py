@@ -15,6 +15,7 @@ in docs/codex-server-transport/api-contract.md:
 from __future__ import annotations
 
 import asyncio
+from hashlib import sha256
 import json
 import sys
 from pathlib import Path
@@ -482,12 +483,16 @@ async def test_reliable_plan_compiled_routine_sends_required_dynamic_tools() -> 
     assert all(spec["inputSchema"]["required"] for spec in reliable_specs)
 
 
-async def test_execute_sends_turn_start_with_prompt() -> None:
-    """execute() sends a turn/start request whose input contains the prompt."""
+async def test_execute_sends_turn_start_with_prompt(caplog: pytest.LogCaptureFixture) -> None:
+    """The receipt links the runner input to the text actually sent to Codex."""
     agent, transport = _make_agent([_turn_completed()])
+    context = _ctx()
+    context.execution_id = "exec-transport"
+    context.prompt = "Test the transport. Δ"
+    caplog.set_level("INFO", logger="orchestrator.runners.agents.codex.agent")
 
-    await agent.execute(
-        context=_ctx(),
+    result = await agent.execute(
+        context=context,
         on_checklist_update=_noop_checklist,
         on_submit=_noop_submit,
     )
@@ -496,7 +501,40 @@ async def test_execute_sends_turn_start_with_prompt() -> None:
     assert turn_starts, "No turn/start message was sent"
     input_items = turn_starts[0].get("params", {}).get("input", [])
     text_items = [item["text"] for item in input_items if item.get("type") == "text"]
-    assert any("Test the transport." in t for t in text_items)
+    (sent_prompt,) = text_items
+    assert context.prompt in sent_prompt
+    assert context.prompt != sent_prompt
+    (receipt,) = [
+        json.loads(message.removeprefix("codex_turn_acknowledged "))
+        for message in caplog.messages
+        if message.startswith("codex_turn_acknowledged ")
+    ]
+    assert receipt["execution_id"] == context.execution_id
+    assert receipt["run_id"] == context.run_id
+    assert receipt["thread_id"] == "thr_test001"
+    assert receipt["turn_id"] == "turn_test001"
+    assert receipt["runner_prompt_sha256"] == sha256(context.prompt.encode()).hexdigest()
+    assert receipt["turn_prompt_sha256"] == sha256(sent_prompt.encode()).hexdigest()
+    assert result.agent_metadata["codex_turn_acknowledged"] == receipt
+    assert "Test the transport" not in caplog.text
+
+
+@pytest.mark.parametrize("turn_id", [None, "", " ", 23])
+async def test_no_delivery_receipt_without_turn_id(
+    turn_id: object, caplog: pytest.LogCaptureFixture
+) -> None:
+    response = _turn_start_response()
+    response["result"]["turn"]["id"] = turn_id
+    transport = _FakeStdioTransport(
+        [_initialize_response(), _thread_start_response(), response, _turn_completed()]
+    )
+    agent = CodexServerAgent(_transport=transport, _environ={})
+    caplog.set_level("INFO", logger="orchestrator.runners.agents.codex.agent")
+    with pytest.raises(AgentExecutionError, match="turn id"):
+        await agent.execute(
+            context=_ctx(), on_checklist_update=_noop_checklist, on_submit=_noop_submit
+        )
+    assert "codex_turn_acknowledged" not in caplog.text
 
 
 # ---------------------------------------------------------------------------

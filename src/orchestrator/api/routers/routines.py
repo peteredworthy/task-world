@@ -113,7 +113,9 @@ async def list_routines(
                 description=routine.config.description,
                 source=routine.source.value,
                 step_count=len(routine.config.steps),
-                input_count=len(routine.config.inputs),
+                input_count=len(routine.config.graph.parameters)
+                if routine.config.graph
+                else len(routine.config.inputs),
                 is_archived=is_archived,
             )
         )
@@ -182,7 +184,14 @@ async def get_routine(
                 )
                 for step in routine.config.steps
             ]
-            inputs = [inp.model_dump(mode="json") for inp in routine.config.inputs]
+            inputs: list[dict[str, object]] = [
+                inp.model_dump(mode="json") for inp in routine.config.inputs
+            ]
+            if routine.config.graph:
+                inputs = [
+                    {"name": key, "required": rule.default is None, **rule.model_dump(mode="json")}
+                    for key, rule in routine.config.graph.parameters.items()
+                ]
             key = (routine.config.id, routine.source.value)
             return RoutineDetail(
                 id=routine.config.id,

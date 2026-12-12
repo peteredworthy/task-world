@@ -1,0 +1,128 @@
+{
+  "case": "C4",
+  "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+  "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+  "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+  "command": [
+    "uv",
+    "run",
+    "python",
+    "-m",
+    "scripts.backend_recovery.observe",
+    "file",
+    "tmp/backend-recovery/release-2"
+  ],
+  "mode": "scripted",
+  "result": "passed",
+  "failure": null,
+  "evidence": {
+    "identity": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "scripted",
+    "checks": [
+      {
+        "name": "tests.unit.test_graph_decisions.test_revision_requires_original_check_producer_for_each_port[swap]",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "0.430",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.unit.test_graph_decisions.test_revision_requires_original_check_producer_for_each_port[duplicate]",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "0.046",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.unit.test_graph_decisions.test_missing_exhausted_judgment_preserves_readable_blocker_without_regrading",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "0.040",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_coding_evidence.test_dependent_repair_keeps_check_only_failure_for_both_roles_and_every_link",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "55.037",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n7aa7944e-f149-4257-b4de-8c55b1f707a3 completed None ['worker-delivery-base', 'verifier-delivery-base', 'worker-delivery-dependent', 'verifier-delivery-dependent', 'worker-delivery-dependent', 'verifier-delivery-dependent', 'worker-delivery-dependent', 'verifier-delivery-dependent', 'program-audit'] ['check-exec-7b4df8ad3f70479f895e7e429cf60434', 'check-exec-1432daae10ad4e038e29a633b529c004']\n{\"id\": \"7aa7944e-f149-4257-b4de-8c55b1f707a3\", \"chain\": [{\"base_snapshot_id\": \"a9bfaa19266737b2c7a41e73b93124f2ad77c5f0787fcd1be80ee95200cc77ab\", \"candidate_id\": \"candidate-delivery-dependent-1\", \"candidate_position\": 166, \"candidate_record_id\": \"candidate-delivery-dependent-1\", \"execution_id\": \"exec-1dc7c3723bdd4c43b7e4862bb4fb638d\", \"file_state_record_id\": \"file-state-exec-1dc7c3723bdd4c43b7e4862bb4fb638d\", \"lease_granted_position\": 148, \"lease_id\": \"lease-4d1b409899b54b43a96ea651e6797f97\", \"revision\": 1, \"revision_opened_position\": null, \"revision_source_record_ids\": [], \"snapshot_id\": \"cc7647d4bcaf3762319fd67becc371e3c2b903ecee69eb1089ca4666550e4ce7\", \"tree_sha\": \"300d64a95aa1c57b99ccbf69cca4914d69d8b8aa\"}, {\"base_snapshot_id\": \"cc7647d4bcaf3762319fd67becc371e3c2b903ecee69eb1089ca4666550e4ce7\", \"candidate_id\": \"candidate-delivery-dependent-2\", \"candidate_position\": 252, \"candidate_record_id\": \"candidate-delivery-dependent-2\", \"execution_id\": \"exec-e0c090faa8654ceb82692f91acff2b8c\", \"file_state_record_id\": \"file-state-exec-e0c090faa8654ceb82692f91acff2b8c\", \"lease_granted_position\": 234, \"lease_id\": \"lease-3bcbb050243e4fdfbf5f0bc03ee7dcce\", \"revision\": 2, \"revision_opened_position\": 223, \"revision_source_record_ids\": [\"verification-exec-d8277a2aa4b34eeb8ed8be652cb96b21\", \"check-exec-7b4df8ad3f70479f895e7e429cf60434\"], \"snapshot_id\": \"6df3091287497637f46dfbca39be502829fe3563899e921eecb0ad681409ff0d\", \"tree_sha\": \"899442763ed752d85dcd29bad418247010097c09\"}, {\"base_snapshot_id\": \"6df3091287497637f46dfbca39be502829fe3563899e921eecb0ad681409ff0d\", \"candidate_id\": \"candidate-delivery-dependent-3\", \"candidate_position\": 338, \"candidate_record_id\": \"candidate-delivery-dependent-3\", \"execution_id\": \"exec-71a2683e874946299bb8194c5e5f6c09\", \"file_state_record_id\": \"file-state-exec-71a2683e874946299bb8194c5e5f6c09\", \"lease_granted_position\": 320, \"lease_id\": \"lease-e97b4cc184134d809866ac4b771c01f1\", \"revision\": 3, \"revision_opened_position\": 309, \"revision_source_record_ids\": [\"check-exec-1432daae10ad4e038e29a633b529c004\"], \"snapshot_id\": \"1899dc153eb386d528211a6fb53dde74747e3117ce82976f33fb3d8638a6883d\", \"tree_sha\": \"2b3cbff02fd271529be95a9a602e6cf80da66145\"}], \"coverage\": \"1a7282c9c8e04c69b7ad13ffed636142b3082c626c8e297932d8206bf16fcb78\"}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_coding_fault_readback.test_substituted_check_pauses_before_review_and_names_missing_port_after_restart",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "21.329",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\naaa26b1a-c623-46fd-81df-e23a9c4bde2f GraphRunOutcome(run_id='aaa26b1a-c623-46fd-81df-e23a9c4bde2f', run_state='active', completed=False, blocked_reason='graph has failed node(s): verifier-delivery-base: base: check_result_1 does not prove the bound candidate and invocation') paused graph has failed node(s): verifier-delivery-base: base: check_result_1 does not prove the bound candidate and invocation\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_graph_revision_evidence_readback.test_missing_judgment_remains_identifiable_in_pending_actions",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "0.227",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.unit.test_graph_decisions.test_revision_requires_original_check_producer_for_each_port[duplicate]",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "0.064",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.unit.test_graph_decisions.test_revision_requires_original_check_producer_for_each_port[swap]",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "0.058",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.unit.test_graph_decisions.test_missing_exhausted_judgment_preserves_readable_blocker_without_regrading",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "0.041",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_coding_evidence.test_dependent_repair_keeps_check_only_failure_for_both_roles_and_every_link",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "51.767",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n88a3f049-fb91-40f8-8728-85af64c111fc completed None ['worker-delivery-base', 'verifier-delivery-base', 'worker-delivery-dependent', 'verifier-delivery-dependent', 'worker-delivery-dependent', 'verifier-delivery-dependent', 'worker-delivery-dependent', 'verifier-delivery-dependent', 'program-audit'] ['check-exec-96c76696d9d947d0a5a47999507f82db', 'check-exec-eaefdcc296da440483df77e00c889ce2']\n{\"id\": \"88a3f049-fb91-40f8-8728-85af64c111fc\", \"chain\": [{\"base_snapshot_id\": \"a03f609f9a313639f861e7b0dfd8df855b52ed524ed3aa8ce2203fe37769fb4c\", \"candidate_id\": \"candidate-delivery-dependent-1\", \"candidate_position\": 166, \"candidate_record_id\": \"candidate-delivery-dependent-1\", \"execution_id\": \"exec-515c8bb7b2ad4343a659004dbae2e3ea\", \"file_state_record_id\": \"file-state-exec-515c8bb7b2ad4343a659004dbae2e3ea\", \"lease_granted_position\": 148, \"lease_id\": \"lease-b6120a15bf8b4e7c9c3f5ff54505a63f\", \"revision\": 1, \"revision_opened_position\": null, \"revision_source_record_ids\": [], \"snapshot_id\": \"80012677162cff50f8073bc64ed3b9df6553ade8b088c6c083bbfe1e21c59867\", \"tree_sha\": \"300d64a95aa1c57b99ccbf69cca4914d69d8b8aa\"}, {\"base_snapshot_id\": \"80012677162cff50f8073bc64ed3b9df6553ade8b088c6c083bbfe1e21c59867\", \"candidate_id\": \"candidate-delivery-dependent-2\", \"candidate_position\": 251, \"candidate_record_id\": \"candidate-delivery-dependent-2\", \"execution_id\": \"exec-97fd464bc752496783a84b62484772e6\", \"file_state_record_id\": \"file-state-exec-97fd464bc752496783a84b62484772e6\", \"lease_granted_position\": 233, \"lease_id\": \"lease-eb90dcd1c0ed4e978e4a34212d58b35d\", \"revision\": 2, \"revision_opened_position\": 222, \"revision_source_record_ids\": [\"verification-exec-ce5e95af886f43e38379ae782d3d711d\", \"check-exec-96c76696d9d947d0a5a47999507f82db\"], \"snapshot_id\": \"131dd15b107a841afdcf99df5dc945563c79b46c3b44e591b39601985fdf6bfe\", \"tree_sha\": \"899442763ed752d85dcd29bad418247010097c09\"}, {\"base_snapshot_id\": \"131dd15b107a841afdcf99df5dc945563c79b46c3b44e591b39601985fdf6bfe\", \"candidate_id\": \"candidate-delivery-dependent-3\", \"candidate_position\": 336, \"candidate_record_id\": \"candidate-delivery-dependent-3\", \"execution_id\": \"exec-e3cc32ab8c544841ab384361e900a83c\", \"file_state_record_id\": \"file-state-exec-e3cc32ab8c544841ab384361e900a83c\", \"lease_granted_position\": 318, \"lease_id\": \"lease-f72234d5f49943aba91d38de6ac93ff7\", \"revision\": 3, \"revision_opened_position\": 307, \"revision_source_record_ids\": [\"check-exec-eaefdcc296da440483df77e00c889ce2\"], \"snapshot_id\": \"13ffadb016d02bc2db4a3a9a44a5bb43e64c916429739f5bad0e22a7134a0913\", \"tree_sha\": \"2b3cbff02fd271529be95a9a602e6cf80da66145\"}], \"coverage\": \"afc6e4a41f6434efd6b1d4928eca3586d3c5fbf3a1be28ce8d784cad3ac11b61\"}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_graph_revision_evidence_readback.test_missing_judgment_remains_identifiable_in_pending_actions",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "0.332",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      }
+    ],
+    "commands": [
+      [
+        "make",
+        "test",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-w03mx2ao/$@.xml -o junit_logging=system-out"
+      ],
+      [
+        "make",
+        "test-codex-e2e",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-cfaee5pq/$@.xml -o junit_logging=system-out"
+      ]
+    ]
+  }
+}

@@ -1,0 +1,720 @@
+{
+  "version": 1,
+  "cases": {
+    "T0": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery",
+        "baseline",
+        "--output",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "T0-e1ff6f128f79eb99dabb23cd48c22bb4259ab79a325311ac51a6231795975ada.json",
+      "evidence_sha256": "e1ff6f128f79eb99dabb23cd48c22bb4259ab79a325311ac51a6231795975ada",
+      "failure": null
+    },
+    "L1": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "transport",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "L1-59069e13ef34d35acc3651398fd79529c2de73421dc7a887353cd34afd617fd4.json",
+      "evidence_sha256": "59069e13ef34d35acc3651398fd79529c2de73421dc7a887353cd34afd617fd4",
+      "failure": null
+    },
+    "L2": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "L2-bcbdec6fe1094b6233fdbfa78dfee8da9fd0b29c6d5d6c0d1b5ecd0532930511.json",
+      "evidence_sha256": "bcbdec6fe1094b6233fdbfa78dfee8da9fd0b29c6d5d6c0d1b5ecd0532930511",
+      "failure": null
+    },
+    "L3": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "transport",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "L3-29482311646f589b4764931728acd6f7827f0bcbc180d6d4190724c5ad99a42d.json",
+      "evidence_sha256": "29482311646f589b4764931728acd6f7827f0bcbc180d6d4190724c5ad99a42d",
+      "failure": null
+    },
+    "L4": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "transport",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "L4-4e6b18e6bfa5aefeed1ef263a3a5d86d718cdc205990553be46dc31b28f43785.json",
+      "evidence_sha256": "4e6b18e6bfa5aefeed1ef263a3a5d86d718cdc205990553be46dc31b28f43785",
+      "failure": null
+    },
+    "L5": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "transport",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "L5-230a0740893e7e9f69f680253feba5cb6406bf22cc0a36c5052e1a34daa16c53.json",
+      "evidence_sha256": "230a0740893e7e9f69f680253feba5cb6406bf22cc0a36c5052e1a34daa16c53",
+      "failure": null
+    },
+    "D1": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "D1-041abe43487dab36cfe49e733b534a26470cd0dc6b9c68d56bd13424c955062a.json",
+      "evidence_sha256": "041abe43487dab36cfe49e733b534a26470cd0dc6b9c68d56bd13424c955062a",
+      "failure": null
+    },
+    "D2": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "deterministic",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "D2-6b549fd7ad35897f6075da35b4310148e084551560f6ceca4b9ca02e78635e8e.json",
+      "evidence_sha256": "6b549fd7ad35897f6075da35b4310148e084551560f6ceca4b9ca02e78635e8e",
+      "failure": null
+    },
+    "D3": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "D3-ff08ec8fe876c80aa7edaab312f896b45756f75058fb6d49dbcaf5ced85baefe.json",
+      "evidence_sha256": "ff08ec8fe876c80aa7edaab312f896b45756f75058fb6d49dbcaf5ced85baefe",
+      "failure": null
+    },
+    "D4": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "deterministic",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "D4-c6191a4128f4f155f67c2ffc03e65680af350568b1c04f840240b6687ad5f961.json",
+      "evidence_sha256": "c6191a4128f4f155f67c2ffc03e65680af350568b1c04f840240b6687ad5f961",
+      "failure": null
+    },
+    "C1": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "C1-e338c4a44e6e7241dab0b99dfb03d3d46400f7e3dbc9c2ff3f83cec4381b7b65.json",
+      "evidence_sha256": "e338c4a44e6e7241dab0b99dfb03d3d46400f7e3dbc9c2ff3f83cec4381b7b65",
+      "failure": null
+    },
+    "C2": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "C2-913e930f9e6f9fe57f02607c84062e76cd4f7abf8c51bff2039f763140d1bc6c.json",
+      "evidence_sha256": "913e930f9e6f9fe57f02607c84062e76cd4f7abf8c51bff2039f763140d1bc6c",
+      "failure": null
+    },
+    "C3": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "C3-98cba88549722b63ee1b2f064234958acf13594a8eb83a1ec41e56aae68c9e63.json",
+      "evidence_sha256": "98cba88549722b63ee1b2f064234958acf13594a8eb83a1ec41e56aae68c9e63",
+      "failure": null
+    },
+    "C4": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "C4-351573502996ea8c6b8bc8fe2d8931398ed4221669adab1b8df0dd58349a111f.json",
+      "evidence_sha256": "351573502996ea8c6b8bc8fe2d8931398ed4221669adab1b8df0dd58349a111f",
+      "failure": null
+    },
+    "C5": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "C5-ca94187bc3e82bb21a09d2e610c6fc7b106c3ee63a715f14d0eb64c85a2a2cc2.json",
+      "evidence_sha256": "ca94187bc3e82bb21a09d2e610c6fc7b106c3ee63a715f14d0eb64c85a2a2cc2",
+      "failure": null
+    },
+    "C6": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "C6-4d3e0f55e489fc82503314679ccc0e4be6fab6e7bd10192fd64cf1a11c5a815b.json",
+      "evidence_sha256": "4d3e0f55e489fc82503314679ccc0e4be6fab6e7bd10192fd64cf1a11c5a815b",
+      "failure": null
+    },
+    "G1": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "G1-d139d4cd3cfaab4b61c4af4e6873b814649ba3258713693ebfd4242f40cf4ebc.json",
+      "evidence_sha256": "d139d4cd3cfaab4b61c4af4e6873b814649ba3258713693ebfd4242f40cf4ebc",
+      "failure": null
+    },
+    "G2": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "G2-9dcbc4103c212f1c98ecc26fe4a65418f865d909306a71baff20c5a34eb4e02f.json",
+      "evidence_sha256": "9dcbc4103c212f1c98ecc26fe4a65418f865d909306a71baff20c5a34eb4e02f",
+      "failure": null
+    },
+    "G3": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "G3-58670a1f04dfb7d3748aeafc2a568dc9d3e1b841987f789e5e250a8dd04c30c8.json",
+      "evidence_sha256": "58670a1f04dfb7d3748aeafc2a568dc9d3e1b841987f789e5e250a8dd04c30c8",
+      "failure": null
+    },
+    "G4": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "G4-37e01056c66b9ac0664bd229422a53164afb41f24b7752595c2405fd182e7d02.json",
+      "evidence_sha256": "37e01056c66b9ac0664bd229422a53164afb41f24b7752595c2405fd182e7d02",
+      "failure": null
+    },
+    "G5": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "G5-fdc88d0191f72af8d18e7c2977390287a80d730789d3c747a969edb0a8d969e1.json",
+      "evidence_sha256": "fdc88d0191f72af8d18e7c2977390287a80d730789d3c747a969edb0a8d969e1",
+      "failure": null
+    },
+    "G6": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "G6-64d59c9396117c86ea3624d1fa4e849b94ce2748b0f273d576e04ebc4b02693b.json",
+      "evidence_sha256": "64d59c9396117c86ea3624d1fa4e849b94ce2748b0f273d576e04ebc4b02693b",
+      "failure": null
+    },
+    "R1": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "R1-c9ac6256c4f65cc601a71b1c279e317fee73df79ef49f8506fb2a9e25fc7b57b.json",
+      "evidence_sha256": "c9ac6256c4f65cc601a71b1c279e317fee73df79ef49f8506fb2a9e25fc7b57b",
+      "failure": null
+    },
+    "R2": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "deterministic",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "R2-81a3ffd5efa1237da1a00ead4245ce8e3bac21d54bd90096728c761ad0607aa9.json",
+      "evidence_sha256": "81a3ffd5efa1237da1a00ead4245ce8e3bac21d54bd90096728c761ad0607aa9",
+      "failure": null
+    },
+    "R3": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "R3-9990093a1c4131f3931190a39e657d1035b2cd143a1b5c949300ebabaf291237.json",
+      "evidence_sha256": "9990093a1c4131f3931190a39e657d1035b2cd143a1b5c949300ebabaf291237",
+      "failure": null
+    },
+    "R4": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "R4-7942cb01c81aa753ea5f9fd9d2fc49f60f4949549e89ce172526bafa09a9199c.json",
+      "evidence_sha256": "7942cb01c81aa753ea5f9fd9d2fc49f60f4949549e89ce172526bafa09a9199c",
+      "failure": null
+    },
+    "R5": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "R5-a248a766e2d025a56e6ad50cb7ada1fe396fa615b08a00be0650f3543a994799.json",
+      "evidence_sha256": "a248a766e2d025a56e6ad50cb7ada1fe396fa615b08a00be0650f3543a994799",
+      "failure": null
+    },
+    "R6": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "R6-0f2f7b85144e50799e0fe1663af976b5bba5aac1701f73428ae84cedb62f0d26.json",
+      "evidence_sha256": "0f2f7b85144e50799e0fe1663af976b5bba5aac1701f73428ae84cedb62f0d26",
+      "failure": null
+    },
+    "R7": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "transport",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "R7-dfaa3bef17e25506f5bc01aec00c1b59e73a112770661f71a2ab217df157c70c.json",
+      "evidence_sha256": "dfaa3bef17e25506f5bc01aec00c1b59e73a112770661f71a2ab217df157c70c",
+      "failure": null
+    },
+    "E1": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.trial",
+        "--output",
+        "tmp/backend-recovery/release-2/trial.json"
+      ],
+      "evidence_path": "E1-f1f85e8c6a794fd47e681d11a0851c83c697fae108c05dc886f841675075a93b.json",
+      "evidence_sha256": "f1f85e8c6a794fd47e681d11a0851c83c697fae108c05dc886f841675075a93b",
+      "failure": null
+    },
+    "E2": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.trial",
+        "--output",
+        "tmp/backend-recovery/release-2/trial.json"
+      ],
+      "evidence_path": "E2-93b78d4adfe1d179e23c61ef76406f01f8a8f2cbcf6cb39faaf185c85f086988.json",
+      "evidence_sha256": "93b78d4adfe1d179e23c61ef76406f01f8a8f2cbcf6cb39faaf185c85f086988",
+      "failure": null
+    },
+    "E3": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "open",
+      "mode": null,
+      "command": [],
+      "evidence_path": null,
+      "evidence_sha256": null,
+      "failure": "not run"
+    },
+    "E4": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "transport",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "E4-e974f09a5edbf3093420268a9183a5f1728a2c2b2828c9f52c1facb375cb5d9a.json",
+      "evidence_sha256": "e974f09a5edbf3093420268a9183a5f1728a2c2b2828c9f52c1facb375cb5d9a",
+      "failure": null
+    },
+    "general-runner": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "general-runner-52df81417fe4acf7ed48b3295f16c763c927ca71bed294e3fbaf50a1f69b24ba.json",
+      "evidence_sha256": "52df81417fe4acf7ed48b3295f16c763c927ca71bed294e3fbaf50a1f69b24ba",
+      "failure": null
+    },
+    "feature-delivery": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "failed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "feature-delivery-d72bddbb6c8fc4843cd1e8b5859b934d17657a4f3e7546d4562f58bc93beea44.json",
+      "evidence_sha256": "d72bddbb6c8fc4843cd1e8b5859b934d17657a4f3e7546d4562f58bc93beea44",
+      "failure": "Scripted decisions cannot establish independent real planning."
+    },
+    "correctness": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "correctness-4da3b1e4feed5e86928cd93e74a5504e1c2ba01d9a84f3fcefce13e0d76a9a0f.json",
+      "evidence_sha256": "4da3b1e4feed5e86928cd93e74a5504e1c2ba01d9a84f3fcefce13e0d76a9a0f",
+      "failure": null
+    },
+    "reliability": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "failed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "reliability-97c3f69c1d8bfd1602be149db3436f5fc54019d187a8771e928228015bc748d4.json",
+      "evidence_sha256": "97c3f69c1d8bfd1602be149db3436f5fc54019d187a8771e928228015bc748d4",
+      "failure": "Three consecutive real deliveries remain unverified."
+    },
+    "architecture": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+      "result": "passed",
+      "mode": "scripted",
+      "command": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "scripts.backend_recovery.observe",
+        "file",
+        "tmp/backend-recovery/release-2"
+      ],
+      "evidence_path": "architecture-0485c68d1c7a353ed2ba285b1e6c42140206401389cea17fce381bd191979b70.json",
+      "evidence_sha256": "0485c68d1c7a353ed2ba285b1e6c42140206401389cea17fce381bd191979b70",
+      "failure": null
+    }
+  }
+}

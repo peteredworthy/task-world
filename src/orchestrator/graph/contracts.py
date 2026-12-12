@@ -81,6 +81,8 @@ class NodeContractRegistry:
     aliases: dict[str, str]
 
     def contract_for(self, node_type: str, role: str | None = None) -> NodeContract | None:
+        if (node_type, role) in {("worker", "data_agent"), ("check", "data_command")} and role:
+            return self.contracts[role]
         if node_type == "planner" and role == "gap_planner":
             return self.contracts["gap_planner"]
         canonical = self.aliases.get(node_type, node_type)
@@ -498,6 +500,8 @@ def _prompt_hydration_policy_error(edge: dict[str, Any], edge_id: str) -> str | 
 
 
 def _dynamic_input_port(contract: NodeContract, port: str) -> PortContract | None:
+    if port.startswith("input_") and contract.node_type in {"data_command", "data_agent"}:
+        return _port(port, "semantic_artifact", schemas=("SemanticArtifact",))
     if port.startswith("requirement_") and contract.node_type in {
         "worker",
         "verifier",
@@ -506,6 +510,8 @@ def _dynamic_input_port(contract: NodeContract, port: str) -> PortContract | Non
         "gap_planner",
     }:
         return _port(port, "requirement_record", schemas=("Requirement", "RequirementRecord"))
+    if port.startswith("inspection_") and contract.node_type == "worker":
+        return _port(port, "semantic_artifact", schemas=("SemanticArtifact",))
     if port.startswith("context_") and contract.node_type in {"worker", "planner", "gap_planner"}:
         return _port(port, "artifact_reference", schemas=("ContextArtifact",))
     if port.startswith("check_result_") and contract.node_type == "verifier":
@@ -521,7 +527,11 @@ def _dynamic_input_port(contract: NodeContract, port: str) -> PortContract | Non
         "final_gate",
     }:
         return _port(port, "verification_report", schemas=("VerificationReport",))
-    if port.startswith("dependency_verification_") and contract.node_type == "worker":
+    if port.startswith("dependency_verification_") and contract.node_type in {
+        "worker",
+        "data_agent",
+        "data_command",
+    }:
         return _port(port, "verification_report", schemas=("VerificationReport",))
     if port == "plan_verification_report" and contract.node_type == "planner":
         return _port(port, "verification_report", schemas=("VerificationReport",))
@@ -623,6 +633,27 @@ _COMMON_EXEC_INPUTS = (
 
 DEFAULT_NODE_CONTRACTS = _registry(
     (
+        _node_contract(
+            "data_agent",
+            "agent",
+            roles=("data_agent",),
+            inputs=_COMMON_EXEC_INPUTS,
+            outputs=(
+                _port("semantic_artifact", "semantic_artifact", schemas=("SemanticArtifact",)),
+                _port("file_state", "file_state", schemas=("FileStateRecord",), required=False),
+            ),
+            fulfillment_outputs=("semantic_artifact",),
+        ),
+        _node_contract(
+            "data_command",
+            "deterministic_command",
+            roles=("data_command",),
+            inputs=_COMMON_EXEC_INPUTS,
+            outputs=(
+                _port("semantic_artifact", "semantic_artifact", schemas=("SemanticArtifact",)),
+            ),
+            fulfillment_outputs=("semantic_artifact",),
+        ),
         _node_contract(
             "run_root",
             "controller",

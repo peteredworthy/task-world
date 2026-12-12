@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+from pydantic import ValidationError
+
+from orchestrator.graph.decision_support import DecisionContractResolutionError
 from orchestrator.graph.models import (
     CandidateRecord,
     CheckResultRecord,
@@ -13,6 +16,7 @@ from orchestrator.graph.models import (
 from orchestrator.graph.projection_models import GraphProjection
 from orchestrator.graph.projections import FinalInvariantBlocker
 from orchestrator.graph.projection_queries import (
+    EvidenceClosureError,
     edges_view,
     effective_active_node_ids_view,
     file_state_records_view,
@@ -28,6 +32,7 @@ from orchestrator.graph.semantic_applicability import (
     correction_superseded_task_region_id,
 )
 from orchestrator.graph.semantic_artifacts import declared_plan_batch_ids
+from orchestrator.graph.verification_decision import resolve_verification_decision_context
 
 
 def _current_final_acceptance_plan_order(
@@ -333,8 +338,10 @@ def semantic_final_gate_blockers(
         and payloads.get(record.producer_node_id, {}).get("command_binding")
         == "dynamic_feature_acceptance"
     }
-    final_audit_passed = any(
-        isinstance(record := records.get(record_id), VerificationReportRecord)
+    final_audits = [
+        record
+        for record_id in sorted(gate_record_ids)
+        if isinstance(record := records.get(record_id), VerificationReportRecord)
         and record.outcome == "passed"
         and payloads.get(record.producer_node_id, {}).get("semantic_stage") == "final_audit"
         and set(record.evaluated_record_ids) & all_batch_report_ids == batch_report_ids
@@ -344,8 +351,7 @@ def semantic_final_gate_blockers(
         and _runtime_audit_topology_valid(
             projection, record.producer_node_id, batch_report_ids, records, edges
         )
-        for record_id in gate_record_ids
-    )
+    ]
     final_acceptance_passed = bool(final_acceptance_record_ids)
     blockers: list[FinalInvariantBlocker] = [
         {
@@ -361,8 +367,28 @@ def semantic_final_gate_blockers(
         }
         for batch_id in sorted(ambiguous_batches)
     )
-    if not final_audit_passed:
+    if not final_audits:
         blockers.append({"kind": "missing_final_independent_audit"})
+    for audit in final_audits:
+        if audit.value.judgment_artifact_record_id is None:
+            continue
+        # Re-resolve the accepted question at gate time. A passing report
+        # alone cannot authorize a candidate after a broken causal handoff.
+        try:
+            context = resolve_verification_decision_context(projection, audit.producer_node_id)
+            if context.candidate_record_ids != (audit.candidate_id,):
+                raise DecisionContractResolutionError(
+                    "audit subject differs from current authority"
+                )
+        except (DecisionContractResolutionError, EvidenceClosureError, ValidationError) as error:
+            blockers.append(
+                {
+                    "kind": "invalid_final_audit_decision_evidence",
+                    "node_id": audit.producer_node_id,
+                    "reason": str(error)[:500],
+                    "support_ids": [audit.record_id],
+                }
+            )
     if not final_acceptance_passed:
         blockers.append({"kind": "missing_dynamic_feature_acceptance"})
     return blockers

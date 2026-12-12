@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
 import pytest
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 
+from orchestrator.api import create_app
+from orchestrator.db import init_db
 from orchestrator.graph import FakeClock, SequentialIdGenerator, task_units_view
 from orchestrator.graph_runtime import GraphController, seed_run
 from orchestrator.state.factory import create_run_from_routine
@@ -22,7 +25,7 @@ CHECK = "check-s-01-t-01-auto_verify-lint"
 ESCALATION = "escalate-worker-s-01-t-01"
 
 
-async def _exhaust_first_unit(app: Any) -> str:
+async def _exhaust_first_unit(app: Any, *, controller: GraphController | None = None) -> str:
     """Drive a one-revision unit to exhaustion through the controller.
 
     The unit's escalation planner declines first, so the operator decides.
@@ -33,10 +36,25 @@ async def _exhaust_first_unit(app: Any) -> str:
     seed = await seed_run(
         session_factory, routine, run_id=RUN_ID, clock=clock, id_gen=ids, task_units=True
     )
-    controller = GraphController(session_factory, clock, ids, auto_dispatch=False)
+    controller = controller or GraphController(session_factory, clock, ids, auto_dispatch=False)
     position = seed.projection_position
     for command in ("accept_run", "start"):
         position = (await controller.handle_command(RUN_ID, position, command)).projection_position
+
+    await _exhaust_revision(controller, first=True)
+    run = create_run_from_routine(routine, repo_name="unit-resolution-repo", source_branch="main")
+    run.id = RUN_ID
+    run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
+    async with session_factory() as session:
+        await persist_run_fixture(session, run)
+        await session.commit()
+    units = task_units_view(await controller.read_projection(RUN_ID))
+    (unit_id,) = [unit_id for unit_id, facts in units.items() if facts.unit.status == "exhausted"]
+    return unit_id
+
+
+async def _exhaust_revision(controller: GraphController, *, first: bool) -> None:
+    position = await controller.current_position(RUN_ID)
 
     async def lease_all() -> dict[str, dict[str, Any]]:
         nonlocal position
@@ -71,7 +89,7 @@ async def _exhaust_first_unit(app: Any) -> str:
             node_id,
             lease,
             verdict=verdict,
-            sequence=sequence,
+            sequence=sequence if first else sequence + 4,
             observed_graph_position=position,
         )
         result = await controller.handle_command(RUN_ID, position, "submit_callback", payload)
@@ -82,18 +100,52 @@ async def _exhaust_first_unit(app: Any) -> str:
     leases = await lease_all()
     await deliver(CHECK, leases[CHECK], "fail", 2)
     await deliver(VERIFIER, leases[VERIFIER], "fail", 3)
-    leases = await lease_all()
-    await deliver(ESCALATION, leases[ESCALATION], "fail", 4)
+    if first:
+        leases = await lease_all()
+        await deliver(ESCALATION, leases[ESCALATION], "fail", 4)
 
-    run = create_run_from_routine(routine, repo_name="unit-resolution-repo", source_branch="main")
-    run.id = RUN_ID
-    run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
-    async with session_factory() as session:
-        await persist_run_fixture(session, run)
-        await session.commit()
-    units = task_units_view(await controller.read_projection(RUN_ID))
-    (unit_id,) = [unit_id for unit_id, facts in units.items() if facts.unit.status == "exhausted"]
-    return unit_id
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+async def test_only_one_operator_can_extend_and_old_answers_cannot_resolve_a_new_exhaustion(
+    tmp_path: Path,
+) -> None:
+    app = create_app(db_path=str(tmp_path / "resolution.db"))
+    await init_db(app.state.engine)
+    try:
+        controller = GraphController(
+            app.state.session_factory, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
+        )
+        unit_id = await _exhaust_first_unit(app, controller=controller)
+        url = f"/api/runs/{RUN_ID}/graph/units/{unit_id}/resolution"
+        pending = f"/api/runs/{RUN_ID}/pending-actions"
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            original = (await client.get(pending)).json()[0]["details"]
+            legacy = {"action": "extend", "budget_extension": 1}
+            race = await asyncio.gather(
+                client.post(url, json=legacy), client.post(url, json=legacy)
+            )
+            assert sorted(r.status_code for r in race) == [200, 409], [r.text for r in race]
+            await _exhaust_revision(controller, first=False)
+            current = (await client.get(pending)).json()[0]["details"]
+            assert (original["revision"], current["revision"]) == (1, 2)
+            assert original["current_candidate_id"] != current["current_candidate_id"]
+            for action in (legacy, {"action": "accept"}):
+                for old in (action, {**action, "expected_revision": original["revision"]}):
+                    response = await client.post(url, json=old)
+                    assert response.status_code == 409, response.text
+                    assert "revision" in response.json()["detail"]
+                    assert (await client.get(pending)).json()[0]["details"] == current
+            scoped = {**legacy, "expected_revision": current["revision"]}
+            race = await asyncio.gather(
+                client.post(url, json=scoped), client.post(url, json=scoped)
+            )
+            assert sorted(r.status_code for r in race) == [200, 409], [r.text for r in race]
+            assert (await client.get(pending)).json() == []
+            unit = task_units_view(await controller.read_projection(RUN_ID))[unit_id].unit
+            assert (unit.revision, unit.revision_budget, len(unit.directives)) == (3, 3, 2)
+    finally:
+        await app.state.engine.dispose()
 
 
 @pytest.mark.asyncio

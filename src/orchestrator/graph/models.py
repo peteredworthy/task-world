@@ -668,6 +668,7 @@ class RunContextRecord(TypedRecordBase):
 
 
 class RoutineSnapshotValue(StrictNestedModel):
+    program: dict[str, Any] | None = None
     routine_id: str
     name: str
     description: str | None = None
@@ -2098,6 +2099,7 @@ class NodeCreatedPayload(GraphEventPayloadBase):
     """Canonical payload for every compiler and command-side node creation."""
 
     run_id: str | None = None
+    program_operation: dict[str, Any] | None = None
     node_id: str
     kind: str
     role: str | None = None
@@ -3148,6 +3150,7 @@ RetryBasis: TypeAlias = Literal[
     "no_differentiating_action",
     "retry_backoff_only",
     "worktree_restored_to_baseline",
+    "check_workspace_settled",
 ]
 """Typed statement of what, if anything, differentiates a repeat attempt.
 
@@ -3157,6 +3160,8 @@ RetryBasis: TypeAlias = Literal[
 - ``retry_backoff_only`` -- the only difference is elapsed time
   (``retry_backoff_seconds > 0``). Honest for transient rate/resource
   pressure, and honestly weak.
+- ``check_workspace_settled`` -- the interrupted check's process group
+  exited and its exact checkout was settled before granting a new lease.
 - ``worktree_restored_to_baseline`` -- a real filesystem action was taken.
   No producer yet on the kernel `agent_died` command path; the managed
   boundary recovery path (`handle_complete_runner_recovery`) is the

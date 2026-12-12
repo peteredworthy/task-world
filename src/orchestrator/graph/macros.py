@@ -407,6 +407,16 @@ class ConstructReliablePlanRegionArgs(MacroArgs):
     rubric: list[str] = Field(min_length=1)
 
 
+class _DecisionBatchRegionArgs(ConstructReliablePlanRegionArgs):
+    """A typed batch carries all default review duties on its acceptance port.
+
+    Only explicit review points introduce additional rubric grades. The public
+    macro still requires an authored rubric.
+    """
+
+    rubric: list[str]
+
+
 def reliable_plan_dependencies_tool_schema() -> dict[str, Any]:
     """Return the shared public semantics for reliable-plan batch dependencies."""
     return {
@@ -1545,7 +1555,12 @@ def compile_reliable_plan_region_ops(
     trusted_next_requirement_record_ids: tuple[str, ...] | None = None,
 ) -> list[dict[str, Any]]:
     """Shared pure semantic expansion used by legacy macros and decision answers."""
-    typed = ConstructReliablePlanRegionArgs.model_validate(args)
+    schema = (
+        _DecisionBatchRegionArgs
+        if trusted_plan_record_id is not None
+        else ConstructReliablePlanRegionArgs
+    )
+    typed = schema.model_validate(args)
     ops = compile_reliable_plan_horizon_ops(
         typed.model_dump(exclude_none=True),
         projection=projection,
@@ -2296,6 +2311,10 @@ def _stamp_semantic_decisions(
         node.setdefault("scope", scope)
         node.setdefault("objective", objective)
         node.setdefault("acceptance", acceptance)
+        if node.get("kind") == "verifier" and not rubric:
+            # Corrective work can arrive with the generic work-region fallback.
+            # Keep acceptance as the sole source of these default obligations.
+            node["rubric"] = []
         # Dependency evidence is a readiness precondition for the effectful
         # batch worker. The verifier, checks, and finalization nodes are
         # already gated by their typed input edges and do not carry the

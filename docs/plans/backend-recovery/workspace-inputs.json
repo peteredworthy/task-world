@@ -1,0 +1,110 @@
+{
+  "status": "Proposed starting inputs observed on 2026-12-11. These are file fingerprints and a smoke observation, not a frozen repository or a qualification receipt.",
+  "paths_relative_to": "task-world checkout root",
+  "source_policy": "Copy only the listed source files into an empty disposable project. Provision an empty desktop_fs and seed test content separately. Add the spec as SPEC.md. Keep the independent grader outside the project.",
+  "observation_method": "Imported a temporary copy of the baseline app under the Task World project environment. Used FastAPI TestClient on a new empty desktop_fs. Test names are from static inspection of the archived suite.",
+  "source_inputs": {
+    "repos/desktop-test/main.py": {
+      "bytes": 3731,
+      "sha256": "0c7cca5ecf822ac8afd7ddc778ca7206fc81fdd4c21b06700281a2eeb8f3eb14"
+    },
+    "repos/desktop-test/static/index.html": {
+      "bytes": 88621,
+      "sha256": "f8498be5c637693643a174f41e1218e9267c422acc5e6fcc9581a35a3cac95b5"
+    },
+    "repos/desktop-test/pyproject.toml": {
+      "bytes": 208,
+      "sha256": "4897bff9e90e8cc60c85e12f26f351868fc015e219f9b266445bbe1f99b69d7a"
+    },
+    "repos/desktop-test/uv.lock": {
+      "bytes": 165059,
+      "sha256": "c33fc4d6287b02664b13cf95b9ddebc5044a0989124927eb0618cbb01de3d739"
+    },
+    "repos/desktop-test/README.md": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "spec": {
+    "docs/graph-approach/complete/big-comparison/spec.md": {
+      "bytes": 6332,
+      "sha256": "d973c396e117863933b86a8a67d3f82e6d25188b9ea09047c60c1e31b27bd0a6"
+    }
+  },
+  "external_grader_inputs": {
+    "docs/graph-approach/complete/big-comparison/acceptance/conftest.py": {
+      "bytes": 1446,
+      "sha256": "2fc512f43942f10a175caceed182a6e67313cd0bfdb34a3081232f3b4ccd5996"
+    },
+    "docs/graph-approach/complete/big-comparison/acceptance/test_acceptance.py": {
+      "bytes": 20283,
+      "sha256": "c0c5d45569c0e95836afde9f38631c5b8b12c5de8a7416541c9988c3bd4beab0"
+    }
+  },
+  "declared_test_count": 56,
+  "declared_tests": [
+    "test_existing_list_still_works",
+    "test_meta_store_hidden_from_listing",
+    "test_overwrite_creates_one_version",
+    "test_new_file_has_no_version",
+    "test_versions_accumulate_ordered",
+    "test_version_read_returns_prior_content",
+    "test_version_read_missing_is_404",
+    "test_restore_brings_back_old_content",
+    "test_restore_snapshots_pre_restore_content",
+    "test_diff_between_versions",
+    "test_diff_missing_version_404",
+    "test_retention_caps_at_20",
+    "test_delete_moves_to_trash",
+    "test_trash_item_shape",
+    "test_trash_restore",
+    "test_trash_restore_collision_renames",
+    "test_trash_delete_directory_restorable",
+    "test_purge_one",
+    "test_purge_unknown_404",
+    "test_empty_all_trash",
+    "test_two_deletes_same_path_both_restorable",
+    "test_search_by_name",
+    "test_search_by_content",
+    "test_search_type_dir",
+    "test_search_path_prefix",
+    "test_search_size_filter",
+    "test_search_excludes_meta_and_trash",
+    "test_search_sorted_by_path",
+    "test_path_escape_blocked_versions",
+    "test_metadata_persists_across_reload",
+    "test_move_relocates_file",
+    "test_move_carries_version_history",
+    "test_move_missing_404",
+    "test_move_dest_exists_409",
+    "test_copy_duplicates_content",
+    "test_copy_has_no_version_history",
+    "test_set_and_get_tags",
+    "test_get_tags_missing_404",
+    "test_tags_follow_rename",
+    "test_copy_carries_tags",
+    "test_search_by_tag",
+    "test_search_by_multiple_tags_is_and",
+    "test_quota_default",
+    "test_quota_set",
+    "test_quota_blocks_oversize_write_413",
+    "test_quota_no_partial_on_overwrite",
+    "test_versions_dont_count_to_quota",
+    "test_trash_doesnt_count_to_quota",
+    "test_trash_restore_keeps_version_history",
+    "test_trash_restore_keeps_tags",
+    "test_purge_drops_versions_and_tags",
+    "test_rename_carries_version_history",
+    "test_restore_respects_quota_413",
+    "test_activity_records_write",
+    "test_activity_records_delete",
+    "test_activity_newest_first_and_limit"
+  ],
+  "copy_smoke_http_get_status": {
+    "/": 200,
+    "/api/files": 200,
+    "/api/quota": 404,
+    "/api/trash": 404,
+    "/api/activity": 404
+  }
+}

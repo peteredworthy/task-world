@@ -15,7 +15,9 @@ from pydantic import (
     BaseModel,
     Field,
     field_validator,
+    model_serializer,
     model_validator,
+    SerializerFunctionWrapHandler,
 )
 
 from orchestrator.config.enums import (
@@ -26,6 +28,8 @@ from orchestrator.config.enums import (
     StepType,
 )
 from orchestrator.config.json_schema import json_schema_declaration_error
+from orchestrator.config.program import RoutineProgram
+from orchestrator.config.coding import CodingProgram
 from orchestrator.config.path_validation import canonical_authority_pattern
 
 logger = logging.getLogger(__name__)
@@ -761,7 +765,10 @@ class RoutineConfig(BaseModel):
     name: str
     description: str | None = None
     inputs: list[RoutineInputConfig] = Field(default_factory=lambda: [])
-    steps: list[StepConfig]
+    steps: list[StepConfig] = Field(default_factory=lambda: [])
+    graph: RoutineProgram | CodingProgram | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     builder_agent: AgentId | None = None
     verifier_agent: AgentId | None = None
     execution_mode: Literal["graph"] | None = None
@@ -782,11 +789,26 @@ class RoutineConfig(BaseModel):
             raise ValueError("step IDs must be unique within a routine")
         return steps
 
+    @model_serializer(mode="wrap")
+    def authoring_form(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if self.graph is None:
+            return data
+        return {k: v for k, v in data.items() if k in {"id", "name", "description", "graph"}}
+
     @model_validator(mode="before")
     @classmethod
     def reject_inheritance_in_routine(cls, data: Any) -> Any:  # noqa: ANN401
         """Reject ref/use in routine data and nested steps."""
         _check_value_recursive(data)
+        if isinstance(data, dict):
+            fields = set(cast(dict[str, Any], data))
+            if ("steps" in fields) == ("graph" in fields):
+                raise ValueError("provide exactly one of steps or graph")
+            if "graph" in fields:
+                unknown = fields - {"id", "name", "description", "graph"}
+                if unknown or data["graph"] is None:
+                    raise ValueError(f"expected a graph program, unknown fields {sorted(unknown)}")
         return data  # type: ignore[no-any-return]
 
     @model_validator(mode="after")

@@ -228,12 +228,15 @@ class ResolveTaskUnitRequest(ApiModel):
 
     `extend` grants more revisions, with optional guidance for the worker;
     `accept` takes the current candidate over its failing evaluations. Cancel
-    the run with the run's cancel action instead.
+    the run with the run's cancel action instead. Copy expected_revision from
+    the pending action's details.revision. It is required after an operator
+    has already extended this unit.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     action: Literal["extend", "accept"]
+    expected_revision: int | None = Field(default=None, ge=1, strict=True)
     budget_extension: int | None = Field(default=None, ge=1, le=10)
     guidance: str | None = Field(default=None, max_length=4_000)
     reason: str | None = Field(default=None, max_length=4_000)

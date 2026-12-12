@@ -70,6 +70,7 @@ EXPECTED_FLEXIBLE_JSON_FIELDS = frozenset(
         ("TypedRecordBase", "provenance"),
         ("RecoveryPlanValue", "graph_changes"),
         ("RoutineSnapshotValue", "dynamic_feature"),
+        ("RoutineSnapshotValue", "program"),
         ("SemanticArtifactValidation", "validated_json"),
         ("SemanticArtifactValue", "content"),
         ("SemanticArtifactValue", "provenance"),
@@ -743,22 +744,23 @@ def _cases() -> dict[tuple[str, str], FlexibleJsonCase]:
         lambda p: {"action": "retry", "responsible_actor": "controller", "graph_changes": p},
         container="tuple-map-value",
     )
-    cases[("RoutineSnapshotValue", "dynamic_feature")] = _record_case(
-        "RoutineSnapshotValue",
-        "dynamic_feature",
-        "routine_snapshot",
-        "routine_snapshot",
-        "RoutineSnapshot",
-        lambda p: {
-            "routine_id": "routine",
-            "name": "routine",
-            "content_hash": "hash",
-            "step_count": 0,
-            "task_count": 0,
-            "dynamic_feature": p,
-        },
-        container="map-value",
-    )
+    for key in ("dynamic_feature", "program"):
+        cases[("RoutineSnapshotValue", key)] = _record_case(
+            "RoutineSnapshotValue",
+            key,
+            "routine_snapshot",
+            "routine_snapshot",
+            "RoutineSnapshot",
+            lambda p, field=key: {
+                "routine_id": "routine",
+                "name": "routine",
+                "content_hash": "hash",
+                "step_count": 0,
+                "task_count": 0,
+                field: p,
+            },
+            container="map-value",
+        )
     cases[("VerificationReportRecord", "evidence")] = _record_case(
         "VerificationReportRecord",
         "evidence",

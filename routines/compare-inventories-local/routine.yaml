@@ -1,0 +1,48 @@
+routine:
+  id: compare-inventories-local
+  name: Compare inventories locally
+  description: Find entries in before.txt that are absent from after.txt.
+  graph:
+    version: 1
+    contracts:
+      inventory:
+        meaning: Nonempty lines in file order, including duplicates
+        schema:
+          type: object
+          required: [names]
+          properties:
+            names: {type: array, items: {type: string}}
+          additionalProperties: false
+      report:
+        meaning: Sorted unique missing entries and a summary, blank until reported
+        schema:
+          type: object
+          required: [missing, summary]
+          properties:
+            missing: {type: array, items: {type: string}, uniqueItems: true}
+            summary: {type: string}
+          additionalProperties: false
+    nodes:
+      before:
+        kind: command
+        binding: inventory-before
+        output: data
+      after:
+        kind: command
+        binding: inventory-after
+        output: data
+      difference:
+        kind: command
+        binding: inventory-difference
+        inputs:
+          before: {from: before.data, contract: inventory}
+          after: {from: after.data, contract: inventory}
+        output: data
+      report:
+        kind: command
+        binding: inventory-report
+        when: {port: difference, nonempty: missing}
+        inputs:
+          difference: {from: difference.data, contract: report}
+        output: data
+    result: {from: report.data, contract: report}

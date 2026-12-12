@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 from typing import cast
 
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -22,8 +23,6 @@ from orchestrator.db import (
 from orchestrator.git import (
     WorktreeCommitError,
     commit_uncommitted_changes_or_raise,
-    get_head_commit,
-    get_head_tree,
 )
 from orchestrator.graph_runtime import (
     ProcessQuiescenceError,
@@ -45,6 +44,31 @@ from orchestrator.workflow.errors import RunFinalizationError
 
 _COMMIT_TYPE = "graph_run_finalization"
 _TASK_ID = "__run_finalization__"
+
+
+class _BranchHead(BaseModel, frozen=True):
+    ref: str
+    commit: str
+    tree: str
+    parents: tuple[str, ...]
+    subject: str
+
+
+def _branch_head(path: Path) -> _BranchHead:
+    """Read the committed object, independent of the mutable index and checkout."""
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", *args], cwd=path, capture_output=True, text=True, check=True, timeout=30
+        ).stdout.rstrip("\n")
+
+    ref = git("symbolic-ref", "--quiet", "HEAD")
+    commit, tree, parents, subject = git(
+        "--no-replace-objects", "log", "-1", "--format=%H%x00%T%x00%P%x00%s", ref, "--"
+    ).split("\0", 3)
+    return _BranchHead(
+        ref=ref, commit=commit, tree=tree, parents=tuple(parents.split()), subject=subject
+    )
 
 
 class GraphRunFinalizer:
@@ -82,14 +106,14 @@ class GraphRunFinalizer:
             path = Path(worktree_path)
             if not path.is_dir():
                 raise RunFinalizationError(run_id, "graph worktree is missing")
-            head_commit = await asyncio.to_thread(get_head_commit, path)
             try:
+                head = await asyncio.to_thread(_branch_head, path)
                 accepted_tree = await asyncio.to_thread(_snapshot_worktree_tree, path)
-            except (OSError, subprocess.CalledProcessError) as exc:
+            except (OSError, subprocess.SubprocessError, ValueError) as exc:
                 raise RunFinalizationError(
                     run_id, f"cannot snapshot graph worktree: {exc}"
                 ) from exc
-            if not head_commit or not accepted_tree:
+            if not head.commit or not accepted_tree:
                 raise RunFinalizationError(run_id, "graph worktree has no committed baseline")
             async with self._session_factory() as session:
                 if await self._baseline_tree(session, run_id) is not None:
@@ -108,7 +132,8 @@ class GraphRunFinalizer:
                         run_id=run_id,
                         worktree_path=worktree_path,
                         accepted_tree_sha=accepted_tree,
-                        head_commit=head_commit,
+                        head_commit=head.commit,
+                        branch_ref=head.ref,
                     )
                 )
                 await commit_with_event_outbox(session)
@@ -137,6 +162,7 @@ class GraphRunFinalizer:
         async with self._session_factory() as session:
             accepted_tree = await self._accepted_tree(session, run_id)
             request = await self._latest_request(session, run_id)
+            branch_ref = await self._expected_branch(session, run_id)
 
         if accepted_tree is None:
             reason = "completed graph has no durable accepted tree"
@@ -144,15 +170,22 @@ class GraphRunFinalizer:
             raise RunFinalizationError(run_id, reason)
         async with self._session_factory() as session:
             has_receipt = await self._has_receipt(session, run_id, accepted_tree)
-        if has_receipt:
-            await self._verify_tree(run_id, path, accepted_tree)
-            return
-
         if not path.is_dir():
             reason = "graph worktree is missing"
             await self._record_failure(run_id, str(path), reason)
             raise RunFinalizationError(run_id, reason)
-        head_before = await asyncio.to_thread(get_head_commit, path)
+        try:
+            head = await self._verify_branch(run_id, path, branch_ref)
+            if has_receipt:
+                if head.tree != accepted_tree:
+                    raise RunFinalizationError(
+                        run_id, "finalized branch tree differs from accepted graph content"
+                    )
+                return
+        except RunFinalizationError as exc:
+            await self._record_failure(run_id, str(path), str(exc))
+            raise
+        head_before = head.commit
         request_head_before: str | None = None
         if request is None:
             async with self._session_factory() as session:
@@ -177,10 +210,18 @@ class GraphRunFinalizer:
                 await self._record_failure(run_id, str(path), reason)
                 raise RunFinalizationError(run_id, reason)
             request_head_before = raw_head_before
-        if request is not None and (
-            head_before != request_head_before
-            and await asyncio.to_thread(get_head_tree, path) == accepted_tree
-        ):
+        if request is not None and head_before != request_head_before:
+            # Once HEAD moved, never stage a second commit over an unrelated
+            # change, even if the working files still match accepted content.
+            if head.tree != accepted_tree:
+                reason = "finalization branch tree differs from accepted graph content"
+            elif head.parents != (request_head_before,) or head.subject != request.get("message"):
+                reason = "finalization branch commit does not match requested parent and message"
+            else:
+                reason = None
+            if reason:
+                await self._record_failure(run_id, str(path), reason, head_before=head_before)
+                raise RunFinalizationError(run_id, reason)
             # Git completed before its receipt committed. Reconcile the actual
             # branch tree into the missing receipt without running Git again.
             await self._complete(
@@ -201,7 +242,11 @@ class GraphRunFinalizer:
                 f"Finalize graph run {run_id}",
                 expected_tree_sha=accepted_tree,
             )
-            await self._verify_tree(run_id, path, accepted_tree)
+            after = await self._verify_branch(run_id, path, head.ref)
+            if after.commit != result.head_after or after.tree != accepted_tree:
+                raise RunFinalizationError(
+                    run_id, "finalized branch commit or tree differs from accepted graph content"
+                )
         except (WorktreeCommitError, RunFinalizationError) as exc:
             await self._record_failure(run_id, str(path), str(exc), head_before=head_before)
             raise RunFinalizationError(run_id, str(exc)) from exc
@@ -288,13 +333,40 @@ class GraphRunFinalizer:
             await commit_with_event_outbox(session)
 
     @staticmethod
-    async def _verify_tree(run_id: str, path: Path, accepted_tree: str | None) -> None:
-        if accepted_tree is not None:
-            actual = await asyncio.to_thread(get_head_tree, path)
-            if actual != accepted_tree:
-                raise RunFinalizationError(
-                    run_id, "finalized branch tree differs from accepted graph content"
-                )
+    async def _verify_branch(run_id: str, path: Path, expected: str | None) -> _BranchHead:
+        try:
+            head = await asyncio.to_thread(_branch_head, path)
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            raise RunFinalizationError(run_id, f"cannot read finalization branch: {exc}") from exc
+        if expected is not None and head.ref != expected:
+            raise RunFinalizationError(
+                run_id, f"finalization branch differs: expected {expected}, found {head.ref}"
+            )
+        return head
+
+    @staticmethod
+    async def _expected_branch(session: AsyncSession, run_id: str) -> str | None:
+        # Managed checkouts always use the run branch, including histories
+        # predating the branch field on standalone baseline receipts.
+        managed = await session.scalar(
+            select(EventV2Model.position)
+            .where(
+                EventV2Model.aggregate_id == run_id,
+                EventV2Model.event_type == "run_worktree_creation_requested",
+            )
+            .limit(1)
+        )
+        if managed is not None:
+            return f"refs/heads/orchestrator/run-{run_id}"
+        return await session.scalar(
+            select(func.json_extract(EventV2Model.payload, "$.branch_ref"))
+            .where(
+                EventV2Model.aggregate_id == run_id,
+                EventV2Model.event_type == "graph_finalization_baseline_accepted",
+            )
+            .order_by(EventV2Model.position.desc())
+            .limit(1)
+        )
 
     @staticmethod
     async def _accepted_tree(session: AsyncSession, run_id: str) -> str | None:

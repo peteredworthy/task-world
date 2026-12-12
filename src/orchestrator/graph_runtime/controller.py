@@ -186,12 +186,17 @@ class GraphController:
         *,
         context: GraphCommandContext | None = None,
     ) -> GraphCommandResult:
-        if command_type not in _RUNTIME_BOUNDARY_COMMANDS:
+        if command_type not in _RUNTIME_BOUNDARY_COMMANDS and command_type != "submit_callback":
             raise ValueError("runtime capability is reserved for boundary commands")
         if capability is not self._runtime_boundary_capability:
             raise ValueError("invalid runtime boundary capability")
         return await self._handle_command(
-            run_id, expected_position, command_type, payload, context=context
+            run_id,
+            expected_position,
+            command_type,
+            payload,
+            context=context,
+            runtime_authorized=True,
         )
 
     async def run_agent_mutation_with_admission(
@@ -245,6 +250,7 @@ class GraphController:
         payload: dict[str, object] | None = None,
         *,
         context: GraphCommandContext | None = None,
+        runtime_authorized: bool = False,
     ) -> GraphCommandResult:
         """Apply a command and atomically commit accepted events plus outbox rows.
 
@@ -395,6 +401,16 @@ class GraphController:
             self._clock,
             self._id_gen,
         )
+        if command_type == "submit_callback":
+            node_id = command_payload.get("node_id")
+            node = node_payload_view(projection, node_id) if isinstance(node_id, str) else None
+            if (
+                node is not None
+                and node.get("role") == "data_command"
+                and not runtime_authorized
+                and any(event.event_type == "callback_accepted" for event in planned_events)
+            ):
+                raise ValueError("data command publication requires runtime capability")
         planned_events = self._add_dispatch_intent_events(
             planned_events,
             command_type,
@@ -536,6 +552,32 @@ class GraphController:
                                 and command_payload.get("max_grants", 1) != 0
                             ),
                         )
+                        if (
+                            command_type == "schedule_tick"
+                            and budget.ordinary_start_ceiling
+                            and reason is not None
+                            and budget.block_reason(now=self._clock.now()) is None
+                        ):
+                            # Plan again inside the admission transaction. Filtering
+                            # already-granted leases would strand a ready check when
+                            # the last grant went to an inadmissible agent.
+                            command_context = command_context.model_copy(
+                                update={"runner_start_blocker": reason}
+                            )
+                            planned_events = self._add_dispatch_intent_events(
+                                apply_command(
+                                    projection,
+                                    command_events,
+                                    command_type,
+                                    command_payload,
+                                    command_context,
+                                    self._clock,
+                                    self._id_gen,
+                                ),
+                                command_type,
+                                run_id,
+                            )
+                            reason = None
                         close_seconds: int | None = None
                         deadline = budget.deadline_at()
                         if command_type == "stage_runner_submission" and deadline is not None:

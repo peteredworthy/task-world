@@ -38,8 +38,10 @@ from orchestrator.graph_runtime.errors import (
     DecisionAnswerBudgetExhaustedError,
     DecisionAnswerDeliveryConflictError,
     SubmissionCallbackConflictError,
+    SubmissionExecutionIdentityError,
     SubmissionQualityGateError,
     classify_failure,
+    validate_submission_execution_identity,
 )
 from orchestrator.graph_runtime.file_state import (
     capture_file_state_boundary,
@@ -530,6 +532,15 @@ class ExecutionSubmissionCoordinator[Context: GeneralSubmissionContext]:
         if not managed and state.submission_acknowledgement is not None:
             return state.submission_acknowledgement
         decision_submission = _is_decision(context)
+        if managed and not decision_submission and isinstance(submission, SubmissionInvocation):
+            # A delayed answer belongs to the original execution. Reject it
+            # before consulting or charging the replacement's repair allowance.
+            try:
+                validate_submission_execution_identity(
+                    submission.execution_id, context.execution_id
+                )
+            except SubmissionExecutionIdentityError as error:
+                raise SubmissionRejectedError(_rejected_ack(context, error)) from error
         receipt_was_existing = False
 
         def note_existing_receipt() -> None:
@@ -929,7 +940,9 @@ def _staged_ack(context: GeneralSubmissionContext) -> SubmissionAcknowledgement:
 
 def _rejected_ack(
     context: GeneralSubmissionContext,
-    error: DecisionAnswerBudgetExhaustedError | DecisionAnswerDeliveryConflictError,
+    error: DecisionAnswerBudgetExhaustedError
+    | DecisionAnswerDeliveryConflictError
+    | SubmissionExecutionIdentityError,
 ) -> SubmissionAcknowledgement:
     detail = str(error)
     return SubmissionAcknowledgement(

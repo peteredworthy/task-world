@@ -305,6 +305,10 @@ class GraphWorktreePreparer:
 
     @staticmethod
     def _copy_routine_files(run: Run, repo_path: Path, worktree_path: Path) -> None:
+        if (run.routine_embedded or {}).get("graph") is not None:
+            # Programs are self-contained. Copying legacy scaffolding would alter
+            # the source tree that read-only commands must attest.
+            return
         try:
             if run.routine_source_dir:
                 copy_routine_files_local(

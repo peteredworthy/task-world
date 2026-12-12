@@ -238,12 +238,9 @@ def _escalation_events(
 ) -> list[EventEnvelope]:
     """Create the unit's escalation planner, built from the contract registry.
 
-    The node takes no inputs: its brief is read from the unit's own history in
-    the projection. Binding the routine snapshot would make it a decision-v1
-    target, which it is not. It reads the latest candidate's files, so it judges
-    the work the attempts produced; without that snapshot the unit stays
-    exhausted and the operator decides. It has no task region: it judges the
-    unit, it does not produce work in it.
+    The unit's revision events select the historical evidence for this brief.
+    The planner may inspect the exhausted candidate and submit a recovery plan.
+    Without that snapshot the unit stays exhausted and the operator decides.
     """
     from orchestrator.graph.commands.patches import node_created_event
 
@@ -258,6 +255,7 @@ def _escalation_events(
         "node_id": node_id,
         "kind": "oversight",
         "role": "escalation_planner",
+        "access_mode": "read_only",
         "state": "planned",
         "title": f"Decide the next step for: {title}",
         "objective": (
@@ -459,6 +457,25 @@ def handle_resolve_task_unit(
                 make_event,
                 "resolve_task_unit",
                 f"task unit {payload.unit_id} is {facts.unit.status}, not exhausted",
+            )
+        ]
+    # Legacy callers can only identify the first operator decision. An
+    # extension keeps the unit ID but opens a new revision and candidate.
+    if payload.expected_revision is None:
+        if any(d.source == "operator" for d in facts.unit.directives):
+            return [
+                command_rejected(
+                    make_event,
+                    "resolve_task_unit",
+                    "expected_revision required after an extension; read pending-actions again",
+                )
+            ]
+    elif payload.expected_revision != facts.unit.revision:
+        return [
+            command_rejected(
+                make_event,
+                "resolve_task_unit",
+                f"stale revision {payload.expected_revision}; read pending-actions again",
             )
         ]
     current_run_state = run_state(invocation.projection)

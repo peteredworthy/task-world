@@ -14,12 +14,16 @@ from pathlib import Path
 import psutil
 import pytest
 import yaml
+from httpx import ASGITransport, AsyncClient
 
+from orchestrator.api import create_app
 from orchestrator.artifacts import FilesystemArtifactStore
 from orchestrator.db import SqliteEventStore, create_engine, create_session_factory, init_db
+from orchestrator.graph import execution_attempts_view, leases_view
 from orchestrator.graph_runtime import (
     GraphController,
     GraphDispatchExecutor,
+    GraphEventStore,
     ProcessQuiescenceError,
 )
 from orchestrator.graph_runtime.gate_ownership import (
@@ -29,7 +33,7 @@ from orchestrator.graph_runtime.gate_ownership import (
     latest_gate_ownership,
 )
 from orchestrator.graph_runtime.submission_gate import capture_submission_gate_baseline
-from orchestrator.workflow import GraphSubmissionGateAudited
+from orchestrator.workflow import GraphSubmissionGateAudited, SignalConsumer
 from tests.integration.test_graph_run_driver import (
     AgentFactory,
     FixedClock,
@@ -37,9 +41,11 @@ from tests.integration.test_graph_run_driver import (
     SequentialIds,
     SubmitAgent,
     _create_graph_run,
+    _create_service,
     _events,
     _init_repo,
     _routine,
+    _shared_driver,
 )
 
 pytestmark = [pytest.mark.slow, pytest.mark.graph_qualification]
@@ -300,7 +306,9 @@ async def test_interrupted_gate_cleanup_refuses_to_claim_a_live_group(tmp_path: 
             await process.wait()
 
 
-async def _assert_restart_fences_gate(tmp_path: Path, interrupted_phase: str) -> None:
+async def _assert_restart_fences_gate(
+    tmp_path: Path, interrupted_phase: str, *, withhold_marker: bool = False
+) -> None:
     source = tmp_path / "source"
     _init_repo(source)
     entered = tmp_path / "gate-pid"
@@ -407,7 +415,11 @@ async def _assert_restart_fences_gate(tmp_path: Path, interrupted_phase: str) ->
             await _wait_for_exact_process_exit(gate_process)
             await _wait_for_exact_process_exit(supervisor)
             await _wait_for_group_exit(process_group)
-        await executor.reconcile_execution_attempts(run_id)
+        if withhold_marker:
+            await engine.dispose()
+            await _recover_gate_through_api(database, worktree, run_id, gate_ownership)
+        else:
+            await executor.reconcile_execution_attempts(run_id)
         settled = await latest_gate_ownership(sessions, run_id=run_id, execution_id=execution_id)
         assert settled is not None and settled[1].state == "workspace_settled"
         assert not Path(gate_ownership.workspace_root).exists()
@@ -426,6 +438,94 @@ async def test_restart_fences_an_unfinished_baseline_gate(tmp_path: Path) -> Non
 
 async def test_restart_fences_an_unfinished_submission_gate(tmp_path: Path) -> None:
     await _assert_restart_fences_gate(tmp_path, "submission")
+
+
+async def test_gate_owner_must_be_proven_before_operator_can_resume_to_completion(
+    tmp_path: Path,
+) -> None:
+    await _assert_restart_fences_gate(tmp_path, "baseline", withhold_marker=True)
+
+
+class _RestartIds(SequentialIds):
+    def next_id(self, prefix: str = "") -> str:
+        return super().next_id(f"restart-{prefix}")
+
+
+async def _recover_gate_through_api(
+    database: Path, worktree: Path, run_id: str, gate: GateOwnershipEvidence
+) -> None:
+    """Only an original, privately retained marker can establish the missing ownership."""
+    app = create_app(db_path=str(database), artifact_project_root=worktree)
+    sessions = app.state.session_factory
+    dispatches: list[str] = []
+    driver = _shared_driver(
+        sessions,
+        repo=worktree,
+        agents={"worker": SubmitAgent(), "verifier": GradingAgent("A")},
+        dispatch_order=dispatches,
+        clock=FixedClock(),
+        ids=_RestartIds(),
+    )
+    consumer = SignalConsumer(
+        sessions,
+        _create_service,
+        graph_runner=driver.run,
+        graph_safe_effect_drainer=driver.quiesce_run,
+    )
+    url = f"/api/runs/{run_id}"
+    marker = Path(gate.workspace_root) / ".task-world-workspace-owner"
+    retained = marker.with_suffix(".retained")
+    draft = Path(gate.checkout) / "README.md"
+    before = draft.read_bytes()
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            marker.rename(retained)
+            try:
+                assert not (await driver.run(run_id)).completed
+                await consumer._process_run(run_id)
+                events = await _events(sessions, run_id)
+                diagnostic = ""
+                for _ in range(2):
+                    detail = (await client.get(url)).json()
+                    assert detail["status"] == "stopping", detail
+                    assert "gate workspace identity" in detail["last_error"], detail
+                    diagnostic = detail["last_error"]
+                    assert (await client.get(f"{url}/pending-actions")).json() == []
+                assert await _events(sessions, run_id) == events
+                premature = await client.post(f"{url}/resume")
+                assert premature.status_code == 409, premature.text
+                assert draft.read_bytes() == before
+                assert dispatches == []
+            finally:
+                retained.rename(marker)
+            await consumer._retry_blocked_graph_obligations_once()
+            paused = (await client.get(url)).json()
+            assert paused["status"] == "paused", paused
+            assert not marker.parent.exists()
+            accepted = await client.post(f"{url}/resume")
+            assert accepted.status_code == 202, accepted.text
+            await consumer._process_run(run_id)
+            async with asyncio.timeout(60):
+                while consumer.graph_driver_ownership(run_id).owned:
+                    await asyncio.sleep(0.02)
+            detail = (await client.get(url)).json()
+            assert detail["status"] == "completed", detail
+            assert dispatches == ["worker", "verifier"]
+            assert f"missing owner marker for {gate.ownership_id}" in diagnostic
+            async with sessions() as session:
+                projection, _, _ = await GraphEventStore(session).load_projection_with_tail(
+                    run_id, persist_checkpoint=False
+                )
+            assert not any(
+                lease.state in {"active", "suspended"} for lease in leases_view(projection).values()
+            )
+            assert all(
+                item.state in {"recovered", "finalized"}
+                for item in execution_attempts_view(projection).values()
+            )
+    finally:
+        await consumer.stop()
+        await app.state.engine.dispose()
 
 
 async def test_cancel_before_supervisor_receipt_never_launches_gate_command(tmp_path: Path) -> None:

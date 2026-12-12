@@ -1,0 +1,88 @@
+{
+  "case": "G3",
+  "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+  "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+  "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+  "command": [
+    "uv",
+    "run",
+    "python",
+    "-m",
+    "scripts.backend_recovery.observe",
+    "file",
+    "tmp/backend-recovery/release-2"
+  ],
+  "mode": "scripted",
+  "result": "passed",
+  "failure": null,
+  "evidence": {
+    "identity": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "scripted",
+    "checks": [
+      {
+        "name": "tests.integration.test_coding_program.test_planner_extends_from_accepted_tree_and_preserves_prior_unit",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "49.492",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n{\"id\": \"c9a31ec1-0129-4d3a-9086-5435cecaa8eb\", \"commit\": \"93f19f82836eddd9798949c75a66bedbab6f4d2b\", \"tree\": \"af202363900c31aea2c38f2789b4db352c056199\", \"coverage\": \"dfb614b40c0630c773be684e2d0e860f4c179084cbe673dbf2799d5d4eccce73\"}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_delivery_integration.test_late_audit_cannot_close_over_new_work_and_completed_run_seals_growth",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "64.262",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n{\"run_id\": \"be612669-b017-4eae-9b5f-dfe9abe51a14\", \"commit\": \"95680d96e2f9354caff69481941b546d8205f809\", \"sources\": {\"goal\": {\"record_id\": \"routine-snapshot-record\"}, \"check1_1\": {\"record_id\": \"check-exec-c48412f1a29847bd90dc21a0bf6a4bc4\"}, \"review1\": {\"record_id\": \"verification-exec-bb103d08ea514cc4a67611e7dae1bb52\"}, \"check2_1\": {\"record_id\": \"check-exec-9be99d6888554bcd91f39002a4f0dd0a\"}, \"review2\": {\"record_id\": \"verification-exec-237ab5d78eb4410dbc7ad2d3d2d34983\"}, \"check3_1\": {\"record_id\": \"check-exec-3d19f177a3cd4e0280539c5a94299867\"}, \"review3\": {\"record_id\": \"verification-exec-b267bcf3378d494a9b84b298221dbbbb\"}}, \"failed\": {\"record_id\": \"semantic-artifact-exec-eeff0baaa0654ebf9a5d4fc2ceec9574-semantic_artifact\"}}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_graph_commit_process_restart.test_named_delivery_restarts_after_binding_expansion_and_revision",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "78.088",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\nbinding 74652 403b44d1-a5b6-48de-a668-1954e5dc5179 exec-4da627efdcbc4a05bacc6ced9b86bcc8 47\nexpansion 75637 403b44d1-a5b6-48de-a668-1954e5dc5179 exec-12f2228156ed4c6a8a7e86be1c39c5a6 101\nrevision 76539 403b44d1-a5b6-48de-a668-1954e5dc5179 exec-6ffbf7355dae4c598965b7398651e4ec 170\n403b44d1-a5b6-48de-a668-1954e5dc5179 [74652, 75637, 76539, 77919] b3df8185b7eff26157f954b34a8c544c283e6893 5888c2316f0a3c82867e442082e4d1bc50c55ac4 af202363900c31aea2c38f2789b4db352c056199 381\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_graph_commit_process_restart.test_named_delivery_restarts_after_binding_expansion_and_revision",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "86.898",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\nbinding 32694 d1490fdc-09e9-413d-bb91-52aecfcca89e exec-9257e3f5c16d4cbbb7ca2536b508c94f 47\nexpansion 33914 d1490fdc-09e9-413d-bb91-52aecfcca89e exec-5e54c24388d348988c11823e8e96d969 101\nrevision 34790 d1490fdc-09e9-413d-bb91-52aecfcca89e exec-b06fb9032bb94160900bd136dd09cdfe 169\nd1490fdc-09e9-413d-bb91-52aecfcca89e [32694, 33914, 34790, 35994] 16bec07c7045b6cb78b12b52125916f90cefe833 a17b5b3a1062f447562ea47119b45d133d2b4ee4 af202363900c31aea2c38f2789b4db352c056199 380\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_coding_program.test_planner_extends_from_accepted_tree_and_preserves_prior_unit",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "52.378",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n{\"id\": \"6e6f686a-2ec2-4c87-8538-6f9e8997949b\", \"commit\": \"f5f408db1ef2f8fdf6ccbf97f488ea4276e56451\", \"tree\": \"af202363900c31aea2c38f2789b4db352c056199\", \"coverage\": \"942526adf8ef45a7903fbb972ed939364ea8845de90b78a96ec773b8e615d458\"}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_delivery_integration.test_late_audit_cannot_close_over_new_work_and_completed_run_seals_growth",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "53.266",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n{\"run_id\": \"d138e043-bc14-43dc-9393-0a41882c1582\", \"commit\": \"e1f0157256e29eb16b94171efe2af3dd9627b61c\", \"sources\": {\"goal\": {\"record_id\": \"routine-snapshot-record\"}, \"check1_1\": {\"record_id\": \"check-exec-bd7ad57b66654d5f82fa089818ec574f\"}, \"review1\": {\"record_id\": \"verification-exec-a2c86a0befc445938c088c4c1c539d5b\"}, \"check2_1\": {\"record_id\": \"check-exec-1f762dfeb28f4c7c81947a6c5ffd4056\"}, \"review2\": {\"record_id\": \"verification-exec-b8f6e12dc2f84e64b0bce5d5865f2584\"}, \"check3_1\": {\"record_id\": \"check-exec-6f546f1fa2064b2282108448eef9ac1d\"}, \"review3\": {\"record_id\": \"verification-exec-c00732a4d2234ba98ca6df739ace0ec1\"}}, \"failed\": {\"record_id\": \"semantic-artifact-exec-e105e27fb7894889be48f0e3bfab8d63-semantic_artifact\"}}\n\n",
+        "expected": "passed"
+      }
+    ],
+    "commands": [
+      [
+        "make",
+        "test",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-w03mx2ao/$@.xml -o junit_logging=system-out"
+      ],
+      [
+        "make",
+        "test-codex-e2e",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-cfaee5pq/$@.xml -o junit_logging=system-out"
+      ]
+    ]
+  }
+}

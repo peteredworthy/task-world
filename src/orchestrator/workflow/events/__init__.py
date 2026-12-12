@@ -17,6 +17,7 @@ from orchestrator.workflow.events.types import (
     GraphLifecycleObligationAccepted,
     GraphLifecycleObligationResolved,
     GraphRunnerCloseDeliveryObserved,
+    GraphRunnerEvidenceObserved,
     GraphRunnerRuntimeObserved,
     GraphRunnerResourceSettlement,
     GraphRunnerSettledProcess,
@@ -49,6 +50,7 @@ _EVENT_TYPE_MAP: dict[str, type[WorkflowEvent]] = {
     "graph_lifecycle_obligation_accepted": GraphLifecycleObligationAccepted,
     "graph_lifecycle_obligation_resolved": GraphLifecycleObligationResolved,
     "graph_runner_close_delivery_observed": GraphRunnerCloseDeliveryObserved,
+    "graph_runner_evidence_observed": GraphRunnerEvidenceObserved,
     "graph_runner_runtime_observed": GraphRunnerRuntimeObserved,
     "graph_submission_gate_audited": GraphSubmissionGateAudited,
     "graph_check_workspace_observed": GraphCheckWorkspaceObserved,
@@ -110,6 +112,7 @@ def _normalize_historical_runner_types(value: Any) -> Any:
 
 __all__ = [
     "GraphRunnerResourceSettlement",
+    "GraphRunnerEvidenceObserved",
     "GraphRunnerSettledProcess",
     "AgentChangedEvent",
     "AgentErrorEvent",

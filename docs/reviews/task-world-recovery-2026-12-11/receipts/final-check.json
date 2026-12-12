@@ -1,0 +1,224 @@
+{
+  "scope": "Independent scripted joined run, authored duplicate rubric, only mandatory shell check failed, every grade A, reversed answer order, shell checks on exact files, no external model.",
+  "run_id": "c97617e1-3ba7-49c1-9276-469c980ecdf0",
+  "api_status": 200,
+  "status": "completed",
+  "position": 534,
+  "obligations": [
+    {
+      "alias": "o1",
+      "index": 0,
+      "minimum_grade": "A",
+      "source_field": "value.text",
+      "source_record_or_node_identity": "requirement-dynamic-feature-acceptance",
+      "text": "Feature specification at docs/dynamic-smoke.md must be satisfied. Acceptance command: grep -qx fixed docs/graph-approach/decision-smoke-output.txt && grep -qx dependent docs/graph-approach/decision-smoke-output.txt"
+    },
+    {
+      "alias": "o2",
+      "index": 0,
+      "minimum_grade": "A",
+      "source_field": "acceptance",
+      "source_record_or_node_identity": "verifier-batch-decision-f448b5374e63fa7-f7a1a421c5e187e3",
+      "text": "There is a draft or a repaired file."
+    },
+    {
+      "alias": "o3",
+      "index": 1,
+      "minimum_grade": "A",
+      "source_field": "acceptance",
+      "source_record_or_node_identity": "verifier-batch-decision-f448b5374e63fa7-f7a1a421c5e187e3",
+      "text": "The core candidate is present."
+    },
+    {
+      "alias": "o4",
+      "index": 0,
+      "minimum_grade": "A",
+      "source_field": "rubric",
+      "source_record_or_node_identity": "verifier-batch-decision-f448b5374e63fa7-f7a1a421c5e187e3",
+      "text": "The core candidate is present."
+    }
+  ],
+  "identical_history": [
+    {
+      "failed_checks": [
+        {
+          "candidate_record_id": "candidate-core-1",
+          "check_id": "check-decision-f448b5374e63fa7-f7a1a421c5e187e3-1",
+          "command": "sh -c grep -qx fixed docs/graph-approach/decision-smoke-output.txt",
+          "execution_snapshot_id": "006757d4e77e39a5c4f91471cb44ff8b5fc2be6b7cfa90e025b9c3f525636d69",
+          "record_id": "check-exec-1a6c4903370649f8b8356a5bae720351",
+          "status": "failed"
+        }
+      ],
+      "failing_grades": [],
+      "judgment_record_id": "verification-judgment-0247a45d0cc845c7922189f6",
+      "record_id": "verification-0247a45d0cc845c7922189f6",
+      "source": "verifier"
+    }
+  ],
+  "checks": {
+    "check-exec-1220f12336534293b20f967badc30157": {
+      "candidate": "candidate-api-1",
+      "command": "sh -c grep -qx dependent docs/graph-approach/decision-smoke-output.txt",
+      "status": "passed",
+      "exit": 0,
+      "snapshot": "a365abdb669be62a30b1a43c945e264cfa49d33c808aa86783599ddf64f32839"
+    },
+    "check-exec-4cbb3cbf7e804debb3e47a2e87a575ce": {
+      "candidate": "candidate-api-1",
+      "command": "grep -qx fixed docs/graph-approach/decision-smoke-output.txt && grep -qx dependent docs/graph-approach/decision-smoke-output.txt",
+      "status": "passed",
+      "exit": 0,
+      "snapshot": "a365abdb669be62a30b1a43c945e264cfa49d33c808aa86783599ddf64f32839"
+    },
+    "check-exec-1a6c4903370649f8b8356a5bae720351": {
+      "candidate": "candidate-core-1",
+      "command": "sh -c grep -qx fixed docs/graph-approach/decision-smoke-output.txt",
+      "status": "failed",
+      "exit": 1,
+      "snapshot": "006757d4e77e39a5c4f91471cb44ff8b5fc2be6b7cfa90e025b9c3f525636d69"
+    },
+    "check-exec-98efadcf53804e73b32fd9e03bbcfdc3": {
+      "candidate": "candidate-core-2",
+      "command": "sh -c grep -qx fixed docs/graph-approach/decision-smoke-output.txt",
+      "status": "passed",
+      "exit": 0,
+      "snapshot": "81476928333b8315eada33490fc6497cd6ae4f09cdb7b5237f208b86c107db32"
+    }
+  },
+  "reviews": {
+    "verification-0247a45d0cc845c7922189f6": {
+      "candidate": "candidate-core-1",
+      "outcome": "failed",
+      "report_grades": [
+        "A"
+      ],
+      "full_grades": {
+        "o4": "A",
+        "o3": "A",
+        "o2": "A",
+        "o1": "A"
+      },
+      "cited_records": [
+        "candidate-core-1"
+      ],
+      "stage": "effectful_batch",
+      "judgment_id": "verification-judgment-0247a45d0cc845c7922189f6",
+      "node_id": "verifier-batch-decision-f448b5374e63fa7-f7a1a421c5e187e3",
+      "decision_request_id": "decision-request-564dff1c204d13e5d1dd977a"
+    },
+    "verification-bcf528e58b7604e709e869e8": {
+      "candidate": "candidate-core-2",
+      "outcome": "passed",
+      "report_grades": [
+        "A"
+      ],
+      "full_grades": {
+        "o4": "A",
+        "o3": "A",
+        "o2": "A",
+        "o1": "A"
+      },
+      "cited_records": [
+        "candidate-core-2"
+      ],
+      "stage": "effectful_batch",
+      "judgment_id": "verification-judgment-bcf528e58b7604e709e869e8",
+      "node_id": "verifier-batch-decision-f448b5374e63fa7-f7a1a421c5e187e3",
+      "decision_request_id": "decision-request-ecd6f0eefc8347c2767c14bb"
+    },
+    "verification-d89320079eca28fe21f0cc84": {
+      "candidate": "candidate-api-1",
+      "outcome": "passed",
+      "report_grades": [],
+      "full_grades": {
+        "o1": "A"
+      },
+      "cited_records": [],
+      "stage": "final_audit",
+      "judgment_id": "verification-judgment-d89320079eca28fe21f0cc84",
+      "node_id": "verifier-final-audit-decision-603d8ca3f483ff5-a1af2ac45de3b3d2",
+      "decision_request_id": "decision-request-1d646fde9159bb4318670a61"
+    },
+    "verification-cc87a9d50d79989cd687ffc4": {
+      "candidate": "candidate-api-1",
+      "outcome": "passed",
+      "report_grades": [
+        "A"
+      ],
+      "full_grades": {
+        "o2": "A",
+        "o1": "A"
+      },
+      "cited_records": [
+        "candidate-api-1"
+      ],
+      "stage": "effectful_batch",
+      "judgment_id": "verification-judgment-cc87a9d50d79989cd687ffc4",
+      "node_id": "verifier-batch-decision-603d8ca3f483ff5-a1af2ac45de3b3d2",
+      "decision_request_id": "decision-request-2f6258d684f3cfc86b6a0564"
+    }
+  },
+  "recipients": [
+    {
+      "role": "worker",
+      "execution_id": "exec-b207b186960a4a6bb795a287b99a39f6",
+      "sha256": "8227e50cc7bd557974762cd3d74912c17cbb8e72cbd3efd03cef39b51ea4bbc6",
+      "cold_replay_match": true,
+      "receipt": {
+        "judgment_record_ids": [
+          "verification-judgment-0247a45d0cc845c7922189f6"
+        ],
+        "omitted_findings": 0,
+        "omitted_grades": 0,
+        "previous_candidate_id": "candidate-core-1",
+        "record_ids": [
+          "verification-0247a45d0cc845c7922189f6",
+          "check-exec-1a6c4903370649f8b8356a5bae720351"
+        ]
+      },
+      "position": 261,
+      "node_id": "worker-batch-decision-f448b5374e63fa7-f7a1a421c5e187e3"
+    },
+    {
+      "role": "verifier",
+      "execution_id": "exec-3078ba12f64f4e4198278bb727b10a49",
+      "sha256": "ce1b34657d4ae8962498e12333855ef3dff7f601d047729c9f4deec59306b0e1",
+      "cold_replay_match": true,
+      "receipt": {
+        "judgment_record_ids": [
+          "verification-judgment-0247a45d0cc845c7922189f6"
+        ],
+        "omitted_findings": 0,
+        "omitted_grades": 0,
+        "previous_candidate_id": "candidate-core-1",
+        "record_ids": [
+          "verification-0247a45d0cc845c7922189f6"
+        ]
+      },
+      "position": 297,
+      "node_id": "verifier-batch-decision-f448b5374e63fa7-f7a1a421c5e187e3"
+    }
+  ],
+  "accepted_candidates": [
+    "candidate-api-1",
+    "candidate-core-2"
+  ],
+  "missing_judgment_rejected": "report 'verification-0247a45d0cc845c7922189f6', judgment 'verification-judgment-0247a45d0cc845c7922189f6': missing or invalid accepted verification judgment",
+  "active_leases": 0,
+  "process_owners": false,
+  "final_file": "fixed\ndependent\n",
+  "branch_status": "ready",
+  "suspended_leases": 0,
+  "final": {
+    "candidate_id": "candidate-api-1",
+    "head_commit": "d7b7c7a11ee702f0446b556074bbad82899686ce",
+    "head_tree": "e4c987d53712f5214c6f6b8c55da1f6449c89888",
+    "file_state_record_id": "file-state-exec-3361019b1cf64839b06956c859ba8aa5",
+    "snapshot_id": "a365abdb669be62a30b1a43c945e264cfa49d33c808aa86783599ddf64f32839",
+    "snapshot_commit": "3e8dbef262774050da0b8ddc2a8bea81c31831d8",
+    "accepted_tree": "e4c987d53712f5214c6f6b8c55da1f6449c89888",
+    "committed_bytes_sha256": "f02e0db45d2b16f9819899007b855a3f9764d351264446154b0add1e2e88c2dc",
+    "file_path": "docs/graph-approach/decision-smoke-output.txt"
+  }
+}

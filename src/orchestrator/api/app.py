@@ -452,6 +452,7 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
         graph_mcp_registry=app.state.graph_mcp_registry,
         base_url=f"http://localhost:{app.state.global_config.server.port}",
         process_registry=graph_process_registry,
+        crash_barrier=getattr(app.state, "graph_crash_barrier", None),
     )
     signal_consumer = SignalConsumer(
         session_factory=session_factory,

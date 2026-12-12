@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import replace
+import json
 from typing import Any
 
 import pytest
@@ -19,7 +20,7 @@ from orchestrator.graph import (
     node_payload_view,
     resolve_verification_decision_context,
 )
-from orchestrator.graph_runtime import GraphDispatchContext
+from orchestrator.graph_runtime import GraphDispatchContext, summarize_graph_node_prompt
 from orchestrator.graph_runtime.prompts import _bounded_decision_json, _decision_packet
 from tests.unit.graph_test_utils import event as graph_event
 from tests.unit.test_graph_decisions import _all_a_answer, _verification_events
@@ -172,6 +173,29 @@ def _verifier_context(events: list[Any]) -> GraphDispatchContext:
         graph_projection=projection,
         graph_events=events,
     )
+
+
+def test_decision_summary_distinguishes_fact_references_from_truncation() -> None:
+    context = _verifier_context(_verification_events())
+    evidence = _decision_packet(context)["bound_evidence"]
+    (check,) = evidence["bound_records"]["check_result_1"]
+    assert '"fact_ref"' in json.dumps(check)
+    summary = summarize_graph_node_prompt(context)
+    assert summary["decision_evidence"]["omitted_optional_sections"] == []
+    (bound,) = summary["bound_records"]["check_result_1"]
+    assert bound["record_id"] == check["record_id"]
+    assert bound["prompt_disposition"] == "referenced"
+    assert summary["decision_evidence"]["mandatory_check_record_ids"] == [check["record_id"]]
+
+
+def test_long_candidate_ids_remain_literal_selectors_in_packet_and_receipt() -> None:
+    candidate = "candidate-" + "very-long-declared-key-" * 3
+    context = _verifier_context(_verification_events(candidate_id=candidate))
+    evidence = _decision_packet(context)["bound_evidence"]
+    assert '"fact_ref"' in json.dumps(evidence)
+    assert evidence["candidate_record_ids"] == [candidate]
+    summary = summarize_graph_node_prompt(context)
+    assert summary["decision_evidence"]["candidate_record_ids"] == [candidate]
 
 
 def test_final_audit_hydrates_and_cites_same_candidate_transitive_records() -> None:

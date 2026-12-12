@@ -1,0 +1,9 @@
+[project]
+name = "desktop-test"
+version = "0.1.0"
+description = "A desktop emulator SPA served by FastAPI"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi[standard]>=0.115.0",
+]

@@ -1,24 +1,32 @@
 """Tier A: task units through a real `codex app-server` with a scripted model.
 
-Each test runs a fixed routine on an Orchestrator served with auth on, using
-the `codex_server` runner. Codex runs as a real process: it executes the script's shell commands in the run's worktree
-and calls the real `submit`, `grade` and recovery tools. Only the model's
-replies are scripted, so no paid model is needed.
+Fixed routines use a served Orchestrator with auth enabled. The A17 scenario
+uses the joined decision driver with Codex for the core builder and verifier.
+Codex executes shell commands in the run worktree and calls the actual tools.
+The local model replies are scripted.
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
+import multiprocessing
 from collections.abc import Iterator
 from datetime import datetime
+from hashlib import sha256
+import json
 from pathlib import Path
+import shlex
 import shutil
 from typing import Any
 
 from httpx import AsyncClient
 import pytest
 
+from orchestrator.artifacts import FilesystemArtifactStore, StoredArtifactRef
+from orchestrator.db import GraphProjectionSnapshotModel
+from orchestrator.runners import AgentRunner, CodexDynamicToolReceipt, CodexServerAgent
 from tests.integration.codex_server_loopback import (
     Call,
     Conversation,
@@ -29,6 +37,17 @@ from tests.integration.codex_server_loopback import (
 )
 from tests.integration.embedded_orchestrator import running_graph_app
 from tests.integration.git_helpers import _commit_file, _init_repo
+from tests.integration.test_graph_decision_unit_product_path import (
+    _DRAFT,
+    _OUTPUT,
+    _REASON,
+    _REPAIRED,
+    _SingleFindingFactory,
+    _worker_revision,
+)
+from tests.integration.test_graph_sequential_product_path import _make_joined_harness
+
+pytest_plugins = ("tests.integration.test_graph_sequential_product_path",)
 
 pytestmark = [
     pytest.mark.e2e,
@@ -140,9 +159,91 @@ def _worktree_file(tmp_path: Path, name: str) -> str:
 FINDING = "greeting.txt says 'helo'; the task asks for 'hello'."
 
 
+def _verified_turns(
+    caplog: pytest.LogCaptureFixture,
+    run_id: str,
+    conversations: list[Conversation],
+    events: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Bind the rendered graph input to the app-server turn and model-side user text."""
+    receipts = [
+        json.loads(message.removeprefix("codex_turn_acknowledged "))
+        for message in caplog.messages
+        if message.startswith("codex_turn_acknowledged ")
+    ]
+    assert len({receipt["execution_id"] for receipt in receipts}) == len(conversations)
+    assert len({receipt["turn_id"] for receipt in receipts}) == len(conversations)
+    summaries = {
+        summary["lease"]["execution_id"]: summary
+        for event in events
+        if event["event_type"] == "node_state_changed"
+        and event["payload"].get("trigger") == "runtime_start_acknowledged"
+        and (summary := event["payload"]["prompt_summary"])
+    }
+    for receipt, conversation in zip(receipts, conversations, strict=True):
+        assert receipt["run_id"] == run_id
+        assert receipt["turn_prompt_sha256"] == sha256(conversation.prompt.encode()).hexdigest()
+        summary = summaries[receipt["execution_id"]]
+        assert receipt["runner_prompt_sha256"] == summary["runner_prompt_sha256"]
+    return receipts
+
+
+def _cold_repair_trace(
+    workspace: Path,
+    run_id: str,
+    execution: str,
+    params: dict[str, Any],
+) -> dict[str, Any]:
+    """Start a new interpreter with only durable state and no loopback model."""
+
+    async def read() -> dict[str, Any]:
+        path = f"/api/runs/{run_id}/graph/executions/{execution}/trace"
+        run_path = f"/api/runs/{run_id}"
+        server: Any = None
+
+        def install(app: Any, _base_url: str) -> None:
+            nonlocal server
+            server = app
+
+        async with running_graph_app(workspace, install) as restarted:
+            # Exercise the real truncated-summary condition on this disposable
+            # view. Keep every canonical event and private artifact unchanged.
+            async with server.state.session_factory() as session:
+                snapshot = await session.get(GraphProjectionSnapshotModel, run_id)
+                assert snapshot is not None
+                contract = snapshot.decisions["_graph_read_contract"]
+                collections = contract["collections"]
+                partial = {**collections["task_states"], "truncated": True}
+                snapshot.decisions = {
+                    **snapshot.decisions,
+                    "_graph_read_contract": {
+                        **contract,
+                        "collections": {**collections, "task_states": partial},
+                    },
+                }
+                await session.commit()
+            detail = (await restarted.get(run_path)).raise_for_status().json()
+            assert detail["graph_step_summary_available"] is False and detail["steps"] == []
+            response = await restarted.get(path, params=params)
+            assert response.status_code == 200, response.text
+            trace = response.json()
+            packet = trace["packet"]["content_hash"]
+            private = await restarted.get(f"{run_path}/artifacts/{packet.split(':')[1]}")
+            assert private.status_code == 404
+            assert (await restarted.get(path, params={**params, "revision": 1})).status_code == 404
+            assert (
+                await restarted.get(path, params={**params, "unit_id": "other"})
+            ).status_code == 404
+            assert (await restarted.get(path, params=params)).json() == trace
+            return trace
+
+    return asyncio.run(read())
+
+
 @pytest.mark.timeout(300)
 async def test_a1_a_failed_verdict_is_fixed_in_place_and_the_next_step_waits(
     tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     counts: Counter[tuple[str, str]] = Counter()
 
@@ -158,6 +259,7 @@ async def test_a1_a_failed_verdict_is_fixed_in_place_and_the_next_step_waits(
         if conversation.role == "worker":
             if attempt == 1:
                 return [Shell("printf 'helo\\n' > greeting.txt"), SUBMIT]
+            assert FINDING in conversation.prompt
             return [Shell("cat greeting.txt"), Shell("printf 'hello\\n' > greeting.txt"), SUBMIT]
         verdict = grade("C", FINDING) if attempt == 1 else grade("A")
         return [Shell("cat greeting.txt"), verdict, SUBMIT]
@@ -168,9 +270,11 @@ async def test_a1_a_failed_verdict_is_fixed_in_place_and_the_next_step_waits(
         _task("greeting", "Write greeting.txt containing hello.", 3),
         _task("farewell", "Write farewell.txt containing bye.", 3),
     )
+    caplog.set_level("INFO", logger="orchestrator.runners.agents.codex.agent")
     async with running_graph_app(tmp_path, model.install) as client:
         run_path = await _start(client, model, routine)
         run = await _settled(client, run_path)
+        events = await _events(client, run_path)
 
     roles = [(c.role, _subject(c, "farewell", "greeting")) for c in model.conversations]
     assert run["status"] == "completed", (run["pause_reason"], run["last_error"], roles)
@@ -183,16 +287,199 @@ async def test_a1_a_failed_verdict_is_fixed_in_place_and_the_next_step_waits(
         ("verifier", "farewell"),
     ]
     first_worker, first_verifier, revision, second_verifier = model.conversations[:4]
+    # Recover the exact repair after a server restart. Neither caplog nor a
+    # step summary is an input to this lookup. The canonical events span pages.
+    [opened] = [e["payload"] for e in events if e["event_type"] == "task_revision_opened"]
+    assert len(events) > 100
+    starts = [
+        e["payload"]["prompt_summary"]
+        for e in events
+        if e["event_type"] == "node_state_changed"
+        and e["payload"].get("trigger") == "runtime_start_acknowledged"
+        and e["payload"].get("prompt_summary", {}).get("node_kind") in {"worker", "verifier"}
+    ]
+    execution = starts[2]["lease"]["execution_id"]
+    params = {"unit_id": opened["unit_id"], "revision": opened["revision"]}
+    with ProcessPoolExecutor(
+        max_workers=1, mp_context=multiprocessing.get_context("spawn")
+    ) as pool:
+        trace = await asyncio.get_running_loop().run_in_executor(
+            pool,
+            _cold_repair_trace,
+            tmp_path,
+            run["id"],
+            execution,
+            params,
+        )
+    assert trace["execution_id"] == execution
+    assert trace["revision"] == 2
+    assert trace["source_record_ids"] == opened["source_record_ids"]
+    assert trace["reason"] == opened["reason"]
+    assert FINDING in json.dumps(trace["findings"])
+    assert trace["input_ports"] == starts[2]["input_ports"]
+    packet = trace["packet"]["content_hash"]
+    assert packet == "sha256:" + starts[2]["runner_prompt_sha256"]
+    assert trace["turn"]["content_hash"] == "sha256:" + sha256(revision.prompt.encode()).hexdigest()
+    assert trace["turn_id"] and trace["delivery"] == "acknowledged"
+    assert trace["callbacks"][-1]["tool"] == "submit"
+    assert trace["callbacks"][-1]["success"] is True
+    assert trace["callbacks"][-1]["turn_id"] == trace["turn_id"]
+    assert trace["rules"][0]["text"] == "greeting.txt is right"
+    assert trace["citations"][0]["source"] == "canonical_evaluation"
+    assert trace["revision_feedback"]["record_ids"] == opened["source_record_ids"]
+    store = FilesystemArtifactStore(tmp_path / "repos" / "fixture" / ".orchestrator" / "artifacts")
+    assert (
+        await store.read(StoredArtifactRef.model_validate(trace["turn"]))
+        == revision.prompt.encode()
+    )
+    before = await store.read(StoredArtifactRef.model_validate(trace["packet"]))
+    assert FINDING.encode() in before
+    submit = trace["callbacks"][-1]
+    request = await store.read(StoredArtifactRef.model_validate(submit["request"]))
+    assert json.loads(request)["params"]["tool"] == "submit"
+    assert json.loads(request)["id"] == submit["request_id"]
+    reply = await store.read(StoredArtifactRef.model_validate(submit["response"]))
+    assert json.loads(reply)["result"]["success"] is True
+    assert all(c["exit_code"] == 0 and c["output"] for c in trace["commands"])
+    assert trace["commands"]
+    command = trace["commands"][0]
+    assert b"greeting.txt" in await store.read(StoredArtifactRef.model_validate(command["command"]))
+    assert b"helo" in await store.read(StoredArtifactRef.model_validate(command["output"]))
+    assert "greeting.txt" in trace["changed_paths"]
+    assert trace["next_action"] == "unit_closed"
+    assert revision.prompt not in json.dumps(trace)
+    _verified_turns(caplog, run["id"], model.conversations, events)
     # Revision 2 is told what failed, and starts from attempt 1's file.
     assert "revision:" not in first_worker.prompt
     assert "revision: attempt 2 of 3" in revision.prompt
     assert FINDING in revision.prompt
+    assert FINDING in second_verifier.prompt
     assert "helo" in _outputs(revision)[0]
     # Each verifier reads the candidate it grades from the worktree.
     assert "helo" in _outputs(first_verifier)[0]
     assert "hello" in _outputs(second_verifier)[0]
     assert _worktree_file(tmp_path, "greeting.txt") == "hello\n"
     assert _worktree_file(tmp_path, "farewell.txt") == "bye\n"
+
+
+@pytest.mark.timeout(300)
+async def test_a17_typed_repair_reaches_both_codex_turns(
+    tmp_path: Path, canonical_qualification: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Exercise the actual turn and submit boundaries for one two-candidate unit."""
+    callbacks: list[CodexDynamicToolReceipt] = []
+
+    async def capture(receipt: CodexDynamicToolReceipt) -> None:
+        callbacks.append(receipt)
+
+    def script(conversation: Conversation) -> list[Step]:
+        prompt = conversation.prompt
+        if "Verification decision packet:\n" in prompt:
+            return [Call("submit", {"outputs": _SingleFindingFactory.review_core(prompt)})]
+        content = _REPAIRED if _REASON in prompt else _DRAFT
+        return [
+            Shell(
+                f"mkdir -p docs/graph-approach && printf %s {shlex.quote(content.decode())} > {_OUTPUT}"
+            ),
+            Call(
+                "submit",
+                {"outputs": {"decision": {"status": "ready", "summary": "Review the file."}}},
+            ),
+        ]
+
+    model = ScriptedCodexModel(script)
+
+    class CoreLoopback(_SingleFindingFactory):
+        def _build_runner(self, *args: Any, **kwargs: Any) -> AgentRunner:
+            context = self._building_context
+            assert context is not None
+            if context.node_payload.get("declared_batch_id") == "core" and context.node_kind in {
+                "worker",
+                "verifier",
+            }:
+                return CodexServerAgent(
+                    **model.runner_config(),
+                    dynamic_tool_receipt_observer=capture,
+                    codex_home_source=tmp_path / "empty-home",
+                )
+            return super()._build_runner(*args, **kwargs)
+
+    caplog.set_level("INFO", logger="orchestrator.runners.agents.codex.agent")
+    bridge = tmp_path / "bridge"
+    bridge.mkdir()
+    async with running_graph_app(bridge, model.install) as client:
+        harness = await _make_joined_harness(
+            tmp_path,
+            canonical_qualification,
+            scenario="decision-unit_revision",
+            factory_override=CoreLoopback("unit_revision"),
+            base_url=str(client.base_url),
+        )
+        try:
+            run_id = await harness.create_and_start(
+                acceptance_command=f"grep -qx 'decision-smoke: core' {_OUTPUT}",
+                hidden_oracle_command=f"grep -q decision-smoke {_OUTPUT}",
+            )
+            await harness.drain_start(run_id)
+            result = await harness.wait_driver(run_id)
+            assert result is not None and result.completed, result
+            events = [event.model_dump(mode="json") for event in await harness.events(run_id)]
+            assert not harness.process_registry.has_run_owners(run_id)
+            starts = [
+                e["payload"]["prompt_summary"]
+                for e in events
+                if e["event_type"] == "node_state_changed"
+                and e["payload"].get("trigger") == "runtime_start_acknowledged"
+                and e["payload"].get("prompt_summary")
+            ]
+            typed = [s for s in starts if s.get("revision_feedback", {}).get("judgment_record_ids")]
+            assert len(typed) == 2
+            for index, summary in enumerate(typed, start=2):
+                execution = summary["lease"]["execution_id"]
+                response = await harness.client.get(
+                    f"/api/runs/{run_id}/graph/executions/{execution}/trace"
+                )
+                assert response.status_code == 200, response.text
+                trace = response.json()
+                assert trace["revision"] == 2
+                assert _REASON in json.dumps(trace["findings"])
+                assert any(r.get("source_field") == "acceptance" for r in trace["rules"])
+                assert any(c["source"] == "authored_finding" for c in trace["citations"])
+                assert (
+                    trace["callbacks"][-1]["request"]["content_hash"]
+                    == callbacks[index].request_sha256
+                )
+                assert (
+                    trace["callbacks"][-1]["response"]["content_hash"]
+                    == callbacks[index].response_sha256
+                )
+                assert trace["turn_id"] == callbacks[index].turn_id
+            # A scripted planner had a rendered packet but no transport observation.
+            first = starts[0]["lease"]["execution_id"]
+            response = await harness.client.get(
+                f"/api/runs/{run_id}/graph/executions/{first}/trace"
+            )
+            assert response.status_code == 200, response.text
+            assert response.json()["packet"] is not None
+            assert response.json()["delivery"] == "unavailable"
+            assert response.json()["turn_id"] is None
+        finally:
+            await harness.close()
+
+    draft, first_review, repair, fresh_review = model.conversations
+    assert _REASON not in draft.prompt and _REASON not in first_review.prompt
+    (failure,) = _worker_revision(repair.prompt)["findings"]
+    (grade,) = failure["failing_grades"]
+    assert (grade["source_field"], grade["grade"], grade["reason"]) == ("acceptance", "F", _REASON)
+    history, _ = json.JSONDecoder().raw_decode(
+        fresh_review.prompt.split("Previous review packet:\n", 1)[1]
+    )
+    assert history["previous_findings"] == [failure]
+    turns = _verified_turns(caplog, run_id, model.conversations, events)
+    for turn, receipt in zip(turns, callbacks, strict=True):
+        assert (turn["thread_id"], turn["turn_id"]) == (receipt.thread_id, receipt.turn_id)
+        assert receipt.request and json.loads(receipt.request)["params"]["tool"] == "submit"
+        assert receipt.response and json.loads(receipt.response)["result"]["success"]
 
 
 async def _events(client: AsyncClient, run_path: str) -> list[dict[str, Any]]:

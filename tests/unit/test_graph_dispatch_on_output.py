@@ -25,6 +25,7 @@ from orchestrator.graph import (
     Actor,
     ActorKind,
     boundary_manifest_hash,
+    build_projection,
     CheckCommandBindingError,
     check_results_view,
     EventEnvelope,
@@ -88,6 +89,7 @@ from orchestrator.runners import (
 )
 from orchestrator.runners.graph_tool_routing import normalize_patch_payload
 from tests.unit.graph_test_utils import canonical_event_payload
+from tests.unit.test_graph_decisions import _revision_events
 
 
 def _context(
@@ -3352,6 +3354,92 @@ def test_access_mode_does_not_affect_legacy_execution_context_work_mode() -> Non
     context_access_only = _context(node_payload={"access_mode": "write"})
     execution_context_access_only = executor._execution_context(context_access_only)
     assert execution_context_access_only.work_mode == "implementation"
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+@pytest.mark.parametrize("escalating", [False, True])
+async def test_missing_judgment_stops_revision_before_runner_creation(escalating: bool) -> None:
+    class UnexpectedRunnerFactory:
+        def create_runner(self, context: GraphDispatchContext) -> Any:
+            pytest.fail(f"started {context.node_id} without its required judgment")
+
+    events = _revision_events()
+    missing_id = events[-2].payload["value"]["judgment_artifact_record_id"]
+    events[-3].payload["record_id"] = "other-judgment"
+    if escalating:
+        opened = events.pop().payload
+        events.append(
+            _event(
+                "task_revision_exhausted",
+                {
+                    "unit_id": opened["unit_id"],
+                    "revision": 1,
+                    "source_record_ids": opened["source_record_ids"],
+                },
+                len(events) + 1,
+            )
+        )
+        events.append(
+            _event(
+                "task_revision_escalated",
+                {
+                    "unit_id": opened["unit_id"],
+                    "escalation_node_id": "escalation",
+                },
+                len(events) + 1,
+            )
+        )
+    executor = RecordingExecutor(agent_factory=UnexpectedRunnerFactory())
+    executor.dispatch_context = _context(
+        node_id="escalation" if escalating else "worker-core",
+        node_kind="oversight" if escalating else "worker",
+        node_role="escalation_planner" if escalating else "builder",
+        graph_events=events,
+        graph_projection=build_projection(events),
+        node_payload={"effect_contract": "effectful_write", "access_mode": "write"},
+    )
+    await executor.dispatch(cast(Any, SimpleNamespace(kind="agent_dispatch")))
+    (reason,) = executor.failures
+    assert missing_id in reason
+    assert not executor.started
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.parametrize("check_status", ["passed", "failed", "timeout"])
+def test_revision_prompt_reports_only_the_actual_cause_and_hashes_the_runner_input(
+    check_status: str,
+) -> None:
+    events = _revision_events(check_status=check_status)
+    context = replace(
+        _context(
+            node_id="worker-core", graph_events=events, graph_projection=build_projection(events)
+        ),
+        agent_system_prompt="Specific role instructions",
+    )
+    prompt = RecordingExecutor()._execution_context(context).prompt
+    revision = json.JSONDecoder().raw_decode(prompt.split("work_contract: ", 1)[1])[0]["revision"]
+    (finding,) = revision["findings"]
+    if check_status == "passed":
+        (failed,) = finding["failing_grades"]
+        assert (failed["source_field"], failed["grade"], failed["reason"]) == (
+            "acceptance",
+            "F",
+            "A17 missing contribution.",
+        )
+        assert "Meets the expected minimum." not in prompt
+    else:
+        assert finding["failing_grades"] == []
+        (check,) = finding["failed_checks"]
+        assert (check["record_id"], check["status"], check["command"]) == (
+            "check-core-record-1",
+            check_status,
+            "true",
+        )
+    summary = _prompt_summary_for_node(context)
+    assert summary["runner_prompt_sha256"] == hashlib.sha256(prompt.encode()).hexdigest()
+    assert summary["revision_feedback"]["judgment_record_ids"] == [finding["judgment_record_id"]]
+    assert "A17" not in json.dumps(summary)
 
 
 def test_worker_prompt_summary_reports_the_work_contract_section() -> None:

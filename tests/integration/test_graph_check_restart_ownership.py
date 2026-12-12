@@ -316,9 +316,9 @@ async def _exercise_check_workspace(
                 assert any(
                     event.event_type == "output_record_accepted"
                     and event.payload.get("producer_node_id") == "check-1"
-                    and event.payload["value"].get("error_class")
-                    == "runtime_death_recovery_required"
-                    and event.payload["value"]["retryable"]
+                    and event.payload["record_type"] == "recovery_plan"
+                    and event.payload["value"]["action"] == "retry"
+                    and event.payload["value"]["retry_basis"] == "check_workspace_settled"
                     for event in evidence
                 )
 

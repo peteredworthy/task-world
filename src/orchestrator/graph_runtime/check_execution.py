@@ -19,6 +19,7 @@ import stat
 import subprocess
 import tempfile
 from collections.abc import Awaitable, Callable, Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
@@ -119,6 +120,10 @@ class CheckWorkspaceExecutionRequest:
     snapshot_ref: str | None = None
     expected_commit_sha: str | None = None
     expected_tree_sha: str | None = None
+    # An observation command reads exactly one JSON object and cannot
+    # implicitly install dependencies or fall back to the shared checkout.
+    data_stdin: bytes | None = None
+    max_output_bytes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -161,14 +166,18 @@ async def execute_check_workspace(
     worktree = await _prepare_workspace_cancellation_safe(request, worktree_boundary, ownership)
     retain_workspace = False
     try:
-        provisioning = await _provision_check_dependencies(
-            worktree,
-            request.command_text,
-            worktree_boundary=worktree_boundary,
-            process_group_signaler=process_group_signaler,
-            process_environment=process_environment,
-            timeout_seconds=dependency_timeout_seconds,
-            ownership=ownership,
+        provisioning: list[DependencyProvisionResult] = (
+            []
+            if request.data_stdin is not None
+            else await _provision_check_dependencies(
+                worktree,
+                request.command_text,
+                worktree_boundary=worktree_boundary,
+                process_group_signaler=process_group_signaler,
+                process_environment=process_environment,
+                timeout_seconds=dependency_timeout_seconds,
+                ownership=ownership,
+            )
         )
         if worktree.temporary_path is not None:
             try:
@@ -200,10 +209,26 @@ async def execute_check_workspace(
             request,
             worktree,
             process_group_signaler=process_group_signaler,
-            process_environment=process_environment,
+            process_environment={}
+            if request.data_stdin is not None and process_environment is None
+            else process_environment,
             ownership=ownership,
         )
         duration_ms = int((perf_counter() - started) * 1000)
+        if request.data_stdin is not None:
+            # Check the same authorities again after the last child exits.
+            # The command can report a product failure, but cannot publish
+            # its own unaccepted edits as an observation of this snapshot.
+            await _run_sync_cancellation_safe(
+                _validate_check_snapshot, request, worktree_boundary=worktree_boundary
+            )
+            await _run_sync_cancellation_safe(
+                _verify_provisioned_check_worktree,
+                request,
+                worktree,
+                (),
+                worktree_boundary=worktree_boundary,
+            )
         status: Literal["passed", "failed", "timeout"] = (
             "timeout" if timed_out else "passed" if exit_code == 0 else "failed"
         )
@@ -466,14 +491,27 @@ async def _run_check_process(
             ) from exc
     try:
         try:
-            proc, status_fd, control_fd = await start_supervised_process(
-                request.command_text,
-                worktree_path=cwd,
-                environment=os.environ if process_environment is None else process_environment,
-                argv_override=argv,
-                protect_dependency_environment=False,
-                ownership=ownership,
-            )
+            # A temporary FD avoids pipe backpressure before the supervisor
+            # has durably registered the child. The child inherits stdin
+            # only, never the path or a copy in the checkout.
+            with (
+                tempfile.TemporaryFile() if request.data_stdin is not None else nullcontext()
+            ) as stream:
+                if stream is not None:
+                    assert request.data_stdin is not None
+                    await _run_sync_cancellation_safe(
+                        stream.write, request.data_stdin, worktree_boundary=None
+                    )
+                    await _run_sync_cancellation_safe(stream.seek, 0, worktree_boundary=None)
+                proc, status_fd, control_fd = await start_supervised_process(
+                    request.command_text,
+                    worktree_path=cwd,
+                    environment=os.environ if process_environment is None else process_environment,
+                    argv_override=argv,
+                    stdin_fd=stream.fileno() if stream is not None else None,
+                    protect_dependency_environment=False,
+                    ownership=ownership,
+                )
         except BaseException:
             # The startup helper joins a held supervisor before reporting failure.
             if ownership is not None:
@@ -483,8 +521,8 @@ async def _run_check_process(
         return "", str(exc), None, False, exc
     assert proc.stdout is not None
     assert proc.stderr is not None
-    stdout_task = asyncio.create_task(_read_check_stream(proc.stdout))
-    stderr_task = asyncio.create_task(_read_check_stream(proc.stderr))
+    stdout_task = asyncio.create_task(_read_check_stream(proc.stdout, request.max_output_bytes))
+    stderr_task = asyncio.create_task(_read_check_stream(proc.stderr, request.max_output_bytes))
     status_task = asyncio.create_task(read_supervised_command_status(status_fd))
     timed_out = False
     exit_code: int | None = None
@@ -536,8 +574,10 @@ async def _run_check_process(
         # its group still owns the snapshot checkout.
         await settle_process()
 
-    stdout_bytes, _, _, _ = await stdout_task
-    stderr_bytes, _, _, _ = await stderr_task
+    stdout_bytes, _, _, stdout_truncated = await stdout_task
+    stderr_bytes, _, _, stderr_truncated = await stderr_task
+    if stdout_truncated or stderr_truncated:
+        raise ValueError(f"data command exceeded output limit of {request.max_output_bytes} bytes")
     launch_error: OSError | None = None
     if exit_code is not None and exit_code <= -SUPERVISOR_LAUNCH_ERROR_OFFSET:
         error_number = -exit_code - SUPERVISOR_LAUNCH_ERROR_OFFSET
@@ -548,7 +588,9 @@ async def _run_check_process(
         stderr_bytes = str(launch_error).encode()
         exit_code = None
     return (
-        _decode_output(stdout_bytes),
+        stdout_bytes.decode("utf-8")
+        if request.data_stdin is not None
+        else _decode_output(stdout_bytes),
         _decode_output(stderr_bytes),
         exit_code,
         timed_out,
@@ -560,10 +602,18 @@ class CheckProcessSupervisorError(Exception):
     """The owned check supervisor did not report a command result."""
 
 
-async def _read_check_stream(stream: asyncio.StreamReader) -> tuple[bytes, int, str, bool]:
-    """Capture the same complete output that subprocess.communicate returned."""
-    output = await stream.read()
-    return output, len(output), hashlib.sha256(output).hexdigest(), False
+async def _read_check_stream(
+    stream: asyncio.StreamReader, limit: int | None = None
+) -> tuple[bytes, int, str, bool]:
+    """Drain oversized output without retaining it all or closing the pipe early."""
+    output = bytearray()
+    digest = hashlib.sha256()
+    total = 0
+    while chunk := await stream.read(65536):
+        total += len(chunk)
+        digest.update(chunk)
+        output.extend(chunk if limit is None else chunk[: limit - len(output)])
+    return bytes(output), total, digest.hexdigest(), total != len(output)
 
 
 _POSIX_SHELL_BUILTINS = frozenset(
@@ -675,6 +725,16 @@ async def _externalize_check_output(
 
 
 def _validate_check_snapshot(request: CheckWorkspaceExecutionRequest) -> str | None:
+    if request.data_stdin is not None and (
+        request.shell
+        or not isinstance(request.invocation, list)
+        or not request.invocation
+        or not Path(request.invocation[0]).is_absolute()
+        or request.max_output_bytes is None
+        or request.max_output_bytes < 1
+        or request.expected_tree_sha is None
+    ):
+        raise ValueError("data command requires fixed argv, output limit and an accepted snapshot")
     if all(
         value is None
         for value in (
@@ -693,7 +753,12 @@ def _validate_check_snapshot(request: CheckWorkspaceExecutionRequest) -> str | N
         raise ValueError(
             "bound check requires a snapshot ref, snapshot id, and accepted commit identity"
         )
-    if (
+    baseline = (
+        request.data_stdin is not None
+        and request.snapshot_id == "routine-snapshot"
+        and request.snapshot_ref == "HEAD"
+    )
+    if not baseline and (
         not SNAPSHOT_REF_PATTERN.fullmatch(request.snapshot_ref)
         or request.snapshot_ref != f"refs/orchestrator/snapshots/{request.snapshot_id}"
     ):
@@ -718,6 +783,12 @@ def _validate_check_snapshot(request: CheckWorkspaceExecutionRequest) -> str | N
     if request.expected_tree_sha is not None and request.expected_tree_sha != tree_sha:
         raise ValueError("check snapshot commit does not name its accepted tree")
     _verify_check_snapshot_ref(request, git_environment)
+    if baseline:
+        verify_snapshot_checkout(
+            Path(request.source_worktree_path),
+            expected_commit_sha=request.expected_commit_sha,
+            expected_tree_sha=tree_sha,
+        )
     return tree_sha
 
 

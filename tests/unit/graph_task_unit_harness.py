@@ -108,12 +108,18 @@ class UnitRun:
     after_command: list[Callable[[UnitRun, CommandResult], None]] = field(default_factory=list)
     # False compiles the legacy graph: no units, controller-created recovery.
     task_units: bool = True
+    run_config: dict[str, Any] | None = None
     leases: dict[str, dict[str, Any]] = field(default_factory=dict)
     _snapshot_counter: int = 0
 
     def start(self) -> UnitRun:
         compiled = compile_routine(
-            self.routine, self.clock, self.ids, run_id=self.run_id, task_units=self.task_units
+            self.routine,
+            self.clock,
+            self.ids,
+            run_id=self.run_id,
+            task_units=self.task_units,
+            run_config=self.run_config,
         )
         self.command("seed_compiled_events", {"events": compiled})
         self.command("accept_run", {})

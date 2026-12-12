@@ -1,0 +1,72 @@
+{
+  "case": "G5",
+  "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+  "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+  "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+  "command": [
+    "uv",
+    "run",
+    "python",
+    "-m",
+    "scripts.backend_recovery.observe",
+    "file",
+    "tmp/backend-recovery/release-2"
+  ],
+  "mode": "scripted",
+  "result": "passed",
+  "failure": null,
+  "evidence": {
+    "identity": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "scripted",
+    "checks": [
+      {
+        "name": "tests.integration.test_coding_program.test_planner_extends_from_accepted_tree_and_preserves_prior_unit",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "49.492",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n{\"id\": \"c9a31ec1-0129-4d3a-9086-5435cecaa8eb\", \"commit\": \"93f19f82836eddd9798949c75a66bedbab6f4d2b\", \"tree\": \"af202363900c31aea2c38f2789b4db352c056199\", \"coverage\": \"dfb614b40c0630c773be684e2d0e860f4c179084cbe673dbf2799d5d4eccce73\"}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_delivery_amendments.test_reject_initial_and_repeated_amendment_without_changing_the_accepted_prefix",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "48.791",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\nf8b249f4-bb5a-41d9-8101-6827cbca2c43 [('plan-1', 'rejected', 'submission_format_rejected: cite each exact source once, using only supplied aliases'), ('plan-2', 'rejected', 'submission_format_rejected: repeated proposal: provide a new objective, scope or coverage')] ['callback_rejected_conflict', 'callback_rejected_conflict']\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_coding_program.test_planner_extends_from_accepted_tree_and_preserves_prior_unit",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "52.378",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n{\"id\": \"6e6f686a-2ec2-4c87-8538-6f9e8997949b\", \"commit\": \"f5f408db1ef2f8fdf6ccbf97f488ea4276e56451\", \"tree\": \"af202363900c31aea2c38f2789b4db352c056199\", \"coverage\": \"942526adf8ef45a7903fbb972ed939364ea8845de90b78a96ec773b8e615d458\"}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_delivery_amendments.test_reject_initial_and_repeated_amendment_without_changing_the_accepted_prefix",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "50.580",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\nedfb2a1d-3afc-4e60-b603-660194016363 [('plan-1', 'rejected', 'submission_format_rejected: cite each exact source once, using only supplied aliases'), ('plan-2', 'rejected', 'submission_format_rejected: repeated proposal: provide a new objective, scope or coverage')] ['callback_rejected_conflict', 'callback_rejected_conflict']\n\n",
+        "expected": "passed"
+      }
+    ],
+    "commands": [
+      [
+        "make",
+        "test",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-w03mx2ao/$@.xml -o junit_logging=system-out"
+      ],
+      [
+        "make",
+        "test-codex-e2e",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-cfaee5pq/$@.xml -o junit_logging=system-out"
+      ]
+    ]
+  }
+}

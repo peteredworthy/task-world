@@ -61,6 +61,7 @@ class Conversation:
     number: int
     prompt: str
     tool_names: list[str]
+    tool_schemas: dict[str, dict[str, Any]] = field(default_factory=dict)
     steps: list[Step] = field(default_factory=lambda: [])
     tool_outputs: dict[str, str] = field(default_factory=lambda: {})
     # Wall-clock time (epoch seconds) when the model was asked for step N.
@@ -151,6 +152,7 @@ class ScriptedCodexModel:
             number=len(self.of_role(role)) + 1,
             prompt=prompt,
             tool_names=names,
+            tool_schemas={t["name"]: t.get("parameters", {}) for t in tools},
         )
         conversation.steps = list(self._script(conversation))
         self.conversations.append(conversation)

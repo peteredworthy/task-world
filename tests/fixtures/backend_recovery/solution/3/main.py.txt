@@ -1,0 +1,491 @@
+"""Desktop filesystem with durable, path-scoped history."""
+
+import difflib
+import hashlib
+import shutil
+import sqlite3
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from typing import Literal
+from uuid import uuid4
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+app = FastAPI()
+DESKTOP_FS_ROOT = Path(__file__).resolve().parent / "desktop_fs"
+DESKTOP_FS_ROOT.mkdir(exist_ok=True)
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+META = DESKTOP_FS_ROOT / ".meta"
+
+
+class PathRequest(BaseModel):
+    path: str
+
+
+class WriteRequest(PathRequest):
+    content: str
+
+
+class RenameRequest(PathRequest):
+    new_name: str
+
+
+class VersionRequest(PathRequest):
+    version: int
+
+
+class RestoreRequest(BaseModel):
+    trash_id: str
+
+
+class QuotaRequest(BaseModel):
+    max_bytes: int = Field(strict=True, ge=0, le=2**63-1)
+
+
+class TransferRequest(PathRequest):
+    dest: str
+
+
+class TagsRequest(PathRequest):
+    tags: list[str]
+
+
+def now():
+    return datetime.now(UTC).isoformat()
+
+
+def safe_path(user_path: str, *, allow_root: bool = False) -> Path:
+    current = DESKTOP_FS_ROOT
+    for name in Path(user_path.lstrip("/")).parts:
+        if name == ".." or name.casefold() == ".meta" or "\x00" in name:
+            raise HTTPException(403, "Access denied")
+        current /= name
+        if current.is_symlink():
+            raise HTTPException(403, "Access denied")
+    if current == DESKTOP_FS_ROOT and not allow_root:
+        raise HTTPException(403, "Access denied")
+    return current
+
+
+def existing(path: str, *, file=False):
+    target = safe_path(path)
+    if not target.exists():
+        raise HTTPException(404, "Not found")
+    if file and not target.is_file():
+        raise HTTPException(400, "Not a file")
+    return target
+
+
+def key(path):
+    return path.relative_to(DESKTOP_FS_ROOT).as_posix()
+
+
+@contextmanager
+def metadata():
+    # Reopen at request time so an empty or newly mounted workspace initializes cleanly.
+    if META.is_symlink():
+        raise HTTPException(403, "Access denied")
+    META.mkdir(exist_ok=True)
+    db = sqlite3.connect(META / "workspace.db")
+    db.row_factory = sqlite3.Row
+    try:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("""CREATE TABLE IF NOT EXISTS history (
+                path TEXT, version INTEGER, created_at TEXT, hash TEXT, data BLOB,
+                PRIMARY KEY (path, version))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS trash (
+                trash_id TEXT PRIMARY KEY, original_path TEXT, name TEXT,
+                is_dir INTEGER, size INTEGER, deleted_at TEXT)""")
+            db.execute("CREATE TABLE IF NOT EXISTS quota (max_bytes INTEGER)")
+            db.execute("CREATE TABLE IF NOT EXISTS tags (path TEXT, tag TEXT, PRIMARY KEY(path, tag))")
+            db.execute("CREATE TABLE IF NOT EXISTS activity (action TEXT, path TEXT, at TEXT)")
+            yield db
+    finally:
+        db.close()
+
+
+def relocate(db, old, new, *, copy=False):
+    # A namespace inside .meta keeps paths from independent deletes distinct.
+    prefix = key(old)
+    params = (prefix, len(prefix) + 1, prefix + "/")
+    where = "path = ? OR substr(path, 1, ?) = ?"
+    if copy:
+        db.execute("INSERT INTO tags SELECT ? || substr(path, ?), tag FROM tags WHERE " + where,
+                   (key(new), len(prefix) + 1, *params))
+        return
+    for table in ("history", "tags"):
+        if new is None:
+            db.execute(f"DELETE FROM {table} WHERE " + where, params)
+        else:
+            db.execute(f"UPDATE {table} SET path = ? || substr(path, ?) WHERE " + where,
+                       (key(new), len(prefix) + 1, *params))
+
+
+def visible(path):
+    return path.name.casefold() != ".meta" and not path.is_symlink()
+
+
+def descendants(folder):
+    for item in folder.iterdir():
+        if visible(item):
+            yield item
+            if item.is_dir():
+                yield from descendants(item)
+
+
+def size(path):
+    if path.is_dir():
+        return sum(p.stat().st_size for p in descendants(path) if p.is_file())
+    return path.stat().st_size
+
+
+def quota(db):
+    row = db.execute("SELECT max_bytes FROM quota").fetchone()
+    cap = row[0] if row else 1_000_000
+    used = size(DESKTOP_FS_ROOT)
+    return {"max_bytes": cap, "used_bytes": used, "available_bytes": max(0, cap - used)}
+
+
+def reserve(db, delta):
+    # The enclosing write transaction serializes this decision with every other writer.
+    if delta > 0 and delta > quota(db)["available_bytes"]:
+        raise HTTPException(413, "quota exceeded")
+
+
+def record(db, action, path):
+    db.execute("INSERT INTO activity VALUES (?, ?, ?)", (action, path, now()))
+    db.execute("DELETE FROM activity WHERE rowid <= (SELECT max(rowid) - 256 FROM activity)")
+
+
+@app.get("/api/quota")
+def get_quota():
+    with metadata() as db:
+        return quota(db)
+
+
+@app.post("/api/quota")
+def set_quota(req: QuotaRequest):
+    with metadata() as db:
+        db.execute("DELETE FROM quota")
+        db.execute("INSERT INTO quota VALUES (?)", (req.max_bytes,))
+        return quota(db)
+
+
+@app.get("/api/activity")
+def activity(limit: int = Query(100, ge=0)):
+    with metadata() as db:
+        rows = db.execute("SELECT * FROM activity ORDER BY rowid DESC LIMIT ?", (min(limit, 256),))
+        return {"events": [dict(row) for row in rows]}
+
+
+def text(data):
+    try:
+        if b"\x00" not in data:
+            return data.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    raise HTTPException(400, "binary content")
+
+
+def replace(db, target, data):
+    if target.exists() and not target.is_file():
+        raise HTTPException(400, "Not a file")
+    reserve(db, len(data) - (target.stat().st_size if target.exists() else 0))
+    path = key(target)
+    version = 0
+    if target.is_file():
+        previous = target.read_bytes()
+        version = db.execute("SELECT coalesce(max(version), 0) + 1 FROM history WHERE path = ?",
+                             (path,)).fetchone()[0]
+        db.execute("INSERT INTO history VALUES (?, ?, ?, ?, ?)",
+                   (path, version, now(), "sha256:" + hashlib.sha256(previous).hexdigest(), previous))
+        db.execute("DELETE FROM history WHERE path = ? AND version <= ?", (path, version - 20))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=META, delete=False) as temp:
+        temp.write(data)
+    Path(temp.name).replace(target)
+    return version
+
+
+def snapshot(db, target, version):
+    row = db.execute("SELECT data FROM history WHERE path = ? AND version = ?",
+                     (key(target), version)).fetchone()
+    if not row:
+        raise HTTPException(404, "Version not found")
+    return row[0]
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC_DIR / "index.html", media_type="text/html")
+
+
+@app.get("/api/files")
+def list_files(path: str = ""):
+    folder = safe_path(path, allow_root=True)
+    if not folder.exists():
+        raise HTTPException(404, "Directory not found")
+    if not folder.is_dir():
+        raise HTTPException(400, "Not a directory")
+    return [{"name": p.name, "is_dir": p.is_dir(), "size": p.stat().st_size if p.is_file() else 0}
+            for p in sorted(folder.iterdir(), key=lambda p: (not p.is_dir(), p.name.casefold()))
+            if visible(p)]
+
+
+@app.get("/api/files/read")
+def read_file(path: str):
+    return {"path": path, "content": text(existing(path, file=True).read_bytes())}
+
+
+@app.post("/api/files/write")
+def write_file(req: WriteRequest):
+    with metadata() as db:
+        replace(db, safe_path(req.path), req.content.encode())
+        record(db, "write", req.path)
+        return {"path": req.path, "size": len(req.content)}
+
+
+@app.post("/api/files/mkdir")
+def mkdir(req: PathRequest):
+    target = safe_path(req.path)
+    if target.exists():
+        raise HTTPException(409, "Already exists")
+    target.mkdir(parents=True)
+    return {"path": req.path}
+
+
+@app.post("/api/files/rename")
+def rename(req: RenameRequest):
+    with metadata() as db:
+        src = existing(req.path)
+        if req.new_name in ("", ".", "..") or "/" in req.new_name:
+            raise HTTPException(403, "Access denied")
+        dest = safe_path(key(src.with_name(req.new_name)))
+        if dest.exists():
+            raise HTTPException(409, "Target already exists")
+        relocate(db, src, dest)
+        src.rename(dest)
+        record(db, "rename", key(dest))
+        return {"old": req.path, "new": key(dest)}
+
+
+@app.get("/api/files/versions")
+def versions(path: str):
+    with metadata() as db:
+        target = existing(path, file=True)
+        rows = db.execute("""SELECT version, length(data) AS size, created_at, hash FROM history
+                             WHERE path = ? ORDER BY version""", (key(target),))
+        return {"path": path, "versions": [dict(row) for row in rows]}
+
+
+def transfer(req, *, copy):
+    with metadata() as db:
+        source = existing(req.path)
+        target = safe_path(req.dest)
+        if target.exists():
+            raise HTTPException(409, "Target already exists")
+        if source in target.parents:
+            raise HTTPException(400, "Destination inside source")
+        if copy:
+            reserve(db, size(source))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        relocate(db, source, target, copy=copy)
+        if not copy:
+            source.rename(target)
+        elif source.is_dir():
+            def ignore(folder, names):
+                return [name for name in names if not visible(Path(folder) / name)]
+            shutil.copytree(source, target, ignore=ignore)
+        else:
+            shutil.copyfile(source, target)
+        record(db, "copy" if copy else "move", key(target))
+        return {"path": req.path, "dest": key(target)}
+
+
+@app.post("/api/files/move")
+def move(req: TransferRequest):
+    return transfer(req, copy=False)
+
+
+@app.post("/api/files/copy")
+def copy(req: TransferRequest):
+    return transfer(req, copy=True)
+
+
+def tags_for(db, path):
+    rows = db.execute("SELECT tag FROM tags WHERE path = ? ORDER BY tag", (key(path),))
+    return [row[0] for row in rows]
+
+
+@app.get("/api/files/tags")
+def get_tags(path: str):
+    with metadata() as db:
+        return {"path": path, "tags": tags_for(db, existing(path))}
+
+
+@app.post("/api/files/tags")
+def set_tags(req: TagsRequest):
+    with metadata() as db:
+        path = key(existing(req.path))
+        tags = sorted(set(req.tags))
+        db.execute("DELETE FROM tags WHERE path = ?", (path,))
+        db.executemany("INSERT INTO tags VALUES (?, ?)", [(path, tag) for tag in tags])
+        record(db, "tag", path)
+        return {"path": req.path, "tags": tags}
+
+
+@app.get("/api/search")
+def search(name: str | None = None, content: str | None = None, path_prefix: str = "",
+           type: Literal["file", "dir"] | None = None, min_size: int | None = None,
+           max_size: int | None = None, tag: list[str] = Query(default=[])):
+    root = safe_path(path_prefix, allow_root=True)
+    query = dict(name=name, content=content, path_prefix=path_prefix, type=type,
+                 min_size=min_size, max_size=max_size, tag=tag)
+    matches = []
+    if not root.exists():
+        return {"query": query, "results": []}
+    with metadata() as db:
+        for item in descendants(root) if root.is_dir() else [root]:
+            directory = item.is_dir()
+            if type and directory != (type == "dir"):
+                continue
+            length = 0 if directory else item.stat().st_size
+            if min_size is not None and length < min_size:
+                continue
+            if max_size is not None and length > max_size:
+                continue
+            if name is not None and name.casefold() not in item.name.casefold():
+                continue
+            tags = tags_for(db, item)
+            if not set(tag).issubset(tags):
+                continue
+            match = "name" if name is not None else "tag" if tag else "filter"
+            if content is not None:
+                if directory:
+                    continue
+                try:
+                    body = text(item.read_bytes())
+                except HTTPException:
+                    continue
+                if content.casefold() not in body.casefold():
+                    continue
+                match = "both" if name is not None else "content"
+            matches.append(dict(path=key(item), name=item.name, is_dir=directory,
+                                size=length, match=match, tags=tags))
+    return {"query": query, "results": sorted(matches, key=lambda r: r["path"])}
+
+
+@app.get("/api/files/versions/read")
+def read_version(path: str, version: int):
+    with metadata() as db:
+        data = snapshot(db, existing(path, file=True), version)
+        return {"path": path, "version": version, "content": text(data)}
+
+
+@app.post("/api/files/versions/restore")
+def restore_version(req: VersionRequest):
+    with metadata() as db:
+        target = existing(req.path, file=True)
+        version = replace(db, target, snapshot(db, target, req.version))
+        record(db, "version_restore", req.path)
+        return {"path": req.path, "restored_version": req.version, "current_version": version + 1}
+
+
+@app.get("/api/files/versions/diff")
+def diff(path: str, to: str, start: int = Query(alias="from")):
+    with metadata() as db:
+        target = existing(path, file=True)
+        before = snapshot(db, target, start)
+        if to == "current":
+            after = target.read_bytes()
+        elif to.isdecimal():
+            after = snapshot(db, target, int(to))
+        else:
+            raise HTTPException(404, "Version not found")
+        lines = difflib.unified_diff(text(before).splitlines(), text(after).splitlines(),
+                                     fromfile=str(start), tofile=to, lineterm="")
+        return {"path": path, "from": start, "to": to, "diff": "\n".join(lines)}
+
+
+@app.delete("/api/files")
+def delete_file(path: str):
+    with metadata() as db:
+        src = existing(path)
+        token = uuid4().hex
+        dest = META / token
+        db.execute("INSERT INTO trash VALUES (?, ?, ?, ?, ?, ?)",
+                   (token, key(src), src.name, src.is_dir(), size(src), now()))
+        relocate(db, src, dest)
+        src.rename(dest)
+        record(db, "delete", path)
+        return {"deleted": path, "trash_id": token}
+
+
+@app.get("/api/trash")
+def trash():
+    with metadata() as db:
+        rows = db.execute("SELECT * FROM trash ORDER BY rowid DESC")
+        return {"items": [{**row, "is_dir": bool(row["is_dir"])} for row in rows]}
+
+
+def trash_entry(db, token):
+    row = db.execute("SELECT * FROM trash WHERE trash_id = ?", (token,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Trash item not found")
+    return META / row["trash_id"], row["original_path"]
+
+
+@app.post("/api/trash/restore")
+def restore(req: RestoreRequest):
+    with metadata() as db:
+        source, path = trash_entry(db, req.trash_id)
+        reserve(db, size(source))
+        dest = safe_path(path)
+        number = 1
+        while dest.exists():
+            suffix = "" if number == 1 else f" {number}"
+            dest = safe_path(path + f" (restored{suffix})")
+            number += 1
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        relocate(db, source, dest)
+        source.rename(dest)
+        db.execute("DELETE FROM trash WHERE trash_id = ?", (req.trash_id,))
+        record(db, "restore", key(dest))
+        return {"restored_to": key(dest)}
+
+
+def purge(db, token):
+    source, path = trash_entry(db, token)
+    relocate(db, source, None)
+    db.execute("DELETE FROM trash WHERE trash_id = ?", (token,))
+    record(db, "purge", path)
+    if source.is_dir():
+        shutil.rmtree(source)
+    else:
+        source.unlink()
+
+
+@app.delete("/api/trash")
+def purge_one(trash_id: str):
+    with metadata() as db:
+        purge(db, trash_id)
+        return {"purged": 1}
+
+
+@app.delete("/api/trash/all")
+def purge_all():
+    with metadata() as db:
+        tokens = db.execute("SELECT trash_id FROM trash").fetchall()
+        for row in tokens:
+            purge(db, row[0])
+        return {"purged": len(tokens)}
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="127.0.0.1", port=8000)

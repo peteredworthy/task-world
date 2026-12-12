@@ -1,0 +1,52 @@
+{
+  "scope": "Local working files at final verification. The broad gates ran during implementation. The focused tests and lifecycle ran after the last source change.",
+  "base_commit": "faa10c1b309e388b27a3911b1f2cb08dbe5ef1bb",
+  "working_tree_modified": true,
+  "gate_results": [
+    {
+      "command": "make test",
+      "pytest_summaries": [
+        "7666 passed, 5 skipped, 1 warning in 215.74s (0:03:35)",
+        "8 passed in 8.12s",
+        "1177 passed in 496.79s (0:08:16)"
+      ]
+    },
+    {
+      "command": "make test-codex-e2e",
+      "pytest_summaries": [
+        "14 passed in 208.79s (0:03:28)"
+      ]
+    },
+    {
+      "command": "uv run --no-sync pytest -n 0 -q --tb=short --timeout=180 --run-slow tests/unit/test_graph_decisions.py tests/unit/test_graph_task_unit_prompts.py tests/unit/test_verification_evidence_context.py tests/unit/test_graph_dispatch_on_output.py tests/unit/test_codex_server_transport.py tests/integration/test_graph_decision_unit_product_path.py",
+      "pytest_summaries": [
+        "376 passed in 78.65s (0:01:18)"
+      ]
+    },
+    {
+      "command": "uv run --no-sync pytest --run-e2e -n 0 -q --timeout=300 tests/e2e/test_codex_server_task_units.py::test_a17_typed_repair_reaches_both_codex_turns tests/e2e/test_codex_server_task_units.py::test_a1_a_failed_verdict_is_fixed_in_place_and_the_next_step_waits",
+      "pytest_summaries": [
+        "2 passed in 73.73s (0:01:13)"
+      ]
+    }
+  ],
+  "final_source_and_test_sha256": {
+    "src/orchestrator/graph/__init__.py": "c6e245126f30918b3b966ce68f212b39c142a12efd7a5e368e306a47659a7082",
+    "src/orchestrator/graph/batch_decision.py": "10861adcefa0b9c311a22a23c90f0f8e1dc1f1be1676997b532282031014ffe9",
+    "src/orchestrator/graph/correction_decision.py": "7d6c03121109204427d373b878c9db6e3f73bf7fe985201313537857d4f09d28",
+    "src/orchestrator/graph/macros.py": "36a352bf26f0f7367dab63e7f6eeffe76545deaabf49f5536a4e396f48586c6e",
+    "src/orchestrator/graph/projection_queries.py": "4513224227c33266a8c6df8aa473ec2a1d6923bcbf70a0e5626716aac4e1b9d4",
+    "src/orchestrator/graph/verification_assessment.py": "300806f0b92f79a30c1245007ac827442b0e83fd6d184c37f8144ea98deed744",
+    "src/orchestrator/graph/verification_decision.py": "5b9decbb43b56da7d335320d2cee4ac7fe46736be52aa55f8372e17382215ff5",
+    "src/orchestrator/graph_runtime/dispatch.py": "0b00b8afbbb311445921a6b9c6570ae1a56efaed9fdcf4a557b95bd5cead5d9f",
+    "src/orchestrator/graph_runtime/prompts.py": "43d490d01a1f437fe612e109651db1a182683dc8f20ef2868259790543bb114a",
+    "src/orchestrator/runners/agents/codex/agent.py": "a5284b2e7fe6db228a5747d02f6763b6562bbf022692d4e5a29447c3cad5eb02",
+    "tests/e2e/test_codex_server_task_units.py": "9271adc849e45b00902f0f53e38c017f364ab32a75bc162dc23f1b425bd5c5d1",
+    "tests/integration/test_graph_decision_unit_product_path.py": "aebdb6396d908d805bc4074bf6cdbea66c6fc6022cb51e1feaca7c68ac1c5911",
+    "tests/integration/test_graph_sequential_product_path.py": "2a1bc0294a7fcc41ba694e65a95a767c9a8aaa813cb7e268c340447de2725fde",
+    "tests/unit/test_codex_server_transport.py": "6fed3cb4bab0a65e0087a20e4c519fa6cdcaa057e345f59b01b662a1b17148c4",
+    "tests/unit/test_graph_decisions.py": "98d1a893478a3d12d97ccc7eda86df5735bbbcd1d1c2effcad7aab915856ce89",
+    "tests/unit/test_graph_dispatch_on_output.py": "9b6d2085318a0bc7719ac0518d3a1eb94a30f9feedb6bf61e26da38895149a00",
+    "tests/unit/test_verification_evidence_context.py": "1456000168aaecec1b8ffe9bc13beb21cd9eb1be27608ccb3b9270c9445c69ed"
+  }
+}

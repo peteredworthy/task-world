@@ -41,6 +41,10 @@ from orchestrator.graph_runtime.execution_history import (
     GraphExecutionHistoryPage,
     read_graph_execution_history,
 )
+from orchestrator.graph_runtime.execution_trace import (
+    GraphExecutionTrace,
+    read_graph_execution_trace,
+)
 from orchestrator.graph_runtime.worktree_preparation import (
     GraphWorktreePreparer,
     SeedAction,
@@ -333,6 +337,8 @@ __all__ = [
     "GraphExecutionHistoryEntry",
     "GraphExecutionHistoryPage",
     "read_graph_execution_history",
+    "GraphExecutionTrace",
+    "read_graph_execution_trace",
     "GraphWorktreePreparer",
     "SeedAction",
     "decide_seed_action",

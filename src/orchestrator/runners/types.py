@@ -261,6 +261,8 @@ class ExecutionContext(BaseModel):
     required_tools: tuple[str, ...] = ()
     mcp_servers: list[MCPServerConfig] | None = None
     work_mode: Literal["implementation", "oversight"] = "implementation"
+    repository_read_only: bool = False
+    on_tool_response_sent: Callable[[], None] | None = Field(default=None, exclude=True, repr=False)
     submission_contract: SubmissionContract | None = None
     host_validation_command: str | None = None
     before_model_start: Callable[[], Awaitable[None]] | None = Field(

@@ -28,6 +28,9 @@ Design documentation lives in `docs/intent/`. Implementation follows the phased 
 - Graph history uses `graph_runtime/execution_history.py` for bounded canonical runner receipts. Detail and digest share graph step summaries; activity labels use explicit ownership in `api/presenters/graph_readback.py`. Missing or truncated summaries remain unavailable; never restore legacy attempt hydration.
 - Planner patch task-unit membership and run-wide final-obligation scoping live in `graph/patch_task_units.py`; `graph/commands/patches.py` emits the declaration in the accepted patch transaction. Planner-built runs default to task units after the two-horizon qualification in the task revision-loop plan; explicit `task_units: false` retains legacy behavior.
 - `graph/final_audit_evidence.py` resolves the exact candidate cited by accepted final checks for audit scheduling, verification, and recovery.
+- `graph/verification_assessment.py` assesses frozen verifier obligations and mandatory receipts for compilation and revision feedback. Use `task_revision_feedback_view` for repair prompts. The public report projects only requirement grades.
+- Named graph programs use `config/program.py` and `config/coding.py`. `api/program_launch.py` freezes the source, commands and runner assignments. The compiler and `graph/delivery.py` expand authored and proposed work. `graph/program.py` checks typed inputs and result provenance. `graph_runtime/data_command.py` supervises observations. `graph_runtime/runner_evidence.py` and `execution_trace.py` retain and read protected transport evidence.
+- Use the [backend operator guide](docs/reviews/backend-recovery/operator.md) for opt-in launch, recovery, rollback and scripted qualification. Keep paid trials separate. `make test-backend-recovery` runs disposable controls and `make check-backend-recovery-release REPORT=...` checks the complete evidence.
 
 ## Quick Navigation
 
@@ -91,9 +94,9 @@ uv run orchestrator serve --maintenance
 # CLI
 uv run orchestrator routine list
 uv run orchestrator run list --status active
-uv run orchestrator run create <routine> --project <path> --config '<json>'
+uv run orchestrator runs create <routine> --repo <name> --branch <branch> --agent <type> --config-json '<json>'
 uv run orchestrator run agents <run-id>
-uv run orchestrator run start <id> --agent <type>
+uv run orchestrator runs start <id>
 uv run orchestrator --json server-status
 ```
 
@@ -280,7 +283,7 @@ database deletion/recreation.
 
 **Event sourcing for recovery.** SQL events are canonical for normal writes. Versioned graph-only JSONL is a secondary sink and an empty-DB bootstrap source. Unsupported history must fail without partial import; never skip invalid records or expand historical snapshots. See `docs/reviews/graph-only-cutover/storage-and-recovery.md` for the explicit backup/reset/recovery procedure.
 
-**Graph projections are grouped and deeply immutable.** Schema-36 `GraphProjection`
+**Graph projections are grouped and deeply immutable.** Schema-37 `GraphProjection`
 uses frozen Pydantic groups, `FrozenMap` dynamic indexes, recursively frozen JSON,
 and tuples for ordered values. Reducers must never mutate a reachable value:
 create replacement models with `model_copy(update={...})` and persistent maps with

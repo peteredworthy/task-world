@@ -1346,6 +1346,7 @@ async def start_supervised_process(
     environment: Mapping[str, str],
     ownership: SupervisedProcessOwnership | None = None,
     argv_override: list[str] | None = None,
+    stdin_fd: int | None = None,
     protect_dependency_environment: bool = True,
 ) -> tuple[asyncio.subprocess.Process, int, int]:
     process_environment = dict(environment)
@@ -1369,12 +1370,14 @@ async def start_supervised_process(
     start_task = asyncio.create_task(
         asyncio.create_subprocess_exec(
             sys.executable,
+            *(("-I",) if stdin_fd is not None else ()),
             "-c",
             _GATE_SUPERVISOR_CODE,
             str(status_write_fd),
             str(control_read_fd),
             *argv,
             cwd=worktree_path,
+            stdin=stdin_fd,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             start_new_session=True,

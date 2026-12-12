@@ -1,0 +1,72 @@
+{
+  "case": "R1",
+  "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+  "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+  "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+  "command": [
+    "uv",
+    "run",
+    "python",
+    "-m",
+    "scripts.backend_recovery.observe",
+    "file",
+    "tmp/backend-recovery/release-2"
+  ],
+  "mode": "scripted",
+  "result": "passed",
+  "failure": null,
+  "evidence": {
+    "identity": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "scripted",
+    "checks": [
+      {
+        "name": "tests.integration.test_graph_commit_process_restart.test_witnessed_worker_finishes_without_second_start",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "19.338",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n/api/runs/91ec6b31-2ae6-48c9-a25b-e3672a5cf583 74630 75365 exec-afecec89f59c418486d10653cc23567b a667296e75e3417766bf3baaec552c0631fcaefa\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_graph_commit_process_restart.test_named_delivery_restarts_after_binding_expansion_and_revision",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "78.088",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\nbinding 74652 403b44d1-a5b6-48de-a668-1954e5dc5179 exec-4da627efdcbc4a05bacc6ced9b86bcc8 47\nexpansion 75637 403b44d1-a5b6-48de-a668-1954e5dc5179 exec-12f2228156ed4c6a8a7e86be1c39c5a6 101\nrevision 76539 403b44d1-a5b6-48de-a668-1954e5dc5179 exec-6ffbf7355dae4c598965b7398651e4ec 170\n403b44d1-a5b6-48de-a668-1954e5dc5179 [74652, 75637, 76539, 77919] b3df8185b7eff26157f954b34a8c544c283e6893 5888c2316f0a3c82867e442082e4d1bc50c55ac4 af202363900c31aea2c38f2789b4db352c056199 381\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_graph_commit_process_restart.test_witnessed_worker_finishes_without_second_start",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "19.462",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n/api/runs/3a16d05e-87f8-4aa0-b477-49a51ff10b83 30796 31558 exec-2f1e32677f064366881e73d9d4224827 76eca536c8cb392853841115387cea2d51abf10a\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_graph_commit_process_restart.test_named_delivery_restarts_after_binding_expansion_and_revision",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "86.898",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\nbinding 32694 d1490fdc-09e9-413d-bb91-52aecfcca89e exec-9257e3f5c16d4cbbb7ca2536b508c94f 47\nexpansion 33914 d1490fdc-09e9-413d-bb91-52aecfcca89e exec-5e54c24388d348988c11823e8e96d969 101\nrevision 34790 d1490fdc-09e9-413d-bb91-52aecfcca89e exec-b06fb9032bb94160900bd136dd09cdfe 169\nd1490fdc-09e9-413d-bb91-52aecfcca89e [32694, 33914, 34790, 35994] 16bec07c7045b6cb78b12b52125916f90cefe833 a17b5b3a1062f447562ea47119b45d133d2b4ee4 af202363900c31aea2c38f2789b4db352c056199 380\n\n",
+        "expected": "passed"
+      }
+    ],
+    "commands": [
+      [
+        "make",
+        "test",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-w03mx2ao/$@.xml -o junit_logging=system-out"
+      ],
+      [
+        "make",
+        "test-codex-e2e",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-cfaee5pq/$@.xml -o junit_logging=system-out"
+      ]
+    ]
+  }
+}

@@ -5,7 +5,7 @@ from typing import Any, Literal
 
 from orchestrator.config import GraphExecutionBudget, PauseKind, RequiredBatchCommandPolicy
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from orchestrator.api.schemas.base import ApiModel
 from orchestrator.api.schemas.model_profiles import SelectableAgentRunnerType
@@ -35,6 +35,7 @@ GraphExecutionBudgetRequest = GraphExecutionBudget
 
 
 class CreateRunRequest(ApiModel):
+    model_config = ConfigDict(extra="forbid")
     routine_id: str | None = None
     repo_name: str
     branch: str  # Source branch to base worktree on
@@ -95,7 +96,16 @@ class CreateRunRequest(ApiModel):
 class ReliablePlanQualificationRequest(ApiModel):
     """Select the server-owned interaction contract to qualify."""
 
-    interaction_contract: Literal["legacy", "decision-v1"] = "legacy"
+    model_config = ConfigDict(extra="forbid")
+
+    interaction_contract: Literal["legacy", "decision-v1", "coding-v1"] = "legacy"
+    launch: CreateRunRequest | None = None
+
+    @model_validator(mode="after")
+    def launch_matches_contract(self) -> "ReliablePlanQualificationRequest":
+        if (self.interaction_contract == "coding-v1") != (self.launch is not None):
+            raise ValueError("only coding-v1 requires the exact launch request")
+        return self
 
 
 class GradeSummaryItem(ApiModel):
@@ -373,6 +383,8 @@ class MergeDispositionSnapshot(ApiModel):
 class BranchStatusResponse(ApiModel):
     """Response for branch status check."""
 
+    final_commit: str | None = None
+    accepted_tree: str | None = None
     behind_count: int
     ahead_count: int
     can_merge_cleanly: bool

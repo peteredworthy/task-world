@@ -1428,7 +1428,7 @@ async def test_driver_keeps_run_recoverable_when_finalization_commit_fails(
             "user.email=test@example.com",
             "commit",
             "-m",
-            "Finalize graph run after crash",
+            failed["message"],
         ],
         cwd=repo,
         check=True,
@@ -2478,6 +2478,61 @@ async def test_missing_callback_never_pauses_with_an_active_lease(
     assert await _graph_status(session_factory, run_id) == "stopping"
 
 
+@pytest.mark.graph_qualification
+async def test_runner_start_ceiling_drains_the_ready_check_before_blocking_the_reviewer(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    """A builder's last permitted start releases both a check and a verifier."""
+    _, sessions = file_db
+    repo = tmp_path / "one-start"
+    _init_repo(repo)
+    routine = _routine().model_dump(mode="json", by_alias=True)
+    routine["steps"][0]["tasks"][0]["auto_verify"] = {
+        "items": [{"id": "inspect", "cmd": "cat README.md"}]
+    }
+    run_id = "one-start"
+    await _create_graph_run(
+        sessions,
+        RoutineConfig.model_validate(routine),
+        run_id=run_id,
+        repo=repo,
+        config={"graph_execution_budget": {"max_runner_starts": 1}},
+    )
+    dispatched: list[str] = []
+    outcome = await _shared_driver(
+        sessions,
+        repo=repo,
+        agents={"worker": SubmitAgent(), "verifier": GradingAgent("pass")},
+        dispatch_order=dispatched,
+        clock=FixedClock(),
+        ids=SequentialIds(),
+    ).run(run_id)
+    events = await _events(sessions, run_id)
+    checks = [
+        event.payload["value"]
+        for event in events
+        if event.event_type == "output_record_accepted"
+        and event.payload.get("record_type") == "check_result"
+    ]
+    assert len(checks) == 1, (outcome, checks)
+    assert checks[0]["stdout_tail"] == "# tmp repo\n"
+    assert checks[0]["exit_code"] == 0
+    verifier = "verifier-step-1-task-1"
+    check = "check-step-1-task-1-auto_verify-inspect"
+    grants = [event for event in events if event.event_type == "lease_granted"]
+    assert [e.payload["node_id"] for e in grants] == ["worker-step-1-task-1", check]
+    assert {
+        e.payload["node_id"]
+        for e in events
+        if e.event_type == "node_ready" and grants[0].position < e.position < grants[1].position
+    } == {verifier, check}
+    assert sum(event.event_type == "runner_baseline_recorded" for event in events) == 1
+    assert dispatched == ["worker"]
+    assert not project_graph_projection_snapshot(events).active_leases
+    assert outcome.blocked_reason == "graph_execution_budget_exhausted: runner starts 1/1"
+
+
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
 async def test_configured_runner_start_budget_blocks_seventeenth_start(
@@ -2688,10 +2743,16 @@ async def test_deadline_cancellation_joins_witness_transaction_rollback(
             payload: dict[str, object] | None = None,
             *,
             context: Any = None,
+            runtime_authorized: bool = False,
         ) -> Any:
             try:
                 return await super()._handle_command(
-                    run_id, expected_position, command_type, payload, context=context
+                    run_id,
+                    expected_position,
+                    command_type,
+                    payload,
+                    context=context,
+                    runtime_authorized=runtime_authorized,
                 )
             finally:
                 if command_type == "witness_runner_completion":

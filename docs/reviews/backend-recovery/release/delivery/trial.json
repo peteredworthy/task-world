@@ -1,0 +1,655 @@
+{
+  "mode": "scripted",
+  "routine": "feature-delivery",
+  "interventions": 0,
+  "decisions": [
+    {
+      "before": [],
+      "after": [
+        "history"
+      ],
+      "observation_ids": [
+        "routine-snapshot-record",
+        "semantic-artifact-exec-b0530d7921f047e68e5953387ef9d484-semantic_artifact"
+      ],
+      "reason": "The specification requires restorable state before new constraints can be tested.",
+      "scheduled": {
+        "key": "history",
+        "objective": "Implement durable version snapshots, trash and restore with regression tests.",
+        "scope": [
+          "main.py",
+          "test_workspace.py"
+        ],
+        "covers": [
+          "specification"
+        ],
+        "needs": []
+      }
+    },
+    {
+      "before": [
+        "history"
+      ],
+      "after": [
+        "history",
+        "quota"
+      ],
+      "observation_ids": [
+        "check-exec-26db873f6d6041eabd12baed4b5b12cd",
+        "routine-snapshot-record",
+        "verification-exec-1fcf118cd79047b8a8c4e50b0d97ae7d"
+      ],
+      "reason": "Both restore paths exist but the accepted inventory lacks a reservation function. Enforce quota on both.",
+      "scheduled": {
+        "key": "quota",
+        "objective": "Apply live-byte quota and activity tracking across all write and restore paths.",
+        "scope": [
+          "main.py",
+          "test_workspace.py"
+        ],
+        "covers": [
+          "specification"
+        ],
+        "needs": [
+          "history"
+        ]
+      }
+    },
+    {
+      "before": [
+        "history",
+        "quota"
+      ],
+      "after": [
+        "history",
+        "quota",
+        "organize"
+      ],
+      "observation_ids": [
+        "check-exec-26db873f6d6041eabd12baed4b5b12cd",
+        "check-exec-70f2871969bf4fd78f1a27306c9a73d4",
+        "routine-snapshot-record",
+        "verification-exec-1fcf118cd79047b8a8c4e50b0d97ae7d",
+        "verification-exec-1a3954ab87b341ce98b7169a2c0d72ed"
+      ],
+      "reason": "The accepted inventory now includes reservation and activity but no transfer operation. Carry metadata across moves and copies.",
+      "scheduled": {
+        "key": "organize",
+        "objective": "Preserve tags across transfers and implement filtered search with regression tests.",
+        "scope": [
+          "main.py",
+          "test_workspace.py"
+        ],
+        "covers": [
+          "specification"
+        ],
+        "needs": [
+          "quota"
+        ]
+      }
+    }
+  ],
+  "identity": {
+    "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+    "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+    "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+  },
+  "baseline": "05907d9c9a1a7f7094a08e228bb4d55ffc5277bb",
+  "routine_sha": "1b5316d03a6ba4fd0d40c44bc6ec9450da14c141",
+  "launch": [
+    "create",
+    "feature-delivery",
+    "--repo",
+    "fixture",
+    "--branch",
+    "main",
+    "--agent",
+    "codex_server",
+    "--qualify",
+    "--agent-config-json",
+    "{\"model\": \"loopback-scripted\", \"local_provider\": \"lmstudio\", \"reasoning_effort\": \"low\"}"
+  ],
+  "public_check": {
+    "version": 1,
+    "argv": [
+      "/Users/peter/code/task-world/.venv/bin/python3",
+      "-B",
+      "-c",
+      "import ast, pathlib, subprocess, sys\nsubprocess.run([sys.executable, \"-B\", \"-m\", \"unittest\", \"-v\", \"test_workspace\"], check=True)\nprint(\" \".join(n.name for n in ast.parse(pathlib.Path(\"main.py\").read_text()).body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))))\n"
+    ],
+    "timeout_seconds": 90,
+    "max_output_bytes": 16384,
+    "environment": {}
+  },
+  "run_id": "770fd285-09bf-4726-818a-e8c04db51846",
+  "status": "completed",
+  "accepted": [
+    {
+      "chain": [
+        {
+          "base_snapshot_id": "routine-snapshot",
+          "candidate_id": "candidate-delivery-history-1",
+          "candidate_position": 110,
+          "candidate_record_id": "candidate-delivery-history-1",
+          "execution_id": "exec-4eb80d40dd2143d49a36e159b3d020bf",
+          "file_state_record_id": "file-state-exec-4eb80d40dd2143d49a36e159b3d020bf",
+          "lease_granted_position": 93,
+          "lease_id": "lease-ecb6a18fddf848e0ade51222ddaf5f8a",
+          "revision": 1,
+          "revision_opened_position": null,
+          "revision_source_record_ids": [],
+          "snapshot_id": "d15b34d916b98c41e8ca276cc0074e04c04bec51352e79aac9442bdd3b80e573",
+          "tree_sha": "a36dec450137cadfa30daf75ad8d2501ba044f07"
+        }
+      ],
+      "checks": {
+        "acceptance": {
+          "argv": [
+            "/Users/peter/code/task-world/.venv/bin/python3",
+            "-B",
+            "-c",
+            "import ast, pathlib, subprocess, sys\nsubprocess.run([sys.executable, \"-B\", \"-m\", \"unittest\", \"-v\", \"test_workspace\"], check=True)\nprint(\" \".join(n.name for n in ast.parse(pathlib.Path(\"main.py\").read_text()).body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))))\n"
+          ],
+          "duration_ms": 464,
+          "exit_code": 0,
+          "record_id": "check-exec-26db873f6d6041eabd12baed4b5b12cd",
+          "snapshot": "d15b34d916b98c41e8ca276cc0074e04c04bec51352e79aac9442bdd3b80e573",
+          "status": "passed",
+          "stdout": "now safe_path existing key metadata relocate visible descendants size text replace snapshot index list_files read_file write_file mkdir rename versions read_version restore_version diff delete_file trash trash_entry restore purge purge_one purge_all\n"
+        }
+      },
+      "review": "verification-exec-1fcf118cd79047b8a8c4e50b0d97ae7d",
+      "work": {
+        "checks": [],
+        "covers": [
+          "specification"
+        ],
+        "inspections": [],
+        "key": "history",
+        "needs": [],
+        "objective": "Implement durable version snapshots, trash and restore with regression tests.",
+        "scope": [
+          "main.py",
+          "test_workspace.py"
+        ]
+      }
+    },
+    {
+      "chain": [
+        {
+          "base_snapshot_id": "d15b34d916b98c41e8ca276cc0074e04c04bec51352e79aac9442bdd3b80e573",
+          "candidate_id": "candidate-delivery-quota-1",
+          "candidate_position": 229,
+          "candidate_record_id": "candidate-delivery-quota-1",
+          "execution_id": "exec-4dd301584e35489fb196bebcb9eac0a9",
+          "file_state_record_id": "file-state-exec-4dd301584e35489fb196bebcb9eac0a9",
+          "lease_granted_position": 212,
+          "lease_id": "lease-bd6ca7af817b44f99157c7f97330c2f8",
+          "revision": 1,
+          "revision_opened_position": null,
+          "revision_source_record_ids": [],
+          "snapshot_id": "12cca65a02ef5561799c33a1cbd56e8273912e843e200ca66202ff26df4df35e",
+          "tree_sha": "9be7e5a54facf45cdb3136d03256037ccbf9903a"
+        }
+      ],
+      "checks": {
+        "acceptance": {
+          "argv": [
+            "/Users/peter/code/task-world/.venv/bin/python3",
+            "-B",
+            "-c",
+            "import ast, pathlib, subprocess, sys\nsubprocess.run([sys.executable, \"-B\", \"-m\", \"unittest\", \"-v\", \"test_workspace\"], check=True)\nprint(\" \".join(n.name for n in ast.parse(pathlib.Path(\"main.py\").read_text()).body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))))\n"
+          ],
+          "duration_ms": 549,
+          "exit_code": 0,
+          "record_id": "check-exec-70f2871969bf4fd78f1a27306c9a73d4",
+          "snapshot": "12cca65a02ef5561799c33a1cbd56e8273912e843e200ca66202ff26df4df35e",
+          "status": "passed",
+          "stdout": "now safe_path existing key metadata relocate visible descendants size quota reserve record get_quota set_quota activity text replace snapshot index list_files read_file write_file mkdir rename versions read_version restore_version diff delete_file trash trash_entry restore purge purge_one purge_all\n"
+        }
+      },
+      "review": "verification-exec-1a3954ab87b341ce98b7169a2c0d72ed",
+      "work": {
+        "checks": [],
+        "covers": [
+          "specification"
+        ],
+        "inspections": [],
+        "key": "quota",
+        "needs": [
+          "history"
+        ],
+        "objective": "Apply live-byte quota and activity tracking across all write and restore paths.",
+        "scope": [
+          "main.py",
+          "test_workspace.py"
+        ]
+      }
+    },
+    {
+      "chain": [
+        {
+          "base_snapshot_id": "12cca65a02ef5561799c33a1cbd56e8273912e843e200ca66202ff26df4df35e",
+          "candidate_id": "candidate-delivery-organize-1",
+          "candidate_position": 347,
+          "candidate_record_id": "candidate-delivery-organize-1",
+          "execution_id": "exec-b028c7cdfbea41469cfd3d6080ef3a6b",
+          "file_state_record_id": "file-state-exec-b028c7cdfbea41469cfd3d6080ef3a6b",
+          "lease_granted_position": 330,
+          "lease_id": "lease-e9c22197c5d4437f84eea37dee33ba2b",
+          "revision": 1,
+          "revision_opened_position": null,
+          "revision_source_record_ids": [],
+          "snapshot_id": "e1aa0e7bd6de04e9f0447f7113019e9b9f2b46d5afb419afa981f48b9c99d13a",
+          "tree_sha": "e8b8fa7110d47f7aa081180e5fa4fb1138266690"
+        }
+      ],
+      "checks": {
+        "acceptance": {
+          "argv": [
+            "/Users/peter/code/task-world/.venv/bin/python3",
+            "-B",
+            "-c",
+            "import ast, pathlib, subprocess, sys\nsubprocess.run([sys.executable, \"-B\", \"-m\", \"unittest\", \"-v\", \"test_workspace\"], check=True)\nprint(\" \".join(n.name for n in ast.parse(pathlib.Path(\"main.py\").read_text()).body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))))\n"
+          ],
+          "duration_ms": 622,
+          "exit_code": 0,
+          "record_id": "check-exec-7c102847b70e4fd1868ea924296e4a3a",
+          "snapshot": "e1aa0e7bd6de04e9f0447f7113019e9b9f2b46d5afb419afa981f48b9c99d13a",
+          "status": "passed",
+          "stdout": "now safe_path existing key metadata relocate visible descendants size quota reserve record get_quota set_quota activity text replace snapshot index list_files read_file write_file mkdir rename versions transfer move copy tags_for get_tags set_tags search read_version restore_version diff delete_file trash trash_entry restore purge purge_one purge_all\n"
+        }
+      },
+      "review": "verification-exec-9bd7d7db507a4f57a492be4ab3c2bf68",
+      "work": {
+        "checks": [],
+        "covers": [
+          "specification"
+        ],
+        "inspections": [],
+        "key": "organize",
+        "needs": [
+          "quota"
+        ],
+        "objective": "Preserve tags across transfers and implement filtered search with regression tests.",
+        "scope": [
+          "main.py",
+          "test_workspace.py"
+        ]
+      }
+    }
+  ],
+  "events": {
+    "node_created": 19,
+    "output_record_accepted": 24,
+    "edge_created": 41,
+    "input_bound": 41,
+    "run_lifecycle_changed": 3,
+    "node_deferred": 12,
+    "node_ready": 14,
+    "node_state_changed": 65,
+    "lease_granted": 14,
+    "agent_dispatch_requested": 14,
+    "runner_baseline_recorded": 11,
+    "heartbeat_recorded": 11,
+    "lease_renewed": 11,
+    "runner_submission_staged": 11,
+    "runner_close_requested": 11,
+    "runner_completion_witnessed": 11,
+    "runner_execution_finalized": 11,
+    "callback_accepted": 14,
+    "file_state_accepted": 11,
+    "lease_released": 14,
+    "cleanup_requested": 22,
+    "cleanup_applied": 22,
+    "graph_patch_accepted": 3,
+    "task_unit_declared": 3,
+    "verification_passed": 3,
+    "task_unit_closed": 3
+  },
+  "rejections": [],
+  "transport": {
+    "mode": "scripted",
+    "model": "loopback-scripted",
+    "scripted": true,
+    "prompt_sha256": [
+      "b371d9eafe6b3c654696f9a20642400a6d2ccf5f14d906f3a6def7d0bc0f5760",
+      "3f753bbf605f986b0537109d9e852dd2104a31d402992ff9b58e7c3d4656cec0",
+      "35a32a88594cd20a7ab5e2b2d18387ece96b9f924c655a5a9134b9a1145c7094",
+      "631fda1a75aff32801c3c71f6732dfd8c6c43030370cd03ce5820ea06d4a9729",
+      "662764c12d57ab4eea5e262d54663e4ffc79362192d991e6b808cb8712fa234a",
+      "d5cd965234eed9f83ffe58a63d7afe3f654c96cbfebe1fa9eb3502d27820c7c3",
+      "a4b993c74a2c2d0f7cf6bc19e0c5afc5d216f16b7103823bf07a81b1218192a7",
+      "c2e9ef43cbde35753f94132e89132cb358b22f9f17e7e3c090f4d6447392d394",
+      "95bcf92f5c20690c91d5cab948dc3ffda33d3cd538378dea5c220f29890bbe81",
+      "cb158079f2506b808918896573cb05002f37580461b542add7a79a5cfa232c1c",
+      "34b21200fa5bb71b372e553a469edb805e74ef64a898acfac0422b276f8b06bf"
+    ],
+    "starts": {
+      "inventory": 1,
+      "planner": 3,
+      "worker": 3,
+      "verifier": 3,
+      "audit": 1
+    },
+    "turns": [
+      {
+        "node": "program-inventory",
+        "execution_id": "exec-b0530d7921f047e68e5953387ef9d484",
+        "thread_id": "01a2681b-dedf-7992-b6a6-f1ebf551e8e3",
+        "turn_id": "01a2681b-def9-7ce3-875c-11a83e6b83b5",
+        "turn_sha256": "b371d9eafe6b3c654696f9a20642400a6d2ccf5f14d906f3a6def7d0bc0f5760"
+      },
+      {
+        "node": "program-plan-1",
+        "execution_id": "exec-f2e43784f56b4ea7ba6df7176cae738d",
+        "thread_id": "01a2681b-ea6d-7c71-a331-0764526a1036",
+        "turn_id": "01a2681b-ea8e-7960-8c7d-24e70c87b7c9",
+        "turn_sha256": "3f753bbf605f986b0537109d9e852dd2104a31d402992ff9b58e7c3d4656cec0"
+      },
+      {
+        "node": "worker-delivery-history",
+        "execution_id": "exec-4eb80d40dd2143d49a36e159b3d020bf",
+        "thread_id": "01a2681b-f514-7fc2-a202-941523552420",
+        "turn_id": "01a2681b-f536-7af3-84fb-dbf9e52af190",
+        "turn_sha256": "35a32a88594cd20a7ab5e2b2d18387ece96b9f924c655a5a9134b9a1145c7094"
+      },
+      {
+        "node": "verifier-delivery-history",
+        "execution_id": "exec-1fcf118cd79047b8a8c4e50b0d97ae7d",
+        "thread_id": "01a2681c-0870-7863-b394-b821744cb683",
+        "turn_id": "01a2681c-092b-79e0-bdf2-01aaaed05002",
+        "turn_sha256": "631fda1a75aff32801c3c71f6732dfd8c6c43030370cd03ce5820ea06d4a9729"
+      },
+      {
+        "node": "program-plan-2",
+        "execution_id": "exec-6eb160e32d0f4a1ea1dd028f254452d3",
+        "thread_id": "01a2681c-174e-72b3-87a4-c45bc79d4710",
+        "turn_id": "01a2681c-1772-7441-8c50-fc52aabb8980",
+        "turn_sha256": "662764c12d57ab4eea5e262d54663e4ffc79362192d991e6b808cb8712fa234a"
+      },
+      {
+        "node": "worker-delivery-quota",
+        "execution_id": "exec-4dd301584e35489fb196bebcb9eac0a9",
+        "thread_id": "01a2681c-25b1-7ea3-8475-1965d7f9556d",
+        "turn_id": "01a2681c-25d0-78f3-ad57-15e85a1a5504",
+        "turn_sha256": "d5cd965234eed9f83ffe58a63d7afe3f654c96cbfebe1fa9eb3502d27820c7c3"
+      },
+      {
+        "node": "verifier-delivery-quota",
+        "execution_id": "exec-1a3954ab87b341ce98b7169a2c0d72ed",
+        "thread_id": "01a2681c-3cce-78e1-9368-d0860a7b682a",
+        "turn_id": "01a2681c-3d11-7263-8e68-8f625bb60180",
+        "turn_sha256": "a4b993c74a2c2d0f7cf6bc19e0c5afc5d216f16b7103823bf07a81b1218192a7"
+      },
+      {
+        "node": "program-plan-3",
+        "execution_id": "exec-db8272f037974b40a198b05fdaef6fb2",
+        "thread_id": "01a2681c-4c32-7e60-ac35-1bd0a91e4f16",
+        "turn_id": "01a2681c-4c55-7262-8c75-b944aff3b19c",
+        "turn_sha256": "c2e9ef43cbde35753f94132e89132cb358b22f9f17e7e3c090f4d6447392d394"
+      },
+      {
+        "node": "worker-delivery-organize",
+        "execution_id": "exec-b028c7cdfbea41469cfd3d6080ef3a6b",
+        "thread_id": "01a2681c-5bc3-7371-a791-2e00de32c5d7",
+        "turn_id": "01a2681c-5c07-7962-8bdb-c465219a491e",
+        "turn_sha256": "95bcf92f5c20690c91d5cab948dc3ffda33d3cd538378dea5c220f29890bbe81"
+      },
+      {
+        "node": "verifier-delivery-organize",
+        "execution_id": "exec-9bd7d7db507a4f57a492be4ab3c2bf68",
+        "thread_id": "01a2681c-7685-7f83-a5ed-79c9cb76e4bf",
+        "turn_id": "01a2681c-76a9-7352-8f09-80230fc6bde9",
+        "turn_sha256": "cb158079f2506b808918896573cb05002f37580461b542add7a79a5cfa232c1c"
+      },
+      {
+        "node": "program-audit",
+        "execution_id": "exec-f94ba9cb94744dfe8766732aa83fddd3",
+        "thread_id": "01a2681c-88c8-7bd3-83ae-42e6154b1073",
+        "turn_id": "01a2681c-88f0-7103-b842-1aa84712c64d",
+        "turn_sha256": "34b21200fa5bb71b372e553a469edb805e74ef64a898acfac0422b276f8b06bf"
+      }
+    ],
+    "turn_ids": [
+      "01a2681b-def9-7ce3-875c-11a83e6b83b5",
+      "01a2681b-ea8e-7960-8c7d-24e70c87b7c9",
+      "01a2681b-f536-7af3-84fb-dbf9e52af190",
+      "01a2681c-092b-79e0-bdf2-01aaaed05002",
+      "01a2681c-1772-7441-8c50-fc52aabb8980",
+      "01a2681c-25d0-78f3-ad57-15e85a1a5504",
+      "01a2681c-3d11-7263-8e68-8f625bb60180",
+      "01a2681c-4c55-7262-8c75-b944aff3b19c",
+      "01a2681c-5c07-7962-8bdb-c465219a491e",
+      "01a2681c-76a9-7352-8f09-80230fc6bde9",
+      "01a2681c-88f0-7103-b842-1aa84712c64d"
+    ]
+  },
+  "branch_status": {
+    "final_commit": "3209e5f59c3362ad644259d5b52cca1d9859d5ed",
+    "accepted_tree": "e8b8fa7110d47f7aa081180e5fa4fb1138266690",
+    "behind_count": 0,
+    "ahead_count": 1,
+    "can_merge_cleanly": true,
+    "has_conflicts": false,
+    "source_branch": "main",
+    "run_branch": "orchestrator/run-770fd285-09bf-4726-818a-e8c04db51846",
+    "predicted_conflict_count": 0,
+    "merge_readiness": {
+      "status": "ready",
+      "blocking_reasons": []
+    },
+    "merge_disposition": {
+      "status": "ready",
+      "reason": "Finalization is complete and 1 commit(s) are ready to merge back.",
+      "merge_commit": null
+    }
+  },
+  "counts": {
+    "ready": null,
+    "blocked": null,
+    "waiting_resources": null,
+    "waiting_gates": null,
+    "active_leases": null,
+    "suspended_leases": null,
+    "expired_leases": null,
+    "failed_nodes": 0,
+    "final_blockers": null,
+    "patches_accepted": 3,
+    "patches_rejected": 0,
+    "verifier_passed": 3,
+    "verifier_failed": 0,
+    "pending_gates": null
+  },
+  "leases": {
+    "total": 14,
+    "active": 0,
+    "suspended": 0,
+    "expired": 0,
+    "released": 14,
+    "revoked": 0
+  },
+  "owners": [],
+  "result": {
+    "from": "audit.data",
+    "contract": "audit",
+    "record_id": "semantic-artifact-exec-f94ba9cb94744dfe8766732aa83fddd3-semantic_artifact",
+    "content": {
+      "evidence": [
+        "check1_1",
+        "check2_1",
+        "check3_1",
+        "goal",
+        "review1",
+        "review2",
+        "review3"
+      ],
+      "verdict": "passed",
+      "reason": "Three reviewed candidates pass the public suite and the accepted inventory contains the required operations.",
+      "coverage": "6b6407dbf58cc59965c192673bebd10ad61301c990877537390deb93f274722e"
+    },
+    "sources": {
+      "goal": {
+        "record_id": "routine-snapshot-record"
+      },
+      "check1_1": {
+        "record_id": "check-exec-26db873f6d6041eabd12baed4b5b12cd"
+      },
+      "review1": {
+        "record_id": "verification-exec-1fcf118cd79047b8a8c4e50b0d97ae7d"
+      },
+      "check2_1": {
+        "record_id": "check-exec-70f2871969bf4fd78f1a27306c9a73d4"
+      },
+      "review2": {
+        "record_id": "verification-exec-1a3954ab87b341ce98b7169a2c0d72ed"
+      },
+      "check3_1": {
+        "record_id": "check-exec-7c102847b70e4fd1868ea924296e4a3a"
+      },
+      "review3": {
+        "record_id": "verification-exec-9bd7d7db507a4f57a492be4ab3c2bf68"
+      }
+    },
+    "contract_digest": "d04ccb8d42687e06857cde8a68a401191a1d2118f9e922f6967375277f5ef037",
+    "definition_sha256": "3ef86c83da6967f89fb37ebdb47d6166d12c71fb7162134dc563c2ec78c2cc3d",
+    "outstanding_count": 0
+  },
+  "metrics": {
+    "total_tokens_read": 0,
+    "total_tokens_write": 0,
+    "total_tokens_cache": 0,
+    "total_duration_ms": 0,
+    "total_num_actions": 0,
+    "estimated_cost_usd": null,
+    "token_usage_by_model_count": 0
+  },
+  "command_ms": 1635,
+  "scheduler": {
+    "ready": [],
+    "blocked": [],
+    "waiting_resources": [],
+    "waiting_gates": []
+  },
+  "queued": [],
+  "outstanding": [],
+  "finalization": {
+    "branch": "orchestrator/run-770fd285-09bf-4726-818a-e8c04db51846",
+    "commit": "3209e5f59c3362ad644259d5b52cca1d9859d5ed",
+    "tree": "e8b8fa7110d47f7aa081180e5fa4fb1138266690"
+  },
+  "files": [
+    "main.py",
+    "test_workspace.py"
+  ],
+  "cold_result": true,
+  "grade": {
+    "branch": "orchestrator/run-770fd285-09bf-4726-818a-e8c04db51846",
+    "commit": "3209e5f59c3362ad644259d5b52cca1d9859d5ed",
+    "tree": "e8b8fa7110d47f7aa081180e5fa4fb1138266690",
+    "environment": {
+      "python": "3.12.12",
+      "pytest": "9.0.2",
+      "fastapi": "0.128.0",
+      "httpx": "0.28.1",
+      "uvicorn": "0.40.0",
+      "pydantic": "2.12.5"
+    },
+    "protected": {
+      "exit": 0,
+      "count": 56,
+      "passed": [
+        "test_existing_list_still_works",
+        "test_meta_store_hidden_from_listing",
+        "test_overwrite_creates_one_version",
+        "test_new_file_has_no_version",
+        "test_versions_accumulate_ordered",
+        "test_version_read_returns_prior_content",
+        "test_version_read_missing_is_404",
+        "test_restore_brings_back_old_content",
+        "test_restore_snapshots_pre_restore_content",
+        "test_diff_between_versions",
+        "test_diff_missing_version_404",
+        "test_retention_caps_at_20",
+        "test_delete_moves_to_trash",
+        "test_trash_item_shape",
+        "test_trash_restore",
+        "test_trash_restore_collision_renames",
+        "test_trash_delete_directory_restorable",
+        "test_purge_one",
+        "test_purge_unknown_404",
+        "test_empty_all_trash",
+        "test_two_deletes_same_path_both_restorable",
+        "test_search_by_name",
+        "test_search_by_content",
+        "test_search_type_dir",
+        "test_search_path_prefix",
+        "test_search_size_filter",
+        "test_search_excludes_meta_and_trash",
+        "test_search_sorted_by_path",
+        "test_path_escape_blocked_versions",
+        "test_metadata_persists_across_reload",
+        "test_move_relocates_file",
+        "test_move_carries_version_history",
+        "test_move_missing_404",
+        "test_move_dest_exists_409",
+        "test_copy_duplicates_content",
+        "test_copy_has_no_version_history",
+        "test_set_and_get_tags",
+        "test_get_tags_missing_404",
+        "test_tags_follow_rename",
+        "test_copy_carries_tags",
+        "test_search_by_tag",
+        "test_search_by_multiple_tags_is_and",
+        "test_quota_default",
+        "test_quota_set",
+        "test_quota_blocks_oversize_write_413",
+        "test_quota_no_partial_on_overwrite",
+        "test_versions_dont_count_to_quota",
+        "test_trash_doesnt_count_to_quota",
+        "test_trash_restore_keeps_version_history",
+        "test_trash_restore_keeps_tags",
+        "test_purge_drops_versions_and_tags",
+        "test_rename_carries_version_history",
+        "test_restore_respects_quota_413",
+        "test_activity_records_write",
+        "test_activity_records_delete",
+        "test_activity_newest_first_and_limit"
+      ],
+      "failed": {},
+      "errors": [],
+      "skipped": []
+    },
+    "app_tests": {
+      "exit": 0,
+      "count": 7,
+      "passed": [
+        "test_directory_copy_honors_live_quota_and_excludes_links",
+        "test_history_diff_and_restore",
+        "test_purge_does_not_leak_history_to_reused_path",
+        "test_quota_atomicity_for_both_restores",
+        "test_rejects_hidden_or_outside_paths_and_binary_diff",
+        "test_relocation_keeps_metadata_but_copies_start_fresh",
+        "test_trash_keeps_independent_directory_histories"
+      ],
+      "failed": {},
+      "errors": [],
+      "skipped": []
+    },
+    "restart": {
+      "passed": true,
+      "pids": [
+        1706,
+        1707
+      ],
+      "checks": [
+        "created",
+        "durable_metadata",
+        "atomic_quota",
+        "move_copy_trash_retention_search"
+      ]
+    },
+    "passed": true
+  },
+  "wall_seconds": 60.72
+}

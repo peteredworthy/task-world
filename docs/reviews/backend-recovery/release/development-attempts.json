@@ -1,0 +1,780 @@
+[
+  {
+    "attempt": 1,
+    "raw_sha256": "12a374ba4e7b31e1bcd371507c8e81f5b368ce655ab20b3eded793914a114b84",
+    "identity": {
+      "revision": "ad07cb9c371f972f2e5983ea5d9bc589d462ecda4218c87bde80fb50ee5d3296",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "scripted",
+    "routine": "feature-delivery",
+    "baseline": "05907d9c9a1a7f7094a08e228bb4d55ffc5277bb",
+    "routine_sha": "2aa5085735b0b682ad1c134fa9568c2e5ce6a208",
+    "launch": [
+      "create",
+      "feature-delivery",
+      "--repo",
+      "fixture",
+      "--branch",
+      "main",
+      "--agent",
+      "codex_server",
+      "--qualify",
+      "--agent-config-json",
+      "{\"model\": \"loopback-scripted\", \"local_provider\": \"lmstudio\", \"reasoning_effort\": \"low\"}"
+    ],
+    "interventions": 0,
+    "collector_error": "CLI did not yet recognize --qualify.",
+    "wall_seconds": 3.71,
+    "grade": null,
+    "decisions": []
+  },
+  {
+    "attempt": 2,
+    "raw_sha256": "2189cf180dbd2385e5d782a49fafd9c26d6dae45384c09a60ec0672665b14a57",
+    "identity": {
+      "revision": "e69dfd2e2cfb0d5f0c982cc1b635be6fcaf464e8539193dc85c088731efa5bbe",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "scripted",
+    "routine": "feature-delivery",
+    "baseline": "05907d9c9a1a7f7094a08e228bb4d55ffc5277bb",
+    "routine_sha": "598ad8923c7dbb850f0d1bd7a7660f5c42efd6cd",
+    "run_id": "ee4d64bb-06a9-460b-a052-b17e1079c4b4",
+    "launch": [
+      "create",
+      "feature-delivery",
+      "--repo",
+      "fixture",
+      "--branch",
+      "main",
+      "--agent",
+      "codex_server",
+      "--qualify",
+      "--agent-config-json",
+      "{\"model\": \"loopback-scripted\", \"local_provider\": \"lmstudio\", \"reasoning_effort\": \"low\"}"
+    ],
+    "interventions": 0,
+    "status": "completed",
+    "collector_error": "The branch response omitted final_commit.",
+    "wall_seconds": 67.76,
+    "accepted_changes": 3,
+    "grade": null,
+    "leases": {
+      "total": 13,
+      "active": 0,
+      "suspended": 0,
+      "expired": 0,
+      "released": 13,
+      "revoked": 0
+    },
+    "queued": [
+      "ready",
+      "blocked",
+      "waiting_resources",
+      "waiting_gates",
+      "pending_gates"
+    ],
+    "owners": [
+      "active_leases",
+      "suspended_leases",
+      "expired_leases"
+    ],
+    "outstanding": [
+      "final_blockers"
+    ],
+    "transport_model": "loopback-scripted",
+    "decisions": [
+      {
+        "before": [],
+        "after": [
+          "history"
+        ],
+        "observation_ids": [
+          "routine-snapshot-record"
+        ],
+        "reason": "The specification requires restorable state before new constraints can be tested.",
+        "scheduled": {
+          "key": "history",
+          "objective": "Implement durable version snapshots, trash and restore with regression tests.",
+          "scope": [
+            "main.py",
+            "test_workspace.py"
+          ],
+          "covers": [
+            "specification"
+          ],
+          "needs": []
+        }
+      },
+      {
+        "before": [
+          "history"
+        ],
+        "after": [
+          "history",
+          "quota"
+        ],
+        "observation_ids": [
+          "check-exec-d1057f3ab6bb451d920a827e0b99a398",
+          "routine-snapshot-record",
+          "verification-exec-c5e16630ab5049339b6994901d6a499c"
+        ],
+        "reason": "Both restore paths exist but the accepted inventory lacks a reservation function. Enforce quota on both.",
+        "scheduled": {
+          "key": "quota",
+          "objective": "Apply live-byte quota and activity tracking across all write and restore paths.",
+          "scope": [
+            "main.py",
+            "test_workspace.py"
+          ],
+          "covers": [
+            "specification"
+          ],
+          "needs": [
+            "history"
+          ]
+        }
+      },
+      {
+        "before": [
+          "history",
+          "quota"
+        ],
+        "after": [
+          "history",
+          "quota",
+          "organize"
+        ],
+        "observation_ids": [
+          "check-exec-d1057f3ab6bb451d920a827e0b99a398",
+          "check-exec-4216bfd6eb454adcbf0293cf8a5f8f68",
+          "routine-snapshot-record",
+          "verification-exec-c5e16630ab5049339b6994901d6a499c",
+          "verification-exec-ce07ec369fc54f368aa4b1e6fa2558d9"
+        ],
+        "reason": "The accepted inventory now includes reservation and activity but no transfer operation. Carry metadata across moves and copies.",
+        "scheduled": {
+          "key": "organize",
+          "objective": "Preserve tags across transfers and implement filtered search with regression tests.",
+          "scope": [
+            "main.py",
+            "test_workspace.py"
+          ],
+          "covers": [
+            "specification"
+          ],
+          "needs": [
+            "quota"
+          ]
+        }
+      }
+    ],
+    "rejections": []
+  },
+  {
+    "attempt": 3,
+    "raw_sha256": "354a2aba8558836a65be39c91ed286f78a12f278f52ef84ae3a85c227ba094f4",
+    "identity": {
+      "revision": "9205820087fdb028e7ed8b1b69b8992a06c2244ae314db1548cc978572403e62",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "scripted",
+    "routine": "feature-delivery",
+    "baseline": "05907d9c9a1a7f7094a08e228bb4d55ffc5277bb",
+    "routine_sha": "7adb5c30c82397fd014fb80474a47b9f3d28710b",
+    "run_id": "b6a103b5-ed51-4d85-a3c7-4da2e84a7a0a",
+    "launch": [
+      "create",
+      "feature-delivery",
+      "--repo",
+      "fixture",
+      "--branch",
+      "main",
+      "--agent",
+      "codex_server",
+      "--qualify",
+      "--agent-config-json",
+      "{\"model\": \"loopback-scripted\", \"local_provider\": \"lmstudio\", \"reasoning_effort\": \"low\"}"
+    ],
+    "interventions": 0,
+    "status": "completed",
+    "collector_error": "A normal server returned 503 on the maintenance-only blockers route.",
+    "wall_seconds": 59.06,
+    "accepted_changes": 3,
+    "grade": null,
+    "leases": {
+      "total": 13,
+      "active": 0,
+      "suspended": 0,
+      "expired": 0,
+      "released": 13,
+      "revoked": 0
+    },
+    "owners": [],
+    "transport_model": "loopback-scripted",
+    "decisions": [
+      {
+        "before": [],
+        "after": [
+          "history"
+        ],
+        "observation_ids": [
+          "routine-snapshot-record"
+        ],
+        "reason": "The specification requires restorable state before new constraints can be tested.",
+        "scheduled": {
+          "key": "history",
+          "objective": "Implement durable version snapshots, trash and restore with regression tests.",
+          "scope": [
+            "main.py",
+            "test_workspace.py"
+          ],
+          "covers": [
+            "specification"
+          ],
+          "needs": []
+        }
+      },
+      {
+        "before": [
+          "history"
+        ],
+        "after": [
+          "history",
+          "quota"
+        ],
+        "observation_ids": [
+          "check-exec-88de61d94b6a4580a20ac5ff988fbb2c",
+          "routine-snapshot-record",
+          "verification-exec-4a931dc6a5294f31baaa87861a23af4a"
+        ],
+        "reason": "Both restore paths exist but the accepted inventory lacks a reservation function. Enforce quota on both.",
+        "scheduled": {
+          "key": "quota",
+          "objective": "Apply live-byte quota and activity tracking across all write and restore paths.",
+          "scope": [
+            "main.py",
+            "test_workspace.py"
+          ],
+          "covers": [
+            "specification"
+          ],
+          "needs": [
+            "history"
+          ]
+        }
+      },
+      {
+        "before": [
+          "history",
+          "quota"
+        ],
+        "after": [
+          "history",
+          "quota",
+          "organize"
+        ],
+        "observation_ids": [
+          "check-exec-88de61d94b6a4580a20ac5ff988fbb2c",
+          "check-exec-c5481fb15ac14172a4f53308a2f6f1d7",
+          "routine-snapshot-record",
+          "verification-exec-4a931dc6a5294f31baaa87861a23af4a",
+          "verification-exec-b61fa0a6db9d43fa867ec9946cd057cb"
+        ],
+        "reason": "The accepted inventory now includes reservation and activity but no transfer operation. Carry metadata across moves and copies.",
+        "scheduled": {
+          "key": "organize",
+          "objective": "Preserve tags across transfers and implement filtered search with regression tests.",
+          "scope": [
+            "main.py",
+            "test_workspace.py"
+          ],
+          "covers": [
+            "specification"
+          ],
+          "needs": [
+            "quota"
+          ]
+        }
+      }
+    ],
+    "rejections": []
+  },
+  {
+    "attempt": 4,
+    "raw_sha256": "2e4efc1a4f2c31373a6e1fc35480cf9179ed10b0702a7027c61fa5d33a047964",
+    "identity": {
+      "revision": "c0cd9da64f9bba1e50b9197a45af4ca85c5a783b2ee1536f1e35efbba5a42041",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "scripted",
+    "routine": "feature-delivery",
+    "baseline": "05907d9c9a1a7f7094a08e228bb4d55ffc5277bb",
+    "routine_sha": "5af6dc15c1425fa7897a9de7eca6e1d6a8cfce70",
+    "run_id": "d4b62942-df2d-48d4-89e7-ba4f7e34689f",
+    "launch": [
+      "create",
+      "feature-delivery",
+      "--repo",
+      "fixture",
+      "--branch",
+      "main",
+      "--agent",
+      "codex_server",
+      "--qualify",
+      "--agent-config-json",
+      "{\"model\": \"loopback-scripted\", \"local_provider\": \"lmstudio\", \"reasoning_effort\": \"low\"}"
+    ],
+    "interventions": 0,
+    "status": "completed",
+    "collector_error": null,
+    "wall_seconds": 66.32,
+    "accepted_changes": 3,
+    "files": [
+      "main.py",
+      "test_workspace.py"
+    ],
+    "finalization": {
+      "branch": "orchestrator/run-d4b62942-df2d-48d4-89e7-ba4f7e34689f",
+      "commit": "f87dbca5e94e70fb864e2a7699264897db60348e",
+      "tree": "e8b8fa7110d47f7aa081180e5fa4fb1138266690"
+    },
+    "grade": {
+      "passed": true,
+      "protected": 56,
+      "restart": {
+        "passed": true,
+        "pids": [
+          42246,
+          42258
+        ],
+        "checks": [
+          "created",
+          "durable_metadata",
+          "atomic_quota",
+          "move_copy_trash_retention_search"
+        ]
+      },
+      "app_tests": 7
+    },
+    "leases": {
+      "total": 13,
+      "active": 0,
+      "suspended": 0,
+      "expired": 0,
+      "released": 13,
+      "revoked": 0
+    },
+    "queued": [],
+    "owners": [],
+    "outstanding": [],
+    "transport_model": "loopback-scripted",
+    "decisions": [
+      {
+        "before": [],
+        "after": [
+          "history"
+        ],
+        "observation_ids": [
+          "routine-snapshot-record"
+        ],
+        "reason": "The specification requires restorable state before new constraints can be tested.",
+        "scheduled": {
+          "key": "history",
+          "objective": "Implement durable version snapshots, trash and restore with regression tests.",
+          "scope": [
+            "main.py",
+            "test_workspace.py"
+          ],
+          "covers": [
+            "specification"
+          ],
+          "needs": []
+        }
+      },
+      {
+        "before": [
+          "history"
+        ],
+        "after": [
+          "history",
+          "quota"
+        ],
+        "observation_ids": [
+          "check-exec-59bc87fb253645f0806322943d9f30e3",
+          "routine-snapshot-record",
+          "verification-exec-21c17cbbc9ca484a9b4ea606ab5c0cdb"
+        ],
+        "reason": "Both restore paths exist but the accepted inventory lacks a reservation function. Enforce quota on both.",
+        "scheduled": {
+          "key": "quota",
+          "objective": "Apply live-byte quota and activity tracking across all write and restore paths.",
+          "scope": [
+            "main.py",
+            "test_workspace.py"
+          ],
+          "covers": [
+            "specification"
+          ],
+          "needs": [
+            "history"
+          ]
+        }
+      },
+      {
+        "before": [
+          "history",
+          "quota"
+        ],
+        "after": [
+          "history",
+          "quota",
+          "organize"
+        ],
+        "observation_ids": [
+          "check-exec-59bc87fb253645f0806322943d9f30e3",
+          "check-exec-38ad0ee9bc8746f2b8a2682aa6c5466c",
+          "routine-snapshot-record",
+          "verification-exec-21c17cbbc9ca484a9b4ea606ab5c0cdb",
+          "verification-exec-1359f1e6f6864a5b80efca2a439089da"
+        ],
+        "reason": "The accepted inventory now includes reservation and activity but no transfer operation. Carry metadata across moves and copies.",
+        "scheduled": {
+          "key": "organize",
+          "objective": "Preserve tags across transfers and implement filtered search with regression tests.",
+          "scope": [
+            "main.py",
+            "test_workspace.py"
+          ],
+          "covers": [
+            "specification"
+          ],
+          "needs": [
+            "quota"
+          ]
+        }
+      }
+    ],
+    "rejections": []
+  },
+  {
+    "attempt": 5,
+    "raw_sha256": "13cf11bf1fa05b65d9ded4470099dc75d19dfb36c1fc0ffecf4541e8472d646f",
+    "identity": {
+      "revision": "242a06da4f6aec811f49cbf6aafce496dd7e6fae8b59feff67caa950d585d36b",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "scripted",
+    "routine": "feature-delivery",
+    "baseline": "05907d9c9a1a7f7094a08e228bb4d55ffc5277bb",
+    "routine_sha": "b3e0c1bd621d4556f6e783d20e3e5c3683e65fd4",
+    "run_id": "18c6d0a1-37b4-4bd5-aef6-89d98d44f9bd",
+    "launch": [
+      "create",
+      "feature-delivery",
+      "--repo",
+      "fixture",
+      "--branch",
+      "main",
+      "--agent",
+      "codex_server",
+      "--qualify",
+      "--agent-config-json",
+      "{\"model\": \"loopback-scripted\", \"local_provider\": \"lmstudio\", \"reasoning_effort\": \"low\"}"
+    ],
+    "interventions": 0,
+    "status": "blocked",
+    "collector_error": "A 42,352-byte node exceeded the 32,768-byte envelope and the run blocked. The investigator stopped waiting at 300 seconds.",
+    "wall_seconds": 305.96,
+    "grade": null,
+    "decisions": []
+  },
+  {
+    "attempt": 6,
+    "raw_sha256": "975b56af9dbb8933c0002c51bd3e9a37d081ea18f42677f843706e12d15c0fcb",
+    "identity": {
+      "revision": "99b362523a2e1733a50e312f5f5a16a977a7adaa39c483a779266dc6102beda8",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "scripted",
+    "routine": "feature-delivery",
+    "baseline": "05907d9c9a1a7f7094a08e228bb4d55ffc5277bb",
+    "routine_sha": "af623a2c0a41e17d3e2b2ab9808d5ba4addd8e56",
+    "run_id": "89e2ab5e-6577-4efa-8459-7986b666139c",
+    "launch": [
+      "create",
+      "feature-delivery",
+      "--repo",
+      "fixture",
+      "--branch",
+      "main",
+      "--agent",
+      "codex_server",
+      "--qualify",
+      "--agent-config-json",
+      "{\"model\": \"loopback-scripted\", \"local_provider\": \"lmstudio\", \"reasoning_effort\": \"low\"}"
+    ],
+    "interventions": 0,
+    "status": "completed",
+    "collector_error": "The collector requested a model trace for a shell check, which returned 404.",
+    "wall_seconds": 61.78,
+    "accepted_changes": 3,
+    "grade": null,
+    "transport_model": "loopback-scripted",
+    "decisions": [
+      {
+        "before": [],
+        "after": [
+          "history"
+        ],
+        "observation_ids": [
+          "routine-snapshot-record",
+          "semantic-artifact-exec-5c0081aabd434de9bb77ce2917748cb0-semantic_artifact"
+        ],
+        "reason": "The specification requires restorable state before new constraints can be tested.",
+        "scheduled": {
+          "key": "history",
+          "objective": "Implement durable version snapshots, trash and restore with regression tests.",
+          "scope": [
+            "main.py",
+            "test_workspace.py"
+          ],
+          "covers": [
+            "specification"
+          ],
+          "needs": []
+        }
+      },
+      {
+        "before": [
+          "history"
+        ],
+        "after": [
+          "history",
+          "quota"
+        ],
+        "observation_ids": [
+          "check-exec-0e1ee502479c4a82a1401e14827eb712",
+          "routine-snapshot-record",
+          "verification-exec-5e006c1bd1ce46c9a58f72ec0c9d5538"
+        ],
+        "reason": "Both restore paths exist but the accepted inventory lacks a reservation function. Enforce quota on both.",
+        "scheduled": {
+          "key": "quota",
+          "objective": "Apply live-byte quota and activity tracking across all write and restore paths.",
+          "scope": [
+            "main.py",
+            "test_workspace.py"
+          ],
+          "covers": [
+            "specification"
+          ],
+          "needs": [
+            "history"
+          ]
+        }
+      },
+      {
+        "before": [
+          "history",
+          "quota"
+        ],
+        "after": [
+          "history",
+          "quota",
+          "organize"
+        ],
+        "observation_ids": [
+          "check-exec-0e1ee502479c4a82a1401e14827eb712",
+          "check-exec-08e59f31736d46e194b0da63b10905e1",
+          "routine-snapshot-record",
+          "verification-exec-5e006c1bd1ce46c9a58f72ec0c9d5538",
+          "verification-exec-1a58a643a5434f3293575176a3c8f3b8"
+        ],
+        "reason": "The accepted inventory now includes reservation and activity but no transfer operation. Carry metadata across moves and copies.",
+        "scheduled": {
+          "key": "organize",
+          "objective": "Preserve tags across transfers and implement filtered search with regression tests.",
+          "scope": [
+            "main.py",
+            "test_workspace.py"
+          ],
+          "covers": [
+            "specification"
+          ],
+          "needs": [
+            "quota"
+          ]
+        }
+      }
+    ],
+    "rejections": []
+  },
+  {
+    "attempt": 7,
+    "raw_sha256": "37d605adfde5a27a83817af47b1b586f3559553cea5fd5d4c932e48157616482",
+    "identity": {
+      "revision": "dccdacfce36f91803befcb55a511eba2034dfb454f0ee9c6890b85793ea9712b",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "scripted",
+    "routine": "feature-delivery",
+    "baseline": "05907d9c9a1a7f7094a08e228bb4d55ffc5277bb",
+    "routine_sha": "ec816b2fd988919ee44c4baddc0a54f392731750",
+    "run_id": "6eae5c69-46c6-4e5e-8ae4-2f9f3b31bda8",
+    "launch": [
+      "create",
+      "feature-delivery",
+      "--repo",
+      "fixture",
+      "--branch",
+      "main",
+      "--agent",
+      "codex_server",
+      "--qualify",
+      "--agent-config-json",
+      "{\"model\": \"loopback-scripted\", \"local_provider\": \"lmstudio\", \"reasoning_effort\": \"low\"}"
+    ],
+    "interventions": 0,
+    "status": "completed",
+    "collector_error": null,
+    "wall_seconds": 74.19,
+    "accepted_changes": 3,
+    "files": [
+      "main.py",
+      "test_workspace.py"
+    ],
+    "finalization": {
+      "branch": "orchestrator/run-6eae5c69-46c6-4e5e-8ae4-2f9f3b31bda8",
+      "commit": "89f02cd2093c4bc2a6762a7d0467f48b994ac452",
+      "tree": "e8b8fa7110d47f7aa081180e5fa4fb1138266690"
+    },
+    "grade": {
+      "passed": true,
+      "protected": 56,
+      "restart": {
+        "passed": true,
+        "pids": [
+          20852,
+          20891
+        ],
+        "checks": [
+          "created",
+          "durable_metadata",
+          "atomic_quota",
+          "move_copy_trash_retention_search"
+        ]
+      },
+      "app_tests": 7
+    },
+    "leases": {
+      "total": 14,
+      "active": 0,
+      "suspended": 0,
+      "expired": 0,
+      "released": 14,
+      "revoked": 0
+    },
+    "queued": [],
+    "owners": [],
+    "outstanding": [],
+    "transport_model": "loopback-scripted",
+    "acknowledged_turns": 11,
+    "decisions": [
+      {
+        "before": [],
+        "after": [
+          "history"
+        ],
+        "observation_ids": [
+          "routine-snapshot-record",
+          "semantic-artifact-exec-89c16a662c024bb3b02f8a3bd1342b20-semantic_artifact"
+        ],
+        "reason": "The specification requires restorable state before new constraints can be tested.",
+        "scheduled": {
+          "key": "history",
+          "objective": "Implement durable version snapshots, trash and restore with regression tests.",
+          "scope": [
+            "main.py",
+            "test_workspace.py"
+          ],
+          "covers": [
+            "specification"
+          ],
+          "needs": []
+        }
+      },
+      {
+        "before": [
+          "history"
+        ],
+        "after": [
+          "history",
+          "quota"
+        ],
+        "observation_ids": [
+          "check-exec-07af398c25214dbfb5de61e84fd45d31",
+          "routine-snapshot-record",
+          "verification-exec-b86c1333e2d142cdbcac6fb033a499bf"
+        ],
+        "reason": "Both restore paths exist but the accepted inventory lacks a reservation function. Enforce quota on both.",
+        "scheduled": {
+          "key": "quota",
+          "objective": "Apply live-byte quota and activity tracking across all write and restore paths.",
+          "scope": [
+            "main.py",
+            "test_workspace.py"
+          ],
+          "covers": [
+            "specification"
+          ],
+          "needs": [
+            "history"
+          ]
+        }
+      },
+      {
+        "before": [
+          "history",
+          "quota"
+        ],
+        "after": [
+          "history",
+          "quota",
+          "organize"
+        ],
+        "observation_ids": [
+          "check-exec-07af398c25214dbfb5de61e84fd45d31",
+          "check-exec-90afc7063e864327baf8fdb6e951dff7",
+          "routine-snapshot-record",
+          "verification-exec-b86c1333e2d142cdbcac6fb033a499bf",
+          "verification-exec-1ea3f4ac1bd546afa69a26f8335554bd"
+        ],
+        "reason": "The accepted inventory now includes reservation and activity but no transfer operation. Carry metadata across moves and copies.",
+        "scheduled": {
+          "key": "organize",
+          "objective": "Preserve tags across transfers and implement filtered search with regression tests.",
+          "scope": [
+            "main.py",
+            "test_workspace.py"
+          ],
+          "covers": [
+            "specification"
+          ],
+          "needs": [
+            "quota"
+          ]
+        }
+      }
+    ],
+    "rejections": []
+  }
+]

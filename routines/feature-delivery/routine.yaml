@@ -1,0 +1,15 @@
+routine:
+  id: feature-delivery
+  name: Deliver a feature from a committed specification
+  description: Inspect the accepted tree, plan bounded changes and audit the final result.
+  graph:
+    version: 1
+    preset: coding-v1
+    scope: ["."]
+    requirements:
+      specification:
+        review: feature
+        description: Implement the full specification including regression tests.
+    checks: [acceptance]
+    max_decisions: 8
+    revision_budget: 3

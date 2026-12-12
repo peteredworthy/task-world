@@ -1,0 +1,38 @@
+routine:
+  id: read-inventory
+  name: Count inventory entries
+  description: Read inventory.txt and count its nonempty lines in an independent review.
+  graph:
+    version: 1
+    parameters:
+      label: {type: string, default: inventory}
+      acceptance_command_timeout_seconds: {type: integer, default: 180, minimum: 1, maximum: 3600}
+    contracts:
+      inventory:
+        meaning: Nonempty lines of inventory.txt in file order
+        schema:
+          type: object
+          required: [names]
+          properties: {names: {type: array, items: {type: string}}}
+          additionalProperties: false
+      count:
+        meaning: Number of entries in the supplied inventory
+        schema:
+          type: object
+          required: [count]
+          properties: {count: {type: integer, minimum: 0}}
+          additionalProperties: false
+    nodes:
+      read:
+        kind: agent
+        agent: default-builder
+        objective: Read inventory.txt and return its nonempty lines.
+        output: data
+      summarize:
+        kind: agent
+        agent: default-verifier
+        inputs:
+          inventory: {from: read.data, contract: inventory}
+        objective: Count the accepted entries, including duplicates.
+        output: data
+    result: {from: summarize.data, contract: count}

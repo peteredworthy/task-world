@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "qualification_contract_identity": {
+    "interaction_contract": "decision-v1",
+    "answer_schema_id": "orchestrator.reliable-plan.decision-plan",
+    "answer_schema_version": 1,
+    "answer_schema_sha256": "sha256:cc5820d9dc5a673a8b7a6d945c71b045c2b23712891e0113571efd6742dc3590",
+    "compiler_contract_version": 1
+  },
+  "status": "passed",
+  "run_id": "stage3-deterministic-8c0a42465ee9",
+  "graph_state": "completed",
+  "phase_counts": {
+    "model_phases": 7,
+    "finalized_executions": 7,
+    "by_node_kind": {
+      "planner": 2,
+      "verifier": 3,
+      "worker": 2
+    }
+  },
+  "exact_candidate": true,
+  "changed_paths": [
+    "stage3-smoke.txt"
+  ],
+  "dispatch_node_ids": [
+    "planner-s-01",
+    "worker-discovery-decision-168a52a1e4feda8-faeacc01af2e8ba0",
+    "verifier-plan-decision-168a52a1e4feda8-faeacc01af2e8ba0",
+    "planner-successor-decision-168a52a1e4feda8-faeacc01af2e8ba0",
+    "worker-batch-decision-cf5d7bd36444e73-770fd7224c614957",
+    "verifier-batch-decision-cf5d7bd36444e73-770fd7224c614957",
+    "verifier-final-audit-decision-cf5d7bd36444e73-770fd7224c614957"
+  ],
+  "verifier_instance_ids": [
+    "scripted-3",
+    "scripted-6",
+    "scripted-7"
+  ],
+  "event_type_counts": {
+    "agent_dispatch_requested": 10,
+    "callback_accepted": 9,
+    "cleanup_applied": 20,
+    "cleanup_requested": 20,
+    "edge_created": 36,
+    "file_state_accepted": 1,
+    "graph_patch_accepted": 3,
+    "heartbeat_recorded": 7,
+    "input_bound": 32,
+    "lease_granted": 10,
+    "lease_released": 10,
+    "lease_renewed": 7,
+    "node_created": 17,
+    "node_deferred": 15,
+    "node_ready": 10,
+    "node_retired": 4,
+    "node_state_changed": 44,
+    "output_record_accepted": 23,
+    "run_lifecycle_changed": 3,
+    "runner_baseline_recorded": 7,
+    "runner_close_requested": 7,
+    "runner_completion_witnessed": 7,
+    "runner_execution_finalized": 7,
+    "runner_submission_staged": 7,
+    "session_state_changed": 4,
+    "verification_passed": 3
+  },
+  "finalized_execution_count": 7,
+  "active_lease_count": 0,
+  "owned_process_count": 0,
+  "pending_outbox_count": 0,
+  "check_statuses": {
+    "check-final-acceptance-decision-cf5d7bd36444e73-770fd7224c614957": "passed",
+    "check-decision-cf5d7bd36444e73-770fd7224c614957-1": "passed"
+  },
+  "completion_status": "passed",
+  "task_states": {
+    "recovery-plan-decision-168a52a1e4feda8-faeacc01af2e8ba0": "accepted",
+    "recovery-acceptance-decision-cf5d7bd36444e73-770fd7224c614957": "accepted",
+    "recovery-audit-decision-cf5d7bd36444e73-770fd7224c614957": "accepted",
+    "successor-planner-successor-decision-168a52a1e4feda8-faeacc01af2e8ba0": "accepted",
+    "recovery-batch-decision-cf5d7bd36444e73-770fd7224c614957": "accepted",
+    "plan-verification-decision-168a52a1e4feda8-faeacc01af2e8ba0": "accepted",
+    "discovery-decision-168a52a1e4feda8-faeacc01af2e8ba0": "accepted"
+  },
+  "remaining_node_states": {},
+  "outcome_completed": true,
+  "outcome_blocked_reason": null,
+  "workflow_status": "completed",
+  "source_commit": "faa10c1b309e388b27a3911b1f2cb08dbe5ef1bb",
+  "source_tree": "9459b0f6bfe7d21e2f365e0675ff3abc3808b16d",
+  "source_dirty": true,
+  "harness_sha256": "de6b2db4840573208654c2e9ef3e6121aa6bfd7555d981c9b5778669b325f102",
+  "routine_sha256": "23dd2b89d3c8f4c022022ee4d620a6bad940556ba12b559c2bd6f212bc4c6c85",
+  "fixture_commit": "dbb55d0978c1910b087e64542b43935ebec3ab1a",
+  "fixture_tree": "206f2bc139186a8a7d8b2857faeb3d15c7893bcc",
+  "candidate_commit": "3d66a29b047ea492919c8d5da9af4cbd9a840947",
+  "candidate_tree": "1c4b31822c8124cce95dfda949690fd77f8e053c",
+  "candidate_mode": "100644",
+  "public_readback": {
+    "accepted": true,
+    "graph_state": "completed",
+    "workflow_status": "completed",
+    "candidate_paths": [
+      "stage3-smoke.txt"
+    ],
+    "candidate_bytes_sha256": "19210b70650403d5487a613aaca448d753f02de87fd7812cd294d50ad637465f",
+    "candidate_mode": "100644",
+    "clean_checkout": true,
+    "exact_candidate": true,
+    "check_statuses": {
+      "check-final-acceptance-decision-cf5d7bd36444e73-770fd7224c614957": "passed",
+      "check-decision-cf5d7bd36444e73-770fd7224c614957-1": "passed"
+    },
+    "completion_status": "passed",
+    "finalized_execution_count": 7,
+    "active_lease_count": 0,
+    "suspended_lease_count": 0,
+    "owned_process_count": 0,
+    "pending_outbox_count": 0,
+    "intentionally_unexecuted_node_ids": [],
+    "unfinished_node_ids": [],
+    "explanation": "Accepted result: graph=completed, status=completed, candidate_paths=['stage3-smoke.txt'], candidate_mode=100644, oracle=passed, checks={'check-decision-cf5d7bd36444e73-770fd7224c614957-1': 'passed', 'check-final-acceptance-decision-cf5d7bd36444e73-770fd7224c614957': 'passed'}, finalized_executions=7, active_leases=0, suspended_leases=0, owned_processes=0, pending_outbox=0."
+  }
+}

@@ -1,0 +1,104 @@
+{
+  "case": "C5",
+  "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+  "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+  "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+  "command": [
+    "uv",
+    "run",
+    "python",
+    "-m",
+    "scripts.backend_recovery.observe",
+    "file",
+    "tmp/backend-recovery/release-2"
+  ],
+  "mode": "scripted",
+  "result": "passed",
+  "failure": null,
+  "evidence": {
+    "identity": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "scripted",
+    "checks": [
+      {
+        "name": "tests.integration.test_graph_decision_unit_product_path.test_full_spec_review_reads_exact_oversized_candidate_and_rejects_late_defect",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "85.624",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_coding_evidence.test_unrenderable_mandatory_program_input_spends_no_start",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "5.258",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n55df7d35-d609-4960-9160-c4f658fb8a58 stopping required program input needs 39650 characters; section limit is 36000 None\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_coding_evidence.test_changed_approved_argument_and_amended_grade_count_reach_audit",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "104.284",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\neac26b54-26da-4ed0-a07e-e05383019559 completed None ['program-inventory', 'program-plan-1', 'worker-delivery-base', 'verifier-delivery-base', 'program-plan-2', 'worker-delivery-quota', 'verifier-delivery-quota', 'worker-delivery-quota', 'verifier-delivery-quota', 'program-audit']\n{\"id\": \"eac26b54-26da-4ed0-a07e-e05383019559\", \"grades\": [\"quota\", \"file\", \"base_stable\"], \"check\": {\"argv\": [\"/Users/peter/code/task-world/.venv/bin/python3\", \"-c\", \"import sys\\nfrom pathlib import Path\\nprint(sys.argv[1])\\nif sys.argv[1] == 'require-final':\\n    assert Path('dependent.txt').read_text() == 'dependent-ok\\\\n'\\n\", \"first\"], \"duration_ms\": 128, \"exit_code\": 0, \"record_id\": \"check-exec-135f7c93b67e443d9bd7e84dedabb120\", \"snapshot\": \"c00d00cd538ac44fec8ebce5202ad77bbd38052d1358722bd1d2dd84da0713a0\", \"status\": \"passed\", \"stdout\": \"first\\n\"}, \"coverage\": \"1f78023e19c3805a5118c9310c6abddc3a8dfe6cd7aa6ec9a0b598dc09633723\"}\n6f115ee8-d4f3-48a4-ab77-1691e6d44bd9 completed None ['program-inventory', 'program-plan-1', 'worker-delivery-base', 'verifier-delivery-base', 'program-plan-2', 'worker-delivery-quota', 'verifier-delivery-quota', 'worker-delivery-quota', 'verifier-delivery-quota', 'program-audit']\n{\"id\": \"6f115ee8-d4f3-48a4-ab77-1691e6d44bd9\", \"grades\": [\"quota\", \"file\", \"base_stable\"], \"check\": {\"argv\": [\"/Users/peter/code/task-world/.venv/bin/python3\", \"-c\", \"import sys\\nfrom pathlib import Path\\nprint(sys.argv[1])\\nif sys.argv[1] == 'require-final':\\n    assert Path('dependent.txt').read_text() == 'dependent-ok\\\\n'\\n\", \"second\"], \"duration_ms\": 114, \"exit_code\": 0, \"record_id\": \"check-exec-a51263cf76b7412cb599b7c5125b39a6\", \"snapshot\": \"417254c308b028e6ecc0d80142207b7200386ad9cad260a925252fd75875ce66\", \"status\": \"passed\", \"stdout\": \"second\\n\"}, \"coverage\": \"f135c990ff107d292bd18fb78e46103ab67efd56cdc7117890b7cd9b8711e75e\"}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_delivery_growth.test_inventory_drives_new_readers_join_and_cli_output",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "58.127",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n{\"id\": \"550fafc3-c0e7-4993-9cc1-fa25a1ca835e\", \"cli\": [\"export.py\"], \"readers\": [\"semantic-artifact-exec-8e462e69e8874f7d94d6e9d280db6e58-semantic_artifact\"], \"sha\": \"1e83ef50fd0ecf53dbfcf8d6cf9860cc8d41369e\", \"commit\": \"00f9b88bb7f2c295a774ba59e399b860ba25b9db\"}\n{\"id\": \"208e441c-45ef-4ff6-a6d1-07907e727e55\", \"cli\": [\"export_one.py\", \"export_two.py\"], \"readers\": [\"semantic-artifact-exec-264888990cbf4ebbb6c37d4e85a70f97-semantic_artifact\", \"semantic-artifact-exec-5ee4b9d9773c4989875060f5b1a4874a-semantic_artifact\"], \"sha\": \"db0ec85b4e95ed7a902962551809444cbf975042\", \"commit\": \"394b72e21d9f624e52016eb1d0795790c030974a\"}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_graph_decision_unit_product_path.test_full_spec_review_reads_exact_oversized_candidate_and_rejects_late_defect",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "60.533",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_delivery_growth.test_inventory_drives_new_readers_join_and_cli_output",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "65.044",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n{\"id\": \"bba7751e-d6b0-464e-8c23-1d7ac88aa41a\", \"cli\": [\"export.py\"], \"readers\": [\"semantic-artifact-exec-86fe13910f9b4104be775ff64ded50f4-semantic_artifact\"], \"sha\": \"5966111dcd514dfb8c6e3fbf97cb0bee8edca6c7\", \"commit\": \"d4ce9c524e036513c17360824928c952e746a691\"}\n{\"id\": \"63d24443-b20f-4dda-ab59-06f48c8b65b9\", \"cli\": [\"export_one.py\", \"export_two.py\"], \"readers\": [\"semantic-artifact-exec-d22b053773d5458bb89012ad036b01b7-semantic_artifact\", \"semantic-artifact-exec-041030ef8e6840c284ad12de2bf700b1-semantic_artifact\"], \"sha\": \"fa76c8c049827d634561a6d66ae71a45d9dd25b2\", \"commit\": \"194ddcd7d96e38d86716d10abd0b10b9af780923\"}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_coding_evidence.test_changed_approved_argument_and_amended_grade_count_reach_audit",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "105.303",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\nb31f6719-af86-4040-b392-c9c1b536c01e completed None ['program-inventory', 'program-plan-1', 'worker-delivery-base', 'verifier-delivery-base', 'program-plan-2', 'worker-delivery-quota', 'verifier-delivery-quota', 'worker-delivery-quota', 'verifier-delivery-quota', 'program-audit']\n{\"id\": \"b31f6719-af86-4040-b392-c9c1b536c01e\", \"grades\": [\"quota\", \"file\", \"base_stable\"], \"check\": {\"argv\": [\"/Users/peter/code/task-world/.venv/bin/python3\", \"-c\", \"import sys\\nfrom pathlib import Path\\nprint(sys.argv[1])\\nif sys.argv[1] == 'require-final':\\n    assert Path('dependent.txt').read_text() == 'dependent-ok\\\\n'\\n\", \"first\"], \"duration_ms\": 132, \"exit_code\": 0, \"record_id\": \"check-exec-54cf8f5e3ac74e8c879ac7e4a40f4cf9\", \"snapshot\": \"9dbf66fed062d769c5480d89aae1ff4ad85f13cfde9f414e501b725965da237a\", \"status\": \"passed\", \"stdout\": \"first\\n\"}, \"coverage\": \"0e342dd9fa6b4dc35bafda3211e3e6d378c98e3d1a5f29235f7fe120f27b9038\"}\na346542c-eca0-4754-becd-7cb741646913 completed None ['program-inventory', 'program-plan-1', 'worker-delivery-base', 'verifier-delivery-base', 'program-plan-2', 'worker-delivery-quota', 'verifier-delivery-quota', 'worker-delivery-quota', 'verifier-delivery-quota', 'program-audit']\n{\"id\": \"a346542c-eca0-4754-becd-7cb741646913\", \"grades\": [\"quota\", \"file\", \"base_stable\"], \"check\": {\"argv\": [\"/Users/peter/code/task-world/.venv/bin/python3\", \"-c\", \"import sys\\nfrom pathlib import Path\\nprint(sys.argv[1])\\nif sys.argv[1] == 'require-final':\\n    assert Path('dependent.txt').read_text() == 'dependent-ok\\\\n'\\n\", \"second\"], \"duration_ms\": 125, \"exit_code\": 0, \"record_id\": \"check-exec-a46319df730d438495682155738a4a45\", \"snapshot\": \"c134db3ad93c6192b75caac7d3b194a4ca814d6fe5a7ee5b4b94215fdf10c381\", \"status\": \"passed\", \"stdout\": \"second\\n\"}, \"coverage\": \"a146a4f4c9bb50bda93fbc946b0aa418cb225ccb64b01060602b7051278a30a9\"}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_coding_evidence.test_unrenderable_mandatory_program_input_spends_no_start",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "2.690",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n43b621a6-1102-4540-92ef-8f2835dea873 stopping required program input needs 39650 characters; section limit is 36000 None\n\n",
+        "expected": "passed"
+      }
+    ],
+    "commands": [
+      [
+        "make",
+        "test",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-w03mx2ao/$@.xml -o junit_logging=system-out"
+      ],
+      [
+        "make",
+        "test-codex-e2e",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-cfaee5pq/$@.xml -o junit_logging=system-out"
+      ]
+    ]
+  }
+}

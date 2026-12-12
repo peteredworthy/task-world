@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,12 @@ import pytest
 from hypothesis import settings, strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, rule
 
-from orchestrator.config import RoutineValidationError, load_routine_from_path
+from orchestrator.config import (
+    CodingProgram,
+    ProgramCommand,
+    RoutineValidationError,
+    load_routine_from_path,
+)
 from orchestrator.graph import (
     EXECUTABLE_NODE_KINDS,
     Actor,
@@ -1918,7 +1924,21 @@ def test_shipped_routine_shapes_accept_and_replay_growing_unit_patches(path: Pat
     """Inventory disk candidates, including invalid files omitted by discovery."""
     try:
         routine = load_routine_from_path(path)
-        validate_graph_routine(routine, task_units=True)
+        launch = {}
+        if routine.graph:
+            program = routine.graph
+            if isinstance(program, CodingProgram):
+                names = set(program.checks).union(*(w.checks for w in program.work))
+            else:
+                names = {node.binding for node in program.nodes.values() if node.binding}
+            approved = {
+                name: ProgramCommand(argv=[sys.executable, "-c", "print('{}')"]) for name in names
+            }
+            launch = {
+                "_program_commands": program.bind_commands(approved),
+                "acceptance_command_timeout_seconds": 180,
+            }
+        validate_graph_routine(routine, task_units=True, run_config=launch)
     except RoutineValidationError as exc:
         # This known invalid file must not disappear from the inventory. If it
         # is fixed, it follows the same acceptance path as every other routine.
@@ -1931,7 +1951,7 @@ def test_shipped_routine_shapes_accept_and_replay_growing_unit_patches(path: Pat
         assert "transitions is unsupported by graph execution" in str(exc)
         return
 
-    run = UnitRun(routine, run_id=f"inventory-{routine.id}")
+    run = UnitRun(routine, run_id=f"inventory-{routine.id}", run_config=launch)
     run.after_command.append(UnitInvariantOracle())
     run.after_command.append(GrowingPatchMachine._check_replay)
     run.start()

@@ -23,6 +23,8 @@ from orchestrator.graph_runtime.file_state import (
     capture_worktree_file_state_baseline,
     file_state_output_record,
 )
+from orchestrator.graph_runtime.candidate_inspection import read_large_candidate_entries
+from orchestrator.graph_runtime.errors import InvalidExecutionContractError
 from tests.integration.test_graph_decision_runtime import _init_repo
 
 
@@ -110,6 +112,10 @@ def test_oversized_content_remains_unavailable_instead_of_a_utf8_or_bytes_claim(
     assert entry.content_complete is False
     assert entry.utf8_valid is entry.utf8_text is entry.bytes_base64 is None
     assert entry.unavailable_reason == "content_byte_limit"
+    # Before publication there is no authorized checkout. Even identical
+    # working bytes cannot replace a missing durable candidate reference.
+    with pytest.raises(InvalidExecutionContractError, match=inspection.file_state_record_id):
+        read_large_candidate_entries(worktree, inspection)
 
 
 def test_inspection_excludes_sensitive_names_and_caches_and_bounds_path_inventory(

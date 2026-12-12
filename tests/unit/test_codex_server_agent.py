@@ -132,6 +132,18 @@ def test_workspace_write_config_toml_enables_network_and_serializes_roots() -> N
     assert "network_access = true" in config
 
 
+@pytest.mark.parametrize("restrictions", ["managed", "none", "use-local"])
+async def test_explicit_read_only_repository_restricts_codex_thread(restrictions: str) -> None:
+    transport = _HandshakeTransport()
+    agent = CodexServerAgent(restrictions=restrictions, _transport=transport)
+    context = _ctx().model_copy(update={"repository_read_only": True})
+    with pytest.raises(AgentExecutionError):
+        await agent.execute(context, _noop_checklist, _noop_submit)
+    thread = next(msg for msg in transport.messages if msg["method"] == "thread/start")
+    assert thread["params"]["sandbox"] == "read-only"
+    assert thread["params"]["approvalPolicy"] == "never"
+
+
 def test_lmstudio_launch_uses_codex_server_provider_and_compatibility_bridge() -> None:
     argv, environment = build_codex_app_server_launch(
         "lmstudio",

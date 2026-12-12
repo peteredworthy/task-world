@@ -754,7 +754,7 @@ class GraphRunDriver:
                 # A finalized attempt can still own a semantic checkout. Its
                 # cleanup may have spawned Git before the previous server died,
                 # so prove or retain that ownership before any outbox effect.
-                await executor.reconcile_semantic_workspaces(run_id)
+                await executor.reconcile_semantic_workspaces(run_id, wait_for_check_exit=True)
                 report = await recover(
                     self._session_factory, dispatcher, run_id=run_id, defer_agent_dispatch=True
                 )
@@ -1199,6 +1199,7 @@ class GraphRunDriver:
             # A durable expiry/rejection stop is stronger than ready-node
             # status. Reopening or replacing the driver cannot reset it.
             budget_reason = None
+            current_budget = None
             if execution_budget is not None:
                 async with self._session_factory() as budget_session:
                     try:
@@ -1221,7 +1222,11 @@ class GraphRunDriver:
                     completed=False,
                     blocked_reason=budget_reason,
                 )
-            if not preflight_projection.active_leases and preflight_projection.ready_nodes:
+            if (
+                not preflight_projection.active_leases
+                and preflight_projection.ready_nodes
+                and not (current_budget is not None and current_budget.ordinary_start_ceiling)
+            ):
                 async with self._session_factory() as session:
                     accounting = await GraphEventStore(session).run_effort_accounting(run_id)
                 runner_start_limit = (
@@ -1416,6 +1421,16 @@ class GraphRunDriver:
                 ):
                     previous_position = None
                     continue
+                if not projection.active_leases:
+                    for node_id in projection.ready_nodes:
+                        reason = projection.node_deferral_reasons.get(node_id, "")
+                        if reason.startswith(f"{GRAPH_EXECUTION_BUDGET_EXHAUSTED}:"):
+                            return GraphRunOutcome(
+                                run_id=run_id,
+                                run_state=projection.run_state,
+                                completed=False,
+                                blocked_reason=reason,
+                            )
                 return project_graph_outcome(run_id, projection)
             previous_position = position
 

@@ -76,6 +76,11 @@ from orchestrator.graph.commands import (
 from orchestrator.graph.commands.final_gate_policy import semantic_final_gate_blockers
 from orchestrator.graph.commands.schedule import resolve_node_base_snapshot
 from orchestrator.graph.final_audit_evidence import final_audit_check_candidate_id
+from orchestrator.graph.verification_assessment import (
+    RevisionAssessment,
+    RevisionEvidenceError,
+    declared_grade_failures,
+)
 from orchestrator.graph.verification_decision import final_audit_predecessor_handoffs
 from orchestrator.graph.command_models import (
     AcknowledgeStartCommand,
@@ -755,7 +760,30 @@ from orchestrator.graph.retry_policy import (
 )
 from orchestrator.graph.store import DuplicateEventError, InMemoryEventStore
 
+from orchestrator.graph.delivery import integration_candidate
+from orchestrator.graph.program import (
+    ProgramCommandReceipt,
+    program_parameters,
+    program_inputs,
+    program_packet,
+    program_task_packet,
+    program_assignment,
+    program_verifier_inspections,
+    program_passthrough,
+    program_result,
+)
+
 __all__ = [
+    "ProgramCommandReceipt",
+    "program_parameters",
+    "program_inputs",
+    "program_packet",
+    "program_task_packet",
+    "integration_candidate",
+    "program_assignment",
+    "program_verifier_inspections",
+    "program_passthrough",
+    "program_result",
     "GovernanceHistoryView",
     "governance_history_view",
     "lifecycle_intervention_history_view",
@@ -1271,6 +1299,9 @@ __all__ = [
     "task_builder_checkpoint_view",
     "task_units_view",
     "TaskRevisionFeedback",
+    "RevisionAssessment",
+    "declared_grade_failures",
+    "RevisionEvidenceError",
     "TaskUnitFacts",
     "task_region_snapshot_authority_view",
     "region_snapshot_representation",

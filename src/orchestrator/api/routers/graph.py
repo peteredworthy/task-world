@@ -93,6 +93,7 @@ from orchestrator.db import (
     RunRepository,
 )
 from orchestrator.graph import (
+    program_result,
     TASK_REVISION_EXHAUSTED,
     Actor,
     ActorKind,
@@ -115,6 +116,8 @@ from orchestrator.graph_runtime import (
     GRAPH_READ_CONTRACTS,
     GraphController,
     GraphExpectedPositionMismatch,
+    GraphExecutionTrace,
+    read_graph_execution_trace,
     GraphReadModelUnavailable,
     GraphRunLifecycleService,
     StaleProjectionError,
@@ -821,6 +824,26 @@ build_decision_view_response = present_graph_decisions_from_events
 build_decision_view_response_from_snapshot = present_graph_decisions_from_snapshot
 
 
+@router.get("/{run_id}/graph/executions/{execution_id}/trace")
+async def get_execution_trace(
+    run_id: str,
+    execution_id: Annotated[str, ApiPath(pattern=r"^[A-Za-z0-9_.:-]{1,256}$")],
+    unit_id: Annotated[str | None, Query(pattern=r"^[A-Za-z0-9_.:-]{1,512}$")] = None,
+    revision: Annotated[int | None, Query(ge=1, le=2_147_483_647)] = None,
+    sessions: async_sessionmaker[AsyncSession] = Depends(get_session_factory),
+    repo: RunRepository = Depends(get_run_repository),
+) -> GraphExecutionTrace:
+    """Trace one exact execution without exposing protected prompt or tool payloads."""
+    await repo.get(run_id)
+    async with sessions() as session:
+        trace = await read_graph_execution_trace(
+            session, run_id, execution_id, unit_id=unit_id, revision=revision
+        )
+    if trace is None:
+        raise HTTPException(status_code=404, detail="Execution evidence not found")
+    return trace
+
+
 @router.get("/{run_id}/artifacts/{sha256_hex}")
 async def get_run_artifact(
     run_id: str,
@@ -876,6 +899,22 @@ async def get_graph_projection(
     except GraphReadModelUnavailable as error:
         _raise_read_model_unavailable(error)
     return build_graph_projection_response_from_snapshot(run_id, snapshot)
+
+
+@router.get("/{run_id}/graph/result")
+async def get_program_result(
+    run_id: str, graph_store: GraphEventStore = Depends(get_graph_store)
+) -> dict[str, Any]:
+    """Read the exact terminal fact from a current, durable projection."""
+    try:
+        checkpoint = await graph_store.read_current_projection_view(run_id)
+        if checkpoint is None:
+            raise HTTPException(status_code=409, detail="Awaiting program seed")
+        return program_result(checkpoint.projection)
+    except GraphReadModelUnavailable as error:
+        _raise_read_model_unavailable(error)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
 
 @router.get("/{run_id}/graph/health", response_model=GraphHealthResponse)
@@ -2086,7 +2125,7 @@ async def resolve_graph_task_unit(
         "action": request.action,
         "decider": operator.model_dump(exclude_none=True),
     }
-    for field in ("budget_extension", "guidance", "reason"):
+    for field in ("expected_revision", "budget_extension", "guidance", "reason"):
         value = getattr(request, field)
         if value is not None:
             command[field] = value

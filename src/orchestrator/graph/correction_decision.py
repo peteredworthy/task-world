@@ -993,7 +993,7 @@ def compile_correction_decision(
             ),
             acceptance=list(batch.acceptance),
             checks=[check.model_dump(mode="json", exclude_none=True) for check in batch.checks],
-            rubric=list(batch.review_points) or list(batch.acceptance),
+            rubric=list(batch.review_points),
             requirement_ids=[aliases[alias] for alias in batch.requirements],
             requirement_sources=[
                 cast(

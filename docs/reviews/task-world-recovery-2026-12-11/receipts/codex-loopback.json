@@ -1,0 +1,147 @@
+{
+  "cli": "codex-cli 0.172.0",
+  "scope": "Disposable joined decision-v1 scenario. The four core builder and verifier turns used a real app-server and a scripted local loopback model. Planning, API batch and audit runners were scripted in process.",
+  "run_id": "6e9d3f6e-7360-46a2-aa7c-16221734f028",
+  "status": "completed",
+  "position": 536,
+  "active_leases": 0,
+  "process_owners": false,
+  "output": "decision-smoke: header\ndecision-smoke: core\nworker-batch-decision-6be3333b5295baf-bce6e35cd2102c79: decision-smoke\n",
+  "report_outcomes": {
+    "verification-5e3f2ef3e1b3af95665bc92f": [
+      "candidate-core-2",
+      "passed"
+    ],
+    "verification-cb52e91dc09c8112d76e9376": [
+      "semantic-artifact-exec-b673c3d272864e3da72d9531bcec4aea-semantic_artifact",
+      "passed"
+    ],
+    "verification-ed22cdd691ddc353765d467c": [
+      "candidate-core-1",
+      "failed"
+    ],
+    "verification-e14ba19a11dc0975e3ba49b0": [
+      "candidate-api-1",
+      "passed"
+    ],
+    "verification-706060b134cd4f124fe48ff3": [
+      "candidate-api-1",
+      "passed"
+    ]
+  },
+  "repair": [
+    {
+      "failing_grades": [
+        {
+          "grade": "F",
+          "index": 0,
+          "minimum_grade": "A",
+          "reason": "Probe A17 found the missing core contribution.",
+          "source_field": "acceptance",
+          "source_record_or_node_identity": "verifier-batch-decision-3680fe8a80598f5-e4b86b26f0a53f1c",
+          "text": "The core candidate is present."
+        }
+      ],
+      "judgment_record_id": "verification-judgment-ed22cdd691ddc353765d467c",
+      "record_id": "verification-ed22cdd691ddc353765d467c",
+      "source": "verifier"
+    }
+  ],
+  "checks": {
+    "check-exec-62c24a19f07341069d47ae369d7fe791": [
+      "candidate-core-2",
+      "passed"
+    ],
+    "check-exec-fd5fca4389724d0a93814241171aa7a2": [
+      "candidate-api-1",
+      "passed"
+    ],
+    "check-exec-61fad3e603ac4f6ea1f4f92d73238b3e": [
+      "candidate-api-1",
+      "passed"
+    ],
+    "check-exec-860f804a4a514a3c91acceb13a56617a": [
+      "candidate-core-1",
+      "passed"
+    ]
+  },
+  "receipts": [
+    {
+      "execution_id": "exec-5797dc0db7294961a6e1a586681f4cdd",
+      "run_id": "6e9d3f6e-7360-46a2-aa7c-16221734f028",
+      "runner_prompt_sha256": "a677f692c6f7e405fb3f85f75dc67306a93e403fd0e7eb03d99ca37a837cbbf1",
+      "task_id": "successor-planner-successor-decision-0085f6fd929933c-df6fe85823e973be",
+      "thread_id": "01a26771-4c6f-7391-8ee4-d9b2fdf76c2f",
+      "turn_id": "01a26771-4c88-7bf1-bad0-37d5b1229dc8",
+      "turn_prompt_sha256": "d32ed72e14d6f6504ae986ce49514d1b2153762c79e09e4a99954448602b95e6",
+      "node_id": "worker-batch-decision-3680fe8a80598f5-e4b86b26f0a53f1c",
+      "node_kind": "worker",
+      "submit_request_sha256": "sha256:bc87c0fe89744be7535dfb5dd061260609354f26773354803783516807de7370",
+      "submit_response_sha256": "sha256:2e3fbb9cff8b9999a43867496ab67208d73c9baf5e519fc2edcd532fb874a278",
+      "revision_feedback": null
+    },
+    {
+      "execution_id": "exec-90b49b226e434fe69c61e12452a5f647",
+      "run_id": "6e9d3f6e-7360-46a2-aa7c-16221734f028",
+      "runner_prompt_sha256": "bf907d96f9c4d71adf61f5e30a355dc4e9a87ce9047c07bbf21da682a7217485",
+      "task_id": "successor-planner-successor-decision-0085f6fd929933c-df6fe85823e973be",
+      "thread_id": "01a26771-5a7a-7662-bada-abe4163f9980",
+      "turn_id": "01a26771-5a92-7560-aea0-584ba60917e8",
+      "turn_prompt_sha256": "bd0cda09a64ea7ead91ff24c1a6cd4489dea087eb1e2ea99dd3e9d59dbb799c9",
+      "node_id": "verifier-batch-decision-3680fe8a80598f5-e4b86b26f0a53f1c",
+      "node_kind": "verifier",
+      "submit_request_sha256": "sha256:3da59db37d7ff555d0f30e7df02fa5018f1537b475a293d6cf1f031147dfe1eb",
+      "submit_response_sha256": "sha256:5a9bb5da96ca07741c31569e09b156f4ce4a6d449416bc11a990fa9d44d89fe6",
+      "revision_feedback": null
+    },
+    {
+      "execution_id": "exec-9f99b4041d644c2390d0605bf0d73868",
+      "run_id": "6e9d3f6e-7360-46a2-aa7c-16221734f028",
+      "runner_prompt_sha256": "aca4341b4770fc2173bc7516805b7dc3c98745d2bb423772494e9311f1d29518",
+      "task_id": "successor-planner-successor-decision-0085f6fd929933c-df6fe85823e973be",
+      "thread_id": "01a26771-6690-7652-b573-85c9ae322819",
+      "turn_id": "01a26771-66a9-7c11-9f8d-9f23cf6876bc",
+      "turn_prompt_sha256": "64078bb795910117818d03a2f3bf22a9cca2fcf7cc17f2ea65e1e2a18b955850",
+      "node_id": "worker-batch-decision-3680fe8a80598f5-e4b86b26f0a53f1c",
+      "node_kind": "worker",
+      "submit_request_sha256": "sha256:3f5ca01c6242d75b9a8001963218cce1ed7b876d9ff569b99d29342e258fa296",
+      "submit_response_sha256": "sha256:193e1dceadb2ccf171fad1a10e04b0f88ee023bb049cc140457e8593a3c9c7f2",
+      "revision_feedback": {
+        "previous_candidate_id": "candidate-core-1",
+        "record_ids": [
+          "verification-ed22cdd691ddc353765d467c"
+        ],
+        "judgment_record_ids": [
+          "verification-judgment-ed22cdd691ddc353765d467c"
+        ],
+        "omitted_findings": 0,
+        "omitted_grades": 0
+      }
+    },
+    {
+      "execution_id": "exec-054795aa7623499d9ce854c286532a66",
+      "run_id": "6e9d3f6e-7360-46a2-aa7c-16221734f028",
+      "runner_prompt_sha256": "c8d1be65e51de608a6a25b6fed546fcaca2b26ed8cf69c1025f0ef995e9e1615",
+      "task_id": "successor-planner-successor-decision-0085f6fd929933c-df6fe85823e973be",
+      "thread_id": "01a26771-75d0-7621-b9e5-4088c224becc",
+      "turn_id": "01a26771-75ea-7f93-9cfe-bcac4bbc2f02",
+      "turn_prompt_sha256": "4b8ac0e30d26e6e8ad708e0dccb06ed7c7e523091212c909008d841e56e93fdc",
+      "node_id": "verifier-batch-decision-3680fe8a80598f5-e4b86b26f0a53f1c",
+      "node_kind": "verifier",
+      "submit_request_sha256": "sha256:2cf341d3980afddd45e4c5566cf7452da6438fad086519d2d5cf60af63cfe901",
+      "submit_response_sha256": "sha256:a70e650a58e6c597e9e0ed67e1d3d30308d8893a161fc3f8b44f8a0e5a367c6f",
+      "revision_feedback": {
+        "previous_candidate_id": "candidate-core-1",
+        "record_ids": [
+          "verification-ed22cdd691ddc353765d467c"
+        ],
+        "judgment_record_ids": [
+          "verification-judgment-ed22cdd691ddc353765d467c"
+        ],
+        "omitted_findings": 0,
+        "omitted_grades": 0
+      }
+    }
+  ],
+  "verified": "Every graph summary matches its runner_prompt_sha256. Every turn_prompt_sha256 matches the exact model-side user prompt. Every turn ID and thread ID matches its submit callback. The repaired builder and reviewer saw identical prior findings. The replayed graph passed completion."
+}

@@ -1355,6 +1355,7 @@ class _JoinedHarness:
         self,
         *,
         acceptance_command: str = "test -f docs/graph-approach/dynamic-smoke-output.txt",
+        feature_spec_content: str = "Produce the dynamic-smoke output.",
         hidden_oracle_command: str = (
             "grep -q dynamic-smoke docs/graph-approach/dynamic-smoke-output.txt"
         ),
@@ -1385,7 +1386,7 @@ class _JoinedHarness:
                 "reliable_plan_qualification_reference": qualification_reference,
                 "config": {
                     "feature_spec_path": "docs/dynamic-smoke.md",
-                    "feature_spec_content": "Produce the dynamic-smoke output.",
+                    "feature_spec_content": feature_spec_content,
                     "acceptance_command": acceptance_command,
                     "hidden_oracle_command": hidden_oracle_command,
                     "patch_budget": 8,
@@ -1426,6 +1427,7 @@ async def _make_joined_harness(
     *,
     scenario: str,
     factory_override: _RecordingFactory | None = None,
+    base_url: str = "http://localhost:8000",
 ) -> _JoinedHarness:
     repos = tmp_path / "repos"
     worktrees = tmp_path / "worktrees"
@@ -1473,6 +1475,7 @@ async def _make_joined_harness(
 
     app = create_app(
         db_path=str(tmp_path / f"sequential-product-path-{scenario}.db"),
+        artifact_project_root=tmp_path,
         routine_dirs=[(ROUTINE_PATH.parent.parent, RoutineSource.LOCAL)],
         global_config=GlobalConfig(
             paths=PathsConfig(repos_dir=str(repos), worktrees_dir=str(worktrees))
@@ -1511,6 +1514,7 @@ async def _make_joined_harness(
             sessions,
             controller,
             factory,
+            base_url=base_url,
             worktree_path=Path(worktree_path),
             artifact_store=artifact_store,
             process_registry=process_registry,

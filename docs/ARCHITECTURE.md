@@ -129,6 +129,7 @@ task-world/
 │   │
 │   ├── api/                   # All external interfaces
 │   │   ├── app.py             # Application factory, lifespan, graph startup recovery
+│   │   ├── program_launch.py  # Exact committed source, approved invocations and coding grant identity
 │   │   ├── auth.py            # JWT authentication
 │   │   ├── deps.py            # Dependency injection
 │   │   ├── errors.py          # Exception handlers
@@ -168,6 +169,8 @@ task-world/
 │   │
 │   ├── config/                # All configuration: enums, models, routine loading
 │   │   ├── enums.py           # RunStatus, TaskStatus, AgentRunnerType, ModelProfile, etc.
+│   │   ├── program.py         # Versioned ports, receiver contracts, parameters and command bindings
+│   │   ├── coding.py          # Coding declarations, bounded proposals and review answer
 │   │   ├── budgets.py        # Shared strict runner-start, rejection, and execution-time bounds
 │   │   ├── required_batch_commands.py # Typed per-batch executable checks and sealed alias normalization
 │   │   ├── pause.py          # Public pause kinds derived from retained reasons
@@ -243,6 +246,8 @@ task-world/
 │   │   │   └── patches.py      # Patch application, authority, rejection, and event helpers
 │   │   │   └── schedule.py      # Seeding, scheduling, recovery, and repair command handlers
 │   │   ├── compiler.py        # Routine-to-graph compiler
+│   │   ├── program.py         # Input binding, publication checks and typed result
+│   │   ├── delivery.py        # Coding template, coverage, exact receipts and audit authority
 │   │   ├── task_identity.py   # Stable opaque task-region IDs from lossless declared owner tuples
 │   │   ├── contracts.py       # Typed node/port contract registry
 │   │   ├── decision_contracts.py # Authored decision answer models and immutable schema identity
@@ -254,6 +259,7 @@ task-world/
 │   │   ├── discovery_brief.py # Discovery-brief context resolution and compilation
 │   │   ├── implementation_plan.py # Implementation-plan context resolution and compilation
 │   │   ├── verification_decision.py # Verification-decision context resolution and compilation
+│   │   ├── verification_assessment.py # Frozen obligations, grade thresholds, mandatory checks and linked revision evidence
 │   │   ├── work_result.py       # Work-result context resolution and compilation
 │   │   ├── macros.py          # Planner-facing macro expansion to low-level patch ops
 │   │   ├── reliable_plan_horizon.py # Controller-owned reliable-plan horizon construction
@@ -275,6 +281,9 @@ task-world/
 	│   │   ├── conflict_resolution.py # Durable auxiliary runner jobs for paused back-merge conflicts
 	│   │   ├── worktree_preparation.py # Graph start/resume worktree seeding and stale-base policy
 	│   │   ├── check_execution.py # Disposable check workspace, dependencies, output, and cleanup
+	│   │   ├── data_command.py   # Supervised JSON input and observation publication
+	│   │   ├── runner_evidence.py # Packet, turn, command and tool callback observations
+	│   │   ├── execution_trace.py # Bounded execution readback over durable observations
 	│   │   ├── check_ownership.py # Built-in check workspace and supervised command receipts
 	│   │   ├── gate_ownership.py # Canonical ownership receipts for submission-gate workspaces and processes
 	│   │   ├── semantic_workspace_ownership.py # Semantic checkout receipts through restart and cleanup
@@ -441,6 +450,7 @@ task-world/
 │   ├── planner/               # Planner system documentation
 │   └── plan-runner/           # Plan runner documentation
 ├── scripts/                   # Development scripts
+│   ├── backend_recovery/      # Disposable control, release observations and independent workspace grader
 │   ├── serve.py               # Server entry point
 │   ├── restore_from_journal.py # Restore empty DBs from JSONL via events_v2
 │   └── seed_db.py             # Obsolete; create seed data through CLI/API lifecycle
@@ -464,6 +474,39 @@ task-world/
 - **Step**: A group of related tasks within a run
 - **Task**: An individual unit of work (building, verifying)
 - **Attempt**: A single try at completing a task (tracks tokens, duration)
+
+### Named graph programs
+
+The loader accepts either `steps` or `graph.version: 1`. A data program names
+receivers, producers and a terminal result. The consuming port determines
+the schema. Bound record IDs, the effective schema and the approved command
+are checked again on publication. A successful observation can describe a
+product failure. Only the declared mechanical check decides its own duty.
+
+The opt-in `coding-v1` preset uses the same task expansion for fixed work and
+accepted proposals. The graph command that accepts the proposal also writes
+the operations, edges and units. Writers follow the accepted predecessor.
+Optional inspection results join before the writer. The audit resolves
+each original handoff, revision chain, verifier and required command on its
+exact snapshot. A concurrent audit covers a fixed prefix. The final result
+requires the audit for the current prefix and the applicable integration
+observation. Checkout ownership still serializes physical mutations.
+
+With `review: feature`, a task contributes to a product goal. Its reviewer
+grades the assigned objective. The goal stays open for an independent audit.
+The planner's `finish` requests that audit. The graph can open one corrective
+planning decision on a failed audit of current work, preserve the accepted
+prefix and bind the exact finding to the correction. A fixed program or
+exhausted decision allowance stops with a reason. See the
+[ownership rules](plans/backend-recovery/design.md#where-coding-policy-goes).
+
+Creation and start go through the API for online clients. A coding grant
+binds the committed inputs, approved commands, configured agents, model
+assignments and launch choices. Consuming it and creating the run share a
+transaction. This preflight gives no evidence of model performance. Legacy
+reliable-plan scenarios retain their own qualification. See the
+[operator guide](reviews/backend-recovery/operator.md) and
+[evidence ledger](reviews/backend-recovery/requirements-ledger.md).
 
 ### Workflow States
 
@@ -828,7 +871,7 @@ stale, reused, uninspectable, or mismatched identities.
 
 ### Immutable Graph Projection
 
-`GraphProjection` is a schema-34, grouped, deeply immutable read model. Its
+`GraphProjection` is a schema-37, grouped, deeply immutable read model. Its
 root groups and every reachable projection model are frozen; dynamic indexes use
 `FrozenMap`, ordered collections use tuples, and reducers make persistent
 updates with `model_copy`/`map_set` rather than mutation. `RecordStore.by_id`
@@ -1281,7 +1324,7 @@ Sealed reliable-plan assignments bypass this mutable settings resolution.
 | Method | Path | Description |
 |--------|------|-------------|
 | POST | `/api/runs` | Create a new run |
-| POST | `/api/runs/reliable-plan-qualification` | Execute the canonical ten reliable-plan regressions server-side and issue one opaque, single-use qualification reference |
+| POST | `/api/runs/reliable-plan-qualification` | Issue single-use authority after legacy scenario qualification or an exact `coding-v1` launch preflight |
 | GET | `/api/runs/reliable-plan-evaluation/manifest` | Read the frozen five-case model card, model-facing inputs, routine identities and protected oracle digest |
 | POST | `/api/runs/reliable-plan-evaluation/preflight` | Validate the selected card/model arm and five prepared source repositories, then issue durable case authority and normal create-request bundles; no model execution |
 | GET | `/api/runs/reliable-plan-evaluation/results/{run_id}` | Return the bound case’s recorded verdict, including after restart or expiry. An unrecorded case returns HTTP 409. |
@@ -1303,6 +1346,9 @@ Sealed reliable-plan assignments bypass this mutable settings resolution.
 | GET | `/api/runs/{id}/guidance` | Aggregate guidance for agents |
 | GET | `/api/runs/{id}/artifacts/{sha256_hex}?offset=0&limit=65536` | Authenticated, run-referenced byte range after complete blob verification (`0 <= offset`, `1 <= limit <= 1,048,576`) |
 | GET | `/api/runs/{id}/graph/events` | Graph event log for a run |
+| GET | `/api/runs/{id}/graph/result` | Typed result, source records, definition and outstanding duties. Returns 409 until available |
+| GET | `/api/runs/{id}/graph/executions/{execution_id}/trace` | Packet and transport references, commands, evaluation evidence and next action. Optional `unit_id` and `revision` guards |
+| POST | `/api/runs/{id}/graph/units/{unit_id}/resolution` | Resolve an exhausted unit. Supply the observed `expected_revision` to reject stale decisions |
 | GET | `/api/runs/{id}/graph/health` | Bounded graph health snapshot: scheduler, lease, blocker, patch, verifier, and pending-gate facts; no raw event payloads |
 | GET | `/api/runs/{id}/graph/runtime-health?gate_cursor=0&gate_limit=10` | Bounded durable driver/reconciliation, verified runner-process identity/heartbeat, staged/witness/finalized attempt, lease/disposition, and submission-gate audit facts; diagnostic output tails are omitted |
 | GET | `/api/runs/{id}/graph/gate-cleanup` | Current submission-gate and semantic checkout cleanup issues from a bounded event tail, with completeness for each |
@@ -1315,7 +1361,7 @@ Sealed reliable-plan assignments bypass this mutable settings resolution.
 | GET | `/api/runs/{id}/graph/regions` | Byte- and count-bounded task-region and blocker page |
 | GET | `/api/runs/{id}/graph/file-state` | Bounded, cursor-paged graph file-state boundary report (`from_position`, `limit`, `path_limit`) |
 | GET | `/api/runs/{id}/graph/nodes/{node_id}` | Graph node detail with inputs, outputs, callbacks, file-state, semantic stage/horizon, declared artifact/batch/check/verifier obligations, readiness, usage, and hydration facts |
-| GET | `/api/runs/{id}/branch-status` | Branch ahead/behind status |
+| GET | `/api/runs/{id}/branch-status` | Run branch, final commit, accepted tree and merge disposition |
 | POST | `/api/runs/{id}/back-merge` | Pull source branch into run |
 | POST | `/api/runs/{id}/merge-back` | Merge run branch into source |
 
@@ -1397,8 +1443,9 @@ orchestrator routine list
 
 # Run management
 orchestrator run list --status active
-orchestrator run create <routine> --project <path> --config '<json>'
-orchestrator run start <id> --agent <type>
+orchestrator runs create <routine> --repo <name> --branch <branch> --agent <type> --config-json '<json>'
+orchestrator runs create feature-delivery --repo <name> --branch <branch> --agent codex_server --qualify
+orchestrator runs start <id>
 orchestrator run agents <run-id>
 orchestrator runs replay-journal --since 2026-03-09T10:00:00Z
 

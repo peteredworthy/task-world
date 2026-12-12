@@ -23,18 +23,21 @@ from orchestrator.graph import (
     environment_failures_view,
     execution_attempts_view,
     file_state_records_view,
-    final_audit_predecessor_handoffs,
+    ResolvedVerificationDecisionContext,
+    resolve_verification_decision_context,
     input_bindings_view,
     input_bindings_for_node_view,
     last_deferred_reasons_view,
     node_kinds_view,
     node_states_view,
     node_task_regions_view,
+    program_packet,
+    declared_grade_failures,
+    program_task_packet,
     planner_session_carryovers_view,
     planner_sessions_view,
     planner_freshness_packet_view,
     planner_patch_facts_view,
-    output_record_payload_view,
     output_record_payloads_view,
     record_payloads_view,
     ready_nodes_view,
@@ -54,12 +57,8 @@ from orchestrator.graph import (
     task_unit_escalation_brief_view,
     task_unit_worker_candidate_view,
     RequirementRecord,
-    SemanticArtifactRecord,
+    RevisionAssessment,
     TaskRevisionFeedback,
-    VerificationJudgmentArtifact,
-    VerificationReportRecord,
-    VERIFICATION_JUDGMENT_SCHEMA_ID,
-    VERIFICATION_JUDGMENT_SCHEMA_VERSION,
 )
 from orchestrator.graph import check_command_invocation, resolve_check_command_definition
 from orchestrator.graph import (
@@ -216,7 +215,7 @@ def _verification_fact_display(evidence: dict[str, Any]) -> dict[str, Any]:
 
     return {
         key: value
-        if key in {"canonical_evidence", "obligations", "evidence_aliases"}
+        if key in {"canonical_evidence", "obligations", "evidence_aliases", "candidate_record_ids"}
         else reference(value)
         for key, value in evidence.items()
     }
@@ -621,20 +620,21 @@ def _verifier_packet(context: GraphDispatchContext) -> dict[str, Any]:
     return packet
 
 
-def _verifier_revision_packet(
-    context: GraphDispatchContext, *, decision: bool = False
-) -> dict[str, Any]:
+def _verifier_revision_packet(context: GraphDispatchContext) -> dict[str, Any]:
     feedback = task_revision_feedback_view(context.graph_projection, context.node_id)
-    # Only a revision opened by a review carries findings for the verifier to
-    # re-test; an incomplete attempt was never reviewed.
-    if feedback is None or not feedback.verification_reports:
+    if feedback is None:
         return {}
-    findings, omitted = _bounded_revision_findings(
-        _revision_findings(
-            feedback,
-            for_worker=False,
-            decision_projection=context.graph_projection if decision else None,
-        )
+    # Independent legacy checks have no reviewer input. A reviewer that
+    # consumes mechanical results also needs the prior failed receipts, even
+    # when every grade passed. Typed judgments already carry those receipts.
+    include_checks = bool(feedback.check_results) and any(
+        key.startswith("check_result_")
+        for key in input_bindings_for_node_view(context.graph_projection, context.node_id)
+    )
+    if not feedback.verification_reports and not include_checks:
+        return {}
+    findings, omitted = _revision_packet_findings(
+        feedback, for_worker=False, include_checks=include_checks
     )
     packet: dict[str, Any] = {
         "revision": {
@@ -954,12 +954,16 @@ def _verifier_evidence_display(
     return records
 
 
-def _decision_packet(context: GraphDispatchContext) -> dict[str, Any]:
+def _decision_packet(
+    context: GraphDispatchContext,
+    *,
+    verification: ResolvedVerificationDecisionContext | None = None,
+) -> dict[str, Any]:
     """Render only model-facing judgment inputs for an activated decision."""
     applicability = resolve_decision_applicability(context.graph_projection, context.node_id)
     if applicability is None:
         raise InvalidExecutionContractError("decision packet requires decision-v1 authority")
-    resolved = resolve_decision_context(context.graph_projection, context.node_id)
+    resolved = verification or resolve_decision_context(context.graph_projection, context.node_id)
     protected = resolved.protected_question_context()
     _schema_id, _schema_version, _schema_sha256, schema = decision_answer_schema_for_node(
         context.graph_projection, context.node_id
@@ -1122,49 +1126,111 @@ _ESCALATION_RULES = (
 )
 
 
-def _escalation_prompt(context: GraphDispatchContext) -> str:
+def _escalation_prompt(context: GraphDispatchContext) -> _RenderedPrompt:
     """Brief an escalation planner on a task unit that spent its attempts."""
     brief = task_unit_escalation_brief_view(context.graph_projection, context.node_id)
     if brief is None:
         raise InvalidExecutionContractError(
             f"escalation planner {context.node_id} has no task unit to judge"
         )
-    return _bounded_prompt(
-        "\n".join(
-            [
-                "A task used all of its attempts without passing review. Decide the next step.",
-                f"Task: {_bounded_text(brief['title'] or brief['unit_id'])}",
-                "Specification: "
-                + _bounded_text(
-                    _render_task_text(str(brief["task_context"] or "not given"), context),
-                    max_chars=_task_text_limit(context),
-                ),
-                f"Attempts used: {brief['attempts_used']} of {brief['attempt_budget']}.",
-                *_ESCALATION_RULES,
-                "",
-                "Escalation packet:",
-                _bounded_json(
-                    {
-                        "revisions": brief["revisions"],
-                        "latest_findings": brief["latest_findings"],
-                        "builder_checkpoint_count": brief["builder_checkpoint_count"],
-                        "builder_checkpoints": brief["builder_checkpoints"],
-                    }
-                ),
-            ]
+    packet = {
+        key: brief[key]
+        for key in (
+            "revisions",
+            "latest_findings",
+            "builder_checkpoint_count",
+            "builder_checkpoints",
+            "prior_reviews",
         )
+        if key in brief
+    }
+    text = "\n".join(
+        [
+            "A task used all of its attempts without passing review. Decide the next step.",
+            f"Task: {_bounded_text(brief['title'] or brief['unit_id'])}",
+            "Specification: "
+            + _bounded_text(
+                _render_task_text(str(brief["task_context"] or "not given"), context),
+                max_chars=_task_text_limit(context),
+            ),
+            f"Attempts used: {brief['attempts_used']} of {brief['attempt_budget']}.",
+            *_ESCALATION_RULES,
+            "",
+            "Escalation packet:",
+            _required_json_section(packet, label="escalation history"),
+        ]
     )
+    if len(text) > MAX_GRAPH_PROMPT_CHARS:
+        raise InvalidExecutionContractError(
+            "required escalation evidence exceeds the runner prompt limit"
+        )
+    return _RenderedPrompt(text=text, packet=packet)
+
+
+class _RenderedPrompt(BaseModel):
+    """The node text and source packet travel together until dispatch preparation."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    text: str
+    packet: dict[str, Any]
+    previous_review: dict[str, Any] | None = None
+    has_handoffs: bool = False
 
 
 def _prompt_for_node(context: GraphDispatchContext) -> str:
+    return _render_prompt(context).text
+
+
+def _render_prompt(context: GraphDispatchContext) -> _RenderedPrompt:
+    if context.node_kind not in {"worker", "verifier"}:
+        return _render_node_prompt(context)
+    if context.node_payload.get("program_operation"):
+        try:
+            return _render_node_prompt(context)
+        except ValueError as error:
+            raise InvalidExecutionContractError(str(error)) from error
+    rendered = _render_node_prompt(context)
+    try:
+        task = program_task_packet(context.graph_projection, context.node_id)
+    except ValueError as error:
+        raise InvalidExecutionContractError(str(error)) from error
+    if not task:
+        return rendered
+    if context.candidate_reads:
+        task["candidate_reads"] = context.candidate_reads.model_dump(mode="json")
+    text = (
+        rendered.text
+        + "\nAssigned work and mandatory evidence:\n"
+        + _required_json_section(task, label="assigned work")
+    )
+    if len(text) > MAX_GRAPH_PROMPT_CHARS:
+        raise InvalidExecutionContractError(
+            "required task evidence exceeds the runner prompt limit"
+        )
+    return rendered.model_copy(
+        update={"text": text, "packet": {**rendered.packet, "assigned_work": task}}
+    )
+
+
+def _render_node_prompt(context: GraphDispatchContext) -> _RenderedPrompt:
     node = context.node_payload
+    if node.get("program_operation"):
+        packet = program_packet(context.graph_projection, context.node_id)
+        text = (
+            "Read only. Submit one object as outputs.semantic_artifact matching the receiver schema.\n"
+            "Program input:\n" + _required_json_section(packet, label="program input")
+        )
+        return _RenderedPrompt(text=text, packet=packet)
     if context.node_kind == "oversight" and context.node_role == "escalation_planner":
         return _escalation_prompt(context)
     if context.node_kind == "verifier":
         applicability = resolve_decision_applicability(context.graph_projection, context.node_id)
         if applicability is not None and applicability.family == "verification_decision":
-            packet = _decision_packet(context)
-            revision_packet = _verifier_revision_packet(context, decision=True)
+            verification = resolve_verification_decision_context(
+                context.graph_projection, context.node_id
+            )
+            packet = _decision_packet(context, verification=verification)
+            revision_packet = _verifier_revision_packet(context)
             revision_lines = (
                 [
                     "",
@@ -1176,36 +1242,62 @@ def _prompt_for_node(context: GraphDispatchContext) -> str:
                 if revision_packet
                 else []
             )
-            handoffs = final_audit_predecessor_handoffs(context.graph_projection, context.node_id)
+            handoffs = verification.predecessor_handoffs
+            read_lines: list[str] = []
+            reads = context.candidate_reads
+            if reads is not None:
+                if not any(
+                    item["file_state_record_id"] == reads.file_state_record_id
+                    and item.get("snapshot_id") == reads.snapshot_id
+                    and item.get("commit_sha") == reads.commit_sha
+                    and item.get("tree_sha") == reads.tree_sha
+                    for item in verification.candidate_inspections
+                ):
+                    raise InvalidExecutionContractError("candidate reads target another snapshot")
+                read_lines = [
+                    "",
+                    "Exact candidate reads:",
+                    _required_json_section(reads.model_dump(mode="json"), label="candidate reads"),
+                    "Read the listed files in the isolated working directory. Each range "
+                    "starts at start_byte and ends before end_byte. The runtime read and "
+                    "verified these bytes against the accepted tree. Cite the matching "
+                    "file-state evidence alias. Do not modify this checkout.",
+                ]
             handoff_lines = (
                 [
                     "",
                     _FINAL_AUDIT_HANDOFF_HEADING,
-                    _bounded_json(
+                    _required_json_section(
                         [handoff.model_dump(mode="json") for handoff in handoffs],
-                        max_chars=MAX_GRAPH_PROMPT_FIELD_CHARS,
+                        label="predecessor handoffs",
                     ),
                     "Use the observed snapshot identities and positions to judge the predecessor relationship. Cite the offered evidence aliases in your findings.",
                 ]
                 if handoffs
                 else []
             )
-            return _bounded_prompt(
-                "\n".join(
-                    [
-                        "Verification decision packet:",
-                        _bounded_decision_json(
-                            packet,
-                            max_chars=MAX_GRAPH_JSON_SECTION_CHARS,
-                            family="verification_decision",
-                        ),
-                        *revision_lines,
-                        *handoff_lines,
-                        "",
-                        "Return exactly one finding for every obligation through submit(outputs={decision: ...}).",
-                        "Use only the supplied obligation and evidence aliases; the runtime derives outcome, candidate identity, and report provenance.",
-                    ]
-                )
+            decision = _bounded_decision_json(
+                packet, max_chars=MAX_GRAPH_JSON_SECTION_CHARS, family="verification_decision"
+            )
+            text = "\n".join(
+                [
+                    "Verification decision packet:",
+                    decision,
+                    *read_lines,
+                    *revision_lines,
+                    *handoff_lines,
+                    "",
+                    "Return exactly one finding for every obligation through submit(outputs={decision: ...}).",
+                    "Use only the supplied obligation and evidence aliases; the runtime derives outcome, candidate identity, and report provenance.",
+                ]
+            )
+            if len(text) > MAX_GRAPH_PROMPT_CHARS:
+                raise InvalidExecutionContractError("required verifier prompt exceeds its bound")
+            return _RenderedPrompt(
+                packet=json.loads(decision),
+                previous_review=revision_packet,
+                has_handoffs=bool(handoffs),
+                text=text,
             )
         packet = _verifier_packet(context)
         host_validation_note = (
@@ -1216,7 +1308,8 @@ def _prompt_for_node(context: GraphDispatchContext) -> str:
             if "host_validation" in packet["candidate_evidence"]
             else []
         )
-        return _bounded_prompt(
+        return _render_packet(
+            packet,
             "\n".join(
                 [
                     f"Verify task region {node.get('task_region_id', context.node_id)}.",
@@ -1247,13 +1340,16 @@ def _prompt_for_node(context: GraphDispatchContext) -> str:
                     *_verifier_revision_lines(packet),
                     "",
                     "Verifier context packet:",
-                    _bounded_json(packet),
+                    _required_json_section(packet, label="verifier revision")
+                    if "previous_findings" in packet
+                    else _bounded_json(packet),
                 ]
-            )
+            ),
         )
     if context.node_kind == "summarizer":
         packet = _summarizer_packet(context)
-        return _bounded_prompt(
+        return _render_packet(
+            packet,
             "\n".join(
                 [
                     f"Summarize source records for {node.get('task_region_id', context.node_id)}.",
@@ -1261,7 +1357,7 @@ def _prompt_for_node(context: GraphDispatchContext) -> str:
                     "Summarizer context packet:",
                     _bounded_json(packet),
                 ]
-            )
+            ),
         )
     if context.node_kind == "planner":
         applicability = resolve_decision_applicability(context.graph_projection, context.node_id)
@@ -1271,7 +1367,8 @@ def _prompt_for_node(context: GraphDispatchContext) -> str:
             "correction_decision",
         }:
             packet = _decision_packet(context)
-            return _bounded_prompt(
+            return _render_packet(
+                packet,
                 "\n".join(
                     [
                         "Decision packet:",
@@ -1285,7 +1382,7 @@ def _prompt_for_node(context: GraphDispatchContext) -> str:
                         "Use the supplied question, bounded evidence, available choices, and exact generated answer schema.",
                         "The runtime owns graph construction and all bookkeeping consequences.",
                     ]
-                )
+                ),
             )
         packet = _planner_packet(context)
         if _is_reliable_plan_context(context):
@@ -1303,7 +1400,8 @@ def _prompt_for_node(context: GraphDispatchContext) -> str:
                 "Reliable-plan options from current state:",
                 _bounded_json(packet["reliable_plan_options"]),
             ]
-            return _bounded_prompt(
+            return _render_packet(
+                packet,
                 "\n".join(
                     [
                         "Planner context packet:",
@@ -1311,9 +1409,10 @@ def _prompt_for_node(context: GraphDispatchContext) -> str:
                         "",
                         *reliable_lines,
                     ]
-                )
+                ),
             )
-        return _bounded_prompt(
+        return _render_packet(
+            packet,
             "\n".join(
                 [
                     "Planner context packet:",
@@ -1348,22 +1447,38 @@ def _prompt_for_node(context: GraphDispatchContext) -> str:
                     "Compact patch examples:",
                     _bounded_json(packet["patch_examples"]),
                 ]
-            )
+            ),
         )
     return _worker_like_prompt(context)
 
 
+def _render_packet(packet: dict[str, Any], text: str) -> _RenderedPrompt:
+    if "previous_findings" in packet and len(text) > MAX_GRAPH_PROMPT_CHARS:
+        raise InvalidExecutionContractError("required verifier revision exceeds the prompt limit")
+    return _RenderedPrompt(text=_bounded_prompt(text), packet=packet)
+
+
 def _prompt_summary_for_node(context: GraphDispatchContext) -> dict[str, Any]:
-    packet = _packet_for_prompt_summary(context)
+    return prepare_runner_prompt(context)[1]
+
+
+def prepare_runner_prompt(context: GraphDispatchContext) -> tuple[str, dict[str, Any]]:
+    """Bind the receipt to the adapter input, including role instructions."""
+    rendered = _render_prompt(context)
+    packet = rendered.packet
     packet_type = _packet_type_for_context(context)
-    rendered_prompt = _prompt_for_node(context)
+    runner_prompt = rendered.text
+    if context.agent_system_prompt:
+        runner_prompt = f"{context.agent_system_prompt}\n\n---\n\n{runner_prompt}"
+    if context.node_kind == "check" and not context.node_payload.get("program_operation"):
+        packet = _check_summary_packet(context)
     summary: dict[str, Any] = {
         "node_id": context.node_id,
         "node_kind": context.node_kind,
         "node_role": context.node_role,
         "packet_type": packet_type,
         "packet_keys": sorted(packet),
-        "prompt_sections": _prompt_sections_for_context(context, packet_type, rendered_prompt),
+        "prompt_sections": _prompt_sections_for_context(context, packet_type, rendered),
         "available_tools": _available_tools_for_context(context) or [],
         "lease": {
             "lease_id": context.lease_id,
@@ -1372,8 +1487,42 @@ def _prompt_summary_for_node(context: GraphDispatchContext) -> dict[str, Any]:
             "base_snapshot_id": context.base_snapshot_id,
         },
         "input_ports": _prompt_summary_input_ports(context),
-        "bound_records": _prompt_summary_bound_records(context, rendered_prompt),
+        "bound_records": _prompt_summary_bound_records(context, rendered),
     }
+    if context.node_kind not in {"check", "join", "final_gate"}:
+        summary["runner_prompt_sha256"] = hashlib.sha256(runner_prompt.encode()).hexdigest()
+    if context.candidate_reads is not None:
+        summary["candidate_reads"] = context.candidate_reads.model_dump(mode="json")
+    if rendered.previous_review is not None:
+        evidence = packet["bound_evidence"]
+        summary["decision_evidence"] = {
+            "candidate_record_ids": evidence["candidate_record_ids"],
+            "canonical_record_ids": [item["record_id"] for item in evidence["canonical_evidence"]],
+            "mandatory_check_record_ids": [
+                item["record_id"] for item in evidence["mandatory_check_receipts"]
+            ],
+            "omitted_optional_sections": packet.get("omitted_optional_sections", []),
+        }
+    revision = rendered.previous_review or packet
+    if context.node_payload.get("program_operation"):
+        summary["contract_digest"] = packet["contract_digest"]
+        summary["sources"] = packet["sources"]
+        return runner_prompt, summary
+    if context.node_kind == "worker":
+        revision = packet["work_contract"].get("revision", {})
+    if "previous_findings" in revision or "findings" in revision:
+        findings = revision.get("previous_findings", revision.get("findings", []))
+        summary["revision_feedback"] = {
+            "previous_candidate_id": revision.get("revision", revision)["previous_candidate_id"],
+            "record_ids": [item["record_id"] for item in findings],
+            "judgment_record_ids": [
+                item["judgment_record_id"] for item in findings if "judgment_record_id" in item
+            ],
+            "omitted_findings": revision.get(
+                "omitted_previous_findings", revision.get("omitted_findings", 0)
+            ),
+            "omitted_grades": sum(item.get("omitted_grades", 0) for item in findings),
+        }
     task_region_id = context.node_payload.get("task_region_id")
     if isinstance(task_region_id, str):
         summary["task_region_id"] = task_region_id
@@ -1386,51 +1535,28 @@ def _prompt_summary_for_node(context: GraphDispatchContext) -> dict[str, Any]:
         summary["required_summary_schema"] = packet["required_summary_schema"]
     if "gap_analysis_contract" in packet:
         summary["gap_analysis_contract"] = packet["gap_analysis_contract"]
-    return summary
+    return runner_prompt, summary
 
 
-def _packet_for_prompt_summary(context: GraphDispatchContext) -> dict[str, Any]:
-    if context.node_kind == "verifier":
-        return _verifier_packet(context)
-    if context.node_kind == "summarizer":
-        return _summarizer_packet(context)
-    if context.node_kind == "planner":
-        applicability = resolve_decision_applicability(context.graph_projection, context.node_id)
-        if applicability is not None and applicability.family in {
-            "discovery_brief",
-            "batch_decision",
-            "correction_decision",
-        }:
-            return _decision_packet(context)
-        return _planner_packet(context)
-    if context.node_kind == "check":
-        return {
-            "node_id": context.node_id,
-            "task_region_id": context.node_payload.get("task_region_id", context.node_id),
-            "command_definition": resolve_check_command_definition(
-                context.node_payload,
-                [],
-                projection=context.graph_projection,
-            ),
-            "bound_records": _planner_evidence(
-                context,
-                context.graph_projection,
-            )["bound_records"],
-        }
-    packet: dict[str, Any] = {
+def _check_summary_packet(context: GraphDispatchContext) -> dict[str, Any]:
+    return {
         "node_id": context.node_id,
         "task_region_id": context.node_payload.get("task_region_id", context.node_id),
-        "worker_authority": _worker_authority_packet(context),
+        "command_definition": resolve_check_command_definition(
+            context.node_payload,
+            [],
+            projection=context.graph_projection,
+        ),
+        "bound_records": _planner_evidence(
+            context,
+            context.graph_projection,
+        )["bound_records"],
     }
-    if context.node_kind == "worker":
-        packet["work_contract"] = _worker_contract_packet(context)
-        packet["bound_records"] = _planner_evidence(context, context.graph_projection)[
-            "bound_records"
-        ]
-    return packet
 
 
 def _packet_type_for_context(context: GraphDispatchContext) -> str:
+    if context.node_payload.get("program_operation"):
+        return "program_input"
     applicability = resolve_decision_applicability(context.graph_projection, context.node_id)
     if applicability is not None and applicability.family in {
         "discovery_brief",
@@ -1445,20 +1571,27 @@ def _packet_type_for_context(context: GraphDispatchContext) -> str:
 
 
 def _prompt_sections_for_context(
-    context: GraphDispatchContext, packet_type: str, rendered_prompt: str
+    context: GraphDispatchContext, packet_type: str, rendered: _RenderedPrompt
 ) -> list[str]:
+    if packet_type == "program_input":
+        return list(rendered.packet)
+    if context.node_role == "escalation_planner":
+        return ["escalation_packet", "recovery_plan", *rendered.packet]
     if context.node_kind == "verifier":
-        sections = ["rubric", "verifier_context_packet"]
-        if (
-            packet_type == "decision_packet"
-            and f"\n{_PREVIOUS_REVIEW_HEADING}\n" in rendered_prompt
-        ):
+        if packet_type != "decision_packet":
+            return ["rubric", "verifier_context_packet"]
+        sections = [
+            "verification_decision_packet",
+            "bound_evidence",
+            "answer_schema",
+            "typed_submit",
+        ]
+        if rendered.previous_review:
             sections.append("previous_findings")
-        if (
-            packet_type == "decision_packet"
-            and f"\n{_FINAL_AUDIT_HANDOFF_HEADING}\n" in rendered_prompt
-        ):
+        if rendered.has_handoffs:
             sections.append("accepted_predecessor_handoffs")
+        if context.candidate_reads is not None:
+            sections.append("candidate_reads")
         return sections
     if context.node_kind == "summarizer":
         return ["summarizer_context_packet"]
@@ -1509,19 +1642,62 @@ def _prompt_summary_input_ports(context: GraphDispatchContext) -> dict[str, list
 
 
 def _prompt_summary_bound_records(
-    context: GraphDispatchContext, rendered_prompt: str
+    context: GraphDispatchContext, rendered: _RenderedPrompt
 ) -> dict[str, list[dict[str, Any]]]:
-    evidence = _planner_evidence(context, context.graph_projection)
-    compact: dict[str, list[dict[str, Any]]] = {}
-    for port, records in evidence["bound_records"].items():
-        compact[port] = [
-            _compact_prompt_bound_record(record, rendered_prompt=rendered_prompt)
-            for record in records
-        ]
-    return compact
+    if context.node_role == "escalation_planner" and "prior_reviews" in rendered.packet:
+        return {
+            "prior_reviews": [
+                {"record_id": review["record_id"], "prompt_disposition": "included"}
+                for review in rendered.packet["prior_reviews"]
+            ]
+        }
+    if context.node_payload.get("program_operation"):
+        return {
+            f"input_{name}": [{"record_id": source["record_id"], "prompt_disposition": "included"}]
+            for name, source in rendered.packet["sources"].items()
+        }
+    # A decision packet compresses repeated facts by reference. Comparing it
+    # with uncompressed records mislabels these as truncated, even when the
+    # entire section was delivered. Read the bounded section itself.
+    if rendered.previous_review is not None:
+        bound = rendered.packet["bound_evidence"].get("bound_records")
+        if bound is None or bound.get("truncated") is True:
+            return {
+                port: [
+                    {
+                        "record_id": identity,
+                        "prompt_disposition": "omitted" if bound is None else "truncated",
+                        "reason": "bound_records section exceeded the decision packet limit",
+                    }
+                    for identity in identities
+                ]
+                for port, identities in _prompt_summary_input_ports(context).items()
+            }
+        return {
+            port: [_compact_prompt_bound_record(item, rendered_prompt=None) for item in items]
+            for port, items in bound.items()
+        }
+    records = rendered.packet.get("bound_records")
+    if records is None:
+        records = _planner_evidence(context, context.graph_projection)["bound_records"]
+    return {
+        port: [_compact_prompt_bound_record(item, rendered_prompt=rendered.text) for item in items]
+        for port, items in records.items()
+    }
 
 
-def _compact_prompt_bound_record(record: dict[str, Any], *, rendered_prompt: str) -> dict[str, Any]:
+def _has_fact_reference(value: object) -> bool:
+    if isinstance(value, dict):
+        fields = cast(dict[str, Any], value)
+        if set(fields) == {"literal_json"}:
+            return False
+        return set(fields) == {"fact_ref"} or any(_has_fact_reference(v) for v in fields.values())
+    return isinstance(value, list) and any(_has_fact_reference(v) for v in cast(list[Any], value))
+
+
+def _compact_prompt_bound_record(
+    record: dict[str, Any], *, rendered_prompt: str | None
+) -> dict[str, Any]:
     compact = {
         key: record[key]
         for key in ("record_id", "record_kind", "hydration_policy", "status")
@@ -1545,9 +1721,11 @@ def _compact_prompt_bound_record(record: dict[str, Any], *, rendered_prompt: str
     elif record.get("omitted_from_prompt") is True:
         compact["omitted_from_prompt"] = True
         compact["prompt_disposition"] = "omitted"
+    elif rendered_prompt is None and _has_fact_reference(record):
+        compact["prompt_disposition"] = "referenced"
     else:
         full_record = json.dumps(record, sort_keys=True)
-        if _json_fragment_is_visible(full_record, rendered_prompt):
+        if rendered_prompt is None or _json_fragment_is_visible(full_record, rendered_prompt):
             if "record_summary" in record:
                 compact["prompt_disposition"] = "summarized"
             elif "record_reference" in record:
@@ -1584,7 +1762,11 @@ def _escaped_json_fragment(fragment: str) -> str:
     return json.dumps(fragment)[1:-1]
 
 
-def _worker_like_prompt(context: GraphDispatchContext) -> str:
+def _worker_like_prompt(context: GraphDispatchContext) -> _RenderedPrompt:
+    packet: dict[str, Any] = {
+        "node_id": context.node_id,
+        "task_region_id": context.node_payload.get("task_region_id", context.node_id),
+    }
     node = context.node_payload
     title = str(node.get("title") or node.get("objective") or context.node_id)
     task_context = node.get("task_context")
@@ -1611,7 +1793,7 @@ def _worker_like_prompt(context: GraphDispatchContext) -> str:
                     label="worker result evidence aliases",
                 )
             )
-        feedback = _worker_revision_feedback(context)
+        feedback = task_revision_feedback_view(context.graph_projection, context.node_id)
         if feedback is not None:
             required_lines.append(
                 f"revision: attempt {feedback.revision} of {feedback.revision_budget}. The "
@@ -1647,16 +1829,18 @@ def _worker_like_prompt(context: GraphDispatchContext) -> str:
                 "checkpoint report in work_contract.builder_checkpoint and pick up the next "
                 "unfinished action in the worktree."
             )
+        packet["work_contract"] = _worker_contract_packet(context, feedback)
         required_lines.append(
             "work_contract: "
-            + _required_json_section(_worker_contract_packet(context), label="worker contract")
+            + _required_json_section(packet["work_contract"], label="worker contract")
         )
-        optional_lines.append(
-            "bound_evidence: "
-            + _bounded_json(_planner_evidence(context, context.graph_projection)["bound_records"])
-        )
+        packet["bound_records"] = _planner_evidence(context, context.graph_projection)[
+            "bound_records"
+        ]
+        optional_lines.append("bound_evidence: " + _bounded_json(packet["bound_records"]))
 
     authority_packet = _worker_authority_packet(context)
+    packet["worker_authority"] = authority_packet
     if authority_packet:
         required_lines.append(
             "worker_authority: "
@@ -1704,10 +1888,12 @@ def _worker_like_prompt(context: GraphDispatchContext) -> str:
         else:
             optional_line = _bounded_text(optional_line, max_chars=remaining)
         prompt += "\n" + optional_line
-    return prompt
+    return _RenderedPrompt(text=prompt, packet=packet)
 
 
-def _worker_contract_packet(context: GraphDispatchContext) -> dict[str, Any]:
+def _worker_contract_packet(
+    context: GraphDispatchContext, feedback: TaskRevisionFeedback | None
+) -> dict[str, Any]:
     """Render the node's typed work contract as a bounded packet.
 
     Mandatory-by-validator fields (``objective``/``access_mode``/``acceptance``)
@@ -1794,7 +1980,6 @@ def _worker_contract_packet(context: GraphDispatchContext) -> dict[str, Any]:
             context.graph_projection, context.node_id
         )
         packet["requirement_selection_policy"] = _plan_requirement_selection_policy()
-    feedback = _worker_revision_feedback(context)
     if feedback is not None:
         packet["revision"] = _worker_revision_packet(feedback)
     checkpoint = task_builder_checkpoint_view(context.graph_projection, context.node_id)
@@ -1815,15 +2000,9 @@ def _worker_contract_packet(context: GraphDispatchContext) -> dict[str, Any]:
     return packet
 
 
-def _worker_revision_feedback(context: GraphDispatchContext) -> TaskRevisionFeedback | None:
-    if context.node_kind != "worker":
-        return None
-    return task_revision_feedback_view(context.graph_projection, context.node_id)
-
-
 def _worker_revision_packet(feedback: TaskRevisionFeedback) -> dict[str, Any]:
     """Tell a reopened worker what was judged, and that its work is still there."""
-    findings, omitted = _bounded_revision_findings(_revision_findings(feedback, for_worker=True))
+    findings, omitted = _revision_packet_findings(feedback, for_worker=True)
     packet: dict[str, Any] = {
         "number": feedback.revision,
         "of": feedback.revision_budget,
@@ -1860,20 +2039,17 @@ def _worker_revision_packet(feedback: TaskRevisionFeedback) -> dict[str, Any]:
     return packet
 
 
-def _revision_findings(
-    feedback: TaskRevisionFeedback,
-    *,
-    for_worker: bool,
-    decision_projection: GraphProjection | None = None,
-) -> list[dict[str, Any]]:
-    findings: list[dict[str, Any]] = []
-    for report in feedback.verification_reports:
-        typed_finding = (
-            _typed_revision_finding(decision_projection, report)
-            if decision_projection is not None
-            else None
+def _revision_packet_findings(
+    feedback: TaskRevisionFeedback, *, for_worker: bool, include_checks: bool = False
+) -> tuple[list[dict[str, Any]], int]:
+    findings = [_revision_report_finding(item) for item in feedback.verifier_assessments]
+    # Report-only failures are just as necessary as typed judgments. Never
+    # advertise an omitted failure as delivered to either recipient.
+    if len(json.dumps(findings, sort_keys=True)) > MAX_REVISION_PACKET_CHARS:
+        raise InvalidExecutionContractError(
+            f"revision findings for {feedback.base_candidate_id} exceed "
+            f"the {MAX_REVISION_PACKET_CHARS} character limit"
         )
-        findings.append(typed_finding or _revision_report_finding(report))
     for candidate in feedback.incomplete_candidates if for_worker else ():
         findings.append(
             {
@@ -1888,9 +2064,16 @@ def _revision_findings(
                 ),
             }
         )
-    if not for_worker:
-        return findings
+    if not for_worker and not include_checks:
+        return _bounded_revision_findings(findings)
+    assessed_ids = {
+        receipt.record_id
+        for assessment in feedback.verifier_assessments
+        for receipt in assessment.failed_checks
+    }
     for check in feedback.check_results:
+        if not for_worker and check.record_id in assessed_ids:
+            continue
         value = check.value
         findings.append(
             {
@@ -1905,82 +2088,57 @@ def _revision_findings(
                 "stderr_tail": _bounded_text(value.stderr_tail, max_chars=MAX_REVISION_TEXT_CHARS),
             }
         )
-    return findings
+    if include_checks and len(json.dumps(findings, sort_keys=True)) > MAX_REVISION_PACKET_CHARS:
+        raise InvalidExecutionContractError(
+            f"required check history for {feedback.base_candidate_id} exceeds the revision limit"
+        )
+    return _bounded_revision_findings(findings)
 
 
-def _revision_report_finding(report: VerificationReportRecord) -> dict[str, Any]:
-    finding = {
-        "source": "verifier",
-        "record_id": report.record_id,
-        "failing_grades": [
+def _revision_report_finding(assessment: RevisionAssessment) -> dict[str, Any]:
+    """Render graph-selected failures, keeping report-only history separate."""
+    report = assessment.report
+    finding: dict[str, Any] = {"source": "verifier", "record_id": report.record_id}
+    judgment_id = report.value.judgment_artifact_record_id
+    if judgment_id is None:
+        finding["failing_grades"] = [
             {
                 "requirement_id": grade.requirement_id,
                 "grade": grade.grade,
-                "reason": _bounded_text(grade.reason or "", max_chars=MAX_REVISION_TEXT_CHARS),
+                "reason": grade.reason or "",
             }
-            for grade in report.value.grades
-            if grade.grade.strip().lower() not in _PASSING_GRADES
-        ],
-    }
-    if report.value.reason:
-        finding["reason"] = _bounded_text(report.value.reason, max_chars=MAX_REVISION_TEXT_CHARS)
-    return finding
+            for grade in assessment.report_only_failures
+        ]
+        if report.value.reason:
+            finding["reason"] = report.value.reason
+        return finding
 
-
-def _typed_revision_finding(
-    projection: GraphProjection, report: VerificationReportRecord
-) -> dict[str, Any] | None:
-    """Recover acceptance and rubric findings from the exact prior decision."""
-    judgment_id = report.value.judgment_artifact_record_id
-    if judgment_id is None:
-        return None
-    record = output_record_payload_view(projection, judgment_id)
-    if (
-        not isinstance(record, SemanticArtifactRecord)
-        or record.producer_node_id != report.producer_node_id
-        or record.value.semantic_role != "verification_judgment"
-        or record.value.schema_id != VERIFICATION_JUDGMENT_SCHEMA_ID
-        or record.value.schema_version != VERIFICATION_JUDGMENT_SCHEMA_VERSION
-        or record.value.validation_status != "validated"
-        or record.value.authority_status != "accepted"
-        or record.value.provenance.get("source") != "decision_compiler"
-    ):
-        return None
-    try:
-        judgment = VerificationJudgmentArtifact.model_validate(record.value.content)
-    except ValidationError:
-        return None
-    if (
-        judgment.candidate_record_ids != (report.candidate_id,)
-        or judgment.outcome != report.outcome
-        or record.value.provenance.get("decision_request_id") != judgment.decision_request_id
-    ):
-        return None
-
-    grades = {grade.obligation: grade for grade in judgment.findings}
-    failing_grades: list[dict[str, Any]] = []
-    for obligation in judgment.obligations:
-        grade = grades.get(obligation.alias)
-        # The grade letters sort from highest (A) to lowest (F).
-        if grade is None or grade.grade <= obligation.minimum_grade:
-            continue
-        failing_grades.append(
+    finding["judgment_record_id"] = judgment_id
+    finding["failing_grades"] = [
+        {
+            "source_record_or_node_identity": obligation.source_record_or_node_identity,
+            "source_field": obligation.source_field,
+            "index": obligation.index,
+            "text": obligation.text,
+            "minimum_grade": obligation.minimum_grade,
+            "grade": grade.grade,
+            "reason": grade.reason,
+        }
+        for obligation, grade in assessment.failed_grades
+    ]
+    if assessment.failed_checks:
+        finding["failed_checks"] = [
             {
-                "source_record_or_node_identity": obligation.source_record_or_node_identity,
-                "source_field": obligation.source_field,
-                "index": obligation.index,
-                "text": _bounded_text(obligation.text, max_chars=MAX_REVISION_TEXT_CHARS),
-                "minimum_grade": obligation.minimum_grade,
-                "grade": grade.grade,
-                "reason": _bounded_text(grade.reason, max_chars=MAX_REVISION_TEXT_CHARS),
+                "record_id": receipt.record_id,
+                "check_id": receipt.command_id,
+                "command": receipt.command_text,
+                "status": receipt.status,
+                "candidate_record_id": receipt.candidate_record_id,
+                "execution_snapshot_id": receipt.execution_snapshot_id,
             }
-        )
-    return {
-        "source": "verifier",
-        "record_id": report.record_id,
-        "judgment_record_id": judgment_id,
-        "failing_grades": failing_grades,
-    }
+            for receipt in assessment.failed_checks
+        ]
+    return finding
 
 
 def _bounded_revision_findings(
@@ -3541,6 +3699,8 @@ def _output_records_for_submit(
     grades: list[tuple[str, str, str | None]],
 ) -> list[dict[str, Any]]:
     node = context.node_payload
+    if node.get("program_operation"):
+        return []
     candidate_id = str(node.get("candidate_id") or f"candidate-{context.node_id}")
     task_region_id = str(node.get("task_region_id") or context.node_id)
     attempt_number = int(node.get("attempt_number", 0))
@@ -3644,7 +3804,9 @@ def _output_records_for_submit(
     if context.node_kind == "verifier":
         candidate_id = _candidate_id_for_verifier(context)
         grades = _grades_by_requirement_id(context.graph_projection, grades)
-        outcome = "passed" if _grades_pass(grades) else "failed"
+        failures = declared_grade_failures(node, ((key, grade) for key, grade, _ in grades))
+        passed = _grades_pass(grades) if failures is None else not failures
+        outcome = "passed" if passed else "failed"
         citations = _evaluated_record_citations(context)
         return [
             _add_evaluated_record_citations(

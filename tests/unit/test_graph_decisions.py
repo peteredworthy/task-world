@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import json
 from typing import Any, cast
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from orchestrator.config import RoutineConfig
-from orchestrator.graph_runtime import GraphDispatchContext, render_graph_node_prompt
+from orchestrator.graph_runtime import (
+    GraphDispatchContext,
+    render_graph_node_prompt,
+    summarize_graph_node_prompt,
+)
 from tests.unit.graph_test_utils import event as graph_event
 from orchestrator.runners import (
     SubmissionContract,
@@ -53,6 +58,7 @@ from orchestrator.graph import (
     decision_recovery_uses_legacy_contract,
     decode_submission_payload,
     execution_attempts_view,
+    exhausted_unit_summaries_view,
     input_bindings_view,
     leases_view,
     node_payload_view,
@@ -63,10 +69,12 @@ from orchestrator.graph import (
     resolve_decision_applicability,
     resolve_batch_decision_context,
     ResolvedWorkResultContext,
+    RevisionEvidenceError,
     ResolvedVerificationDecisionContext,
     resolve_work_result_context,
     resolve_verification_decision_context,
     semantic_schema_declarations_view,
+    task_revision_feedback_view,
     task_units_view,
     work_result_schema,
     work_result_schema_sha256,
@@ -917,6 +925,8 @@ def _verification_events(
     receipt_statuses: tuple[str, ...] = ("passed",),
     receipt_mutations: dict[int, dict[str, Any]] | None = None,
     declare_extra_check: bool = False,
+    candidate_id: str = "candidate-core-record",
+    priority: str = "critical",
 ) -> list[Any]:
     """Build one exact decision-v1 verifier request from public graph events."""
     events: list[Any] = []
@@ -1008,7 +1018,15 @@ def _verification_events(
         "node_created",
         {"node_id": "requirement-core", "kind": "requirement", "role": "requirement"},
     )
-    append("node_created", {"node_id": "worker-core", "kind": "worker", "role": "implementer"})
+    append(
+        "node_created",
+        {
+            "node_id": "worker-core",
+            "kind": "worker",
+            "role": "implementer",
+            "task_region_id": "batch-core",
+        },
+    )
     requirement_position = append(
         "output_record_accepted",
         {
@@ -1021,7 +1039,7 @@ def _verification_events(
             "value": {
                 "id": "REQ-CORE",
                 "text": "Implement the exact behavior.",
-                "priority": "critical",
+                "priority": priority,
                 "source": "routine",
                 "version": "v1",
                 "must": True,
@@ -1038,7 +1056,7 @@ def _verification_events(
             "port": "file_state",
             "schema": "FileStateRecord",
             "snapshot_id": "candidate-snapshot",
-            "candidate_id": "candidate-core-record",
+            "candidate_id": candidate_id,
             "task_region_id": "batch-core",
             "verdict": "captured",
             "git": {
@@ -1051,13 +1069,13 @@ def _verification_events(
     candidate_position = append(
         "output_record_accepted",
         {
-            "record_id": "candidate-core-record",
+            "record_id": candidate_id,
             "record_kind": "output",
             "record_type": "candidate",
             "producer_node_id": "worker-core",
             "port": "candidate",
             "schema": "ImplementationCandidate",
-            "candidate_id": "candidate-core-record",
+            "candidate_id": candidate_id,
             "task_region_id": "batch-core",
             "attempt_number": 1,
             "file_state_record_id": "file-state-core-record",
@@ -1100,13 +1118,13 @@ def _verification_events(
             "producer_node_id": check_id,
             "port": "check_result",
             "schema": "CheckResult",
-            "candidate_id": "candidate-core-record",
+            "candidate_id": candidate_id,
             "task_region_id": "batch-core",
             "attempt_number": 1,
-            "candidate_record_id": "candidate-core-record",
-            "candidate_record_ids": ["candidate-core-record"],
+            "candidate_record_id": candidate_id,
+            "candidate_record_ids": [candidate_id],
             "file_state_record_ids": ["file-state-core-record"],
-            "evaluated_record_ids": ["candidate-core-record"],
+            "evaluated_record_ids": [candidate_id],
             "value": {
                 "status": status,
                 "classification": status,
@@ -1136,9 +1154,9 @@ def _verification_events(
                     "dependency_provisioning": [],
                 },
                 "source": "node_command_definition",
-                "candidate_record_ids": ["candidate-core-record"],
+                "candidate_record_ids": [candidate_id],
                 "file_state_record_ids": ["file-state-core-record"],
-                "evaluated_record_ids": ["candidate-core-record"],
+                "evaluated_record_ids": [candidate_id],
             },
         }
         mutation = mutations.get(index)
@@ -1159,7 +1177,7 @@ def _verification_events(
             "worker-core",
             "candidate",
             "candidate_under_test",
-            "candidate-core-record",
+            candidate_id,
             candidate_position,
         ),
         (
@@ -2240,6 +2258,9 @@ def test_successor_context_and_compiler_bind_exact_inputs_deterministically() ->
     assert generated_verifiers
     for verifier in generated_verifiers:
         assert verifier["acceptance"] == ["The core works."]
+        # A batch without review points already declares its acceptance items.
+        # The default review must not give them a second, independent grade.
+        assert verifier["rubric"] == []
         assert any(item["port"] == "routine_snapshot" for item in verifier["inputs"])
         assert any(item["port"] == "decision" for item in verifier["outputs"])
     assert {"planner-plan", "REQ-1", "v1"} <= set(first.read_set)
@@ -2693,6 +2714,375 @@ def test_verifier_minimum_grades_follow_bound_requirement_and_review_policy() ->
     )
     assert compiled.verification_record is not None
     assert compiled.verification_record.outcome == "failed"
+
+
+def _revision_events(
+    *,
+    check_status: str = "passed",
+    extra_failed_check: bool = False,
+    requirement_size: int | None = None,
+) -> list[Any]:
+    statuses = (check_status, "failed") if extra_failed_check else (check_status,)
+    events = _verification_events(
+        candidate_id="candidate-core-1", priority="expected", receipt_statuses=statuses
+    )
+    if requirement_size is not None:
+        requirement = next(
+            event.payload["value"]
+            for event in events
+            if event.payload.get("record_id") == "requirement-core-record"
+        )
+        requirement["text"] = "r" * requirement_size
+    if extra_failed_check:
+        verifier = next(
+            event.payload
+            for event in events
+            if event.event_type == "node_created" and event.payload["node_id"] == "planner-plan"
+        )
+        verifier["rubric"] = list(verifier["acceptance"])
+
+    def append(kind: str, **payload: Any) -> None:
+        position = len(events) + 1
+        if kind == "output_record_accepted":
+            payload["graph_position"] = position
+        events.append(graph_event(kind, payload, position=position))
+
+    append(
+        "task_unit_declared",
+        unit_id="batch-core",
+        task_region_id="batch-core",
+        worker_node_id="worker-core",
+        evaluator_node_ids=["planner-plan", *(f"check-core-{i + 1}" for i in range(len(statuses)))],
+        candidate_id_prefix="candidate-core-",
+        revision_budget=2,
+        crash_budget=2,
+    )
+    answer = _all_a_answer(3, ["e1"])
+    if check_status == "passed":
+        answer["findings"][0].update(grade="B", reason="Meets the expected minimum.")
+        answer["findings"][1].update(grade="F", reason="A17 missing contribution.")
+        answer["findings"].reverse()
+    compiled = compile_verification_decision(
+        build_projection(events),
+        node_id="planner-plan",
+        decision_request_id="review-core-1",
+        base_graph_position=len(events),
+        answer=answer,
+    )
+    report = compiled.verification_record
+    assert report is not None and report.outcome == "failed"
+    for record in (compiled.decision_record, *compiled.semantic_records, report):
+        append(
+            "output_record_accepted",
+            **record.model_dump(mode="json", by_alias=True, exclude_none=True),
+        )
+    append(
+        "task_revision_opened",
+        unit_id="batch-core",
+        revision=2,
+        reason="failed_evaluation",
+        source_record_ids=[report.record_id],
+        base_candidate_id="candidate-core-1",
+        base_snapshot_id="candidate-snapshot",
+        next_candidate_id="candidate-core-2",
+    )
+    return events
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.parametrize("size", [50, 16_000])
+def test_typed_revision_receipt_matches_the_reason_offered_to_the_verifier(size: int) -> None:
+    events = _revision_events(requirement_size=size, extra_failed_check=True)
+    # Bind the next candidate and its two passing checks to the same ports.
+    new = _verification_events(
+        candidate_id="candidate-core-2", receipt_statuses=("passed", "passed")
+    )
+    for event in new:
+        port = event.payload.get("to_port")
+        if event.payload.get("record_type") not in {
+            "candidate",
+            "check_result",
+            "file_state",
+        } and not (
+            event.event_type == "input_bound"
+            and port in {"candidate_under_test", "check_result_1", "check_result_2"}
+        ):
+            continue
+        payload = json.loads(
+            json.dumps(event.payload)
+            .replace("file-state-core-record", "file-state-repaired")
+            .replace("check-core-record-", "check-repaired-")
+            .replace("candidate-snapshot", "repaired-snapshot")
+        )
+        position = len(events) + 1
+        if event.event_type == "input_bound":
+            (record_id,) = payload["record_ids"]
+            origin = next(item for item in events if item.payload.get("record_id") == record_id)
+            payload.update(
+                bound_at_position=position, record_bound_positions={record_id: origin.position}
+            )
+        elif event.event_type == "output_record_accepted":
+            payload.update(graph_position=position, attempt_number=2)
+        events.append(graph_event(event.event_type, payload, position=position))
+    projection = build_projection(events)
+    context = GraphDispatchContext(
+        run_id="decision-run",
+        node_id="planner-plan",
+        node_kind="verifier",
+        node_role="verifier",
+        node_payload=node_payload_view(projection, "planner-plan") or {},
+        requirements=["r" * size],
+        worktree_path="/tmp/review",
+        lease_id="lease",
+        lease_generation=2,
+        execution_id="second",
+        base_snapshot_id="candidate-snapshot",
+        dispatch_event_id="review-2",
+        graph_projection=projection,
+        graph_events=events,
+    )
+    prompt = render_graph_node_prompt(context)
+    receipt = summarize_graph_node_prompt(context)
+    assert "A17 missing contribution." in prompt
+    current, previous = prompt.split("Previous review packet:\n")
+    assert "check-core-record-2" not in current and "check-core-record-2" in previous
+    assert receipt["decision_evidence"]["candidate_record_ids"] == ["candidate-core-2"]
+    assert receipt["decision_evidence"]["mandatory_check_record_ids"] == [
+        "check-repaired-1",
+        "check-repaired-2",
+    ]
+    assert receipt["revision_feedback"]["omitted_findings"] == 0
+
+
+@pytest.mark.graph_qualification
+def test_two_checks_and_reversed_grades_replay_the_same_failures_to_both_roles() -> None:
+    projection = build_projection(_revision_events(extra_failed_check=True))
+    for recipient in ("worker-core", "planner-plan"):
+        feedback = task_revision_feedback_view(projection, recipient)
+        assert feedback is not None
+        (assessment,) = feedback.verifier_assessments
+        ((criterion, finding),) = assessment.failed_grades
+        assert (criterion.source_field, finding.grade) == ("acceptance", "F")
+        assert [grade.grade for grade in assessment.report.value.grades] == ["B"]
+        (receipt,) = assessment.failed_checks
+        assert (receipt.input_port, receipt.record_id) == ("check_result_2", "check-core-record-2")
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.parametrize("substitution", ["duplicate", "swap"])
+def test_revision_requires_original_check_producer_for_each_port(substitution: str) -> None:
+    events = _revision_events(extra_failed_check=True)
+    receipts = events[-3].payload["value"]["content"]["mandatory_check_receipts"]
+    first, second = receipts
+    receipts[1] = {**first, "input_port": second["input_port"]}
+    if substitution == "swap":
+        receipts[0] = {**second, "input_port": first["input_port"]}
+    projection = build_projection(events)
+    for recipient in ("worker-core", "planner-plan"):
+        with pytest.raises(RevisionEvidenceError, match="check_result_"):
+            task_revision_feedback_view(projection, recipient)
+
+
+def _exhausted_without_judgment() -> tuple[list[Any], str]:
+    events = _revision_events()
+    opened = events.pop()
+    judgment_id = events[-2].payload["record_id"]
+    events[-2].payload["record_id"] = "unrelated-judgment"
+    events.append(
+        graph_event(
+            "task_revision_exhausted",
+            {
+                "unit_id": "batch-core",
+                "revision": 1,
+                "source_record_ids": opened.payload["source_record_ids"],
+            },
+            position=opened.position,
+        )
+    )
+    return events, judgment_id
+
+
+@pytest.mark.graph_qualification
+def test_missing_exhausted_judgment_preserves_readable_blocker_without_regrading() -> None:
+    events, judgment_id = _exhausted_without_judgment()
+    (summary,) = exhausted_unit_summaries_view(build_projection(events))
+    (finding,) = summary["findings"]
+    assert judgment_id in finding and "unavailable" in finding
+    assert "Meets the expected minimum" not in finding
+
+
+@pytest.mark.graph_qualification
+def test_revision_replays_only_the_failed_criterion_beside_an_expected_b() -> None:
+    projection = build_projection(_revision_events())
+    for recipient in ("worker-core", "planner-plan"):
+        feedback = task_revision_feedback_view(projection, recipient)
+        assert feedback is not None
+        (report,) = feedback.verification_reports
+        assert [row.grade for row in report.value.grades] == ["B"]
+        (assessment,) = feedback.verifier_assessments
+        assert assessment.report == report
+        assert not assessment.failed_checks and not assessment.report_only_failures
+        ((criterion, finding),) = assessment.failed_grades
+        assert (criterion.source_field, criterion.index, criterion.minimum_grade) == (
+            "acceptance",
+            0,
+            "A",
+        )
+        assert (finding.grade, finding.reason) == ("F", "A17 missing contribution.")
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.parametrize("status", ["failed", "timeout"])
+def test_check_only_revision_recovers_the_exact_nonpassing_receipt(status: str) -> None:
+    feedback = task_revision_feedback_view(
+        build_projection(_revision_events(check_status=status)), "worker-core"
+    )
+    assert feedback is not None
+    (assessment,) = feedback.verifier_assessments
+    assert not assessment.failed_grades and not assessment.report_only_failures
+    (receipt,) = assessment.failed_checks
+    assert (receipt.record_id, receipt.status) == ("check-core-record-1", status)
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "missing",
+        "producer",
+        "candidate",
+        "request",
+        "threshold",
+        "check",
+        "answer",
+        "source",
+        "omitted_receipt",
+        "short_report",
+        "missing_link",
+        "missing_both_links",
+        "removed_evidence_link",
+        "requirement_threshold",
+        "requirement_text",
+        "requirement_index",
+        "wrong_stage",
+        "foreign_evidence",
+        "swapped_aliases",
+        "same_grade_alias_swap",
+    ],
+)
+def test_revision_rejects_broken_evidence_with_record_identity(fault: str) -> None:
+    events = _revision_events()
+    answer, judgment, report = (item.payload for item in events[-4:-1])
+    judgment_id = judgment["record_id"]
+    content = judgment["value"]["content"]
+    if fault == "missing":
+        judgment["record_id"] = "unrelated-judgment"
+    elif fault == "producer":
+        judgment["producer_node_id"] = "worker-core"
+    elif fault == "candidate":
+        content["candidate_record_ids"] = ["candidate-core-2"]
+    elif fault == "request":
+        content["decision_request_id"] = "review-core-2"
+    elif fault == "threshold":
+        content["obligations"][1]["minimum_grade"] = "F"
+    elif fault == "check":
+        content["mandatory_check_receipts"][0]["status"] = "timeout"
+    elif fault == "source":
+        content["obligations"][1]["source_record_or_node_identity"] = "worker-core"
+    elif fault == "omitted_receipt":
+        content["mandatory_check_receipts"] = []
+    elif fault == "short_report":
+        report["value"]["grades"][0]["grade"] = "F"
+    elif fault == "missing_link":
+        del report["value"]["judgment_artifact_record_id"]
+    elif fault == "missing_both_links":
+        del report["value"]["judgment_artifact_record_id"]
+        del report["evidence"]["judgment_artifact_record_id"]
+    elif fault == "removed_evidence_link":
+        del report["evidence"]["judgment_artifact_record_id"]
+    elif fault == "requirement_threshold":
+        content["obligations"][0]["minimum_grade"] = "A"
+    elif fault == "requirement_text":
+        content["obligations"][0]["text"] = "An unrelated requirement."
+    elif fault == "requirement_index":
+        content["obligations"][0]["index"] = 1
+    elif fault == "wrong_stage":
+        content["semantic_stage"] = "final_audit"
+    elif fault == "foreign_evidence":
+        content["evidence_aliases"]["e1"] = "foreign-candidate"
+    elif fault == "swapped_aliases":
+        aliases = content["evidence_aliases"]
+        aliases["e1"], aliases["e2"] = aliases["e2"], aliases["e1"]
+    elif fault == "same_grade_alias_swap":
+        acceptance, rubric = content["obligations"][1:]
+        acceptance["alias"], rubric["alias"] = rubric["alias"], acceptance["alias"]
+    else:
+        answer["value"]["decision_request_id"] = "review-core-2"
+    projection = build_projection(events)
+    with pytest.raises(RevisionEvidenceError, match=judgment_id):
+        task_revision_feedback_view(projection, "worker-core")
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.parametrize("fault", ["empty", "passing", "producer", "candidate", "future"])
+def test_failed_revision_rejects_missing_or_unrelated_direct_check(fault: str) -> None:
+    events = _revision_events(check_status="passed" if fault == "passing" else "failed")
+    check_id = "check-core-record-1"
+    check = next(event for event in events if event.payload.get("record_id") == check_id)
+    events[-1].payload["source_record_ids"] = [] if fault == "empty" else [check_id]
+    if fault == "producer":
+        check.payload["producer_node_id"] = "worker-core"
+    elif fault == "candidate":
+        check.payload["candidate_record_ids"] = ["candidate-core-2"]
+        check.payload["value"]["candidate_record_ids"] = ["candidate-core-2"]
+    elif fault == "future":
+        check.payload["graph_position"] = len(events) + 1
+    projection = build_projection(events)
+    for node_id in ("worker-core", "planner-plan"):
+        with pytest.raises(
+            RevisionEvidenceError, match="batch-core" if fault == "empty" else check_id
+        ):
+            task_revision_feedback_view(projection, node_id)
+
+
+@pytest.mark.graph_qualification
+def test_direct_failure_cannot_hide_a_failed_verifier_for_the_same_candidate() -> None:
+    events = _revision_events(check_status="failed")
+    revision = events.pop()
+    report = events[-1].payload
+    events.append(
+        graph_event(
+            "verification_failed",
+            {
+                "node_id": "planner-plan",
+                "verifier_node_id": "planner-plan",
+                "candidate_id": "candidate-core-1",
+                "task_region_id": "batch-core",
+                "record_id": report["record_id"],
+                "outcome": "failed",
+                "value": report["value"],
+            },
+            position=len(events) + 1,
+        )
+    )
+    revision.payload["source_record_ids"] = ["check-core-record-1"]
+    events.append(revision.model_copy(update={"position": len(events) + 1}))
+    projection = build_projection(events)
+    for node_id in ("worker-core", "planner-plan"):
+        with pytest.raises(RevisionEvidenceError, match=report["record_id"]):
+            task_revision_feedback_view(projection, node_id)
+
+
+@pytest.mark.graph_qualification
+def test_missing_mandatory_check_names_its_record_for_both_recipients() -> None:
+    events = _revision_events()
+    check_id = "check-core-record-1"
+    record = next(event for event in events if event.payload.get("record_id") == check_id)
+    record.payload["record_id"] = "unrelated-check"
+    projection = build_projection(events)
+    for node_id in ("worker-core", "planner-plan"):
+        with pytest.raises(RevisionEvidenceError, match=check_id):
+            task_revision_feedback_view(projection, node_id)
 
 
 def test_verification_report_links_separate_versioned_judgment_artifact() -> None:

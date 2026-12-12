@@ -1,0 +1,80 @@
+{
+  "case": "L3",
+  "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+  "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+  "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+  "command": [
+    "uv",
+    "run",
+    "python",
+    "-m",
+    "scripts.backend_recovery.observe",
+    "file",
+    "tmp/backend-recovery/release-2"
+  ],
+  "mode": "transport",
+  "result": "passed",
+  "failure": null,
+  "evidence": {
+    "identity": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "transport",
+    "checks": [
+      {
+        "name": "tests.integration.test_graph_commit_process_restart.test_named_delivery_restarts_after_binding_expansion_and_revision",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "78.088",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\nbinding 74652 403b44d1-a5b6-48de-a668-1954e5dc5179 exec-4da627efdcbc4a05bacc6ced9b86bcc8 47\nexpansion 75637 403b44d1-a5b6-48de-a668-1954e5dc5179 exec-12f2228156ed4c6a8a7e86be1c39c5a6 101\nrevision 76539 403b44d1-a5b6-48de-a668-1954e5dc5179 exec-6ffbf7355dae4c598965b7398651e4ec 170\n403b44d1-a5b6-48de-a668-1954e5dc5179 [74652, 75637, 76539, 77919] b3df8185b7eff26157f954b34a8c544c283e6893 5888c2316f0a3c82867e442082e4d1bc50c55ac4 af202363900c31aea2c38f2789b4db352c056199 381\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_graph_commit_process_restart.test_changed_receiver_rejects_delayed_delivery_and_recovers_staged_answer",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "26.783",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n41053281-2483-4308-b336-46e7aef2e68a 76410 77481 78206 exec-881d0c7eb93c410b82ff844c07d2f9dd exec-42440c9c30ca4393b578f27af75b178f {'from': 'summarize.data', 'contract': 'count', 'record_id': 'semantic-artifact-exec-42440c9c30ca4393b578f27af75b178f-semantic_artifact', 'content': {'count': 2}, 'sources': {'inventory': {'edge_id': 'edge-program-read-semantic_artifact-to-program-summarize-input_inventory', 'record_id': 'semantic-artifact-exec-bbe3ec9d004a4cb0aaf49b2b126d9500-semantic_artifact', 'producer': 'program-read', 'source': 'read.data', 'bound_at': 32}}, 'contract_digest': 'bba76d87da625bf1b30b98250d9a92ef3ff5e92702c609bc2bf47edbb9d30085', 'definition_sha256': '950243e0b50f2e0fc72a658345fa5be0f0b4bbec19425e7276e8c038a560675c', 'outstanding_count': 0}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_graph_commit_process_restart.test_named_delivery_restarts_after_binding_expansion_and_revision",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "86.898",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\nbinding 32694 d1490fdc-09e9-413d-bb91-52aecfcca89e exec-9257e3f5c16d4cbbb7ca2536b508c94f 47\nexpansion 33914 d1490fdc-09e9-413d-bb91-52aecfcca89e exec-5e54c24388d348988c11823e8e96d969 101\nrevision 34790 d1490fdc-09e9-413d-bb91-52aecfcca89e exec-b06fb9032bb94160900bd136dd09cdfe 169\nd1490fdc-09e9-413d-bb91-52aecfcca89e [32694, 33914, 34790, 35994] 16bec07c7045b6cb78b12b52125916f90cefe833 a17b5b3a1062f447562ea47119b45d133d2b4ee4 af202363900c31aea2c38f2789b4db352c056199 380\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_graph_commit_process_restart.test_changed_receiver_rejects_delayed_delivery_and_recovers_staged_answer",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "31.653",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\nfdaf3ed1-c52a-4ef4-a0c7-6c1c0aae6b11 41424 42748 43840 exec-270435a6e16a43068a0779d813977237 exec-1078740f583b40588010350b267c8c13 {'contract': 'count', 'from': 'summarize.data', 'record_id': 'semantic-artifact-exec-1078740f583b40588010350b267c8c13-semantic_artifact', 'content': {'count': 2}, 'sources': {'inventory': {'edge_id': 'edge-program-read-semantic_artifact-to-program-summarize-input_inventory', 'record_id': 'semantic-artifact-exec-8f312ebe07cf42f3925151cdb63e2a5c-semantic_artifact', 'producer': 'program-read', 'source': 'read.data', 'bound_at': 32}}, 'contract_digest': 'bba76d87da625bf1b30b98250d9a92ef3ff5e92702c609bc2bf47edbb9d30085', 'definition_sha256': '950243e0b50f2e0fc72a658345fa5be0f0b4bbec19425e7276e8c038a560675c', 'outstanding_count': 0}\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.e2e.test_codex_server_program.test_program_cli_and_http_reject_old_receiver_and_keep_only_corrected_result",
+        "observed": "passed",
+        "run_id": "349bbb85cbdc8ab555db09a390d14ca3fb18693e4601c9ff062ce4ff3df33116",
+        "seconds": "28.288",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n{\"launch_sha\": \"4d239dcfe6ea248a5eb19f89fbaafca9a88a8ca2\", \"runs\": [[\"/api/runs/05955090-bbca-419c-be68-c321d0e04f10\", {\"contract\": \"count\", \"from\": \"summarize.data\", \"record_id\": \"semantic-artifact-exec-9442cd7953674a438b4eb37a77391cd3-semantic_artifact\", \"content\": {\"count\": 2}, \"sources\": {\"inventory\": {\"edge_id\": \"edge-program-read-semantic_artifact-to-program-summarize-input_inventory\", \"record_id\": \"semantic-artifact-exec-b431fde24641465896c72d138fb4d534-semantic_artifact\", \"producer\": \"program-read\", \"source\": \"read.data\", \"bound_at\": 33}}, \"contract_digest\": \"bba76d87da625bf1b30b98250d9a92ef3ff5e92702c609bc2bf47edbb9d30085\", \"definition_sha256\": \"950243e0b50f2e0fc72a658345fa5be0f0b4bbec19425e7276e8c038a560675c\", \"outstanding_count\": 0}], [\"/api/runs/fe4c1e6c-6359-4446-a2aa-2a8c694c9929\", {\"contract\": \"count\", \"from\": \"summarize.data\", \"record_id\": \"semantic-artifact-exec-e325b30104604da0ad9fe1c26c229190-semantic_artifact\", \"content\": {\"count\": 2}, \"sources\": {\"inventory\": {\"edge_id\": \"edge-program-read-semantic_artifact-to-program-summarize-input_inventory\", \"record_id\": \"semantic-artifact-exec-20e752d2102848edb4cdcf4f4c9ab67d-semantic_artifact\", \"producer\": \"program-read\", \"source\": \"read.data\", \"bound_at\": 33}}, \"contract_digest\": \"bba76d87da625bf1b30b98250d9a92ef3ff5e92702c609bc2bf47edbb9d30085\", \"definition_sha256\": \"950243e0b50f2e0fc72a658345fa5be0f0b4bbec19425e7276e8c038a560675c\", \"outstanding_count\": 0}], [\"/api/runs/6bb0accf-47d5-444d-acac-3bbdaaf47a3c\", {\"contract\": \"count\", \"from\": \"summarize.data\", \"record_id\": \"semantic-artifact-exec-eb097cc5ed274bc9bb9a98eb22403381-semantic_artifact\", \"content\": {\"count\": 2}, \"sources\": {\"inventory\": {\"edge_id\": \"edge-program-read-semantic_artifact-to-program-summarize-input_inventory\", \"record_id\": \"semantic-artifact-exec-c53ea7c02f1d4131babd1c2f4e4ac26e-semantic_artifact\", \"producer\": \"program-read\", \"source\": \"read.data\", \"bound_at\": 33}}, \"contract_digest\": \"bba76d87da625bf1b30b98250d9a92ef3ff5e92702c609bc2bf47edbb9d30085\", \"definition_sha256\": \"950243e0b50f2e0fc72a658345fa5be0f0b4bbec19425e7276e8c038a560675c\", \"outstanding_count\": 0}]], \"prompt_sha256\": [\"164b818c14ae0a01de768b2ca6869def3af650a6a05591c1843a1cffab820575\", \"ec76bf127ada35cdaf03da9528b4ed57b44adb650014b4878f3a0683351552da\", \"164b818c14ae0a01de768b2ca6869def3af650a6a05591c1843a1cffab820575\", \"22387955593652a227bc11845c9e95f9d468ac46b3fbf292816d1f085c4f738e\", \"164b818c14ae0a01de768b2ca6869def3af650a6a05591c1843a1cffab820575\", \"ab976b1283def0825ce36a6ee76b66162dc0d54daf7af43d72d1b7b4a10054a4\"]}\n\n",
+        "expected": "passed"
+      }
+    ],
+    "commands": [
+      [
+        "make",
+        "test",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-w03mx2ao/$@.xml -o junit_logging=system-out"
+      ],
+      [
+        "make",
+        "test-codex-e2e",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-cfaee5pq/$@.xml -o junit_logging=system-out"
+      ]
+    ]
+  }
+}

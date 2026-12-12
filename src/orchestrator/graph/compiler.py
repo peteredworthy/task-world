@@ -25,6 +25,26 @@ import re
 from typing import Any, cast
 
 from orchestrator.config import RequiredBatchCommandPolicy
+from orchestrator.graph.program import compile_program, program_node
+from orchestrator.config import CodingProgram, CodingProposal, CodingWork, program_digest
+from orchestrator.graph.delivery import (
+    after_review,
+    audit_key,
+    compile_delivery,
+    delivery_contracts,
+    delivery_task,
+    accepted_work,
+    delivery_definition,
+    delivery_operation,
+    inspection_operations,
+)
+from orchestrator.graph.projection_models import GraphProjection
+from orchestrator.graph.projection_queries import (
+    node_payload_view,
+    task_units_view,
+    output_record_payloads_view,
+)
+from orchestrator.graph.models import SemanticArtifactRecord, VerificationReportRecord
 from orchestrator.config.models import (
     resolve_agent_id,
     AutoVerifyItemConfig,
@@ -36,6 +56,8 @@ from orchestrator.config.models import (
 from orchestrator.config.enums import StepType
 from orchestrator.config.template_vars import resolve_plain_variables
 from orchestrator.graph.command_types import Clock, IdGenerator
+from orchestrator.graph.boundary_types import MAX_EVENT_ENVELOPE_BYTES
+from orchestrator.graph.verification_assessment import minimum_grade
 from orchestrator.graph.clock import FakeClock, SequentialIdGenerator
 from orchestrator.graph.task_identity import step_graph_node_id, task_region_id
 from orchestrator.graph.contracts import (
@@ -116,16 +138,25 @@ def compile_routine(
     return events
 
 
-def validate_graph_routine(routine: RoutineConfig, *, task_units: bool = False) -> None:
+def validate_graph_routine(
+    routine: RoutineConfig, *, task_units: bool = False, run_config: dict[str, Any] | None = None
+) -> None:
     """Validate the same generated topology that seeding will accept."""
     _validate_decision_v1_steps(routine)
-    compile_routine(
+    events = compile_routine(
         routine,
         FakeClock(),
         SequentialIdGenerator(),
         run_id="routine-validation",
+        run_config=run_config,
         task_units=task_units,
     )
+    if routine.graph:
+        # Leave room for the permanent run, position and event identities,
+        # plus the source path and revision inserted by the seed writer.
+        for event in events:
+            if len(event.model_dump_json().encode()) > MAX_EVENT_ENVELOPE_BYTES - 1024:
+                raise ValueError(f"program {event.event_type} exceeds the durable event size limit")
 
 
 def _validate_decision_v1_steps(routine: RoutineConfig) -> None:
@@ -195,11 +226,19 @@ class _Compiler:
         run_config: dict[str, Any] | None,
         *,
         task_units: bool = False,
+        frozen_program: dict[str, Any] | None = None,
     ) -> None:
         self._task_units = task_units
         self._routine_template = routine
         self._run_config = dict(run_config or {})
         self._routine = resolve_routine_inputs(routine, self._run_config)
+        self._program = frozen_program or (
+            compile_delivery(routine.graph, self._run_config)
+            if isinstance(routine.graph, CodingProgram)
+            else compile_program(routine.graph, self._run_config)
+            if routine.graph
+            else None
+        )
         self._clock = clock
         self._id_gen = id_gen
         self._run_id = run_id
@@ -207,6 +246,7 @@ class _Compiler:
         self._source_ref = source_ref
         self._reliable_plan_carrier = self._validated_reliable_plan_carrier()
         self._events: list[EventEnvelope] = []
+        self._inspection_inputs: dict[str, list[dict[str, Any]]] = {}
         self._stem_counts = _task_stem_counts(self._routine)
         self._task_owners = {
             _task_region_id(step, task): (step.id, task.id, task.title)
@@ -254,6 +294,28 @@ class _Compiler:
     def compile(self) -> list[EventEnvelope]:
         self._create_root()
         self._create_routine_snapshot()
+        if isinstance(self._routine.graph, CodingProgram):
+            preset = self._routine.graph
+            for index, work in enumerate(preset.work):
+                self._delivery_work(work, index)
+            self._delivery_question(
+                "audit" if preset.work else "plan-1", preset.work[-1] if preset.work else None
+            )
+            return self._events
+        if self._program:
+            for key, op in self._program["nodes"].items():
+                node = program_node(key, op)
+                self._node(node)
+                self._bind_routine_snapshot(node["node_id"])
+                for name, port in op["ports"].items():
+                    self._edge(
+                        "program-" + port["from"].split(".")[0],
+                        "semantic_artifact",
+                        node["node_id"],
+                        f"input_{name}",
+                        purpose="program_input",
+                    )
+            return self._events
         self._compile_dynamic_feature_acceptance_requirement()
 
         prior_step_terminals: list[str] = []
@@ -298,6 +360,122 @@ class _Compiler:
                     )
             prior_step_terminals = step_terminals or step_entries
 
+        return self._events
+
+    def _delivery_question(
+        self, key: str, after: CodingWork | None, *, bound_report: str | None = None
+    ) -> None:
+        assert self._program
+        operation = delivery_operation(self._program, key)
+        if not operation:
+            raise ValueError(f"unknown question {key}")
+        node = program_node(key, operation)
+        if after:
+            node.update(
+                base_snapshot_selection="accepted_region",
+                base_snapshot_region_id=task_region_id("delivery", after.key),
+            )
+            node["inputs"].append(
+                {
+                    "port": "dependency_verification_1",
+                    "direction": "input",
+                    "schema": "VerificationReport",
+                    "required": True,
+                }
+            )
+        if key == "plan-1":
+            inventory = program_node("inventory", self._program["nodes"]["inventory"])
+            self._node(inventory)
+            self._bind_routine_snapshot(inventory["node_id"])
+        self._node(node)
+        self._bind_routine_snapshot(node["node_id"])
+        if key == "plan-1":
+            self._edge(
+                "program-inventory",
+                "semantic_artifact",
+                node["node_id"],
+                "input_inventory",
+                purpose="program_input",
+            )
+        if after:
+            edge = self._edge(
+                f"verifier-delivery-{after.key}",
+                "verification_report",
+                node["node_id"],
+                "dependency_verification_1",
+                purpose="accepted_work",
+            )
+            if bound_report:
+                self._bind(edge, node["node_id"], "dependency_verification_1", [bound_report])
+
+    def _delivery_work(
+        self, work: CodingWork, index: int, *, bound_report: str | None = None
+    ) -> None:
+        assert self._program
+        step, task = delivery_task(self._program, work)
+        region = _task_region_id(step, task)
+        self._task_owners[region] = (step.id, task.id, task.title)
+        readers = inspection_operations(self._program, work)
+        self._inspection_inputs[region] = readers
+        for op in readers:
+            node = program_node(op["node"], op)
+            if work.needs:
+                node.update(
+                    base_snapshot_selection="accepted_region",
+                    base_snapshot_region_id=task_region_id("delivery", work.needs[0]),
+                )
+                node["inputs"].append(
+                    {
+                        "port": "dependency_verification_1",
+                        "direction": "input",
+                        "schema": "VerificationReport",
+                        "required": True,
+                    }
+                )
+            self._node(node)
+            self._bind_routine_snapshot(node["node_id"])
+            if work.needs:
+                edge = self._edge(
+                    f"verifier-delivery-{work.needs[0]}",
+                    "verification_report",
+                    node["node_id"],
+                    "dependency_verification_1",
+                    purpose="accepted_work",
+                )
+                if bound_report:
+                    self._bind(edge, node["node_id"], "dependency_verification_1", [bound_report])
+        compiled = self._compile_task(step, task, 0, index, None)
+        for i, op in enumerate(readers):
+            self._edge(
+                "program-" + op["node"],
+                "semantic_artifact",
+                compiled.entry_node_ids[0],
+                f"inspection_{i}",
+                purpose="inspection",
+            )
+        if work.needs:
+            edge = self._edge(
+                f"verifier-delivery-{work.needs[0]}",
+                "verification_report",
+                compiled.entry_node_ids[0],
+                "dependency_verification_1",
+                purpose="accepted_work",
+            )
+            if bound_report:
+                self._bind(
+                    edge, compiled.entry_node_ids[0], "dependency_verification_1", [bound_report]
+                )
+
+    def expand(
+        self, work: CodingWork, index: int, finish: bool, report: str | None, audit: str
+    ) -> list[EventEnvelope]:
+        self._delivery_work(work, index, bound_report=report)
+        key = audit if finish else f"plan-{index + 2}"
+        if finish and self._program and self._program["definition"].get("integration_command"):
+            key = f"integration-{index + 1}"
+            if self._program["definition"].get("parallel_audit"):
+                self._delivery_question(audit, work)
+        self._delivery_question(key, work)
         return self._events
 
     def _create_root(self) -> None:
@@ -363,6 +541,10 @@ class _Compiler:
         self._node(payload)
         self._accept_record(run_context_record.model_dump(mode="json"))
 
+    def follow_up(self, key: str, work: CodingWork, report_id: str | None) -> list[EventEnvelope]:
+        self._delivery_question(key, work, bound_report=report_id)
+        return self._events
+
     def _create_routine_snapshot(self) -> None:
         cache_authority_preimage = canonicalize_cache_authority(self._cache_authority_policy)
         snapshot_value = {
@@ -382,6 +564,9 @@ class _Compiler:
             "cache_authority_hash": self._cache_authority_hash,
             "cache_authority_version": POLICY_VERSION,
         }
+        if self._program:
+            self._program["assignments"] = self._run_config.get("_program_assignments", {})
+            snapshot_value["program"] = self._program
         if self._routine.agent_interaction_contract is not None:
             snapshot_value["agent_interaction_contract"] = self._routine.agent_interaction_contract
         snapshot_record = RoutineSnapshotRecord.model_validate(
@@ -416,11 +601,28 @@ class _Compiler:
                         "required": False,
                     },
                 ],
-                "snapshot": snapshot_record.value.model_dump(mode="json"),
-                "routine_snapshot_record": snapshot_record.model_dump(mode="json"),
+                # Only the accepted record owns a program. Older decoders
+                # expect these mirrors for step-based routines.
+                **(
+                    {}
+                    if self._program
+                    else {
+                        "snapshot": snapshot_record.value.model_dump(mode="json"),
+                        "routine_snapshot_record": snapshot_record.model_dump(mode="json"),
+                    }
+                ),
             }
         )
-        self._accept_record(snapshot_record.model_dump(mode="json"))
+        accepted_snapshot = snapshot_record.model_dump(mode="json")
+        if self._program:
+            # Prevent the journal's compatibility mirror from embedding
+            # a second full program and specification in the same event.
+            accepted_snapshot["payload"] = {
+                "value_ref": "value",
+                "content_hash": snapshot_record.value.content_hash,
+                "program_sha256": program_digest(self._program),
+            }
+        self._accept_record(accepted_snapshot)
         for declaration in _snapshot_semantic_declarations(self._routine):
             record = SemanticSchemaDeclarationRecord.model_validate(
                 {
@@ -749,6 +951,15 @@ class _Compiler:
                 )
             )
 
+        if self._program and verifier_id:
+            for check_index, check_id in enumerate(check_ids):
+                self._edge(
+                    check_id,
+                    "check_result",
+                    verifier_id,
+                    f"check_result_{check_index}",
+                    purpose="mandatory_check",
+                )
         terminal_node_ids = check_ids.copy()
         if verifier_id is not None:
             terminal_node_ids.append(verifier_id)
@@ -872,9 +1083,11 @@ class _Compiler:
                 "artifacts": [artifact.model_dump(mode="json") for artifact in task.artifacts],
                 "access_mode": "write",
                 "effect_contract": "effectful_write",
-                # Required routine checks are part of the worker's authoritative
-                # pre-staging contract as well as downstream check nodes.
-                "acceptance_commands": _worker_acceptance_commands(task),
+                # Legacy routines also require checks at pre-staging.
+                # Program checks own candidate evaluation. Running them again
+                # before staging would discard a failed candidate and prevent
+                # its reviewer from receiving the exact mechanical receipts.
+                "acceptance_commands": [] if self._program else _worker_acceptance_commands(task),
                 "acceptance_command_timeout_seconds": (task.acceptance_command_timeout_seconds),
                 "accepted_baseline_failure_fingerprints": (
                     task.accepted_baseline_failure_fingerprints
@@ -1004,6 +1217,12 @@ class _Compiler:
         requirement_node_ids: list[str] = []
         for requirement in task.requirements:
             requirement_id = f"requirement-{stem}-{_slug(requirement.id)}"
+            # Legacy readers have two display mirrors of the same requirement.
+            # Keep large text only on the typed record, with ample headroom
+            # for envelope metadata and the record's identifiers.
+            compact = len(json.dumps(requirement.desc, ensure_ascii=False).encode()) > (
+                MAX_EVENT_ENVELOPE_BYTES // 8
+            )
             requirement_record = RequirementRecord.model_validate(
                 {
                     "record_id": requirement_id,
@@ -1015,12 +1234,15 @@ class _Compiler:
                     "value": {
                         "id": requirement.id,
                         "text": requirement.desc,
-                        "desc": requirement.desc,
+                        "desc": None if compact else requirement.desc,
                         "priority": requirement.priority.value,
                         "source": "routine",
                         "version": "initial",
                         "must": requirement.must,
                     },
+                    **(
+                        {"payload": {"id": requirement.id, "value_ref": "value"}} if compact else {}
+                    ),
                 }
             )
             self._node(
@@ -1029,7 +1251,9 @@ class _Compiler:
                     "kind": "requirement",
                     "state": "completed",
                     "role": "requirement",
-                    "requirement": requirement_record.value.model_dump(mode="json"),
+                    "requirement": requirement_record.value.model_dump(
+                        mode="json", exclude={"text", "desc"} if compact else None
+                    ),
                     "requirement_record": requirement_record.model_dump(mode="json"),
                     "outputs": [
                         {
@@ -1070,6 +1294,11 @@ class _Compiler:
             return None
 
         verifier_id = f"verifier-{stem}"
+        template = task.verifier.submission_template.model_dump(mode="json")
+        if self._program:
+            template["minimum_grades"] = {
+                r.id: minimum_grade(r.priority.value) for r in task.requirements
+            }
         self._node(
             {
                 "node_id": verifier_id,
@@ -1090,7 +1319,7 @@ class _Compiler:
                 ),
                 "profile": task.profile.value if task.profile is not None else None,
                 "rubric": [item.model_dump(mode="json") for item in task.verifier.rubric],
-                "submission_template": task.verifier.submission_template.model_dump(mode="json"),
+                "submission_template": template,
                 "authority": {
                     "allowed_actions": ["submit_records", "raise_appeal"],
                     "resource_claims": [{"mode": "read", "scope": "repo", "paths": ["."]}],
@@ -1285,6 +1514,28 @@ class _Compiler:
         owner = self._task_owners.get(region_id) if isinstance(region_id, str) else None
         if owner is not None:
             payload.update(step_id=owner[0], task_id=owner[1], title=owner[2])
+            if self._program:
+                if payload["kind"] == "worker":
+                    payload["inputs"].extend(
+                        {
+                            "port": f"inspection_{i}",
+                            "direction": "input",
+                            "schema": "SemanticArtifact",
+                            "required": True,
+                        }
+                        for i, _ in enumerate(self._inspection_inputs.get(str(region_id), []))
+                    )
+                if payload["kind"] == "worker" and payload["task_index"] > 0:
+                    payload["base_snapshot_selection"] = "latest_accepted"
+                if payload["kind"] == "check":
+                    name = payload["command_definition"]["id"]
+                    check = self._program["commands"][name]
+                    payload["command_definition"] = {
+                        "id": name,
+                        "argv": check["argv"],
+                        "must": True,
+                        "timeout_seconds": min(check["timeout_seconds"], self._program["timeout"]),
+                    }
         if payload.get("kind") in {"worker", "verifier", "check", "planner", "join"}:
             payload.setdefault("base_snapshot_selection", "run_baseline")
         self._event(
@@ -1401,7 +1652,7 @@ def resolve_routine_inputs(
     to provide a run input with the same name. Unknown placeholders are retained by
     ``resolve_plain_variables`` for the later runtime that owns them.
     """
-    if not run_config:
+    if not run_config or routine.graph:
         return routine
     variables = {
         key: value for key, value in run_config.items() if key not in _RUNTIME_TEMPLATE_VARIABLES
@@ -1440,7 +1691,7 @@ def _dynamic_feature_inputs(
     routine: RoutineConfig,
     run_config: dict[str, Any],
 ) -> dict[str, Any] | None:
-    if routine.id != "dynamic-graph-feature":
+    if routine.graph or routine.id != "dynamic-graph-feature":
         return None
 
     selected: dict[str, Any] = {}
@@ -1537,6 +1788,8 @@ def _worker_acceptance_commands(task: TaskConfig) -> list[str]:
 
 
 def _selector_for_edge_port(port: str) -> dict[str, Any] | None:
+    if port == "semantic_artifact":
+        return {"record_type": "semantic_artifact", "schema": "SemanticArtifact"}
     if port in {"snapshot", "routine_snapshot"}:
         return {"record_type": "routine_snapshot", "schema": "RoutineSnapshot"}
     if port == "run_context":
@@ -1674,6 +1927,18 @@ def _snapshot_semantic_declarations(
 ) -> list[SemanticArtifactSchemaConfig]:
     """Add generated decision artifacts exactly once and reject identity conflicts."""
     declarations = list(routine.semantic_artifact_schemas)
+    if isinstance(routine.graph, CodingProgram):
+        return delivery_contracts()
+    if routine.graph:
+        return [
+            SemanticArtifactSchemaConfig(
+                schema_id=key,
+                version=1,
+                semantic_role=contract.meaning,
+                json_schema=contract.json_schema,
+            )
+            for key, contract in routine.graph.contracts.items()
+        ]
     if routine.agent_interaction_contract != "decision-v1":
         return declarations
     for builtin in (decision_plan_declaration(), verification_judgment_declaration()):
@@ -1695,6 +1960,86 @@ def _snapshot_semantic_declarations(
                 f"{builtin.schema_id}@{builtin.version}"
             )
     return declarations
+
+
+def expand_proposal(
+    projection: GraphProjection, run_id: str, record: SemanticArtifactRecord
+) -> list[tuple[str, dict[str, Any]]]:
+    """Turn one validated choice into graph facts in its accepting transaction."""
+    definition = delivery_definition(projection)
+    if not definition or record.value.schema_id not in {"proposal", "integration", "audit"}:
+        return []
+    if record.value.schema_id == "audit" and not definition.get("audit_replanning"):
+        return []
+    prior = accepted_work(projection, definition)
+    preset = CodingProgram.model_validate(definition["definition"])
+    follow_up = None
+    if record.value.schema_id != "proposal":
+        follow_up = after_review(projection, definition, prior, record)
+        if follow_up is None:
+            return []
+    report_id = None
+    if prior:
+        facts = task_units_view(projection)[task_region_id("delivery", prior[-1].key)]
+        (report_id,) = [
+            r.record_id
+            for r in output_record_payloads_view(projection).values()
+            if isinstance(r, VerificationReportRecord)
+            and r.producer_node_id in facts.unit.evaluator_node_ids
+            and r.candidate_record_id == facts.latest_candidate_record_id
+            and r.outcome == "passed"
+        ]
+    factory = _Compiler(
+        RoutineConfig(id="instance", name="Accepted work", graph=preset),
+        FakeClock(),
+        SequentialIdGenerator(),
+        run_id,
+        None,
+        None,
+        {
+            "feature_spec_content": definition["specification"],
+            "_program_commands": definition["commands"],
+            "acceptance_command_timeout_seconds": definition["timeout"],
+        },
+        task_units=True,
+        frozen_program=definition,
+    )
+    if follow_up:
+        operations = factory.follow_up(follow_up, prior[-1], report_id)
+    else:
+        proposal = CodingProposal.model_validate(record.value.content)
+        preset.validate_work(proposal.work, prior, finish=proposal.finish)
+        operations = factory.expand(
+            proposal.work,
+            len(prior),
+            proposal.finish,
+            report_id,
+            audit_key(projection, definition, [*prior, proposal.work]),
+        )
+    patch_id = f"proposal-{record.record_id}"
+    result: list[tuple[str, dict[str, Any]]] = []
+    for event in operations:
+        payload = dict(event.payload)
+        if event.event_type == "node_created":
+            if node_payload_view(projection, payload["node_id"]) or validate_node_payload(payload):
+                raise ValueError(f"invalid or repeated instance {payload['node_id']}")
+            payload["patch_id"] = patch_id
+        if event.event_type == "edge_created":
+            payload["patch_id"] = patch_id
+        result.append((event.event_type, payload))
+    return [
+        (
+            "graph_patch_accepted",
+            {
+                "patch_id": patch_id,
+                "actor_role": "planner",
+                "proposed_by_node_id": record.producer_node_id,
+                "operation_key": record.record_id,
+                "operation_fingerprint": program_digest(result),
+            },
+        ),
+        *result,
+    ]
 
 
 def _cache_authority_policy(routine: RoutineConfig) -> CacheAuthorityPolicy:

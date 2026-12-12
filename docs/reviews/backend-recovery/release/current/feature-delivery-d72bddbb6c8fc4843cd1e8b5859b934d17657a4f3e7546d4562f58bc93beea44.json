@@ -1,0 +1,40 @@
+{
+  "case": "feature-delivery",
+  "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+  "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+  "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+  "command": [
+    "uv",
+    "run",
+    "python",
+    "-m",
+    "scripts.backend_recovery.observe",
+    "file",
+    "tmp/backend-recovery/release-2"
+  ],
+  "mode": "scripted",
+  "result": "failed",
+  "failure": "Scripted decisions cannot establish independent real planning.",
+  "evidence": {
+    "identity": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "scripted",
+    "checks": [
+      {
+        "name": "E1",
+        "run_id": "f1f85e8c6a794fd47e681d11a0851c83c697fae108c05dc886f841675075a93b",
+        "expected": "passed",
+        "observed": "passed"
+      },
+      {
+        "name": "E2",
+        "run_id": "93b78d4adfe1d179e23c61ef76406f01f8a8f2cbcf6cb39faaf185c85f086988",
+        "expected": "passed",
+        "observed": "passed"
+      }
+    ]
+  }
+}

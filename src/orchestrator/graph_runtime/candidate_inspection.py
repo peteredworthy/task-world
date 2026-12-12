@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
-import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
-from orchestrator.git import PreparedSnapshot, SnapshotResult, WorktreeError
+from pydantic import BaseModel, ConfigDict
+
+from orchestrator.git import PreparedSnapshot, SnapshotResult, WorktreeError, verify_snapshot_ref
 from orchestrator.graph import (
     CandidateInspection,
     CandidateInspectionEntry,
@@ -23,6 +26,111 @@ from orchestrator.graph import (
     inspection_path_is_eligible,
     RunnerBoundaryEntry,
 )
+from orchestrator.graph_runtime.errors import InvalidExecutionContractError
+from orchestrator.graph_runtime.snapshot_checkout import snapshot_git_environment
+
+
+class CandidateFileRead(BaseModel):
+    """A byte range the runtime verified before exposing an isolated checkout."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    path: str
+    blob_oid: str
+    sha256: str
+    start_byte: int
+    end_byte: int
+
+
+class CandidateReads(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    file_state_record_id: str
+    snapshot_id: str
+    commit_sha: str
+    tree_sha: str
+    files: tuple[CandidateFileRead, ...]
+
+
+def read_large_candidate_entries(
+    worktree_path: str | Path, inspection: CandidateInspection
+) -> CandidateReads:
+    """Read only exact, already selected Git blobs that did not fit the event.
+
+    The checkout verifier independently compares all materialized files against
+    the accepted tree. This receipt records runtime reads, not model behavior.
+    """
+    try:
+        snapshot = verify_snapshot_ref(
+            worktree_path,
+            inspection.snapshot_id,
+            expected_ref=inspection.snapshot_ref,
+            expected_commit_sha=inspection.commit_sha,
+            expected_tree_sha=inspection.tree_sha,
+        )
+        reads: list[CandidateFileRead] = []
+        source = {item.boundary.path: item.boundary for item in inspection.staged_source_paths}
+        for item in inspection.entries:
+            if item.file_type != "file" or item.unavailable_reason != "content_byte_limit":
+                continue
+            path = item.path
+            oid = item.blob_oid
+            if not oid or item.size_bytes is None or item.omitted_bytes != item.size_bytes:
+                raise WorktreeError(f"incomplete candidate blob identity for {path!r}")
+            raw = _git(
+                worktree_path, ["ls-tree", "-z", snapshot.tree_sha, "--", ":(literal)" + path]
+            )
+            if raw != f"{item.mode} blob {oid}\t{path}\0".encode("utf-8", errors="surrogateescape"):
+                raise WorktreeError(f"candidate blob differs at {path!r}")
+            size = int(_git(worktree_path, ["cat-file", "-s", oid]))
+            if size != item.size_bytes:
+                raise WorktreeError(f"candidate blob size differs at {path!r}")
+            # Hash the complete Git object in bounded chunks. No live checkout
+            # path enters this read, even when the source is a dirty worktree.
+            digest = _blob_sha256(worktree_path, oid, size)
+            if path in source and source[path].fingerprint != "sha256:" + digest:
+                raise WorktreeError(f"staged fingerprint differs at {path!r}")
+            reads.append(
+                CandidateFileRead(
+                    path=path, blob_oid=oid, start_byte=0, end_byte=size, sha256=digest
+                )
+            )
+        if not reads:
+            raise WorktreeError("candidate has no eligible omitted files")
+        return CandidateReads(
+            file_state_record_id=inspection.file_state_record_id,
+            snapshot_id=snapshot.id,
+            tree_sha=snapshot.tree_sha,
+            commit_sha=snapshot.commit_sha,
+            files=tuple(reads),
+        )
+    except WorktreeError as error:
+        raise InvalidExecutionContractError(
+            f"required exact candidate read {inspection.file_state_record_id!r} unavailable: {error}"
+        ) from error
+
+
+def _blob_sha256(worktree: str | Path, oid: str, size: int) -> str:
+    # One selected blob at a time. Larger files stay out of memory and the
+    # graph event even though the reviewer can read them from its checkout.
+    executable = shutil.which("git")
+    if executable is None:
+        raise WorktreeError("Git executable is unavailable for candidate inspection")
+    try:
+        with tempfile.TemporaryFile() as stream:
+            subprocess.run(
+                [executable, "cat-file", "blob", oid],
+                cwd=worktree,
+                env=snapshot_git_environment(),
+                stdout=stream,
+                stderr=subprocess.PIPE,
+                check=True,
+                timeout=30,
+            )
+            if stream.tell() != size:
+                raise WorktreeError("candidate blob read was incomplete")
+            stream.seek(0)
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+    except (OSError, subprocess.SubprocessError) as error:
+        raise WorktreeError("could not read exact candidate blob") from error
 
 
 def capture_candidate_inspection(
@@ -166,8 +274,7 @@ def _git(worktree_path: str | Path, args: list[str]) -> bytes:
     executable = shutil.which("git")
     if executable is None:
         raise WorktreeError("Git executable is unavailable for candidate inspection")
-    environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    environment.update({"GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1"})
+    environment = {**snapshot_git_environment(), "GIT_TERMINAL_PROMPT": "0"}
     try:
         result = subprocess.run(
             [executable, *args],

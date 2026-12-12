@@ -1,0 +1,88 @@
+{
+  "case": "R3",
+  "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+  "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+  "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+  "command": [
+    "uv",
+    "run",
+    "python",
+    "-m",
+    "scripts.backend_recovery.observe",
+    "file",
+    "tmp/backend-recovery/release-2"
+  ],
+  "mode": "scripted",
+  "result": "passed",
+  "failure": null,
+  "evidence": {
+    "identity": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "scripted",
+    "checks": [
+      {
+        "name": "tests.integration.test_graph_commit_process_restart.test_restart_refuses_different_branch_with_identical_tree",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "17.728",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n626ed73a-e605-44be-857b-92400a86c1cb 74953 76210 branch 133fe1c5f8eef46176dfc40016d8d6ac453173f3 133fe1c5f8eef46176dfc40016d8d6ac453173f3\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_graph_commit_process_restart.test_restart_refuses_new_tree_with_dirty_accepted_bytes",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "16.669",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\nd0ccea2d-6fa4-4e60-966d-355d1960f247 76236 77476 tree dbce7fd23a1d09b185af0a2ba29835002b79c031 11bdf6a33c0417d21fc48c92a8f74cedc9da7634\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_graph_commit_process_restart.test_restart_receipts_existing_commit_without_retrying_git",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "19.098",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\nb223c860-9e50-447c-8ebb-97154c1386a8 77908 78995 none df147eae10c31fd20fa81d9b4bedd8c0d9c6cb98 df147eae10c31fd20fa81d9b4bedd8c0d9c6cb98\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_graph_commit_process_restart.test_restart_refuses_different_branch_with_identical_tree",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "20.931",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n925d0ce0-fb16-40f7-ae33-0fa732b626f9 47723 49054 branch 4b9a005908f11097102171231535275c61312f67 4b9a005908f11097102171231535275c61312f67\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_graph_commit_process_restart.test_restart_refuses_new_tree_with_dirty_accepted_bytes",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "16.968",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n7e41e6b1-1b99-44b3-80ec-538aaada4e89 49405 50301 tree 05bcb8c24b13eb995d2303573075f47f713ff163 918f6852325adf0920b874c9a672ab7df473e219\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_graph_commit_process_restart.test_restart_receipts_existing_commit_without_retrying_git",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "16.123",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n580dcb6a-9baa-4ce3-9a86-e324ca58737e 50619 51417 none f1a8d5b7dedbb9ef9f1b6536592712a1fa65c5b3 f1a8d5b7dedbb9ef9f1b6536592712a1fa65c5b3\n\n",
+        "expected": "passed"
+      }
+    ],
+    "commands": [
+      [
+        "make",
+        "test",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-w03mx2ao/$@.xml -o junit_logging=system-out"
+      ],
+      [
+        "make",
+        "test-codex-e2e",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-cfaee5pq/$@.xml -o junit_logging=system-out"
+      ]
+    ]
+  }
+}

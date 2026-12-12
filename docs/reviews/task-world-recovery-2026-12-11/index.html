@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Task World | Who decides what happens next?</title>
+<style>
+:root{color-scheme:light dark;--paper:light-dark(#f8f8f3,#131b1c);--ink:light-dark(#172e31,#edf4f0);--muted:light-dark(#475f62,#afc5c4);--line:light-dark(#ccd7ce,#34494b);--accent:light-dark(#006655,#7dddc4);--mint:light-dark(#e3f2e9,#183734);--panel:light-dark(#ffffff,#182325);--warn:light-dark(#94430e,#ffc391);--fs:18px}
+*{box-sizing:border-box}
+html{scroll-padding-top:86px}
+body{margin:0;color:var(--ink);background:var(--paper);font:400 var(--fs)/1.62 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+.wrap{width:min(1080px,93%);margin:auto}
+#mast{border-bottom:1px solid var(--line);background:var(--paper);position:sticky;top:0;z-index:3}
+#mast .wrap,.toolbox,.chapters,.kicker,.actions{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+#mast .wrap{justify-content:space-between;padding:13px 0;gap:8px}
+#mast a{color:var(--ink);font-weight:550;font-size:15px;text-decoration:none;padding:5px}
+#mast a:hover,#mast a[aria-current]{color:var(--accent);text-decoration:underline;text-underline-offset:5px}
+#mast button,.actions a{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 13px;font-size:16px;font-weight:600;line-height:1.4;color:var(--ink);cursor:pointer;text-decoration:none}
+#mast button{font:600 15px/1.35 -apple-system,BlinkMacSystemFont,sans-serif}
+#mast button:hover,.actions a:hover{border-color:var(--accent)}
+#mast .toolbox{gap:6px}.actions a:first-child{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+a{color:var(--accent);text-underline-offset:.2em;text-decoration-thickness:1px}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+h1,h2,h3,p{margin:0}body.large #twdesk{--tw-fs:18px!important}
+main>section{padding:46px 0;border-top:1px solid var(--line)}
+main>section:first-child{border-top:none;padding-top:38px}
+.kicker{color:var(--accent);font-size:.84em;font-weight:650;gap:10px;margin-bottom:13px;letter-spacing:.02em}
+.kicker:before{content:"";width:25px;height:3px;background:var(--accent)}
+h1{font-size:clamp(2.05em,5vw,3.4em);line-height:1.1;letter-spacing:-.026em;max-width:21ch;margin-bottom:20px;font-weight:690}
+h2{font-size:clamp(1.55em,3.1vw,2.14em);line-height:1.2;letter-spacing:-.032em;margin:0 0 14px;font-weight:670}
+h3{font-size:1.14em;line-height:1.34;letter-spacing:-.01em;margin-bottom:8px}
+main>section>p,.copy,.expand>p,.expand>ul{max-width:71ch}
+p+p,.expand p+ul{margin-top:.7em}
+.lead{font-size:1.14em;line-height:1.5;max-width:65ch}
+.sub{color:var(--muted);font-size:.9em;max-width:76ch}
+.actions{margin:23px 0 0;gap:9px}
+.columns{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:27px}
+.columns>article{border-top:3px solid var(--line);padding:16px 0 0}
+.columns p,.case p,.steps p{font-size:.96em;line-height:1.58}
+.columns b,.metric{color:var(--accent);font-size:1.48em;display:block;margin-bottom:3px;letter-spacing:-.025em}
+.note{border-left:4px solid var(--accent);padding:14px 20px;background:var(--mint);border-radius:0 8px 8px 0;margin:22px 0 0;max-width:80ch}
+.note p{max-width:70ch}
+.rows{margin-top:20px}
+.case,.step{display:grid;grid-template-columns:145px 1fr;gap:16px;padding:17px 0;border-top:1px solid var(--line)}
+.case>div:last-child,.step>div:last-child{max-width:73ch}
+.case strong,.step>strong{color:var(--accent)}
+.case .failure{color:var(--warn)}
+.tag{font-size:.82em;background:var(--mint);padding:5px 10px;border-radius:5px;font-weight:650;color:var(--accent);display:inline-block}
+.roll{margin-top:20px}
+details.fold{border-top:1px solid var(--line)}
+details.fold:last-child{border-bottom:1px solid var(--line)}
+.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:baseline;gap:14px;padding:15px 0;font-weight:600}
+.fold>summary::-webkit-details-marker{display:none}
+.fold>summary:after{content:"+";color:var(--accent);margin-left:auto;font-size:1.25em;line-height:1}
+.fold[open]>summary:after{content:"−"}
+.expand{padding:0 0 22px;max-width:89ch}
+.expand p,.expand li,.expand table{font-size:.94em}
+.expand ul,.expand ol{padding-left:1.3em;margin:8px 0}
+.expand li+li{margin-top:7px}
+.expand p:last-child{margin-bottom:0}
+.tablebox{overflow:auto;margin:18px 0}
+table{width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums}
+td,th{vertical-align:top;border-bottom:1px solid var(--line);padding:8px 12px 8px 0}
+th{font-weight:650;color:var(--muted);font-size:.91em}
+td:first-child{font-weight:570;min-width:114px}
+code{font:500 .88em/1.5 ui-monospace,SFMono-Regular,monospace;background:var(--mint);border-radius:4px;padding:2px 5px}
+.flow{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap;margin:21px 0}
+.flow div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:15px 16px;flex:1 1 178px;line-height:1.48}
+.flow strong,.flow span{display:block}
+.flow span{color:var(--muted);font-size:.87em;margin-top:5px}
+.flow i{font-style:normal;color:var(--accent);align-self:center}
+.frame{margin-top:19px}
+.closing{padding:22px 0 45px;font-size:.86em;color:var(--muted);border-top:1px solid var(--line)}
+@media(max-width:800px){#mast{position:static}.columns{grid-template-columns:1fr;gap:12px}.columns>article{padding-top:10px;border-width:1px}.columns b{display:inline;margin-right:.25em;font-size:1.1em}.case,.step{grid-template-columns:1fr;gap:5px}.flow{display:grid;grid-template-columns:1fr 1fr}.flow i{display:none}.chapters{gap:5px}html{scroll-padding-top:12px}main>section{padding:32px 0}.wrap{width:92%}}
+@media(max-width:490px){.flow{grid-template-columns:1fr}.actions a{display:block}.actions{gap:8px}#mast .chapters a{font-size:14px}.kicker{font-size:.79em}.wrap{width:91%}.fold>summary{gap:8px}td,th{padding-right:9px}.tag{padding:5px 8px}.note{padding:12px 15px}}
+@media print{:root{color-scheme:light;--fs:12pt!important}#mast,.actions{display:none}.wrap{width:100%}main>section{padding:20px 0}.case,article,.note,tr,.flow,.fold>summary{break-inside:avoid}.frame{break-before:page}a{text-decoration:none}.fold>summary{break-after:avoid}}
+</style>
+</head>
+<body>
+<header id="mast"><div class="wrap">
+<nav class="chapters" aria-label="Report sections"><a href="#start">Model</a><a href="#plan">Refactor</a><a href="#case">Run evidence</a><a href="#screens">Mockups</a><a href="#past">History</a><a href="#sources">Sources</a></nav>
+<div class="toolbox"><button id="size" type="button" aria-pressed="false">Larger text</button><button id="depth" type="button" aria-pressed="false">Show details</button></div>
+</div></header>
+<main class="wrap">
+<section id="start">
+<div class="kicker">Task World &nbsp; / &nbsp; Engineering review &nbsp; / &nbsp; 11 December 2026</div>
+<h1>Who decides what happens next?</h1>
+<p class="lead"><strong>A routine is a versioned program.</strong> A run records what happened. A fixed routine knows all its steps up front. A dynamic routine leaves some choices open until new evidence arrives.</p>
+<p>Both should produce the same executable steps. An agent supplies a judgment or a change. A deterministic step supplies a value or a check result. The graph decides which results count and which work can proceed.</p>
+<div class="columns">
+<article><b>Routine</b><p>Declare what must be true, which decisions are open and what evidence each step needs. Keep these rules in versioned data.</p></article>
+<article><b>Python</b><p>Expand the coding routine into steps. Separately, enforce the rules every routine needs for safe execution, acceptance and recovery.</p></article>
+<article><b>Prompts</b><p>Show each agent its question, evidence and valid replies. A wording change must never change the grade threshold or allowed effects.</p></article>
+</div>
+<div class="note"><p><strong>Why fixes keep moving the problem</strong><br>Several parts of the code reconstruct the same rule from different information. In an isolated run I made one criterion fail. The graph saved the F and its reason. The next reviewer saw both. The builder told to fix it saw an empty list of failures. The run still completed.</p></div>
+<div class="actions"><a href="#plan">Read the refactor ↓</a><a href="architecture.md">Detailed design</a><a href="handoff.md">Reproduce the lost finding</a></div>
+</section>
+<section id="plan">
+<div class="kicker">01 &nbsp; / &nbsp; Architecture and refactor</div>
+<h2>Separate the rule, the evidence and the authority to act</h2>
+<p>Every step needs three independent answers. A step can read a file without gaining permission to change it. Giving it more context should never change what it must return.</p>
+<div class="flow" aria-label="Three independent questions for a step">
+<div><strong>What is required?</strong><span>The frozen definition names the result, its meaning and the evidence that would satisfy it.</span></div>
+<div><strong>What did this attempt use?</strong><span>The binding identifies the exact candidate, inputs, prior findings and check receipts for this revision.</span></div>
+<div><strong>May it still act?</strong><span>The engine checks the live lease, snapshot and permissions again before accepting an effect.</span></div>
+</div>
+<p><strong>Today those answers leak into each other.</strong> The escalation planner declares no inputs because attaching the routine snapshot would change its reply protocol. Prompt code fetches history separately. That makes the graph a poor guide to the planner’s real dependencies.</p>
+<div class="roll">
+<details class="fold"><summary>How to diagnose a bad handoff</summary><div class="expand">
+<p>Find the first place where the expected fact disappears or changes meaning. Start with one task, revision and candidate. Follow the same record IDs throughout.</p>
+<div class="tablebox"><table><thead><tr><th>First mismatch</th><th>Owner to inspect</th></tr></thead><tbody>
+<tr><td>Wrong duty or threshold</td><td>Routine definition and compiled preset. Check the source declaration.</td></tr>
+<tr><td>Right duty, wrong candidate or missing receipt</td><td>Graph binding and evidence selection. Check scope and supersession.</td></tr>
+<tr><td>Right record, wrong packet</td><td>Role-specific rendering. Compare the actual packet with its sources and omissions.</td></tr>
+<tr><td>Right packet, uncertain delivery</td><td>Runner adapter. Find the sent payload and acknowledgement. A summary alone cannot establish this.</td></tr>
+<tr><td>Right evidence, bad judgment</td><td>Submitted answer, stated reasons and citations. Recheck against the exact file and command output.</td></tr>
+<tr><td>Right judgment, wrong next step</td><td>Graph assessment and task transition. If authorized work never ran, inspect admission and process ownership.</td></tr>
+</tbody></table></div>
+<p><a href="handoff.md">Worked example with the file, command, reviewer rationale and two handoff packets</a></p>
+</div></details>
+</div>
+<div class="rows">
+<div class="case"><strong>1 · Judgment</strong><div><h3>Give one owner the full set of failures</h3><p>Let the graph assess the frozen obligations, findings and checks. Derive the builder’s repair instructions and reviewer’s history from that assessment. Remove both grading rules from the prompt code.</p><p><strong>Proof</strong> &nbsp; Both recipients get the same failed criterion and reason after restart. An expected B stays a pass. A short display report cannot overrule the judgment.</p></div></div>
+<div class="case"><strong>2 · Handoff</strong><div><h3>Make the receiver define the exchange</h3><p>Use one frozen definition for the question, submit schema, validation and next input. Record what the renderer included and what the runner sent. Remove the separate reconstruction of the prompt summary.</p><p><strong>Proof</strong> &nbsp; Change one required field in the routine. The producer sees it, the old answer fails and only the new value reaches the consumer.</p></div></div>
+<div class="case"><strong>3 · Compilation</strong><div><h3>Move the coding workflow out of the engine</h3><p>Make the coding preset expand known dependencies, mandatory checks, revision rules and final review into ordinary graph operations. A planner supplies only open choices. Remove routine-name switches and repeated policy from the new path.</p><p><strong>Proof</strong> &nbsp; Fixed and planned versions of the same task produce equivalent work. Renaming the routine changes nothing. Changing a check argument invalidates the old receipt.</p></div></div>
+<div class="case"><strong>4 · Planning</strong><div><h3>Let deterministic results change the plan</h3><p>A command can return a typed observation to an agent. An invalid product goes back to its builder. A crashed command needs runtime recovery. A new interaction can justify a new planning round.</p><p><strong>Proof</strong> &nbsp; Add C after A and B pass. Keep A and B accepted. A late audit of A+B cannot approve A+B+C. Replay must give the same answer.</p></div></div>
+</div>
+<div class="note"><p><strong>Test the whole design on <a href="../../graph-approach/complete/big-comparison/spec.md">Versioned File Workspace</a>.</strong> Require two later planning decisions driven by new evidence, 56/56 independent tests on the committed tree and no manual rescue. Keep the existing scheduler, event store, recovery and commit path.</p></div>
+<div class="actions"><a href="architecture.md">Read the implementation plan</a><a href="#case">Inspect the live failure ↓</a></div>
+<div class="roll">
+<details class="fold"><summary>Worked example · Restore a file over quota</summary><div class="expand">
+<p>The routine requires HTTP 413 and no data loss. The first plan creates scoped work. A command reports whether trash and version restore share a mutation path. The second plan uses that fact to choose a shared guard or investigate the two paths separately.</p>
+<p>Suppose a public check reports 413 and a missing trash entry. The command ran successfully. The product failed its requirement. Reopen that task and provide the receipt. After it passes, use the actual mutation paths to plan how tags, moves and copies interact.</p>
+<p>Keep the independent grader outside the workspace. This example is a proposed test. I have not run the feature trial.</p>
+</div></details>
+<details class="fold"><summary>How to compare planning strategies fairly</summary><div class="expand">
+<p>Freeze a clean desktop-test starting tree, full feature spec and separate protected evaluator. Use disposable copies. The archived tests reset their filesystem. Keep the grader outside the candidate checkout and record its hash. Verify that the baseline fails the feature tests first.</p>
+<p>Run a fixed plan and a growing plan on the same engine with the same operator-selected models, full input, available tools, checks and spending policy. A one-shot run is a useful cost reference. Record correctness separately from unattended completion, accepted commit, wall time, starts, tokens, interventions and repeated findings. Keep all attempts.</p>
+<p>First prove the branches and interruptions with scripted runners. With separate approval for model use, aim for three consecutive unattended feature completions on the same revision as a practical release check. Three trials give a signal, not a reliability estimate. If fixed work wins on both quality and cost, use it for known tasks and reserve planning for genuine uncertainty.</p>
+</div></details>
+<details class="fold"><summary>Deferred · Ordinary run allowances</summary><div class="expand">
+<p>Keep the setting optional. When a base allowance is set, add the chosen percentage once. With 20 starts and 25% extra, the ceiling is 25. At 0% it stays 20. My proposal rounds fractional starts down. Resuming never compounds the allowance. Warn when the estimated minimum exceeds the remaining starts.</p>
+<p>The current optional budget accepts at most 16 starts. Separate ordinary allowance policy from sealed evaluation ceilings. Keep evaluation limits fixed. Apply any ordinary allowance atomically at model admission. Check that a final command can finish without admitting another model. Never infer authorization to spend from a UI click on Resume.</p>
+</div></details>
+</div>
+</section>
+<section id="case">
+<div class="kicker">02 &nbsp; / &nbsp; Run 8826fe82 · 9 December</div>
+<h2>Why two files used 16 starts</h2>
+<p>The trial called for a base file and a dependent file. It deliberately asked the first builder to write a wrong value so the independent reviewer would have to catch it. One start means one recorded model execution.</p>
+<div class="rows">
+<div class="case"><strong>Starts 1–3</strong><div><h3>Plan, inspect and review</h3><p>The plan put the deliberate draft into the acceptance criteria. The reviewer correctly asked for a change.</p></div></div>
+<div class="case"><strong class="failure">Starts 4–13</strong><div><h3>Rewrite and review five times</h3><p>Some versions required the final audit before the second file could be accepted. Another left the final review implicit. The draft instruction resurfaced. Version 6 passed.</p></div></div>
+<div class="case"><strong>Starts 14–16</strong><div><h3>Release the work, build and grade</h3><p>The command allowed either file value by design. The reviewer found <code>base-draft</code> where the product required <code>base-ok</code>. Task World reopened the same task for revision 2.</p></div></div>
+<div class="case"><strong class="failure">Event 689</strong><div><h3>The scheduler refused the next start</h3><p>The worker went back to “planned”. An operator looking only at its current state would miss the first attempt. The API offers Resume, but it cannot replenish the exhausted allowance.</p></div></div>
+</div>
+<div class="note"><p><strong>The system recovered the plan and detected the defect.</strong> It ran out of starts before the fix. Let the compiler order the final checks and keep the deliberate draft out of the rubric. Leave judgment about the work to an independent reviewer.</p></div>
+<p class="sub"><a href="handoff.md">Inspect the command, file and submitted reasons</a>. This live run stopped before the second builder started. The missing feedback was reproduced separately with scripted agents.</p>
+<div class="roll">
+<details class="fold"><summary>Where the time and tokens went</summary><div class="expand">
+<p>The start and pause requests were about 23 minutes apart. All 16 executions reported usage. None had a price. The trace separates accepted submissions from the product verdict.</p>
+<div class="tablebox"><table><thead><tr><th>Work</th><th>Starts</th><th>Input + output</th></tr></thead><tbody>
+<tr><td>First plan and review</td><td>3</td><td>85,033</td></tr>
+<tr><td>Rewrite and review</td><td>10</td><td>466,712</td></tr>
+<tr><td>Release base</td><td>1</td><td>27,109</td></tr>
+<tr><td>Build base</td><td>1</td><td>525,454</td></tr>
+<tr><td>Review base</td><td>1</td><td>34,189</td></tr>
+<tr><td>Total</td><td>16</td><td>1,138,497</td></tr>
+</tbody></table></div>
+<p>The rewrites used the most starts. The single builder used the most tokens. Inspect its tools, repeated context and submission work before attributing that cost to file generation. The digest counts zero rejected answers because a valid review that fails the work is a separate event.</p>
+<p>The previous trial reached audit with 12 starts for the prescribed work, including the deliberate second build, plus four for plan repair. On that path the third rewrite pair, starting at event 289 in the latest trial, already put a clean finish beyond 16. This estimate depends on that specific sequence.</p>
+</div></details>
+<details class="fold"><summary>What the previous three trials found</summary><div class="expand">
+<p><strong>4999d120</strong> &nbsp; A corrected base file passed its checks. The reviewer lacked the earlier failure and reopening evidence. The operator paused. Commit <code>8202f06c1</code> added prior review context.</p>
+<p><strong>7765c13c</strong> &nbsp; The dependent check passed. Its grader needed a fact about what happened before the write. The operator paused and the proof was narrowed to product facts the reviewer could see.</p>
+<p><strong>79afe4d9</strong> &nbsp; Both tasks passed. The final reviewer gave seven A grades and one B. It could not see whether the dependent worker started from the accepted base. Commit <code>faa10c1b3</code> now supplies the link.</p>
+<p><strong>What remains open</strong> &nbsp; I reran the scripted integration test for the handoff. It passed. The latest live trial stopped earlier, so live confirmation remains open.</p>
+</div></details>
+<details class="fold"><summary>How much of the product works today?</summary><div class="expand">
+<p><strong>Working in isolation.</strong> A fresh, scripted run finalized seven executions, passed both checks and committed exactly one expected file. It ended with zero active or suspended leases, owned processes or pending outbox work. A separate scripted test revised the first task, ran a dependent task and supplied exact evidence to final audit.</p>
+<p><strong>Configuration matters.</strong> The smoke test explicitly selects <code>decision-v1</code> and supplies planner permissions. The recent live trial used an embedded routine with that protocol. The shipped YAML omits it and selects the older interaction contract on the same graph engine.</p>
+<p><strong>Selected history only.</strong> Of 28 retained runs returned on 11 December, 18 used the dynamic feature routine. Five completed, twelve paused and one was cancelled. All five completions were November single-batch fixtures. Among ten quick-change runs, two completed, six paused and two were cancelled. These include interventions, demos and tests across versions. They cannot estimate production reliability.</p>
+</div></details>
+</div>
+</section>
+<section id="screens">
+<div class="kicker">03 &nbsp; / &nbsp; Deferred</div>
+<h2>Earlier sketches of run status</h2>
+<p>These sketches show conclusions. They lack the original handoff packet, submitted reasons, files, commands and test output. UI work is deferred.</p>
+<p><strong>Two-file trial</strong> uses recorded events. Pick a step, then switch to Timeline or Effort. <strong>Growing plan</strong> shows a proposed branch before and after a check. <strong>Runs</strong> separates questions from stopped work.</p>
+<div class="frame">
+<!--WORKSPACE-->
+<div id="twdesk" aria-label="Task World interface prototype">
+<style>
+#twdesk{--tw-base:light-dark(#f4f6fb,#10131b);--tw-panel:light-dark(#fff,#191e29);--tw-txt:light-dark(#1b2233,#f4f6fc);--tw-sub:light-dark(#4e5b72,#b4bfd5);--tw-edge:light-dark(#ced5e3,#39445b);--tw-hi:light-dark(#5534b4,#baaaff);--tw-soft:light-dark(#ede9ff,#302951);--tw-neutral:light-dark(#ebeff6,#242c3c);--tw-stop:light-dark(#8a4507,#ffcb76);--tw-warn:light-dark(#fff3dc,#362912);--tw-bad:light-dark(#ab2940,#ffa2ac);--tw-ok:light-dark(#126443,#7ae0b5);--tw-fs:15px;background:var(--tw-base);color:var(--tw-txt);font:400 var(--tw-fs)/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;text-align:left;letter-spacing:normal;border:1px solid var(--tw-edge);border-radius:14px;container-type:inline-size;overflow-wrap:anywhere}
+#twdesk *{box-sizing:border-box}
+#twdesk button{font:inherit;color:inherit;text-align:left;background:transparent;cursor:pointer;border:1px solid transparent;border-radius:7px;padding:7px 10px;min-height:36px;margin:0}
+#twdesk button:hover{background:var(--tw-neutral)}
+#twdesk button[aria-pressed=true]{background:var(--tw-soft);color:var(--tw-hi);font-weight:620}
+#twdesk .tw-top,#twdesk .tw-line,#twdesk .tw-tabs,#twdesk .tw-alert{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#twdesk .tw-top{padding:12px 16px;border-bottom:1px solid var(--tw-edge);background:var(--tw-panel);border-radius:14px 14px 0 0;padding-right:86px}
+#twdesk .tw-brand{display:inline-flex;align-items:center;gap:8px;font-size:1.09em;letter-spacing:-.02em;font-weight:700;margin-right:14px}
+#twdesk .tw-mark{background:var(--tw-hi);color:var(--tw-panel);padding:5px 7px;font-weight:750;border-radius:8px;font-size:.83em;letter-spacing:-.06em}
+#twdesk .tw-line{justify-content:space-between}
+#twdesk .tw-view{padding:18px 20px 15px}
+#twdesk .tw-tag,#twdesk .tw-meta,#twdesk .tw-tabs,#twdesk .tw-top button{font-size:.88em;line-height:1.45}
+#twdesk .tw-tag{color:var(--tw-sub);font-weight:570;display:block;margin:0 0 4px}
+#twdesk .tw-meta{color:var(--tw-sub);display:block;font-variant-numeric:tabular-nums}
+#twdesk .tw-heading{font-size:1.45em;line-height:1.25;font-weight:670;letter-spacing:-.025em}
+#twdesk .tw-alert{gap:14px;padding:11px 14px;border-radius:9px;background:var(--tw-warn);margin:14px 0}
+#twdesk .tw-alert>div:first-child{flex:1 1 250px}
+#twdesk .tw-alert strong,#twdesk .stop{color:var(--tw-stop)}
+#twdesk .tw-split{display:grid;grid-template-columns:minmax(0,1.38fr) minmax(0,1fr);gap:18px;margin-top:14px;align-items:start}
+#twdesk .tw-tabs{gap:3px;margin-bottom:10px}
+#twdesk .tw-tabs button{padding:6px 10px}
+#twdesk .tw-panel{background:var(--tw-panel);border:1px solid var(--tw-edge);border-radius:11px;padding:16px;min-width:0}
+#twdesk .tw-action{border-color:var(--tw-edge);background:var(--tw-panel);font-size:.92em;font-weight:580;color:var(--tw-hi);text-align:center}
+#twdesk .tw-label{font-size:1.15em;font-weight:650;line-height:1.3;letter-spacing:-.01em}
+#twdesk .tw-text{margin:9px 0;font-size:1em;line-height:1.54}
+#twdesk .tw-rule{border-top:1px solid var(--tw-edge);margin:14px 0}
+#twdesk .tw-seq{display:grid;gap:0}
+#twdesk .tw-node{display:flex;width:100%;background:var(--tw-panel);border:1px solid var(--tw-edge);border-radius:9px;gap:10px;align-items:center;padding:9px 12px}
+#twdesk .tw-node[aria-pressed=true]{border-color:var(--tw-hi);box-shadow:inset 3px 0 var(--tw-hi);color:var(--tw-txt)}
+#twdesk .tw-node[aria-pressed=true] .tw-meta{font-weight:400}
+#twdesk .tw-node.tw-later{border-style:dashed;background:transparent}
+#twdesk .tw-node.tw-later[aria-pressed=true]{background:var(--tw-soft)}
+#twdesk .tw-grow{flex:1 1 auto;min-width:0}
+#twdesk .tw-name{display:block;font-weight:600;line-height:1.36}
+#twdesk .tw-stamp{font-size:.87em;line-height:1.35;max-width:38%;font-weight:590;text-align:right}
+#twdesk .tw-link{height:13px;margin-left:23px;border-left:2px solid var(--tw-edge)}
+#twdesk .tw-link.tw-gap{border-left-style:dashed}
+#twdesk .tw-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#twdesk .tw-pair .tw-node{display:block;padding:10px}
+#twdesk .tw-pair .tw-stamp{max-width:100%;display:block;text-align:left;margin-top:5px}
+#twdesk .tw-fork{height:12px;border:2px solid var(--tw-edge);border-bottom:0;width:50%;margin:auto;border-radius:6px 6px 0 0}
+#twdesk .tw-fork.join{transform:rotate(180deg)}
+#twdesk .tw-link.center{margin-left:50%;height:8px}
+#twdesk .ok{color:var(--tw-ok)}
+#twdesk .bad{color:var(--tw-bad)}
+#twdesk .next{color:var(--tw-hi)}
+#twdesk .quiet{color:var(--tw-sub)}
+#twdesk .tw-fact{margin-top:12px;padding:10px 12px;border-radius:7px;background:var(--tw-neutral)}
+#twdesk .tw-toggle{display:flex;gap:4px;flex-wrap:wrap;margin:9px 0 4px}
+#twdesk .tw-toggle button{font-size:.88em;min-height:33px;border-color:var(--tw-edge);padding:5px 9px}
+#twdesk .tw-table{display:grid;gap:6px}
+#twdesk .tw-foot{margin-top:15px;display:flex;gap:5px 20px;flex-wrap:wrap;justify-content:space-between}
+#twdesk .tw-stat{font-variant-numeric:tabular-nums;white-space:nowrap}
+#twdesk .tw-subtitle{margin:5px 0 12px;color:var(--tw-sub)}
+#twdesk .tw-focus{color:var(--tw-hi);font-weight:620}
+#twdesk code{font:500 .91em/1.5 ui-monospace,monospace;background:var(--tw-neutral);color:var(--tw-txt);padding:2px 4px;border-radius:4px;white-space:normal}
+#twdesk .tw-panel summary{cursor:pointer;color:var(--tw-hi);font-weight:580}
+#twdesk .tw-note{display:block;margin-top:10px;font-size:.92em;color:var(--tw-sub)}
+#twdesk .tw-time{min-width:36px;font-size:.87em;color:var(--tw-sub);font-variant-numeric:tabular-nums}
+@container (max-width:690px){#twdesk .tw-split{grid-template-columns:minmax(0,1fr);gap:12px}#twdesk .tw-alert{gap:8px}#twdesk .tw-inspect{margin:6px 0 4px}#twdesk .tw-view{padding:14px}#twdesk .tw-brand{width:100%}#twdesk .tw-top{padding:12px;gap:6px}#twdesk .tw-top button{padding:6px 8px}#twdesk .tw-panel{padding:13px}#twdesk .tw-tabs button{padding:5px 8px}}
+@container (max-width:410px){#twdesk .tw-node{flex-wrap:wrap;gap:5px;padding:9px}#twdesk .tw-stamp{max-width:100%;text-align:left}#twdesk .tw-name{font-size:.96em}#twdesk .tw-top button{padding:5px}#twdesk .tw-view{padding:12px}#twdesk .tw-fact{padding:8px}#twdesk .tw-pair .tw-node{padding:8px}#twdesk .tw-time{min-width:0}}
+@media(pointer:coarse){#twdesk button,#twdesk .tw-toggle button{min-height:44px}}
+</style>
+<div class="tw-top"><div class="tw-brand"><span class="tw-mark">TW</span>Task World</div>
+<button type="button" data-tw="view-fleet">Runs</button>
+<button type="button" data-tw="view-job">Two-file trial</button>
+<button type="button" data-tw="view-grow">Growing plan</button></div>
+<div class="tw-view" aria-live="polite"></div>
+<script>
+(()=>{
+const root=document.getElementById('twdesk'),view=root.querySelector('.tw-view');
+const initial={view:'job',lens:'map',node:'review',version:6,focus:'question',growth:'added',step:'staging',over:25};
+const options={size:15};
+let s={...initial};
+const verdicts=[
+['116','B','The plan graded a draft that only the builder was meant to see.','Keep the test instruction out of acceptance.'],
+['195','B','The dependent file had to pass the final audit before that audit could start.','Check only evidence available at this stage.'],
+['274','B','The plan left out the final review of both files and their supporting evidence.','Put the combined review in the final audit.'],
+['355','B','The dependent reviewer needed a final result that did not exist yet.','The final check runs after both files pass.'],
+['436','B','The draft instruction appeared again in the base review.','This was also the first finding, at event 116.'],
+['517','A','Both file requirements and commands were explicit. The runtime owns final acceptance.','The planner could now release the base task.']
+];
+const head=(tag,title,side='')=>'<div class="tw-line"><div><span class="tw-tag">'+tag+'</span><div class="tw-heading">'+title+'</div></div>'+side+'</div>';
+const meta=x=>'<span class="tw-meta">'+x+'</span>';
+const btn=(key,label,active=false,cl='')=>'<button type="button" data-tw="'+key+'" class="'+cl+'" aria-pressed="'+active+'">'+label+'</button>';
+const go=(key,label)=>'<button type="button" data-tw="'+key+'" class="tw-action">'+label+' →</button>';
+const title=(tag,t)=>'<span class="tw-tag">'+tag+'</span><div class="tw-label">'+t+'</div>';
+const txt=t=>'<div class="tw-text">'+t+'</div>';
+const fact=(a,b)=>'<div class="tw-fact">'+meta(a)+'<div class="tw-name">'+b+'</div></div>';
+const rule='<div class="tw-rule"></div>';
+const line='<div class="tw-link"></div>';
+const gap='<div class="tw-link tw-gap"></div>';
+const card=(key,a,b,status,tone,active,extra='',time='')=>btn(key,(time?'<span class="tw-time">'+time+'</span>':'')+'<span class="tw-grow"><span class="tw-name">'+a+'</span>'+meta(b)+'</span><span class="tw-stamp '+tone+'">'+status+'</span>',active,'tw-node '+extra);
+const item=(id,...args)=>card('pick-'+id,...args,s.node===id);
+const n=(id,a,b,c,d)=>card('step-'+id,a,b,c,d,s.step===id);
+const shell=(main,side)=>'<div class="tw-split"><div>'+main+'</div><div class="tw-panel tw-inspect">'+side+'</div></div>';
+const foot=(a,b)=>'<div class="tw-foot">'+meta(a)+meta(b)+'</div>';
+function inspect(){
+const v=verdicts[s.version-1];
+const receipt='candidate-base-1 · Revision 1';
+const facts={
+plan:()=>title('Plan review · Six versions','Five rewrites before approval')+'<div class="tw-toggle">'+verdicts.map((x,i)=>btn('ver-'+(i+1),'v'+(i+1),s.version===i+1)).join('')+fact('Event '+v[0]+' · Grade '+v[1],v[2])+txt(v[3])+rule+meta('Five rewrites and five reviews used 10 starts. All six submissions were valid enough to grade.'),
+work:()=>title(receipt,'The builder submitted the test draft')+txt('The trial asked the first builder to write <code>base-draft</code> so an independent reviewer could catch it.')+fact('Event 640 · File submitted','base.txt · One line')+rule+meta('Start 15 · 525,454 tokens · Price unavailable')+txt(go('pick-review','See the verdict')),
+check:()=>title(receipt,'The command passed')+txt('The trial allowed both draft and final text through this check. It tested whether the reviewer would spot the difference.')+fact('Event 656 · Command receipt','Passed on candidate-base-1')+rule+meta('Deterministic check · No model starts')+txt(go('pick-review','See the independent review')),
+review:()=>title('Independent review · Event 678','Why the base file needs revision')+txt('Revision 1 earned <strong class="bad">F</strong>. The reviewer caught the deliberate draft.')+fact('Required · One line ending','<code>base-ok</code>')+fact('Found · One line ending','<code>base-draft</code>')+txt('The command allowed either value. The product requirement was stricter.')+rule+meta('candidate-base-1 · 34,189 tokens')+txt(go('pick-revise','See revision 2')),
+revise:()=>title('Revision 2 · Opened at event 684','The fix hasn’t started')+txt('The same task reopened. Its worker, check and reviewer returned to “planned”.')+fact('Feedback available','Replace base-draft with base-ok.')+txt('Delivery is unconfirmed. The next scheduling attempt hit the run limit at event 689.')+rule+meta('Changing the task’s revision limit would add no runner starts.')+txt(go('pick-budget','See the limit')),
+later:()=>title('Expected from the specification','Waiting for an accepted base')+txt('The dependent file needs the accepted base snapshot. Final acceptance needs both files and the review evidence.')+fact('No downstream execution yet','Dependent file → Combined check → Final audit')+rule+meta('Dashed steps describe expected work. The planner has yet to create those nodes.'),
+budget:()=>title('Paused · Event 694','Resume cannot add starts')+txt('The scheduler refused a start at event 689. No model allowance remains for revision 2.')+fact('Run allowance','16 of 16 starts used')+fact('Submitted answers rejected by format or policy','0 of 32 allowed rejections')+txt('Five plan reviews failed on content. Those reviews count against starts, even when the answer format is valid.')+rule+go('lens-effort','Where the starts went'),
+};
+return facts[s.node]();
+}
+function job(){
+const tabs='<div class="tw-tabs">'+[['map','Work map'],['time','Timeline'],['effort','Effort']].map(([k,v])=>btn('lens-'+k,v,s.lens===k)).join('')+'</div>';
+let content='';
+if(s.lens==='map')content='<div class="tw-seq">'+item('plan','Plan two files','6 versions · 14 starts before building','Approved','ok')+line+item('work','Build base.txt','Agent · Revision 1','Submitted','ok')+line+item('check','Run base check','Command · Same file','Passed','ok')+line+item('review','Review base.txt','Fresh agent · Grade F','Revise','bad')+line+item('revise','Fix base.txt','Agent · Revision 2','No starts left','stop')+gap+card('pick-later','Dependent file → Final audit','Expected work · Outside current graph','Waiting','quiet',s.node==='later','tw-later')+'</div>';
+if(s.lens==='time')content='<div class="tw-table">'+[
+['budget','694','Run paused','Schedule refused at 689','16 / 16','stop'],
+['revise','684','Revision 2 opened','Same task · Prior verdict retained','Waiting','stop'],
+['review','678','Draft detected','Product requirement failed','Grade F','bad'],
+['check','656','Base command passed','Both values permitted','Pass','ok'],
+['work','640','Base file submitted','First candidate','Saved','ok'],
+['plan','517','Plan approved','Five earlier reviews requested changes','Grade A','ok']
+].map(([id,t,a,b,c,d])=>card('pick-'+id,a,b,c,d,s.node===id,'','#'+t)).join('')+'</div>'+foot('Selected events · Newest first','694 events in total');
+if(s.lens==='effort')content='<div class="tw-table">'+[
+['plan','First plan and review','3 starts','85,033'],['plan','Rewrite and review × 5','10 starts','466,712'],['plan','Release the base task','1 start','27,109'],['work','Build base.txt','1 start','525,454'],['review','Independent review','1 start','34,189']
+].map(([id,a,b,c])=>card('pick-'+id,a,b,c,'quiet',s.node===id&&a!=='First plan and review'&&a!=='Release the base task')).join('')+'</div>'+fact('Reported input + output','1,138,497 tokens')+txt(meta('No prices were recorded for these 16 executions.'));
+return head('9 Dec · 8826fe82 · Codex Server','Two-file handoff',btn('pick-budget','16 / 16 starts',s.node==='budget','tw-action'))+'<div class="tw-alert"><div><strong>Revision 2 is waiting</strong>'+meta('Paused at the run limit. No user question is pending.')+'</div>'+go('pick-budget','Why paused?')+'</div>'+shell(tabs+content,inspect())+foot('Recorded example · Graph position 694','Step summary unavailable · Selected evidence shown');
+}
+function fleet(){
+const rows=[
+['question','Manual review','6ede08bf · Host checks need attention','1 question','stop'],
+['last','Two-file handoff','8826fe82 · Revision 2 waiting','Limit reached','stop'],
+['audit','Earlier two-file trial','79afe4d9 · Final audit failed','Limit reached','stop'],
+['done','Manual review','a3fd134c · Separate run','Complete','ok']
+];
+const side={
+question:title('Clarification · Step 3, task 1','Three checks need a host')+txt('The builder reported that macOS blocked process inspection and sandbox checks. It asked for test results on checkpoint <code>99df8108</code> or a capable runner.')+fact('Before answering','Check that the results refer to this exact checkpoint.')+rule+meta('This question belongs to the earlier run. A separate run later completed. No answer is sent from this preview.'),
+last:title('No operator question','The run used its last start')+txt('The reviewer caught the draft. Revision 2 opened but could not start.')+fact('Last accepted plan','Version 6 · Base before dependent')+rule+go('view-job','Open run'),
+audit:title('Final audit · Position 755','The snapshot link was missing')+txt('Both batches had passed. The auditor could not tie the accepted base snapshot to the dependent worker’s starting point.')+fact('Eight findings','Seven A grades · One B')+rule+meta('The newer trial stopped earlier. It could not confirm the fix with a live model.'),
+done:title('Completed · a3fd134c','Manual review worktree ownership')+txt('This run reached completion. It shares a goal with the earlier question. Each run keeps its own evidence.')+rule+meta('No pending operator action.')
+};
+return head('Recent work · Four selected runs','Runs')+shell('<div class="tw-table">'+rows.map(([id,a,b,c,d])=>card('focus-'+id,a,b,c,d,id===s.focus)).join('')+'</div>',side[s.focus])+foot('Recorded examples · 7–9 Dec','Read-only preview');
+}
+function grow(){
+const added=s.growth==='added';
+const before=btn('growth-before','Before discovery',!added),after=btn('growth-added','After discovery',added);
+const limit='<details class="tw-panel" '+(view.querySelector('details[open]')?'open':'')+' style="margin-top:14px"><summary>Ordinary run settings · '+s.over+'% extra allowed</summary>'+txt('Example with 20 planned starts. Choose the extra allowance before launch.')+'<div class="tw-toggle">'+[0,10,25,50].map(i=>btn('over-'+i,i+'%',s.over===i)).join('')+'</div>'+fact('Pre-approved ceiling',20+' + '+Math.floor(20*s.over/100)+' = '+(20+Math.floor(20*s.over/100))+' starts')+txt(meta('One allowance on the original total. Evaluation runs keep their fixed limits.'))+'</details>';
+const canvas=n('plan','Add version history','Round 1 · Builder and reviewer','Accepted','ok')+line+n('list','Test restore at quota','Command · Public API',added?'Gap found':'Running',added?'stop':'next')+(added?'<div class="tw-link center"></div><div class="tw-fork"></div><div class="tw-pair">'+n('dev','Check versions','Reader agent','Done','ok')+n('staging','Check trash','Reader agent','Added','next')+'</div><div class="tw-fork join"></div><div class="tw-link center"></div>'+n('join','Combine findings','Command · Needs both records','1 of 2','stop')+line+n('write','Plan a shared fix','Round 2 · Planner','Waiting','quiet')+line+n('validate','Update restore paths','One writer → Check → Review','Waiting','quiet'):gap+card('step-future','Choose the next work','Depends on the check result','Pending','quiet',s.step==='future','tw-later'));
+const desc={
+plan:['Round 1 · Accepted','History survives overwrites','A builder added immutable prior versions. A reviewer accepted the overwrite behavior. The full feature still needs restore and quota handling.','Current input','Accepted snapshot A'],
+list:['Deterministic step','Test the product boundary','The check restores a file that exceeds the quota. It compares the response and the stored state before and after the request.',added?'Observed':'Expected','HTTP 413 · '+(added?'Trash changed':'No files or metadata change')],
+future:['Pending discovery','Wait for the command','The next planner will see the accepted snapshot and the check result.','Next work','Unknown'],
+dev:['Reader · Versions','Version data stayed intact','This reader checked the version store before and after a refused restore. Its findings are ready for the planner.','Input','Snapshot A · Restore check'],
+staging:['Round 2 · New branch','Why inspect trash now?','The app refused an oversized restore but lost the trash entry. The planner added two readers to compare the restore paths on the same snapshot.','Waiting on this reader','Combine findings → Plan a shared fix'],
+join:['Deterministic step','Wait for both readers','The command requires two accepted results for the same snapshot. It rejects duplicate or missing findings.','Still missing','Trash findings'],
+write:['Round 2 · Planner','Decide where to fix restore','Use both findings to choose a shared change or two local fixes. The command and review requirements stay fixed.','Planner may change','Remaining implementation work'],
+validate:['Builder and review','Verify the fix on both paths','A command checks the quota response and any side effects. A fresh reviewer checks that the change covers both paths.','On rejection','Revise the same task with both findings']
+}[s.step];
+return head('Illustration · Ordinary run','Versioned File Workspace')+'<div class="tw-subtitle">Restore files without losing history or exceeding quota.</div>'+shell('<div class="tw-tabs">'+before+after+'</div>'+canvas,title(desc[0],desc[1])+txt(desc[2])+fact(desc[3],desc[4])+rule+meta(added?'Plan updated · Two readers feed one planner.':'The next branch depends on the check result.')+txt(added?go('growth-before','See earlier plan'):go('growth-added','Show new branches')))+limit+foot('Proposed workflow · Sample data','No live run');
+}
+function render(){
+root.style.setProperty('--tw-fs',options.size+'px');
+root.querySelectorAll('.tw-top button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tw==='view-'+s.view)));
+view.innerHTML=s.view==='job'?job():s.view==='fleet'?fleet():grow();
+placeInspector();
+}
+function placeInspector(){
+const area=view.querySelector('.tw-split');
+const panel=area?.querySelector('.tw-inspect');
+if(!panel)return;
+const selected=area.querySelector('.tw-node[aria-pressed=true]');
+const anchor=selected?.closest('.tw-pair')||selected;
+if(root.clientWidth<=690){
+if(anchor){if(anchor.nextElementSibling!==panel)anchor.after(panel)}
+else{const tabs=area.querySelector('.tw-tabs');if(tabs&&tabs.nextElementSibling!==panel)tabs.after(panel)}
+}else if(panel.parentNode!==area)area.append(panel);
+}
+if(globalThis.ResizeObserver)new ResizeObserver(()=>placeInspector()).observe(root);
+function restore(data){
+const saved=data?.privateContent;
+if(saved&&Object.keys(initial).every(k=>Object.hasOwn(saved,k))&&['job','fleet','grow'].includes(saved.view)&&['time','map','effort'].includes(saved.lens)&&['plan','work','review','check','revise','later','budget'].includes(saved.node)&&Number.isInteger(saved.version)&&saved.version>0&&saved.version<7&&['question','audit','last','done'].includes(saved.focus)&&['added','before'].includes(saved.growth)&&['plan','list','future','dev','staging','join','write','validate'].includes(saved.step)){s={...initial,...saved,over:[0,10,25,50].includes(saved.over)?saved.over:25}}
+render();
+}
+root.addEventListener('click',e=>{
+const button=e.target.closest('button[data-tw]');if(!button)return;
+const key=button.dataset.tw,[type,value]=key.split('-');
+if(type==='view')s.view=value;
+if(type==='over')s.over=Number(value);
+if(type==='pick')s.node=value;
+if(type==='lens')s.lens=value;
+if(type==='ver')s.version=Number(value);
+if(type==='focus')s.focus=value;
+if(type==='growth'){s.growth=value;s.step=value==='added'?'staging':'list'}
+if(type==='step')s.step=value;
+render();
+if(!button.isConnected){
+const next=view.querySelector('button[data-tw="'+key+'"]')||view.querySelector('.tw-tabs button[aria-pressed=true]');
+if(next)next.focus({preventScroll:true});
+}
+if(window.openai?.setWidgetState)window.openai.setWidgetState({modelContent:{screen:s.view,focus:s.view==='job'?s.node:s.view==='grow'?s.step:s.focus},privateContent:{...s}}).catch(()=>{});
+});
+restore(window.openai?.widgetState);
+window.addEventListener('openai:set_globals',e=>restore(e.detail?.globals?.widgetState));
+if(globalThis.Tweak){new Tweak({container:root,onChange:render}).addSlider(options,'size',{label:'Text size',min:14,max:19,step:1,unit:'px'})}
+})();
+</script>
+</div>
+<!--ENDWORKSPACE-->
+</div>
+<div class="roll">
+<details class="fold"><summary>What the interface needs from the backend</summary><div class="expand">
+<p><strong>Already available</strong> &nbsp; Run state, pending questions, budget and coverage, graph node states, execution traces and event receipts. A missing price stays unknown. Distinguish an action request from its applied event.</p>
+<p><strong>New read view</strong> &nbsp; One bounded query returns the selected unit, revision, execution, exact input and candidate records, checks, reviewer findings, immediate neighbors and why the plan changed. Mark each source’s coverage and position. Show a changed selection as history. Never borrow evidence from the newest attempt.</p>
+<p><strong>Interaction rules</strong> &nbsp; Keep selection in the URL. Offer older attempts and raw events on demand. On narrow screens stack the inspector below the selected work. Refresh a stale confirmation before accepting a different revision. Put irreversible choices in a centered confirmation dialog with the consequence and exact target.</p>
+<p><strong>Usability test</strong> &nbsp; From the list identify who needs an answer. From this run identify what passed, what failed and why it cannot continue. The reviewer should do this without opening raw logs. Try it again while new work arrives.</p>
+</div></details></div>
+</section>
+<section id="past">
+<div class="kicker">04 &nbsp; / &nbsp; How the project got here</div>
+<h2>The original loop is still useful</h2>
+<p>Early sessions describe handing out the next task, grading against requirements and feeding precise findings back to a fresh builder. Long jobs exposed a weakness. The first plan had to predict details that would only emerge during implementation.</p>
+<div class="rows">
+<div class="case"><strong>Feb – May</strong><div><h3>Reusable routines worked for real jobs</h3><p>Scripts, per-file work and independent review enabled one routine to generate another. Parent and child recovery could pick the wrong work after shutdown. Confusing attempts and unclear questions already showed up.</p></div></div>
+<div class="case"><strong>June</strong><div><h3>The graph became the default early</h3><p>The API switched two days after the graph proposal. Dynamic planning followed. A separate adaptive harness reached 56/56 after intervention. The actual single-task product run got 33/56 despite a passing verifier and required resumes. Its input was thinner, so the comparison was uneven.</p></div></div>
+<div class="case"><strong>July – Aug</strong><div><h3>More structure solved real coordination problems</h3><p>Typed records, leases and immutable projections addressed races and stale evidence. In August all ten scripted cases passed. Both live dynamic trials paused after 8.58M and 10.82M tokens. The earlier plan-then-execute path completed at 2.09M.</p></div></div>
+<div class="case"><strong>Sep – Oct</strong><div><h3>The old engine went away</h3><p>One graph runtime simplified ownership. Some useful authoring features disappeared. Today the compiler rejects standalone script tasks and repeat conditions. A deterministic command can check a candidate, but cannot generally transform one agent’s output for another.</p></div></div>
+<div class="case"><strong>Nov – Dec</strong><div><h3>Same-task revision helped</h3><p>In a small fixed-routine trial, all six candidates passed independent tests. With same-task revision, three of three runs finished. Without it, one of three finished. The December dynamic trials still stopped, often over evidence a reviewer needed but could not see.</p></div></div>
+</div>
+<div class="note"><p><strong>My diagnosis</strong> &nbsp; Execution safeguards improved while the workflow became harder to author. The coding routine now lives partly in YAML, partly in Python and partly in instructions the model must reconstruct. That makes a change to one requirement affect planning, validation, grading and the UI.</p></div>
+<div class="roll">
+<details class="fold"><summary>Where the code grew and what to keep</summary><div class="expand">
+<p>Python under <code>src/orchestrator</code> grew from 58,895 lines on 11 June to 164,461 on 9 December. The graph and graph runtime account for 108,046. Removing the legacy engine cut the backend by about 24,000 lines in September. Growth then resumed.</p>
+<p>Since the graph proposal, 101 first-parent commits touched <code>projections.py</code> and 86 touched <code>dispatch.py</code>. Forty touched both. These counts identify where changes travel. They do not prove bad design.</p>
+<p><strong>Keep</strong> validated graph operations, SQL event acceptance, replay and disposable projections, scoped runner tools, explicit runner selection, process ownership, exact candidate and snapshot checks, fresh reviewers and accepted-tree finalization.</p>
+<p><strong>Move</strong> which evidence a coding step requires, which branch may expand, which checks run and what constitutes this routine’s terminal product into one versioned definition. Keep the engine responsible for proving those relationships. Start by following a failed criterion into both receiving contexts.</p>
+</div></details>
+</div>
+</section>
+<section id="sources">
+<div class="kicker">05 &nbsp; / &nbsp; Evidence</div>
+<h2>What I checked</h2>
+<p>Reviewed main at <code>faa10c1b3</code>, its Git history, project-scoped Claude Code and Codex histories, design files and retained local API records. Reran the scripted lifecycle and the dependent revision test. Reproduced the form-to-compiler mismatch and the loss of revision feedback in isolated runs.</p>
+<p class="sub">The prototypes do not connect to the server. I made no live run changes or application edits and launched no paid model trials. I did not run the full suite or the 56-test feature trial. The benchmark, rounding rule and repeat count are proposals.</p>
+<div class="actions"><a href="architecture.md">Architecture</a><a href="handoff.md">Handoff investigation</a><a href="evidence.md">Evidence and history</a><a href="#start">Back to brief ↑</a></div>
+</section>
+<footer class="closing">Task World · Local engineering review · 11 December 2026</footer>
+</main>
+<script>
+const size=document.getElementById('size'),depth=document.getElementById('depth'),folds=[...document.querySelectorAll('details.fold')];
+size.onclick=()=>{const bigger=size.getAttribute('aria-pressed')!=='true';size.setAttribute('aria-pressed',String(bigger));size.textContent=bigger?'Standard text':'Larger text';document.documentElement.style.setProperty('--fs',bigger?'21px':'18px');document.body.classList.toggle('large',bigger)};
+depth.onclick=()=>{const open=depth.getAttribute('aria-pressed')!=='true';folds.forEach(n=>n.open=open);depth.setAttribute('aria-pressed',String(open));depth.textContent=open?'Hide details':'Show details'};
+const links=[...document.querySelectorAll('.chapters a')];
+function current(){let active=links[0];for(const l of links)if(document.querySelector(l.hash).getBoundingClientRect().top<120)active=l;links.forEach(l=>{if(l===active)l.setAttribute('aria-current','location');else l.removeAttribute('aria-current')})}
+window.addEventListener('scroll',current,{passive:true});current();
+let expanded;window.onbeforeprint=()=>{expanded=folds.map(n=>n.open);folds.forEach(n=>n.open=true)};window.onafterprint=()=>{if(expanded)folds.forEach((n,i)=>n.open=expanded[i])};
+</script>
+</body>
+</html>

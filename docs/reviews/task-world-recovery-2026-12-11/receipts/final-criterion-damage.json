@@ -1,0 +1,23 @@
+{
+  "run_id": "08016aff-79d9-4a09-907e-2a72965abab0",
+  "report_id": "verification-f76ecad23288300f6b416276",
+  "worker": "worker-batch-decision-5861983dfbf51e4-06ff594abaca1a8f",
+  "verifier": "verifier-batch-decision-5861983dfbf51e4-06ff594abaca1a8f",
+  "results": {
+    "both_links_missing": "typed report 'verification-f76ecad23288300f6b416276' has no link to judgment 'verification-judgment-f76ecad23288300f6b416276'",
+    "link_conflict": "report 'verification-f76ecad23288300f6b416276' has conflicting judgments 'verification-judgment-f76ecad23288300f6b416276' and 'unrelated'",
+    "missing_judgment": "report 'verification-f76ecad23288300f6b416276', judgment 'verification-judgment-f76ecad23288300f6b416276': missing or invalid accepted verification judgment",
+    "wrong_grade": "report 'verification-f76ecad23288300f6b416276', judgment 'verification-judgment-f76ecad23288300f6b416276': frozen assessment conflicts with accepted verdict or grades",
+    "wrong_candidate": "report 'verification-f76ecad23288300f6b416276' targets invalid candidate 'candidate-core-2'",
+    "wrong_report_producer": "unrelated revision report 'verification-f76ecad23288300f6b416276'",
+    "missing_answer": "report 'verification-f76ecad23288300f6b416276', judgment 'verification-judgment-f76ecad23288300f6b416276': missing or inconsistent answer 'decision-answer-f76ecad23288300f6b416276' for request 'decision-request-8f4c1d9c7574331a9a4291b9'",
+    "removed_check": "report 'verification-f76ecad23288300f6b416276', judgment 'verification-judgment-f76ecad23288300f6b416276': missing or inconsistent check 'check-exec-34cdf0c7d6a14ee6a11c16cf6b989ed3'",
+    "wrong_judgment_candidate": "report 'verification-f76ecad23288300f6b416276', judgment 'verification-judgment-f76ecad23288300f6b416276': inconsistent candidate 'candidate-core-1'",
+    "wrong_declared_threshold": "report 'verification-f76ecad23288300f6b416276', judgment 'verification-judgment-f76ecad23288300f6b416276': judgment obligations conflict with the frozen declarations",
+    "swapped_aliases": "report 'verification-f76ecad23288300f6b416276', judgment 'verification-judgment-f76ecad23288300f6b416276': judgment evidence aliases conflict with the accepted evidence",
+    "removed_receipt": "report 'verification-f76ecad23288300f6b416276', judgment 'verification-judgment-f76ecad23288300f6b416276': mandatory receipts do not cover the declared ports ('check_result_1',)",
+    "wrong_receipt_snapshot": "report 'verification-f76ecad23288300f6b416276', judgment 'verification-judgment-f76ecad23288300f6b416276': missing or inconsistent check 'check-exec-34cdf0c7d6a14ee6a11c16cf6b989ed3'",
+    "changed_reason": "report 'verification-f76ecad23288300f6b416276', judgment 'verification-judgment-f76ecad23288300f6b416276': missing or inconsistent answer 'decision-answer-21140e54bb3d0182f5415ebd' for request 'decision-request-8f4c1d9c7574331a9a4291b9'",
+    "wrong_verdict": "report 'verification-f76ecad23288300f6b416276', judgment 'verification-judgment-f76ecad23288300f6b416276': frozen assessment conflicts with accepted verdict or grades"
+  }
+}

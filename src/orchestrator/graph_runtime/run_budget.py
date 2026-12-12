@@ -44,6 +44,15 @@ class ExecutionBudgetState(BaseModel):
     batch_runner_starts: int = 0
     batch_rejected_answers: int = 0
 
+    @property
+    def ordinary_start_ceiling(self) -> bool:
+        """Only starts-only policies permit deterministic work past this limit."""
+        return (
+            self.batch_deadline_at is None
+            and self.runner_starts >= self.policy.max_runner_starts
+            and set(self.policy.model_dump(exclude_none=True)) == {"max_runner_starts"}
+        )
+
     def deadline_at(self) -> datetime | None:
         deadlines: list[datetime] = []
         if self.batch_deadline_at is not None:

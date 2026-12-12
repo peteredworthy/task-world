@@ -26,6 +26,7 @@ from orchestrator.graph.command_models import (
     SeedCompiledEventsCommand,
 )
 from orchestrator.graph.command_types import Clock, IdGenerator
+from orchestrator.graph.contracts import DEFAULT_NODE_CONTRACTS
 from orchestrator.graph.commands.lifecycle import no_successor_recovery_failure_events
 from orchestrator.graph.commands.final_gate_policy import authoritative_final_acceptance_snapshot
 from orchestrator.graph.decision_support import (
@@ -140,6 +141,7 @@ def handle_schedule_tick(
         invocation.clock,
         invocation.id_gen,
         invocation.make_event,
+        runner_start_blocker=invocation.context.runner_start_blocker,
     )
 
 
@@ -243,6 +245,8 @@ def _apply_schedule_tick(
     clock: Clock,
     id_gen: IdGenerator,
     make_event: Callable[[str, dict[str, Any]], EventEnvelope],
+    *,
+    runner_start_blocker: str | None = None,
 ) -> list[EventEnvelope]:
     if any(
         attempt.state == "recovery_requested"
@@ -382,6 +386,18 @@ def _apply_schedule_tick(
         if payload.max_grants == 0:
             nodes.append(replace(node, state="ready"))
             continue
+        if runner_start_blocker is not None:
+            contract = DEFAULT_NODE_CONTRACTS.contract_for(
+                str(node_payload["kind"]), node_payload.get("role")
+            )
+            if contract is None or contract.handler_type not in {
+                "controller",
+                "deterministic_command",
+            }:
+                _append_node_deferred_if_changed(
+                    output, projection, node_id, runner_start_blocker, make_event
+                )
+                continue
         if is_final_audit:
             base_snapshot_id = audit_base_snapshot_id
             snapshot_deferred_reason = "missing_or_inconsistent_final_audit_snapshot_evidence"

@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Mapping
 from typing import Any, Literal, cast
 
-from pydantic import Field, StrictFloat, StrictInt, field_validator, model_validator
+from pydantic import Field, StrictInt, field_validator, model_validator
 
 from orchestrator.config import SemanticArtifactSchemaConfig
-from orchestrator.graph.boundary_types import validate_sha256
 from orchestrator.graph.candidate_inspection import (
     candidate_inspection_from_file_state,
     validate_candidate_inspection_scope,
@@ -27,12 +24,9 @@ from orchestrator.graph.decision_contracts import (
     VERIFICATION_DECISION_SCHEMA_ID,
     VERIFICATION_DECISION_SCHEMA_VERSION,
     DecisionModel,
-    Finding,
     NonEmptyText,
-    ObligationAlias,
     VerificationDecision,
     verification_decision_schema_sha256,
-    require_non_whitespace,
 )
 from orchestrator.graph.decision_support import (
     DECISION_COMPILER_CONTRACT_VERSION,
@@ -79,14 +73,30 @@ from orchestrator.graph.projection_queries import (
     node_payload_view,
     output_record_payload_view,
     output_record_payloads_view,
+    task_revision_feedback_view,
+    task_units_view,
 )
 from orchestrator.graph.projections import GraphProjection
+from orchestrator.graph.verification_assessment import (
+    MandatoryCheckReceipt,
+    RevisionEvidenceError,
+    VERIFICATION_JUDGMENT_SCHEMA_ID,
+    VERIFICATION_JUDGMENT_SCHEMA_VERSION,
+    VerificationJudgmentArtifact,
+    VerificationObligation,
+    assess_verification,
+    decision_value_sha256,
+    direct_verification_evidence,
+    frozen_check_receipt,
+    mandatory_check_ports,
+    requirement_grades,
+    verification_digest,
+    verification_obligations,
+)
 
 
 _DecisionModel = DecisionModel
 
-VERIFICATION_JUDGMENT_SCHEMA_ID = "orchestrator.reliable-plan.verification-judgment"
-VERIFICATION_JUDGMENT_SCHEMA_VERSION = 1
 MAX_VERIFICATION_EVIDENCE_RECORDS = 64
 MAX_VERIFICATION_BOUNDARY_PATHS = 16
 
@@ -99,64 +109,6 @@ def verification_judgment_declaration() -> SemanticArtifactSchemaConfig:
         semantic_role="verification_judgment",
         json_schema=VerificationJudgmentArtifact.model_json_schema(mode="validation"),
     )
-
-
-class VerificationObligation(_DecisionModel):
-    """One ordered, runtime-owned obligation in a verifier request."""
-
-    alias: ObligationAlias
-    source_record_or_node_identity: str = Field(min_length=1)
-    source_field: str = Field(min_length=1)
-    index: StrictInt = Field(ge=0)
-    text: NonEmptyText
-    minimum_grade: Literal["A", "B", "C", "D", "F"]
-
-    @field_validator("source_record_or_node_identity", "source_field", "text")
-    @classmethod
-    def obligation_text_is_substantive(cls, value: str, info: Any) -> str:
-        return require_non_whitespace(value, info.field_name)
-
-
-class MandatoryCheckReceipt(_DecisionModel):
-    """Frozen exact mechanical evidence bound to one verifier request."""
-
-    input_port: str = Field(min_length=1)
-    record_id: str = Field(min_length=1)
-    producer_node_id: str = Field(min_length=1)
-    candidate_record_id: str = Field(min_length=1)
-    command_id: str = Field(min_length=1)
-    command_binding: str | None = None
-    command_sha256: str
-    command_text: str = Field(min_length=1)
-    timeout_seconds: StrictFloat = Field(gt=0)
-    base_snapshot_id: str = Field(min_length=1)
-    execution_snapshot_id: str = Field(min_length=1)
-    execution_snapshot_ref: str = Field(min_length=1)
-    environment_policy_sha256: str
-    source_policy: str = Field(min_length=1)
-    status: Literal["passed", "failed", "timeout"]
-
-    @field_validator(
-        "input_port",
-        "record_id",
-        "producer_node_id",
-        "candidate_record_id",
-        "command_id",
-        "command_text",
-        "base_snapshot_id",
-        "execution_snapshot_id",
-        "execution_snapshot_ref",
-        "source_policy",
-    )
-    @classmethod
-    def receipt_identity_is_substantive(cls, value: str, info: Any) -> str:
-        return require_non_whitespace(value, info.field_name)
-
-    @field_validator("command_sha256", "environment_policy_sha256")
-    @classmethod
-    def receipt_hash_is_valid(cls, value: str) -> str:
-        validate_sha256(value)
-        return value
 
 
 class VerificationExecutionBoundary(_DecisionModel):
@@ -238,6 +190,24 @@ class VerificationPredecessorBatch(_DecisionModel):
         )
 
 
+class DependentCandidateLink(_DecisionModel):
+    """Historical authority for one worker attempt, never a current proof alias."""
+
+    revision: int
+    revision_opened_position: int | None
+    revision_source_record_ids: tuple[str, ...]
+    candidate_id: str
+    candidate_record_id: str
+    candidate_position: int
+    file_state_record_id: str
+    execution_id: str
+    lease_id: str
+    lease_granted_position: int
+    base_snapshot_id: str
+    snapshot_id: str
+    tree_sha: str
+
+
 class FinalAuditPredecessorHandoff(_DecisionModel):
     """Observed lease and snapshot identities for an accepted final-audit lineage."""
 
@@ -254,6 +224,7 @@ class FinalAuditPredecessorHandoff(_DecisionModel):
     dependent_file_state_record_id: str
     dependent_file_state_base_snapshot_id: str
     dependent_input_bound_position: int
+    dependent_lineage: tuple[DependentCandidateLink, ...]
 
 
 class ResolvedVerificationDecisionContext(_DecisionModel):
@@ -265,6 +236,7 @@ class ResolvedVerificationDecisionContext(_DecisionModel):
     obligation_table: tuple[VerificationObligation, ...]
     batch_assessment: VerificationBatchAssessment | None = None
     predecessor_batches: tuple[VerificationPredecessorBatch, ...] = ()
+    predecessor_handoffs: tuple[FinalAuditPredecessorHandoff, ...] = ()
     mandatory_check_receipts: tuple[MandatoryCheckReceipt, ...] = ()
     execution_boundaries: tuple[VerificationExecutionBoundary, ...] = ()
     canonical_requirement_record_ids: tuple[str, ...] = ()
@@ -283,6 +255,7 @@ class ResolvedVerificationDecisionContext(_DecisionModel):
         "obligation_table",
         "mandatory_check_receipts",
         "predecessor_batches",
+        "predecessor_handoffs",
         "execution_boundaries",
         "canonical_requirement_record_ids",
         "candidate_inspections",
@@ -429,6 +402,15 @@ class ResolvedVerificationDecisionContext(_DecisionModel):
             "predecessor_batches": [
                 item.model_dump(mode="json") for item in self.predecessor_batches
             ],
+            **(
+                {
+                    "predecessor_handoffs": [
+                        item.model_dump(mode="json") for item in self.predecessor_handoffs
+                    ]
+                }
+                if self.predecessor_handoffs
+                else {}
+            ),
             "execution_boundaries": [
                 item.model_dump(mode="json") for item in self.execution_boundaries
             ],
@@ -444,39 +426,6 @@ class ResolvedVerificationDecisionContext(_DecisionModel):
                 "canonical_requirement_record_ids": list(self.canonical_requirement_record_ids),
             },
         }
-
-
-class VerificationJudgmentArtifact(_DecisionModel):
-    """Versioned public evidence joining frozen obligations to authored findings."""
-
-    decision_request_id: str = Field(min_length=1)
-    semantic_stage: Literal[
-        "plan_verification", "effectful_batch", "corrective_work", "final_audit"
-    ]
-    candidate_record_ids: tuple[str, ...]
-    obligations: tuple[VerificationObligation, ...]
-    mandatory_check_receipts: tuple[MandatoryCheckReceipt, ...]
-    evidence_aliases: dict[str, str]
-    findings: tuple[Finding, ...]
-    outcome: Literal["passed", "failed"]
-
-    @field_validator(
-        "candidate_record_ids",
-        "obligations",
-        "mandatory_check_receipts",
-        "findings",
-        mode="before",
-    )
-    @classmethod
-    def freeze_judgment_sequences(cls, value: object) -> object:
-        return tuple(cast(list[object], value)) if isinstance(value, list) else value
-
-
-def _decision_value_sha256(value: object) -> str:
-    encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(
-        "utf-8"
-    )
-    return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
 
 
 def _verification_candidate_ids(
@@ -502,16 +451,7 @@ def _verification_candidate_ids(
     return list(dict.fromkeys(candidate_ids))
 
 
-def _requirement_minimum_grade(requirement: RequirementRecord) -> Literal["A", "B", "F"]:
-    """Apply the existing grade-threshold defaults to one frozen requirement."""
-    if requirement.value.priority == "critical":
-        return "A"
-    if requirement.value.priority == "expected":
-        return "B"
-    return "F"
-
-
-def _exact_candidate_file_state(
+def exact_candidate_file_state(
     projection: GraphProjection, candidate_record_id: str
 ) -> tuple[str, str, str]:
     candidate = output_record_payload_view(projection, candidate_record_id)
@@ -545,26 +485,6 @@ def _exact_candidate_file_state(
     return file_state_ids[0], file_state.snapshot_id, file_state.git.ref
 
 
-def _mandatory_check_ports(node: Mapping[str, Any]) -> tuple[str, ...]:
-    raw_inputs = node.get("inputs")
-    if not isinstance(raw_inputs, list):
-        return ()
-    ports: list[str] = []
-    for raw_input in cast(list[Any], raw_inputs):
-        if not isinstance(raw_input, dict):
-            continue
-        item = cast(dict[str, Any], raw_input)
-        port = item.get("port")
-        if (
-            item.get("direction") == "input"
-            and item.get("schema") == "CheckResult"
-            and item.get("required") is not False
-            and isinstance(port, str)
-        ):
-            ports.append(port)
-    return tuple(ports)
-
-
 def _validated_mandatory_check_receipts(
     projection: GraphProjection,
     *,
@@ -578,10 +498,10 @@ def _validated_mandatory_check_receipts(
     edges = edges_view(projection)
     latest = check_results_view(projection)
     receipts: list[MandatoryCheckReceipt] = []
-    mandatory_ports = _mandatory_check_ports(node)
+    mandatory_ports = mandatory_check_ports(node)
     candidate_file_state: tuple[str, str, str] | None = None
     if mandatory_ports:
-        candidate_file_state = _exact_candidate_file_state(projection, candidate_record_id)
+        candidate_file_state = exact_candidate_file_state(projection, candidate_record_id)
     for port in mandatory_ports:
         binding = bindings.get(port)
         if binding is None or len(binding.record_ids) != 1:
@@ -746,25 +666,7 @@ def _validated_mandatory_check_receipts(
             raise DecisionContractResolutionError(
                 f"verification mandatory receipt {record_id!r} has inconsistent completion"
             )
-        receipts.append(
-            MandatoryCheckReceipt(
-                input_port=port,
-                record_id=record_id,
-                producer_node_id=record.producer_node_id,
-                candidate_record_id=candidate_record_id,
-                command_id=expected_id,
-                command_binding=cast(str | None, expected_binding),
-                command_sha256=_decision_value_sha256(typed_command),
-                command_text=expected_text,
-                timeout_seconds=float(expected_timeout),
-                base_snapshot_id=record.value.base_snapshot_id,
-                execution_snapshot_id=snapshot_id,
-                execution_snapshot_ref=snapshot_ref,
-                environment_policy_sha256=_decision_value_sha256(environment),
-                source_policy=expected_source,
-                status=record.value.status,
-            )
-        )
+        receipts.append(frozen_check_receipt(record, port, candidate_record_id))
     return tuple(receipts)
 
 
@@ -799,7 +701,7 @@ def _execution_boundary_for_candidate(
         or attempt.completion_disposition != "finalized_accepted"
     ):
         return unavailable("candidate producer execution is not an exact accepted completion")
-    file_state_id, snapshot_id, snapshot_ref = _exact_candidate_file_state(
+    file_state_id, snapshot_id, snapshot_ref = exact_candidate_file_state(
         projection, candidate_record_id
     )
     file_state = file_state_records_view(projection)[file_state_id]
@@ -856,7 +758,7 @@ def _supporting_verification_evidence(
         return direct_ids, ()
     records = output_record_payloads_view(projection)
     file_states = file_state_records_view(projection)
-    file_state_id, snapshot_id, snapshot_ref = _exact_candidate_file_state(
+    file_state_id, snapshot_id, snapshot_ref = exact_candidate_file_state(
         projection, candidate_record_id
     )
     closure = evidence_closure_for_node(
@@ -1224,7 +1126,7 @@ def _predecessor_batch_evidence(
                 candidate_record_id=predecessor.record_id,
                 stage=verifier["semantic_stage"],
             )
-            file_state_id, _, _ = _exact_candidate_file_state(projection, predecessor.record_id)
+            file_state_id, _, _ = exact_candidate_file_state(projection, predecessor.record_id)
             receipts = _validated_mandatory_check_receipts(
                 projection,
                 node_id=report.producer_node_id,
@@ -1266,8 +1168,8 @@ def _predecessor_batch_evidence(
                 mandatory_check_receipts=receipts,
                 check_positions=cast(tuple[int, ...], positions),
                 report_value=report.value.model_dump(mode="json"),
-                candidate_record_sha256=_decision_value_sha256(predecessor.model_dump(mode="json")),
-                file_state_record_sha256=_decision_value_sha256(
+                candidate_record_sha256=decision_value_sha256(predecessor.model_dump(mode="json")),
+                file_state_record_sha256=decision_value_sha256(
                     file_state_records_view(projection)[file_state_id].model_dump(mode="json")
                 ),
             )
@@ -1278,64 +1180,206 @@ def _predecessor_batch_evidence(
 def final_audit_predecessor_handoffs(
     projection: GraphProjection, node_id: str
 ) -> tuple[FinalAuditPredecessorHandoff, ...]:
-    """Read accepted handoffs for display alongside the final decision contract."""
+    """Read only complete, validated handoffs. Admission uses the strict resolver."""
     node = node_payload_view(projection, node_id) or {}
     if node.get("semantic_stage") != "final_audit":
         return ()
-    records = output_record_payloads_view(projection)
-    bindings = input_bindings_for_node_view(projection, node_id)
-    candidates = _verification_candidate_ids(records, bindings, "final_audit")
-    if len(candidates) != 1:
-        return ()
-    candidate_id = candidates[0]
     try:
-        receipts = _validated_mandatory_check_receipts(
-            projection,
-            node_id=node_id,
-            semantic_stage="final_audit",
-            candidate_record_id=candidate_id,
-        )
-        file_state_id, _, _ = _exact_candidate_file_state(projection, candidate_id)
+        return resolve_verification_decision_context(projection, node_id).predecessor_handoffs
     except DecisionContractResolutionError:
+        return ()
+
+
+def dependent_candidate_lineage(
+    projection: GraphProjection, candidate: CandidateRecord
+) -> tuple[DependentCandidateLink, ...]:
+    """Prove each original lease, immutable output and transition to the next lease."""
+    worker = candidate.producer_node_id
+    facts = task_units_view(projection).get(candidate.task_region_id or "")
+    revisions = ()
+    if facts is not None:
+        unit = facts.unit
+        if (
+            unit.worker_node_id != worker
+            or unit.status != "closed"
+            or unit.accepted_candidate_id != candidate.candidate_id
+            or facts.latest_candidate_record_id != candidate.record_id
+            or unit.revision != len(unit.revisions) + 1
+        ):
+            raise DecisionContractResolutionError(
+                f"handoff for {candidate.record_id!r} lacks exact task acceptance"
+            )
+        revisions = unit.revisions
+    attempts = execution_attempts_view(projection)
+    positions = lease_grant_positions_view(projection)
+    states = file_state_records_view(projection)
+    records = output_record_payloads_view(projection)
+    candidates: dict[str, CandidateRecord] = {}
+    for record in records.values():
+        if (
+            isinstance(record, CandidateRecord)
+            and record.producer_node_id == worker
+            and record.task_region_id == candidate.task_region_id
+        ):
+            if record.candidate_id in candidates:
+                raise DecisionContractResolutionError(
+                    f"ambiguous handoff candidate {record.candidate_id!r}"
+                )
+            candidates[record.candidate_id] = record
+    identities = [revision.base_candidate_id for revision in revisions] + [candidate.candidate_id]
+    chain: list[DependentCandidateLink] = []
+    for index, identity in enumerate(identities):
+        link = candidates.get(identity)
+        if link is None or link.graph_position is None:
+            raise DecisionContractResolutionError(f"missing handoff candidate {identity!r}")
+        provenance = link.provenance or {}
+        execution = provenance.get("producer_execution_id")
+        attempt = attempts.get(execution) if isinstance(execution, str) else None
+        lease = lease_by_id(projection, attempt.lease_id) if attempt else None
+        granted = positions.get(attempt.lease_id) if attempt else None
+        try:
+            state_id, snapshot_id, snapshot_ref = exact_candidate_file_state(
+                projection, link.record_id
+            )
+        except DecisionContractResolutionError as exc:
+            raise DecisionContractResolutionError(
+                f"invalid handoff file state for {link.record_id!r}: {exc}"
+            ) from exc
+        state = states[state_id]
+        if (
+            attempt is None
+            or lease is None
+            or granted is None
+            or lease.execution_id != attempt.execution_id
+            or lease.node_id != worker
+            or attempt.node_id != worker
+            or provenance.get("producer_lease_id") != lease.lease_id
+            or provenance.get("producer_lease_generation") != lease.generation
+            or lease.generation != attempt.lease_generation
+            or attempt.completion_disposition != "finalized_accepted"
+            or state.producer_node_id != worker
+            or not state.base_snapshot_id
+            or state.base_snapshot_id != lease.base_snapshot_id
+            or state.base_snapshot_id != attempt.lease_base_snapshot_id
+            or state.position is None
+            or not granted < state.position < link.graph_position
+            or snapshot_id != attempt.staged_snapshot_id
+            or snapshot_ref != attempt.staged_snapshot_ref
+            or state.git is None
+            or state.git.commit_sha != attempt.staged_commit_sha
+            or not state.git.tree_sha
+            or state.git.tree_sha != attempt.staged_tree_sha
+        ):
+            raise DecisionContractResolutionError(
+                f"invalid handoff execution or snapshot for {link.record_id!r}, {state_id!r}"
+            )
+        opening = revisions[index - 1] if index else None
+        if opening is not None:
+            prior = chain[-1]
+            try:
+                feedback = task_revision_feedback_view(projection, worker, revision=index + 1)
+            except RevisionEvidenceError as exc:
+                raise DecisionContractResolutionError(f"invalid handoff review: {exc}") from exc
+            if (
+                feedback is None
+                or opening.revision != index + 1
+                or opening.candidate_id != link.candidate_id
+                or opening.base_snapshot_id != prior.snapshot_id
+                or opening.base_snapshot_id != state.base_snapshot_id
+                or not prior.candidate_position < opening.position < granted
+                or attempt.execution_id not in feedback.current_revision_execution_ids
+                or not opening.source_record_ids
+            ):
+                raise DecisionContractResolutionError(
+                    f"broken handoff at revision {opening.revision} of {worker!r}"
+                )
+        chain.append(
+            DependentCandidateLink(
+                revision=index + 1,
+                revision_opened_position=opening.position if opening else None,
+                revision_source_record_ids=opening.source_record_ids if opening else (),
+                candidate_id=identity,
+                candidate_record_id=link.record_id,
+                candidate_position=link.graph_position,
+                file_state_record_id=state_id,
+                lease_granted_position=granted,
+                lease_id=lease.lease_id,
+                execution_id=attempt.execution_id,
+                base_snapshot_id=state.base_snapshot_id,
+                snapshot_id=snapshot_id,
+                tree_sha=state.git.tree_sha,
+            )
+        )
+    return tuple(chain)
+
+
+def _required_audit_handoffs(
+    projection: GraphProjection,
+    node_id: str,
+    candidate_id: str,
+    receipts: tuple[MandatoryCheckReceipt, ...],
+) -> tuple[FinalAuditPredecessorHandoff, ...]:
+    records = output_record_payloads_view(projection)
+    candidate = records.get(candidate_id)
+    if not isinstance(candidate, CandidateRecord):
+        return ()
+    worker = node_payload_view(projection, candidate.producer_node_id) or {}
+    if worker.get("semantic_schema_id") != DECISION_PLAN_SCHEMA_ID:
         return ()
     receipt = next(
         (item for item in receipts if item.input_port == "dynamic_feature_acceptance"), None
     )
-    if receipt is None or receipt.status != "passed":
-        return ()
-    final_check = records.get(receipt.record_id)
+    final_check = records.get(receipt.record_id) if receipt else None
+    if (
+        receipt is None
+        and receipts
+        and "candidate_under_test" in input_bindings_view(projection).get(node_id, {})
+    ):
+        # A direct whole-candidate review can carry a final check on a numbered
+        # port. Only an exact plan with no predecessors needs no handoff.
+        direct = _verification_batch_assessment(
+            projection,
+            node_id=node_id,
+            candidate_record_id=candidate_id,
+            stage=str(worker.get("semantic_stage")),
+        )
+        if direct and not direct.selected_batch.depends_on:
+            return ()
     if not isinstance(final_check, CheckResultRecord) or final_check.graph_position is None:
-        return ()
+        raise DecisionContractResolutionError(f"missing final check for handoff {candidate_id!r}")
 
     assessment = _final_audit_batch_assessment(projection, records, final_check, candidate_id)
-    predecessors, _ = _predecessor_batch_evidence(
+    if assessment is None:
+        raise DecisionContractResolutionError(
+            f"missing exact batch review for handoff {candidate_id!r}"
+        )
+    if not assessment.selected_batch.depends_on:
+        return ()
+    predecessors, unavailable = _predecessor_batch_evidence(
         projection, candidate_record_id=candidate_id, assessment=assessment
     )
+    if unavailable or len(predecessors) != len(assessment.selected_batch.depends_on):
+        raise DecisionContractResolutionError(
+            f"incomplete handoff for {candidate_id!r}: {', '.join(unavailable)}"
+        )
+    chain = dependent_candidate_lineage(projection, candidate)
     file_states = file_state_records_view(projection)
-    file_state = file_states[file_state_id]
-    attempts = execution_attempts_view(projection)
     cited = set(final_check.evaluated_record_ids)
     handoffs: list[FinalAuditPredecessorHandoff] = []
     for predecessor in predecessors:
-        attempt = attempts[predecessor.current_execution_id]
-        lease = lease_by_id(projection, attempt.lease_id)
         prior_state = file_states[predecessor.file_state_record_id]
         if (
-            lease is None
-            or lease.execution_id != attempt.execution_id
-            or lease.node_id != predecessor.current_producer_node_id
-            or lease.generation != attempt.lease_generation
-            or attempt.completion_disposition != "finalized_accepted"
-            or attempt.staged_snapshot_id != file_state.snapshot_id
-            or not prior_state.snapshot_id
-            or prior_state.snapshot_id != lease.base_snapshot_id
-            or prior_state.snapshot_id != file_state.base_snapshot_id
+            prior_state.snapshot_id is None
+            or prior_state.snapshot_id != chain[0].base_snapshot_id
+            or predecessor.input_bound_position >= chain[0].lease_granted_position
             or not set(predecessor.evidence_record_ids()) <= cited
             or predecessor.report_record_id not in final_check.verification_report_record_ids
             or predecessor.file_state_record_id not in final_check.file_state_record_ids
             or predecessor.candidate_record_id not in final_check.candidate_record_ids
         ):
-            continue
+            raise DecisionContractResolutionError(
+                f"invalid handoff from {predecessor.candidate_record_id!r} to {candidate_id!r}"
+            )
         handoffs.append(
             FinalAuditPredecessorHandoff(
                 predecessor_candidate_record_id=predecessor.candidate_record_id,
@@ -1349,10 +1393,11 @@ def final_audit_predecessor_handoffs(
                 predecessor_verification_passed_position=predecessor.verification_passed_position,
                 dependent_candidate_record_id=candidate_id,
                 dependent_lease_granted_position=predecessor.current_lease_granted_position,
-                dependent_lease_base_snapshot_id=prior_state.snapshot_id,
-                dependent_file_state_record_id=file_state_id,
-                dependent_file_state_base_snapshot_id=prior_state.snapshot_id,
+                dependent_lease_base_snapshot_id=chain[-1].base_snapshot_id,
+                dependent_file_state_record_id=chain[-1].file_state_record_id,
+                dependent_file_state_base_snapshot_id=chain[-1].base_snapshot_id,
                 dependent_input_bound_position=predecessor.input_bound_position,
+                dependent_lineage=chain,
             )
         )
     return tuple(handoffs)
@@ -1445,52 +1490,14 @@ def resolve_verification_decision_context(
         candidate_record_id=candidate_ids[0],
     )
     requirements = _bound_requirement_rows(projection, node_id)
-    obligations: list[VerificationObligation] = []
-    ordinal = 0
-    for _port, requirement, record_id in requirements:
-        obligations.append(
-            VerificationObligation(
-                alias=f"o{ordinal + 1}",
-                source_record_or_node_identity=record_id,
-                source_field="value.text",
-                index=ordinal,
-                text=(
-                    f"The proposed plan must address: {requirement.value.text}"
-                    if stage == "plan_verification"
-                    else requirement.value.text
-                ),
-                minimum_grade=_requirement_minimum_grade(requirement),
-            )
+    try:
+        obligations = verification_obligations(
+            node_id, node, (requirement for _, requirement, _ in requirements)
         )
-        ordinal += 1
-    for field_name in ("acceptance", "rubric"):
-        values = node.get(field_name)
-        if not isinstance(values, list):
-            continue
-        for index, value in enumerate(cast(list[Any], values)):
-            if not isinstance(value, str) or not value.strip():
-                raise DecisionContractResolutionError(
-                    f"verifier {field_name} contains an empty obligation"
-                )
-            obligations.append(
-                VerificationObligation(
-                    alias=f"o{ordinal + 1}",
-                    source_record_or_node_identity=node_id,
-                    source_field=field_name,
-                    index=index,
-                    text=value,
-                    minimum_grade="A",
-                )
-            )
-            ordinal += 1
-    evidence_ids = sorted(
-        record_id
-        for _port, binding in bindings.items()
-        for record_id in binding.record_ids
-        if isinstance(
-            records.get(record_id),
-            (CandidateRecord, SemanticArtifactRecord, CheckResultRecord, VerificationReportRecord),
-        )
+    except ValueError as exc:
+        raise DecisionContractResolutionError(str(exc)) from exc
+    evidence_ids = direct_verification_evidence(
+        (item.record_id for item in bound_inputs), records.get
     )
     evidence_ids, unavailable_evidence = _supporting_verification_evidence(
         projection,
@@ -1537,9 +1544,14 @@ def resolve_verification_decision_context(
         node_id=node_id,
         routine_snapshot_record_id=applicability.routine_snapshot_record_id,
         candidate_record_ids=tuple(candidate_ids),
-        obligation_table=tuple(obligations),
+        obligation_table=obligations,
         batch_assessment=batch_assessment,
         predecessor_batches=predecessors,
+        predecessor_handoffs=(
+            _required_audit_handoffs(projection, node_id, candidate_ids[0], receipts)
+            if stage == "final_audit"
+            else ()
+        ),
         mandatory_check_receipts=receipts,
         execution_boundaries=(
             (_execution_boundary_for_candidate(projection, candidate_ids[0]),)
@@ -1554,7 +1566,7 @@ def resolve_verification_decision_context(
         protocol_history=candidate_protocol_history(projection, candidate_ids[0])
         if stage != "plan_verification"
         else {"availability": "not_applicable", "reason": "proposed_plan_not_effectful_candidate"},
-        candidate_inspections=_candidate_inspections_for_verifier(projection, candidate_ids[0])
+        candidate_inspections=candidate_inspections_for_verifier(projection, candidate_ids[0])
         if stage != "plan_verification"
         else (),
         evidence_aliases=evidence_aliases,
@@ -1563,10 +1575,10 @@ def resolve_verification_decision_context(
     )
 
 
-def _candidate_inspections_for_verifier(
+def candidate_inspections_for_verifier(
     projection: GraphProjection, candidate_record_id: str
 ) -> tuple[dict[str, Any], ...]:
-    file_state_id, _snapshot_id, _snapshot_ref = _exact_candidate_file_state(
+    file_state_id, _snapshot_id, _snapshot_ref = exact_candidate_file_state(
         projection, candidate_record_id
     )
     file_state = file_state_records_view(projection)[file_state_id]
@@ -1695,26 +1707,17 @@ def compile_verification_decision(
     """Compile one exact typed verifier answer into its canonical report."""
     resolved = resolve_verification_decision_context(projection, node_id)
     parsed = VerificationDecision.model_validate(dict(answer))
-    expected = {item.alias: item for item in resolved.obligation_table}
-    findings = {finding.obligation: finding for finding in parsed.findings}
-    unknown = sorted(set(findings) - set(expected))
-    missing = [item.alias for item in resolved.obligation_table if item.alias not in findings]
-    if unknown:
-        raise ValueError(f"verification answer contains unknown obligation aliases: {unknown}")
-    if missing:
-        raise ValueError(f"verification answer omits obligation aliases: {missing}")
+    findings = tuple(parsed.findings)
     evidence = cast(dict[str, str], dict(resolved.evidence_aliases.object_items()))
+    result = assess_verification(
+        resolved.obligation_table, findings, resolved.mandatory_check_receipts, evidence
+    )
     predecessor_evidence_ids = {
         record_id
         for item in resolved.predecessor_batches
         for record_id in item.evidence_record_ids()
     }
     for finding in parsed.findings:
-        unknown_evidence = sorted(set(finding.evidence) - set(evidence))
-        if unknown_evidence:
-            raise ValueError(
-                f"verification answer contains unknown evidence aliases: {unknown_evidence}"
-            )
         for alias in finding.evidence:
             record = output_record_payload_view(
                 projection, evidence[alias]
@@ -1730,38 +1733,13 @@ def compile_verification_decision(
                 and evidence[alias] not in predecessor_evidence_ids
             ):
                 raise ValueError("verification evidence cites a different candidate")
-    rank = {"F": 0, "D": 1, "C": 2, "B": 3, "A": 4}
-    outcome = (
-        "passed"
-        if (
-            all(
-                rank[finding.grade] >= rank[expected[alias].minimum_grade]
-                for alias, finding in findings.items()
-            )
-            and all(receipt.status == "passed" for receipt in resolved.mandatory_check_receipts)
-        )
-        else "failed"
-    )
-    report_grades: list[dict[str, Any]] = []
-    requirement_ids = {
-        item.alias: item.source_record_or_node_identity
-        for item in resolved.obligation_table
-        if item.source_field == "value.text"
-    }
-    for alias, record_id in requirement_ids.items():
-        finding = findings[alias]
-        requirement = output_record_payload_view(projection, record_id)
-        requirement_id = getattr(getattr(requirement, "value", None), "id", record_id)
-        report_grades.append(
-            {"requirement_id": requirement_id, "grade": finding.grade, "reason": finding.reason}
-        )
+    outcome = result.outcome
+    records = output_record_payloads_view(projection)
+    report_grades = requirement_grades(resolved.obligation_table, findings, records.get)
     canonical_answer = parsed.model_dump(mode="json")
     answer_hash = canonical_decision_answer_hash(canonical_answer)
-    digest = hashlib.sha256(
-        "\x00".join((decision_request_id, node_id, answer_hash)).encode("utf-8")
-    ).hexdigest()
-    patch_id = f"decision-patch-{digest[:24]}"
-    records = output_record_payloads_view(projection)
+    digest = verification_digest(decision_request_id, node_id, answer_hash)
+    patch_id = f"decision-patch-{digest}"
     candidate = records.get(resolved.candidate_record_ids[0])
     candidate_file_state_ids = (
         list(
@@ -1803,10 +1781,10 @@ def compile_verification_decision(
         obligations=resolved.obligation_table,
         mandatory_check_receipts=resolved.mandatory_check_receipts,
         evidence_aliases=evidence,
-        findings=tuple(parsed.findings),
+        findings=findings,
         outcome=outcome,
     )
-    judgment_record_id = f"verification-judgment-{digest[:24]}"
+    judgment_record_id = f"verification-judgment-{digest}"
     judgment_record = SemanticArtifactRecord.model_validate(
         {
             "record_id": judgment_record_id,
@@ -1833,7 +1811,7 @@ def compile_verification_decision(
                         ]
                     )
                 ),
-                "requirement_ids": [row["requirement_id"] for row in report_grades],
+                "requirement_ids": [row.requirement_id for row in report_grades],
                 "task_region_id": (node_payload_view(projection, node_id) or {}).get(
                     "task_region_id"
                 ),
@@ -1844,7 +1822,7 @@ def compile_verification_decision(
     )
     report = VerificationReportRecord.model_validate(
         {
-            "record_id": f"verification-{digest[:24]}",
+            "record_id": f"verification-{digest}",
             "record_kind": "verification",
             "record_type": "verification_report",
             "producer_node_id": node_id,
@@ -1866,7 +1844,7 @@ def compile_verification_decision(
         }
     )
     record = DecisionAnswerRecord(
-        record_id=f"decision-answer-{digest[:24]}",
+        record_id=f"decision-answer-{digest}",
         record_kind="graph_record",
         record_type="decision_answer",
         producer_node_id=node_id,
@@ -1936,6 +1914,7 @@ __all__ = [
     "VerificationObligation",
     "compile_verification_decision",
     "final_audit_predecessor_handoffs",
+    "dependent_candidate_lineage",
     "resolve_verification_decision_context",
     "verification_judgment_declaration",
     "verification_decision_citations",

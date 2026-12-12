@@ -497,6 +497,7 @@ class GraphProjectionSnapshot:
     # this breaks invariant I3. Keyed by unit id, labelled with the worker.
     undecided_units: dict[str, str] = dataclass_field(default_factory=_empty_str_dict)
     paused_builders: dict[str, str] = dataclass_field(default_factory=_empty_str_dict)
+    program_obligation: str | None = None
 
 
 # The typed pause for a run waiting on an operator to resolve an exhausted unit.
@@ -4560,6 +4561,10 @@ def _iter_final_invariant_blockers(
     support_ids_limit: int | None,
 ) -> Iterable[FinalInvariantBlocker]:
     blocked_node_ids: set[str] = set()
+    from orchestrator.graph.program import program_blocker
+
+    if reason := program_blocker(projection):
+        yield {"kind": "program_obligation", "reason": reason}
 
     def emit(values: Iterable[FinalInvariantBlocker]) -> Iterable[FinalInvariantBlocker]:
         for blocker in values:
@@ -6771,7 +6776,12 @@ def project_graph_projection_snapshot(
             projection,
             node_deferral_reasons,
         )
+    from orchestrator.graph.program import program_blocker
+
     return GraphProjectionSnapshot(
+        program_obligation=program_blocker(projection)
+        if not active_leases and all(state == "completed" for state in node_states.values())
+        else None,
         run_state=project_run_state(events, projection=projection),
         ready_nodes=project_ready_nodes(events, projection=projection),
         active_leases=active_leases,
@@ -6871,7 +6881,7 @@ def project_node_max_attempts(events: list[EventEnvelope] | GraphProjection) -> 
 
 
 def project_graph_completion_eligible(projection: GraphProjectionSnapshot) -> bool:
-    if projection.run_state != "active":
+    if projection.run_state != "active" or projection.program_obligation:
         return False
     if projection.task_states:
         return all(state == "accepted" for state in projection.task_states.values())
@@ -6983,7 +6993,7 @@ def project_graph_blocked_reason(projection: GraphProjectionSnapshot) -> str:
     if blocked_tasks:
         suffix = "" if len(blocked_tasks) <= 3 else f" (+{len(blocked_tasks) - 3} more)"
         return f"graph quiescent with non-accepted task(s): {', '.join(blocked_tasks[:3])}{suffix}"
-    return "graph quiescent without completion"
+    return projection.program_obligation or "graph quiescent without completion"
 
 
 def project_active_lease_wait_plan(

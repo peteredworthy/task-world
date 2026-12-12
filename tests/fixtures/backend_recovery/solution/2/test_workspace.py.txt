@@ -1,0 +1,108 @@
+"""Exercise the deployed app against a new, private filesystem per scenario."""
+
+import hashlib
+import importlib.util
+import shutil
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from fastapi.testclient import TestClient
+
+
+class WorkspaceTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        app_path = Path(directory.name) / "main.py"
+        shutil.copyfile(Path(__file__).with_name("main.py"), app_path)
+        spec = importlib.util.spec_from_file_location("workspace_app", app_path)
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+        self.root = self.module.DESKTOP_FS_ROOT
+        self.client = TestClient(self.module.app)
+        self.addCleanup(self.client.close)
+
+    def get(self, route, **params):
+        return self.client.get("/api/" + route, params=params).raise_for_status().json()
+
+    def post(self, route, **body):
+        return self.client.post("/api/" + route, json=body).raise_for_status().json()
+
+    def write(self, path, text):
+        self.post("files/write", path=path, content=text)
+
+    def delete(self, path):
+        return self.client.delete("/api/files", params={"path": path}).raise_for_status().json()
+
+    def test_history_diff_and_restore(self):
+        path = "notes/day.txt"
+        self.write(path, "café\n")
+        self.write(path, "update\n")
+        snapshots = self.get("files/versions", path=path)["versions"]
+        self.assertEqual(len(snapshots), 1)
+        self.assertEqual(snapshots[0]["size"], 6)
+        self.assertEqual(snapshots[0]["hash"], "sha256:" + hashlib.sha256("café\n".encode()).hexdigest())
+        diff = self.get("files/versions/diff", path=path, **{"from": 1, "to": "current"})
+        self.assertIn("-café", diff["diff"])
+        self.assertIn("+update", diff["diff"])
+        self.post("files/versions/restore", path=path, version=1)
+        self.assertEqual(self.get("files/read", path=path)["content"], "café\n")
+        prior = self.get("files/versions/read", path=path, version=2)
+        self.assertEqual(prior["content"], "update\n")
+        self.assertEqual([e["name"] for e in self.get("files")], ["notes"])
+
+    def test_trash_keeps_independent_directory_histories(self):
+        for text in ("first", "second"):
+            self.write("folder/a", text)
+            self.write("folder/a", "now")
+            self.delete("folder")
+        self.write("folder/a", "live")
+        ids = [t["trash_id"] for t in self.get("trash")["items"]]
+        self.assertEqual(len(set(ids)), 2)
+        for index, previous in enumerate(("second", "first")):
+            path = self.post("trash/restore", trash_id=ids[index])["restored_to"]
+            self.assertEqual(path, ["folder (restored)", "folder (restored 2)"][index])
+            version = self.get("files/versions/read", path=path + "/a", version=1)
+            self.assertEqual(version["content"], previous)
+        self.assertEqual(self.get("files/read", path="folder/a")["content"], "live")
+
+    def test_rejects_hidden_or_outside_paths_and_binary_diff(self):
+        for path in ("../away", ".meta", "nested/.meta/data", "/../desktop_fs_other"):
+            response = self.client.post("/api/files/write", json={"path": path, "content": "x"})
+            self.assertEqual(response.status_code, 403)
+        (self.root / "raw").write_bytes(b"\x00\xff")
+        self.write("raw", "text")
+        response = self.client.get("/api/files/versions/diff?path=raw&from=1&to=current")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json(), {"detail": "binary content"})
+
+    def test_quota_atomicity_for_both_restores(self):
+        self.write("x", "éé")
+        self.write("x", "a")
+        self.write("y", "12345")
+        trash_id = self.delete("y")["trash_id"]
+        self.post("quota", max_bytes=3)
+        self.assertEqual(self.get("quota"), {"max_bytes": 3, "used_bytes": 1, "available_bytes": 2})
+        versions = self.get("files/versions", path="x")
+        trash = self.get("trash")
+        before = self.get("activity")
+        for route, body in [
+            ("files/write", {"path": "x", "content": "éé"}),
+            ("files/versions/restore", {"path": "x", "version": 1}),
+            ("trash/restore", {"trash_id": trash_id}),
+        ]:
+            with self.subTest(route=route):
+                response = self.client.post("/api/" + route, json=body)
+                self.assertEqual(response.status_code, 413)
+                self.assertEqual(response.json(), {"detail": "quota exceeded"})
+                self.assertEqual(self.get("files/versions", path="x"), versions)
+                self.assertEqual(self.get("files/read", path="x")["content"], "a")
+                self.assertEqual(self.get("trash"), trash)
+                self.assertEqual(self.get("activity"), before)
+        self.post("quota", max_bytes=9)
+        self.post("trash/restore", trash_id=trash_id)
+        self.post("files/versions/restore", path="x", version=1)
+        self.assertEqual(self.get("quota")["available_bytes"], 0)
+        events = self.get("activity", limit=3)["events"]
+        self.assertEqual([event["action"] for event in events], ["version_restore", "restore", "delete"])

@@ -40,6 +40,15 @@ from orchestrator.git import BranchStatus, dirty_paths, get_head_tree
 from orchestrator.git import TestRunner
 from orchestrator.api.schemas.activity import ActivityEvent, ActivityResponse
 from orchestrator.api.routers.model_evaluation import get_evaluation_clock
+from orchestrator.api.program_launch import (
+    CodingGrant,
+    freeze_program,
+    launch_identity,
+    program_assignments,
+    require_executables,
+)
+from orchestrator.runners import AgentNotFoundError, seed_default_agents
+from orchestrator.config import CodingProgram
 from orchestrator.api.schemas.runs import (
     BackMergeResponse,
     BranchStatusResponse,
@@ -76,6 +85,7 @@ from orchestrator.config.enums import (
 from orchestrator.config.global_config import GlobalConfig
 from orchestrator.config.models import RoutineConfig
 from orchestrator.db import (
+    ReliablePlanQualificationRepository,
     EventV2Model,
     RunModel,
     create_wired_event_store_v2,
@@ -114,7 +124,12 @@ from orchestrator.db import ReliablePlanQualificationReferenceError
 from orchestrator.graph_runtime import GraphResumeConfirmationRequiredError
 from orchestrator.graph_runtime.store import GRAPH_AGGREGATE_PREFIX, graph_aggregate_id
 from orchestrator.db import commit_with_event_outbox
-from orchestrator.config import RoutineNotFoundError, discover_routines
+from orchestrator.config import (
+    RoutineNotFoundError,
+    discover_routines,
+    get_routine_version,
+    load_routine_from_path,
+)
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.state.models import Run
 from orchestrator.workflow import (
@@ -670,6 +685,15 @@ def _build_run_from_request(
         if routine_config is None or matched_routine is None:
             raise RoutineNotFoundError(request.routine_id or "")
 
+        if routine_config.graph and isinstance(matched_routine.path, Path):
+            try:
+                version = get_routine_version(matched_routine.path)
+                if version.dirty or load_routine_from_path(matched_routine.path) != routine_config:
+                    raise ValueError("commit the graph routine before launch")
+                matched_routine.commit = version.sha
+            except ValueError as error:
+                raise HTTPException(status_code=422, detail=str(error)) from error
+
         run = create_run_from_routine(
             routine=routine_config,
             repo_name=resolved_repo_name,
@@ -678,6 +702,7 @@ def _build_run_from_request(
             routine_source=source,
             routine_path=str(matched_routine.path) if matched_routine.commit else None,
             routine_commit=matched_routine.commit,
+            routine_sha=matched_routine.commit,
         )
         if isinstance(matched_routine.path, Path):
             run.routine_source_dir = str(matched_routine.path.parent)
@@ -686,8 +711,32 @@ def _build_run_from_request(
     if request.merge_strategy is not None:
         run.merge_strategy = request.merge_strategy
 
+    if routine_config.graph:
+        if request.env_files or request.reliable_plan_evaluation_reference:
+            raise HTTPException(
+                status_code=422, detail="programs require standard execution settings"
+            )
+        if request.routine_embedded is not None:
+            raise HTTPException(status_code=422, detail="choose a committed program by routine_id")
+        if not request.agent_runner_type or not is_graph_capable_configuration(
+            request.agent_runner_type, request.agent_runner_config
+        ):
+            raise HTTPException(status_code=422, detail="select a graph-capable runner")
+        try:
+            freeze_program(run, routine_config, config, request.config)
+        except ValueError as error:
+            key = str(error).split(":")[0]
+            raise HTTPException(
+                status_code=422,
+                detail=[{"loc": ["body", "config", key], "msg": str(error), "type": "value_error"}],
+            ) from error
+
     try:
-        validate_graph_routine(routine_config, task_units=run.config.get("task_units") is True)
+        if not routine_config.graph:
+            validate_graph_routine(
+                routine_config,
+                task_units=run.config.get("task_units") is True,
+            )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -737,18 +786,77 @@ def _build_run_from_request(
     return run, routine_config
 
 
+async def _prepare_program_assignments(
+    session: AsyncSession,
+    run: Run,
+    routine: RoutineConfig,
+    codex_models_fn: Callable[[], list[str]],
+) -> None:
+    if not routine.graph:
+        return
+    if "model" in run.agent_runner_config and not isinstance(run.agent_runner_config["model"], str):
+        raise HTTPException(status_code=422, detail="model must be a string")
+    await seed_default_agents(session)
+    try:
+        assignments = await program_assignments(session, run, routine)
+    except (AgentNotFoundError, ValueError) as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    models = {v["model"] for v in assignments.values() if v["model"]}
+    if (
+        models
+        and run.agent_runner_type
+        and _is_codex_runner(run.agent_runner_type, run.agent_runner_config)
+        and not _uses_lmstudio_codex(run.agent_runner_config)
+    ):
+        available = await asyncio.to_thread(codex_models_fn)
+        for model in models:
+            if error_message := validate_codex_model_selection(model, available):
+                raise HTTPException(status_code=422, detail=error_message)
+    run.config["_program_assignments"] = assignments
+    try:
+        validate_graph_routine(
+            routine, task_units=run.config.get("task_units") is True, run_config=run.config
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
 @router.post(
     "/reliable-plan-qualification",
-    response_model=ReliablePlanQualificationGrant,
+    response_model=ReliablePlanQualificationGrant | CodingGrant,
     status_code=201,
 )
 async def create_reliable_plan_qualification(
     session: Annotated[AsyncSession, Depends(get_session)],
     qualifier: Annotated[ReliablePlanQualifier, Depends(get_reliable_plan_qualifier)],
+    codex_models_fn: Annotated[Callable[[], list[str]], Depends(get_codex_models_fn)],
+    routine_dirs: Annotated[list[tuple[Path, RoutineSource]], Depends(get_routine_dirs)],
+    config: Annotated[GlobalConfig, Depends(get_global_config)],
     request: ReliablePlanQualificationRequest | None = None,
-) -> ReliablePlanQualificationGrant:
+) -> ReliablePlanQualificationGrant | CodingGrant:
     """Run the selected canonical scenarios and issue a single-use server grant."""
     interaction_contract = request.interaction_contract if request else "legacy"
+    if interaction_contract == "coding-v1":
+        if not request or not request.launch:
+            raise HTTPException(status_code=422, detail="expected coding launch")
+        run, routine = await asyncio.to_thread(
+            _build_run_from_request, request.launch, routine_dirs, config
+        )
+        if not isinstance(routine.graph, CodingProgram) or not run.intended_seed_sha:
+            raise HTTPException(status_code=422, detail="expected committed coding-v1 program")
+        if request.launch.reliable_plan_qualification_reference:
+            raise HTTPException(
+                status_code=422, detail="qualification launch must omit a prior grant"
+            )
+        await _prepare_program_assignments(session, run, routine, codex_models_fn)
+        grant_v1 = CodingGrant.model_validate(
+            {"reference": "rpq_" + secrets.token_urlsafe(32), **launch_identity(run)}
+        )
+        await ReliablePlanQualificationRepository(session).issue(
+            grant_v1.reference, launch_identity(run)
+        )
+        await commit_with_event_outbox(session)
+        return grant_v1
     manifest = canonical_reliable_plan_scenario_manifest(interaction_contract=interaction_contract)
     with TemporaryDirectory(prefix="orchestrator-reliable-plan-") as temp_dir:
         qualification_run = await qualifier(
@@ -786,10 +894,29 @@ async def create_run(
             status_code=422,
             detail="reliable-plan authorization is server-owned",
         )
-    run, _ = _build_run_from_request(request, routine_dirs, config)
+    run, routine = await asyncio.to_thread(_build_run_from_request, request, routine_dirs, config)
+    await _prepare_program_assignments(session, run, routine, codex_models_fn)
     skeleton_id = run.config.get("reliable_plan_skeleton_id")
     reference = request.reliable_plan_qualification_reference
-    if skeleton_id is not None:
+    if isinstance(routine.graph, CodingProgram):
+        if not reference or request.reliable_plan_evaluation_reference or request.env_files:
+            raise HTTPException(
+                status_code=422,
+                detail="coding-v1 requires a matching launch grant and standard environment",
+            )
+        try:
+            receipt = await ReliablePlanQualificationRepository(session).consume(reference, run.id)
+        except ReliablePlanQualificationReferenceError as error:
+            raise HTTPException(
+                status_code=409 if error.cause == "consumed" else 422, detail=str(error)
+            ) from error
+        if receipt != launch_identity(run):
+            raise HTTPException(
+                status_code=422,
+                detail="coding-v1 grant differs from source, definition, runner or settings",
+            )
+        run.config["_coding_grant"] = reference
+    elif skeleton_id is not None:
         if skeleton_id != RELIABLE_PLAN_SCENARIO_ID:
             raise HTTPException(status_code=422, detail="unknown reliable-plan skeleton_id")
         if reference is None:
@@ -877,7 +1004,7 @@ async def create_run(
         run.config = {**run.config, EVALUATION_AUTHORIZATION_KEY: binding}
 
     # Validate Codex model selection before persisting the run.
-    if run.agent_runner_type is not None and run.agent_runner_config:
+    if not routine.graph and run.agent_runner_type is not None and run.agent_runner_config:
         model = run.agent_runner_config.get("model")
         if (
             model
@@ -1263,6 +1390,7 @@ async def get_run_evidence_digest(
 @router.post("/{run_id}/start", response_model=RunResponse, status_code=202)
 async def start_run(
     run_id: str,
+    config: Annotated[GlobalConfig, Depends(get_global_config)],
     graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
     session: Annotated[AsyncSession, Depends(get_session)],
     evaluation_clock: Annotated[Callable[[], datetime], Depends(get_evaluation_clock)],
@@ -1273,6 +1401,27 @@ async def start_run(
     The signal consumer will apply the DRAFT→ACTIVE transition asynchronously.
     """
     logger.info(f"API: Enqueueing RUN_START for run {run_id}")
+    draft = await graph_service.get_run(run_id)
+    if (draft.routine_embedded or {}).get("graph"):
+        definition = RoutineConfig.model_validate(draft.routine_embedded)
+        program = definition.graph
+        try:
+            commands = program.bind_commands(config.program_commands) if program else None
+            if commands is None or commands != draft.config.get("_program_commands"):
+                raise ValueError("program command permissions changed since creation")
+            await asyncio.to_thread(require_executables, commands)
+            if await program_assignments(session, draft, definition) != draft.config.get(
+                "_program_assignments"
+            ):
+                raise ValueError("agent or profile settings changed since creation")
+            if isinstance(program, CodingProgram):
+                receipt = await ReliablePlanQualificationRepository(session).require_bound(
+                    str(draft.config.get("_coding_grant")), run_id
+                )
+                if receipt != launch_identity(draft):
+                    raise ValueError("saved launch differs from qualification grant")
+        except (ValueError, AgentNotFoundError, ReliablePlanQualificationReferenceError) as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
     try:
         await validate_bound_evaluation_run(session, run_id=run_id, now=evaluation_clock())
     except EvaluationAdmissionError as exc:
@@ -1579,8 +1728,17 @@ async def get_branch_status_endpoint(
         worktree_path if worktree_path.exists() else config.paths.get_repos_path() / run.repo_name
     )
 
-    status = get_branch_status(repo_path, run_branch, run.source_branch)
+    status = await asyncio.to_thread(get_branch_status, repo_path, run_branch, run.source_branch)
     merge_disposition = await _get_merge_disposition(session, run=run, status=status)
+    receipt = (
+        await _merge_receipt_payload(
+            session,
+            run.id,
+            event_type="run_worktree_commit_completed",
+            commit_type="graph_run_finalization",
+        )
+        or {}
+    )
 
     # Compute merge readiness snapshot
     blocking_reasons: list[str] = []
@@ -1596,6 +1754,8 @@ async def get_branch_status_endpoint(
         readiness_status = "ready"
 
     return BranchStatusResponse(
+        final_commit=receipt.get("head_after") or receipt.get("commit_sha"),
+        accepted_tree=receipt.get("accepted_tree_sha"),
         behind_count=status.behind_count,
         ahead_count=status.ahead_count,
         can_merge_cleanly=status.can_merge_cleanly,

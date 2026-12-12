@@ -25,6 +25,7 @@ from pydantic import TypeAdapter, ValidationError
 from orchestrator.artifacts import ArtifactIntegrityError, ArtifactNotFoundError, ArtifactStore
 from orchestrator.config import (
     AgentId,
+    program_digest,
     resolve_agent_id,
     AgentRunnerType,
     ChecklistStatus,
@@ -58,6 +59,11 @@ from orchestrator.git import (
     worktree_tree_against_snapshot,
 )
 from orchestrator.graph import (
+    program_inputs,
+    integration_candidate,
+    program_packet,
+    program_verifier_inspections,
+    program_assignment,
     BuilderCheckpointReason,
     Actor,
     ActorKind,
@@ -85,6 +91,7 @@ from orchestrator.graph import (
     CheckCommandBindingError,
     BoundaryValidationError,
     DecisionContractResolutionError,
+    RevisionEvidenceError,
     check_command_invocation,
     CandidateRecord,
     EventEnvelope,
@@ -134,6 +141,8 @@ from orchestrator.graph import (
     decision_recovery_uses_legacy_contract,
     resolve_decision_context,
     resolve_decision_applicability,
+    resolve_verification_decision_context,
+    candidate_inspection_from_file_state,
 )
 from orchestrator.graph_runtime import prompts as _prompts
 from orchestrator.graph_runtime.task_context import task_context_values_for_node
@@ -151,6 +160,10 @@ from orchestrator.graph_runtime.crash_barrier import (
     CrashBarrierRecoveryProof,
     DisabledCrashBarrier,
 )
+from orchestrator.graph_runtime.candidate_inspection import (
+    CandidateReads,
+    read_large_candidate_entries,
+)
 from orchestrator.graph_runtime.check_execution import (
     CHECK_OUTPUT_EXTERNALIZE_BYTES as _CHECK_OUTPUT_EXTERNALIZE_BYTES,
     CHECK_OUTPUT_TAIL_CHARS as _CHECK_OUTPUT_TAIL_CHARS,
@@ -163,6 +176,11 @@ from orchestrator.graph_runtime.check_ownership import (
     CheckWorkspaceOwnership,
     check_ownership_id,
     require_check_process_settled,
+)
+from orchestrator.graph_runtime.data_command import (
+    DataCommandError,
+    data_command_baseline,
+    execute_program_command,
 )
 from orchestrator.graph_runtime.completion import (
     CompletionContext,
@@ -208,6 +226,7 @@ from orchestrator.graph_runtime.outbox import (
     runner_recovery_outbox_item,
 )
 from orchestrator.graph_runtime.process_observation import stop_reported_runner_process
+from orchestrator.graph_runtime.runner_evidence import RunnerEvidenceRecorder
 from orchestrator.graph_runtime.process_ownership import (
     ExecutionCancellation,
     GraphProcessRegistry,
@@ -325,16 +344,17 @@ MAX_GRAPH_PROMPT_FIELD_CHARS = _prompts.MAX_GRAPH_PROMPT_FIELD_CHARS
 DECISION_ANSWER_REJECTION_BUDGET = 2
 
 
-def _runner_prompt(context: GraphDispatchContext) -> str:
-    prompt = _prompt_for_node(context)
-    if context.agent_system_prompt:
-        return f"{context.agent_system_prompt}\n\n---\n\n{prompt}"
-    return prompt
-
-
 def _requires_submission_quality_gate(context: GraphDispatchContext) -> bool:
     """Return whether this node owns mechanical snapshot acceptance."""
     return context.node_kind == "worker"
+
+
+def _read_only_repository(context: GraphDispatchContext) -> bool:
+    """Explicit read access for program operations and unit escalation."""
+    return context.node_payload.get("access_mode") == "read_only" and (
+        context.node_payload.get("program_operation") is not None
+        or context.node_role == "escalation_planner"
+    )
 
 
 def _recovery_reason_for_finalization_error(
@@ -881,6 +901,11 @@ def _semantic_output_records_from_submit_args(
                 f"{output.semantic_schema_version}; trusted identity fields are not authorable: "
                 f"{spoofed_fields}"
             )
+        packet = (
+            program_packet(context.graph_projection, context.node_id)
+            if context.node_payload.get("program_operation")
+            else None
+        )
         record = SemanticArtifactRecord.model_validate(
             {
                 "record_id": f"semantic-artifact-{context.execution_id}-{output.port}",
@@ -899,7 +924,9 @@ def _semantic_output_records_from_submit_args(
                         "source": "agent_submit",
                         "execution_id": context.execution_id,
                     },
-                    "source_record_ids": [],
+                    "source_record_ids": [s["record_id"] for s in packet["sources"].values()]
+                    if packet
+                    else [],
                     "requirement_ids": [
                         item
                         for item in cast(
@@ -1067,8 +1094,11 @@ class GraphDispatchContext:
     # start reservation or physical worktree baseline. Runtime callbacks are
     # installed only on the fresh per-execution object decoded from this value.
     prepared_execution_json: str | None = None
+    prepared_prompt_summary_json: str | None = None
     # Resolved from the durable gate baseline only after worktree preparation.
     host_validation_command: str | None = None
+    # A verifier can inspect large files only on this exact isolated tree.
+    candidate_reads: CandidateReads | None = None
 
     def __post_init__(self) -> None:
         """Keep direct legacy contexts truthful while production supplies the head."""
@@ -1200,6 +1230,19 @@ async def assemble_graph_dispatch_context(
                 default.model
             )
         config_task_id = node_payload.get("task_id")
+        frozen = program_assignment(projection, agent_id) if agent_id else None
+        if frozen is not None:
+            if not agent_binding or (
+                frozen["profile"] != agent_binding.effective_profile.value
+                or frozen["prompt_digest"] != program_digest(agent_binding.agent.system_prompt)
+            ):
+                raise InvalidExecutionContractError(
+                    "agent instructions or profile changed since launch"
+                )
+            model_profile_defaults = {
+                runner: {frozen["profile"]: frozen["model"]} if frozen["model"] else {}
+                for runner in (t.value for t in AgentRunnerType)
+            }
         owner_step_id = node_payload.get("step_id")
         runtime_task_id = config_task_id if isinstance(config_task_id, str) else None
         clarification_decisions = (
@@ -1357,6 +1400,7 @@ class _AgentExecutionSession:
     decision_answer_budget_exhausted: bool = False
     close_delivery: RunnerExecutionCloseDelivery | None = None
     planner_rejection_limit_exhausted: bool = False
+    reports_tool_response_delivery: bool = False
     clarification_requested: asyncio.Event = field(default_factory=asyncio.Event)
     file_state_rejected: bool = False
     graph_mcp_session_id: str | None = None
@@ -1490,11 +1534,15 @@ class _AgentExecutionSession:
             self.context
         ):
             self.planner_rejection_limit_exhausted = True
-            # Queue cancellation after returning rejection feedback so the
-            # adapter can deliver it and drain through its normal cleanup.
-            if self.execution_task is not None:
-                asyncio.get_running_loop().call_soon(self.execution_task.cancel)
+            if not self.reports_tool_response_delivery:
+                self.on_tool_response_sent()
         return feedback
+
+    def on_tool_response_sent(self) -> None:
+        # Recording a tool receipt can suspend before the adapter writes the
+        # response. Stop only after the exhausted planner receives its answer.
+        if self.planner_rejection_limit_exhausted and self.execution_task is not None:
+            asyncio.get_running_loop().call_soon(self.execution_task.cancel)
 
     async def on_grade(self, req_id: str, grade: str, grade_reason: str | None) -> None:
         self.ensure_open()
@@ -2896,7 +2944,9 @@ class GraphDispatchExecutor(SideEffectExecutor):
         require_check_process_settled(event)
         return True
 
-    async def _reconcile_check_workspace(self, event: GraphCheckWorkspaceObserved) -> None:
+    async def _reconcile_check_workspace(
+        self, event: GraphCheckWorkspaceObserved, *, wait_for_check_exit: bool
+    ) -> None:
         await self._validate_check_owner(event.run_id, event)
         ownership = CheckWorkspaceOwnership(
             self._session_factory,
@@ -2921,6 +2971,8 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     "restart the executor to reconcile ownership"
                 )
             async with self._worktree_execution_lock:
+                if wait_for_check_exit:
+                    await ownership.wait_for_supervisor_exit()
                 await settle_owned_check_workspace(
                     self._worktree_path, ownership, worktree_boundary=self._run_worktree_boundary
                 )
@@ -2928,7 +2980,9 @@ class GraphDispatchExecutor(SideEffectExecutor):
             await ownership.unconfirmed(str(exc))
             raise
 
-    async def reconcile_semantic_workspaces(self, run_id: str) -> None:
+    async def reconcile_semantic_workspaces(
+        self, run_id: str, *, wait_for_check_exit: bool = False
+    ) -> None:
         """Fence unresolved semantic and check workspaces before restart Git effects."""
         workspaces = await latest_workspace_owners(self._session_factory, run_id)
         for event in workspaces:
@@ -2939,7 +2993,9 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 # This executor's live owner still serializes its own checkout.
                 continue
             if isinstance(event, GraphCheckWorkspaceObserved):
-                await self._reconcile_check_workspace(event)
+                await self._reconcile_check_workspace(
+                    event, wait_for_check_exit=wait_for_check_exit
+                )
                 continue
             ownership = SemanticWorkspaceOwnership(
                 self._session_factory,
@@ -3195,6 +3251,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             AgentNotFoundError,
             AgentConfigError,
             DecisionContractResolutionError,
+            RevisionEvidenceError,
             InvalidExecutionContractError,
         ) as exc:
             await self._dispatch_failed(
@@ -3219,7 +3276,10 @@ class GraphDispatchExecutor(SideEffectExecutor):
         try:
             prepared_execution = None
             if context.node_kind not in {"check", "join", "final_gate"}:
-                prepared_execution = self._execution_context(context)
+                if context.node_kind == "verifier":
+                    context = await self._prepare_candidate_reads(context)
+                prompt, summary = _prompts.prepare_runner_prompt(context)
+                prepared_execution = self._execution_context(context, rendered_prompt=prompt)
                 if _requires_submission_quality_gate(context):
                     resolve_submission_gate_applicability(
                         context.node_payload,
@@ -3227,7 +3287,9 @@ class GraphDispatchExecutor(SideEffectExecutor):
                         graph_projection=context.graph_projection,
                     )
                 context = replace(
-                    context, prepared_execution_json=prepared_execution.model_dump_json()
+                    context,
+                    prepared_execution_json=prepared_execution.model_dump_json(),
+                    prepared_prompt_summary_json=json.dumps(summary),
                 )
             if is_reliable_plan_planner(
                 node_kind=context.node_kind,
@@ -3253,6 +3315,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         except (
             AgentConfigError,
             DecisionContractResolutionError,
+            RevisionEvidenceError,
             InvalidExecutionContractError,
         ) as exc:
             await self._dispatch_failed(
@@ -3393,6 +3456,41 @@ class GraphDispatchExecutor(SideEffectExecutor):
 
             task.add_done_callback(unregister)
         self._running[context.execution_id] = task
+
+    async def _prepare_candidate_reads(self, context: GraphDispatchContext) -> GraphDispatchContext:
+        projection = context.graph_projection
+        applicability = resolve_decision_applicability(projection, context.node_id)
+        if applicability is None or applicability.family != "verification_decision":
+            try:
+                selections = program_verifier_inspections(projection, context.node_id)
+            except ValueError as error:
+                raise InvalidExecutionContractError(str(error)) from error
+        else:
+            selections = resolve_verification_decision_context(
+                projection, context.node_id
+            ).candidate_inspections
+        for selected in selections:
+            if not any(
+                entry["file_type"] == "file"
+                and entry.get("unavailable_reason") == "content_byte_limit"
+                for entry in selected["entries"]
+            ):
+                continue
+            state = file_state_records_view(projection)[selected["file_state_record_id"]]
+            inspection = candidate_inspection_from_file_state(state)
+            if (
+                inspection is None
+                or self._managed_execution_override is False
+                or not callable(self._session_factory)
+            ):
+                raise InvalidExecutionContractError(
+                    f"required exact candidate checkout unavailable for {state.record_id!r}"
+                )
+            reads = await self._run_worktree_boundary(
+                read_large_candidate_entries, context.worktree_path, inspection
+            )
+            return replace(context, candidate_reads=reads)
+        return context
 
     async def _require_decision_retry_preflight(
         self,
@@ -3961,21 +4059,44 @@ class GraphDispatchExecutor(SideEffectExecutor):
                             attempt_state="baseline_captured",
                         ),
                     )
-                    if _requires_submission_quality_gate(context):
+                    requires_gate = _requires_submission_quality_gate(context)
+                    if (
+                        requires_gate
+                        or context.candidate_reads is not None
+                        or _read_only_repository(context)
+                    ):
                         try:
-                            gate_baseline = await self._ensure_submission_gate_baseline(
-                                context, baseline
-                            )
-                            context = replace(
-                                context,
-                                host_validation_command=gate_baseline.host_validation_command,
-                            )
-                            applicability = resolve_submission_gate_applicability(
-                                context.node_payload,
-                                node_id=context.node_id,
-                                graph_projection=context.graph_projection,
-                            )
-                            if not applicability.execute_commands:
+                            checkout_source = context.candidate_reads
+                            if checkout_source is None and not requires_gate:
+                                checkout_source = baseline.snapshot
+                            if checkout_source is None:
+                                gate_baseline = await self._ensure_submission_gate_baseline(
+                                    context, baseline
+                                )
+                                if gate_baseline.host_validation_command is not None:
+                                    context = replace(
+                                        context,
+                                        host_validation_command=gate_baseline.host_validation_command,
+                                    )
+                                    # The host command changes the worker's instructions.
+                                    # Freeze that last render with its own receipt.
+                                    prompt, summary = _prompts.prepare_runner_prompt(context)
+                                    prepared = self._execution_context(
+                                        context, rendered_prompt=prompt
+                                    )
+                                    context = replace(
+                                        context,
+                                        prepared_execution_json=prepared.model_dump_json(),
+                                        prepared_prompt_summary_json=json.dumps(summary),
+                                    )
+                                applicability = resolve_submission_gate_applicability(
+                                    context.node_payload,
+                                    node_id=context.node_id,
+                                    graph_projection=context.graph_projection,
+                                )
+                                if not applicability.execute_commands:
+                                    checkout_source = baseline.snapshot
+                            if checkout_source is not None:
                                 semantic_ownership = SemanticWorkspaceOwnership(
                                     self._session_factory,
                                     run_id=context.run_id,
@@ -3987,8 +4108,8 @@ class GraphDispatchExecutor(SideEffectExecutor):
                                 )
                                 read_only_workspace = await prepare_read_only_execution_workspace(
                                     source_worktree=context.worktree_path,
-                                    snapshot_commit_sha=baseline.snapshot.commit_sha,
-                                    snapshot_tree_sha=baseline.snapshot.tree_sha,
+                                    snapshot_commit_sha=checkout_source.commit_sha,
+                                    snapshot_tree_sha=checkout_source.tree_sha,
                                     ownership=semantic_ownership,
                                 )
                         except InvalidExecutionContractError as exc:
@@ -4455,6 +4576,12 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     usage_recorded = True
 
                 execution_context.on_usage_finalized = on_usage_finalized
+                if (
+                    can_submit_patch
+                    and getattr(runner, "reports_tool_response_delivery", False) is True
+                ):
+                    session.reports_tool_response_delivery = True
+                    execution_context.on_tool_response_sent = session.on_tool_response_sent
                 if cancellation is not None:
                     cancellation.runner_call_active = True
                 self._active_runner_calls.add(context.execution_id)
@@ -5061,7 +5188,8 @@ class GraphDispatchExecutor(SideEffectExecutor):
     ) -> None:
         try:
             await self._acknowledge_start(context)
-            if context.node_payload.get("semantic_stage") == "final_acceptance":
+            data_command = context.node_role == "data_command"
+            if data_command or context.node_payload.get("semantic_stage") == "final_acceptance":
                 # The outbox context can wait behind a checkout owner. Resolve
                 # lease and evidence from the accepted head after that wait,
                 # before any process can start against the snapshot.
@@ -5077,13 +5205,16 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     node_payload=_node_payload(events, context.node_id, projection=projection),
                 )
             async with self._artifact_store.publication():
-                record = await _execute_check_command(
-                    context,
-                    self._artifact_store,
-                    worktree_boundary=self._run_worktree_boundary,
-                    process_group_signaler=self._check_process_group_signaler,
-                    ownership=ownership,
-                )
+                if data_command:
+                    record = await self._run_data_command(context, ownership)
+                else:
+                    record = await _execute_check_command(
+                        context,
+                        self._artifact_store,
+                        worktree_boundary=self._run_worktree_boundary,
+                        process_group_signaler=self._check_process_group_signaler,
+                        ownership=ownership,
+                    )
                 await self._submit_check_result(context, record)
         except WorktreeSettlementError:
             raise
@@ -5091,6 +5222,45 @@ class GraphDispatchExecutor(SideEffectExecutor):
             await self._invalid_execution_contract(context, str(exc))
         except Exception as exc:
             await self._agent_died(context, str(exc))
+
+    async def _run_data_command(
+        self, context: GraphDispatchContext, ownership: CheckWorkspaceOwnership | None
+    ) -> dict[str, Any]:
+        lease = leases_view(context.graph_projection).get(context.lease_id)
+        if (
+            lease is None
+            or lease.state != "active"
+            or lease.node_id != context.node_id
+            or lease.execution_id != context.execution_id
+            or lease.generation != context.lease_generation
+            or lease.base_snapshot_id != context.base_snapshot_id
+        ):
+            raise DataCommandError("data command requires an exact active lease")
+        inputs = program_inputs(context.graph_projection, context.node_id)
+        operation = context.node_payload["program_operation"]
+        if operation.get("binding") != context.node_payload.get("command_binding"):
+            raise DataCommandError("data command does not match its frozen binding")
+        async with self._session_factory() as session:
+            baseline = await data_command_baseline(session, context.run_id, context.worktree_path)
+        observation, receipt = await execute_program_command(
+            candidate=integration_candidate(context.graph_projection, context.node_id)
+            if operation.get("accepted_candidate")
+            else None,
+            baseline=baseline,
+            operation=operation,
+            inputs=inputs,
+            execution_id=context.execution_id,
+            snapshot_id=context.base_snapshot_id,
+            store=self._artifact_store,
+            worktree_boundary=self._run_worktree_boundary,
+            process_group_signaler=self._check_process_group_signaler,
+            ownership=ownership,
+        )
+        (record,) = _semantic_output_records_from_submit_args(
+            context, {"outputs": {"semantic_artifact": observation}}
+        )
+        cast(dict[str, Any], record["value"])["provenance"] = receipt.model_dump(mode="json")
+        return record
 
     async def _run_final_gate(self, context: GraphDispatchContext) -> None:
         try:
@@ -5532,6 +5702,12 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 node_id=context.node_id,
                 now=self._utcnow(),
             )
+        if (
+            budget is not None
+            and budget.ordinary_start_ceiling
+            and context.node_kind in {"check", "join", "final_gate"}
+        ):
+            starting = False
         if budget is not None and (
             reason := budget.block_reason(now=self._utcnow(), starting=starting)
         ):
@@ -5624,6 +5800,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         clarification_callback: Callable[[str], Awaitable[str]] | None = None,
         graph_mcp_url: str | None = None,
         working_dir: str | None = None,
+        rendered_prompt: str | None = None,
     ) -> ExecutionContext:
         if context.prepared_execution_json is not None:
             prepared = ExecutionContext.model_validate_json(context.prepared_execution_json)
@@ -5637,9 +5814,9 @@ class GraphDispatchExecutor(SideEffectExecutor):
             prepared.graph_mcp_url = graph_mcp_url
             prepared.working_dir = working_dir or context.worktree_path
             prepared.orchestrator_base_url = self._base_url
-            if context.host_validation_command is not None:
+            if rendered_prompt is not None:
                 prepared.host_validation_command = context.host_validation_command
-                prepared.prompt = _runner_prompt(context)
+                prepared.prompt = rendered_prompt
             return prepared
         node = context.node_payload
         submission_contract = _submission_contract(context)
@@ -5668,7 +5845,9 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 or str(node.get("task_id") or node.get("task_region_id") or context.node_id)
             ),
             working_dir=working_dir or context.worktree_path,
-            prompt=_runner_prompt(context),
+            prompt=rendered_prompt
+            if rendered_prompt is not None
+            else _prompts.prepare_runner_prompt(context)[0],
             requirements=context.requirements,
             step_id=(cast(str, node["step_id"]) if isinstance(node.get("step_id"), str) else None),
             node_id=context.node_id,
@@ -5694,6 +5873,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             ),
             mcp_servers=cast(Any, node.get("mcp_servers")),
             work_mode=_work_mode(node.get("work_mode")),
+            repository_read_only=_read_only_repository(context),
             submission_contract=submission_contract,
             host_validation_command=context.host_validation_command,
             orchestrator_base_url=self._base_url,
@@ -5709,7 +5889,11 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 "lease_id": context.lease_id,
                 "lease_generation": context.lease_generation,
                 "execution_id": context.execution_id,
-                "prompt_summary": _prompt_summary_for_node(context),
+                "prompt_summary": (
+                    json.loads(context.prepared_prompt_summary_json)
+                    if context.prepared_prompt_summary_json is not None
+                    else _prompt_summary_for_node(context)
+                ),
             },
         )
 
@@ -5821,6 +6005,10 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 reason="runner reported the process doing its work",
             )
 
+        evidence = RunnerEvidenceRecorder(
+            context, self._session_factory, self._artifact_store, self._utcnow
+        )
+        await evidence.packet(execution_context.prompt)
         initial_state = (
             "not_yet_reported"
             if capability_mode == "host_process"
@@ -5853,6 +6041,8 @@ class GraphDispatchExecutor(SideEffectExecutor):
         kwargs: dict[str, Any] = {"on_output": on_output, "on_grade": on_grade}
         if "on_agent_metadata" in inspect.signature(runner.execute).parameters:
             kwargs["on_agent_metadata"] = on_agent_metadata
+        if "execution_observer" in inspect.signature(runner.execute).parameters:
+            kwargs["execution_observer"] = evidence
         runner_task = asyncio.create_task(
             runner.execute(execution_context, on_checklist_update, on_submit, **kwargs)
         )
@@ -6535,7 +6725,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         payload = {
             "output_records": [record],
         }
-        await self._handle_command_retry_stale(
+        result = await self._handle_command_retry_stale(
             context.run_id,
             observed_position,
             "submit_callback",
@@ -6550,7 +6740,12 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 "payload_hash": _payload_hash(payload),
                 "payload": payload,
             },
+            command_observation=context.node_role == "data_command",
         )
+        if context.node_role == "data_command":
+            for event in result.events:
+                if event.event_type in {"command_rejected", "callback_rejected_conflict"}:
+                    raise DataCommandError(str(event.payload.get("reason")))
 
     async def _submit_graph_patch_callback(
         self,
@@ -7009,6 +7204,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         actor_role: str | None = None,
         agent_context: GraphDispatchContext | None = None,
         preserve_observed_graph_position: bool = False,
+        command_observation: bool = False,
     ) -> GraphCommandResult:
         """Issue a graph command, retrying stale-projection races and transient DB locks.
 
@@ -7043,7 +7239,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                         current_graph_position=current_position,
                     )
                 )
-                if command_type in {
+                if command_observation or command_type in {
                     "record_runner_baseline",
                     "stage_runner_submission",
                     "witness_runner_completion",
@@ -7195,6 +7391,7 @@ async def reconcile_runtime(
         run_id = str(lease["run_id"])
         lease_id = str(lease["lease_id"])
         recovery_reason = "runtime_process_missing_after_restart"
+        settled_check_execution_id = None
         if getattr(report, "agent_dispatch_deferred", False):
             generation = lease.get("generation")
             node_id = str(lease.get("node_id") or "")
@@ -7241,6 +7438,7 @@ async def reconcile_runtime(
                     "managed ownership evidence"
                 )
             recovery_reason = "check_workspace_settled_after_restart"
+            settled_check_execution_id = execution_id
         delay_seconds = 0.1
         for attempt in range(MAX_STALE_COMMAND_RETRIES):
             if not await _recovered_lease_still_active(
@@ -7263,6 +7461,7 @@ async def reconcile_runtime(
                     context=GraphCommandContext(
                         run_id=run_id,
                         current_graph_position=position,
+                        settled_check_execution_id=settled_check_execution_id,
                     ),
                 )
                 break

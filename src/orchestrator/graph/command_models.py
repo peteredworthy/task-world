@@ -80,6 +80,12 @@ class GraphCommandContext(BaseModel):
     # controller derives this immediately before planning and rechecks under
     # its write transaction before accepting terminal completion.
     required_effects_pending: bool = False
+    # Set from the durable admission policy by the controller. A model-start
+    # ceiling does not consume a controller-owned command or its grant slot.
+    runner_start_blocker: str | None = None
+    # Only restart reconciliation can establish this from the exact
+    # workspace, supervised process, execution and lease generation.
+    settled_check_execution_id: CommandIdentifier | None = None
 
 
 class PatchCommandContext(GraphCommandContext):
@@ -899,6 +905,7 @@ class ResolveTaskUnitCommand(StrictCommandPayload):
 
     unit_id: CommandIdentifier
     action: Literal["extend", "accept"]
+    expected_revision: int | None = Field(default=None, ge=1, strict=True)
     budget_extension: int | None = Field(default=None, ge=1, le=10)
     guidance: str | None = Field(default=None, max_length=4_000)
     reason: str | None = Field(default=None, max_length=4_000)

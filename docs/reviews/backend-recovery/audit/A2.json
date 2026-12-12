@@ -1,0 +1,71 @@
+{
+  "run_id": "6fe259e5-12ab-4dc8-bb65-1341f6f5b6d5",
+  "create": 201,
+  "start": 202,
+  "status": "completed",
+  "branch": "ready",
+  "head_tree": "0cc5c046ded0c19c40d64f9601f44410cd041b25",
+  "output_sha256": "61747cf1ead08c92c3eafb75602b136c0c193ac82ba743a7d5d5c45bdbe9dda7",
+  "audit_execution": "exec-b56b49183be0482abf7e38666c14a19a",
+  "audit_prompt_sha256": "591dc6e51b4cf2972ac782aae246f22bb749e64134572622bdbbd906ab06d883",
+  "position": 535,
+  "active_leases_or_processes": false,
+  "verdicts": [
+    [
+      "semantic-artifact-exec-d7d4333312244b978d107bbb40739759-semantic_artifact",
+      "passed"
+    ],
+    [
+      "candidate-core-1",
+      "failed"
+    ],
+    [
+      "candidate-core-2",
+      "passed"
+    ],
+    [
+      "candidate-api-1",
+      "passed"
+    ],
+    [
+      "candidate-api-1",
+      "passed"
+    ]
+  ],
+  "delivered_handoff": {
+    "dependent_candidate_record_id": "candidate-api-1",
+    "dependent_file_state_base_snapshot_id": "0a0244146c9beca24c2121d343606bb35b113a48b9c8745b4cbdfc700c600de4",
+    "dependent_file_state_record_id": "file-state-exec-3aa4c1e56bec4a038d55838cf30410ab",
+    "dependent_input_bound_position": 356,
+    "dependent_lease_base_snapshot_id": "0a0244146c9beca24c2121d343606bb35b113a48b9c8745b4cbdfc700c600de4",
+    "dependent_lease_granted_position": 410,
+    "dependent_lineage": [
+      {
+        "base_snapshot_id": "0a0244146c9beca24c2121d343606bb35b113a48b9c8745b4cbdfc700c600de4",
+        "candidate_id": "candidate-api-1",
+        "candidate_position": 427,
+        "candidate_record_id": "candidate-api-1",
+        "execution_id": "exec-3aa4c1e56bec4a038d55838cf30410ab",
+        "file_state_record_id": "file-state-exec-3aa4c1e56bec4a038d55838cf30410ab",
+        "lease_granted_position": 410,
+        "lease_id": "lease-cdcba5674c15468aa342df1aeb5a233a",
+        "revision": 1,
+        "revision_opened_position": null,
+        "revision_source_record_ids": [],
+        "snapshot_id": "ad42bd8c4e20bca5c277345c50ae2c071f7258213cd61a8d05f27ff7117b565d",
+        "tree_sha": "0cc5c046ded0c19c40d64f9601f44410cd041b25"
+      }
+    ],
+    "predecessor_candidate_record_id": "candidate-core-2",
+    "predecessor_check_positions": [
+      291
+    ],
+    "predecessor_check_record_ids": [
+      "check-exec-e8299d02e2b140849e6623c8d781dfa7"
+    ],
+    "predecessor_file_state_record_id": "file-state-exec-2221b950617f4b6f8841cec25eea30ef",
+    "predecessor_snapshot_id": "0a0244146c9beca24c2121d343606bb35b113a48b9c8745b4cbdfc700c600de4",
+    "predecessor_verification_passed_position": 312,
+    "predecessor_verification_record_id": "verification-273786e9dc2fb294732e75a3"
+  }
+}

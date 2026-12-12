@@ -17,6 +17,7 @@ from pydantic import (
 
 from orchestrator.config import FailureDiagnostic
 from orchestrator.config.enums import AgentRunnerType, RunStatus
+from orchestrator.graph import StoredArtifactRef
 
 
 class WorkflowEvent(BaseModel):
@@ -46,6 +47,56 @@ class GraphRuntimeReconciled(WorkflowEvent):
     expired_lease_count: int = 0
     disposition_counts: dict[str, int] = Field(default_factory=dict)
     root_error: str | None = None
+
+
+class GraphRunnerEvidenceObserved(WorkflowEvent):
+    """One adapter boundary. Private content is never embedded in the journal."""
+
+    model_config = ConfigDict(extra="forbid")
+    event_type: str = Field(
+        default="graph_runner_evidence_observed", pattern="^graph_runner_evidence_observed$"
+    )
+    node_id: str
+    execution_id: str
+    lease_id: str
+    unit_id: str | None
+    revision: StrictInt | None = Field(ge=1)
+    stage: Literal["packet", "turn_sent", "turn_acknowledged", "command", "callback"]
+    artifact: StoredArtifactRef | None = None
+    companion: StoredArtifactRef | None = None
+    thread_id: str | None = Field(default=None, min_length=1)
+    turn_id: str | None = Field(default=None, min_length=1)
+    item_id: str | None = None
+    exit_code: StrictInt | None = None
+    request_id: StrictInt | None = None
+    tool: str | None = None
+    success: bool | None = None
+
+    @model_validator(mode="after")
+    def _complete(self) -> "GraphRunnerEvidenceObserved":
+        if (self.unit_id is None) != (self.revision is None):
+            raise ValueError("unit and revision must be recorded together")
+        expected = {
+            "packet": {"artifact"},
+            "turn_sent": {"artifact", "thread_id"},
+            "turn_acknowledged": {"thread_id", "turn_id"},
+            "command": {"thread_id", "turn_id", "item_id", "exit_code", "artifact", "companion"},
+            "callback": {
+                "thread_id",
+                "turn_id",
+                "request_id",
+                "tool",
+                "success",
+                "artifact",
+                "companion",
+            },
+        }
+        observed = {
+            key for fields in expected.values() for key in fields if getattr(self, key) is not None
+        }
+        if observed != expected[self.stage]:
+            raise ValueError("runner evidence does not match the observed stage")
+        return self
 
 
 class GraphRunnerCloseDeliveryObserved(WorkflowEvent):
@@ -487,6 +538,7 @@ class GraphFinalizationBaselineAccepted(WorkflowEvent):
     worktree_path: str = Field(min_length=1)
     accepted_tree_sha: str = Field(min_length=1)
     head_commit: str = Field(min_length=1)
+    branch_ref: str | None = None
 
 
 class RunWorktreeCommitCompleted(WorkflowEvent):

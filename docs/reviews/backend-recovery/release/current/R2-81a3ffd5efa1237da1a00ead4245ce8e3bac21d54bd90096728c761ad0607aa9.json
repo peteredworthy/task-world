@@ -1,0 +1,72 @@
+{
+  "case": "R2",
+  "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+  "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+  "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899",
+  "command": [
+    "uv",
+    "run",
+    "python",
+    "-m",
+    "scripts.backend_recovery.observe",
+    "file",
+    "tmp/backend-recovery/release-2"
+  ],
+  "mode": "deterministic",
+  "result": "passed",
+  "failure": null,
+  "evidence": {
+    "identity": {
+      "revision": "efb1db568d8372c717f3f7533d56e7cdc70b64588ad6dc260e167a06b7de9623",
+      "fixture_sha256": "65e9c1faf28a1d7635e4974175ee5af50236ab1dd7631e2ec330b4b55b415560",
+      "definition_sha256": "1122fb156689068e5c2c4e0b984ba4afd799f62f70ee5f3a5533171d6cad0899"
+    },
+    "mode": "deterministic",
+    "checks": [
+      {
+        "name": "tests.integration.test_graph_commit_process_restart.test_active_check_owner_reserves_checkout_until_group_exits",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "15.373",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n/api/runs/efb3f082-4ee8-4459-9e23-6795f1291a9a 74789 75416 75400 True exec-725cfb0787ed4ec299018cf218487758 exec-555ff38aea1c4a1d84b7495f8e03a311\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_graph_commit_process_restart.test_expired_check_owner_retries_after_exit_before_cleanup",
+        "observed": "passed",
+        "run_id": "4d93e1de080f1e3e030b5057ef84c804dcda674f8b1efa417a3601fc7bbe6269",
+        "seconds": "14.250",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n/api/runs/408467d5-f20f-45cc-b356-ef799d031ca3 81801 82159 82146 False exec-b82fa79efee843e5bd5732a9d957f000 exec-5113da6e08974f9ea50a92700b5e9942\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_graph_commit_process_restart.test_expired_check_owner_retries_after_exit_before_cleanup",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "16.986",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n/api/runs/85eac66f-716e-4ea8-8e15-39d917f8dbb7 44699 45453 45419 False exec-2f1e74388b2443fe9188e7ddcc11207e exec-4596a795452640af872fe2481d7cf427\n\n",
+        "expected": "passed"
+      },
+      {
+        "name": "tests.integration.test_graph_commit_process_restart.test_active_check_owner_reserves_checkout_until_group_exits",
+        "observed": "passed",
+        "run_id": "3bdad214a3548ed9e74938d868c8f488c11ae07cb3111cbe8ffecd856e7bae78",
+        "seconds": "16.514",
+        "stdout": "--------------------------------- Captured Out ---------------------------------\n/api/runs/bd57d6dd-c558-431f-82d7-4ee1a68cd580 46301 46972 46941 True exec-2dbae6068aba40319129edbfa555bf95 exec-a771314bb60d40b3942e1d339caf5c92\n\n",
+        "expected": "passed"
+      }
+    ],
+    "commands": [
+      [
+        "make",
+        "test",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-w03mx2ao/$@.xml -o junit_logging=system-out"
+      ],
+      [
+        "make",
+        "test-codex-e2e",
+        "PYTEST_ADDOPTS=--junitxml=/tmp/recovery-cfaee5pq/$@.xml -o junit_logging=system-out"
+      ]
+    ]
+  }
+}

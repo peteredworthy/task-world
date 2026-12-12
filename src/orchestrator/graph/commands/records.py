@@ -293,6 +293,8 @@ def apply_agent_died(
     payload: AgentDiedCommand,
     clock: Clock,
     make_event: Callable[[str, dict[str, Any]], EventEnvelope],
+    *,
+    settled_check_execution_id: str | None = None,
 ) -> list[EventEnvelope]:
     lease_id = payload.lease_id
 
@@ -608,7 +610,16 @@ def apply_agent_died(
         and health_evidence.value.status == "passed"
         and health_evidence.value.classification == "passed"
     )
-    if payload.retry_backoff_seconds <= 0 and not has_persisted_health_evidence:
+    check_workspace_settled = (
+        settled_check_execution_id is not None
+        and settled_check_execution_id == lease_execution_id
+        and node_kinds_view(projection).get(node_id) == "check"
+    )
+    if (
+        payload.retry_backoff_seconds <= 0
+        and not has_persisted_health_evidence
+        and not check_workspace_settled
+    ):
         # Recreating an identical execution immediately is not recovery.  Keep
         # the failure retryable, but require an operator/runtime recovery fact
         # before this node can be made ready again.
@@ -743,6 +754,7 @@ def apply_agent_died(
                 base_snapshot_id=lease.base_snapshot_id,
                 attempt_number=next_attempt_number,
                 max_attempts=max_attempts,
+                check_workspace_settled=check_workspace_settled,
             ),
         ),
         make_event(
@@ -761,6 +773,7 @@ def handle_agent_died(
         payload,
         invocation.clock,
         invocation.make_event,
+        settled_check_execution_id=invocation.context.settled_check_execution_id,
     )
 
 

@@ -1,6 +1,8 @@
 """Configuration models and enums."""
 
 from orchestrator.config.budgets import GraphExecutionBudget, RunnerStartLimit
+from orchestrator.config.program import ProgramCommand, RoutineProgram, program_digest
+from orchestrator.config.coding import CodingProgram, CodingWork, CodingProposal, CodingReview
 from orchestrator.config.required_batch_commands import RequiredBatchCommandPolicy
 from orchestrator.config.pause import PauseKind, pause_kind_for_reason
 from orchestrator.config.enums import (
@@ -80,6 +82,13 @@ from orchestrator.config.routines import (
 )
 
 __all__ = [
+    "CodingProgram",
+    "CodingWork",
+    "CodingProposal",
+    "CodingReview",
+    "ProgramCommand",
+    "RoutineProgram",
+    "program_digest",
     "RequiredBatchCommandPolicy",
     "RoutineOwnerId",
     "AgentId",

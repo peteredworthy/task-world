@@ -7,11 +7,19 @@ task specification instead of treating them as new requirements (decision D7).
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 from typing import Any
 
+import pytest
+
 from orchestrator.graph import node_kinds_view, node_payload_view, node_roles_view
-from orchestrator.graph_runtime import GraphDispatchContext, render_graph_node_prompt
+from orchestrator.graph_runtime import (
+    GraphDispatchContext,
+    render_graph_node_prompt,
+    summarize_graph_node_prompt,
+)
+from orchestrator.graph_runtime.errors import InvalidExecutionContractError
 from orchestrator.graph_runtime.prompts import (
     MAX_REVISION_PACKET_CHARS,
     _bounded_revision_findings,
@@ -169,6 +177,24 @@ def test_reopened_verifier_retests_previous_findings_against_the_specification()
     # Checks re-run themselves; the verifier re-tests only its own findings.
     assert [finding["source"] for finding in packet["previous_findings"]] == ["verifier"]
     assert packet["previous_findings"][0]["failing_grades"][0]["reason"] == VERIFIER_REASON
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.parametrize("size", [50, 16_000])
+def test_revision_receipt_never_claims_undelivered_report_feedback(size: int) -> None:
+    run = _run()
+    _reopen(run)
+    assert run.tick() == [S1_WORKER]
+    _deliver(run, S1_WORKER)
+    assert run.tick() == [S1_CHECK, S1_VERIFIER]
+    context = replace(_context(run, S1_VERIFIER), requirements=["r" * size])
+    if size == 16_000:
+        with pytest.raises(InvalidExecutionContractError, match="required verifier revision"):
+            summarize_graph_node_prompt(context)
+        return
+    receipt = summarize_graph_node_prompt(context)
+    assert receipt["revision_feedback"]["omitted_findings"] == 0
+    assert VERIFIER_REASON in render_graph_node_prompt(context)
 
 
 def test_failure_feedback_from_an_earlier_revision_is_not_shown_again() -> None:
