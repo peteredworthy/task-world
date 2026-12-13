@@ -36,6 +36,15 @@ def check_workspace_paths(
     )
 
 
+def _check_group_gone(group: int) -> bool:
+    """Only a missing process group proves that its checkout can be released."""
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
 def require_check_process_settled(event: GraphCheckWorkspaceObserved) -> None:
     process = event.process
     if process is None or process.state == "settled":
@@ -52,9 +61,8 @@ def require_check_process_settled(event: GraphCheckWorkspaceObserved) -> None:
             "the workspace remains reserved"
         )
     try:
-        os.killpg(group, 0)
-    except ProcessLookupError:
-        return
+        if _check_group_gone(group):
+            return
     except OSError as exc:
         raise WorktreeSettlementError(
             f"cannot inspect check process group {group} at {event.checkout}; "
@@ -186,9 +194,9 @@ class CheckWorkspaceOwnership(SemanticWorkspaceOwnership):
         expected = RunnerProcessIdentity(
             process.process_group_id, process.process_create_time, process.process_command_sha256
         )
-        remaining = expected.create_time + process.timeout_seconds - self._now().timestamp()
+        deadline = expected.create_time + process.timeout_seconds
         if (
-            remaining <= 0
+            self._now().timestamp() >= deadline
             or await asyncio.to_thread(read_runner_process_identity, expected.pid) != expected
         ):
             return
@@ -201,14 +209,22 @@ class CheckWorkspaceOwnership(SemanticWorkspaceOwnership):
         )
         if not await self._record(waiting, expected=event):
             raise WorktreeSettlementError("check workspace owner changed before restart wait")
+        # A supervisor can lose its live identity before the OS reaps its group.
+        # Use the same positive exit evidence as checkout cleanup.
+        remaining = deadline - self._now().timestamp()
         try:
             async with asyncio.timeout(min(remaining, process.timeout_seconds)):
-                while (
-                    await asyncio.to_thread(read_runner_process_identity, expected.pid) == expected
-                ):
+                while True:
+                    try:
+                        if _check_group_gone(expected.pid):
+                            return
+                    except PermissionError:
+                        # macOS can report EPERM for an unreaped group.
+                        # Keep the checkout reserved while waiting for exit.
+                        pass
                     await asyncio.sleep(0.1)
-        except TimeoutError:
-            # The mandatory group check below will retain a live owner.
+        except (TimeoutError, OSError):
+            # The caller still has to prove exit before releasing the checkout.
             return
 
     async def process_settled(self) -> None:

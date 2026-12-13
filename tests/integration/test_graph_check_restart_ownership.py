@@ -10,17 +10,20 @@ import shlex
 import shutil
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
+import psutil
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from orchestrator.api import create_app
 from orchestrator.artifacts import FilesystemArtifactStore
-from orchestrator.db import init_db
+from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.git import snapshot
 from orchestrator.graph_runtime import (
+    CheckWorkspaceOwnership,
     GraphController,
     GraphDispatchExecutor,
     OutboxDispatcher,
@@ -87,6 +90,52 @@ def _commit(repo: Path) -> None:
 
 async def test_replacement_reconciles_check_only_after_process_group_exits(tmp_path: Path) -> None:
     await _exercise_check_workspace(tmp_path, "check")
+
+
+async def test_restart_waits_for_the_exited_supervisor_group_to_disappear(tmp_path: Path) -> None:
+    """An exited but unreaped leader still reserves the check's process group."""
+    engine = create_engine(tmp_path / "restart.db")
+    await init_db(engine)
+    owner = CheckWorkspaceOwnership(
+        create_session_factory(engine),
+        run_id="restart",
+        node_id="check",
+        execution_id="exec",
+        lease_id="lease",
+        lease_generation=1,
+        now=lambda: datetime.now(UTC),
+    )
+    argv = [sys.executable, "-I", "-c", "import sys; sys.stdin.read()"]
+    try:
+        await owner.claim(tmp_path, None)
+        await owner.intent(argv=argv, source="check", timeout_seconds=10, cwd=tmp_path)
+        # Keep control of reaping so the exit window is deterministic.
+        with subprocess.Popen(
+            argv, cwd=tmp_path, stdin=subprocess.PIPE, start_new_session=True
+        ) as child:
+            assert child.stdin is not None
+            await owner.started(child.pid)
+            waiting = asyncio.create_task(owner.wait_for_supervisor_exit())
+            try:
+                async with asyncio.timeout(5):
+                    while owner.receipt.reason is None:
+                        assert not waiting.done()
+                        await asyncio.sleep(0.01)
+                    child.stdin.close()
+                    process = psutil.Process(child.pid)
+                    while process.status() != psutil.STATUS_ZOMBIE:
+                        await asyncio.sleep(0.01)
+                done, _ = await asyncio.wait({waiting}, timeout=0.35)
+                assert not done, "restart returned while the check group still existed"
+            finally:
+                child.stdin.close()
+                await asyncio.to_thread(child.wait, timeout=5)
+                await asyncio.wait_for(waiting, timeout=3)
+            assert child.returncode == 0
+            with pytest.raises(ProcessLookupError):
+                os.killpg(child.pid, 0)
+    finally:
+        await engine.dispose()
 
 
 async def test_dependency_installation_fences_replacement_executor(tmp_path: Path) -> None:

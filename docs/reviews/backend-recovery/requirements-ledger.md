@@ -94,6 +94,18 @@ Running the following command against the preserved report exited with make stat
 make check-backend-recovery-release REPORT=docs/reviews/backend-recovery/release/current/report.json
 ```
 
+## R2 restart follow-up on 12 December 2026
+
+A server restart paused a built-in check when the OS could no longer report a
+live supervisor but could still see its group. Three isolated macOS probes
+returned `EPERM` before the parent reaped its child and `ESRCH` afterward.
+The [unreaped supervisor test](../../../tests/integration/test_graph_check_restart_ownership.py)
+reproduced the premature return. Recovery now waits for group disappearance
+within the original check deadline after verifying the supervisor identity.
+Cleanup still requires an absent group. Both [restart cases](../../../tests/integration/test_graph_commit_process_restart.py)
+completed with one accepted result and a settled checkout. This follow-up
+used disposable processes and left the prior release receipts unchanged.
+
 ## Evidence chronology
 
 The [first review](validation.md) identified gaps in launch validation, trace delivery, in-graph 413 repair, late audits, process recovery and evidence checking. Those observations predate the focused follow-ups linked above. The first broad run exposed 20 failures. The repairs covered projection schema and flexible values, command fixtures for committed programs, legacy prompt errors, strict candidate handoffs, result readback, source-stable rejection replay and planner cancellation after delivery of its tool response. The next [independent pass](independent.md) rejected seven kinds of inconsistent release evidence. All release controls use disposable state, with raw captures kept under the ignored `tmp/backend-recovery` directory.

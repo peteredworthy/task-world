@@ -122,6 +122,7 @@ from orchestrator.graph_runtime.dispatch import (
     build_graph_runtime,
     reconcile_runtime,
 )
+from orchestrator.graph_runtime.check_ownership import CheckWorkspaceOwnership
 from orchestrator.graph_runtime.check_execution import (
     CheckWorkspaceExecutionRequest,
     CheckWorkspaceExecutionResult,
@@ -384,6 +385,7 @@ __all__ = [
     "BoundedGraphPage",
     "CHECK_OUTPUT_EXTERNALIZE_BYTES",
     "CHECK_OUTPUT_TAIL_CHARS",
+    "CheckWorkspaceOwnership",
     "CheckWorkspaceExecutionRequest",
     "CheckWorkspaceExecutionResult",
     "CheckExecutionWorktree",
