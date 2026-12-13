@@ -728,6 +728,7 @@ async def test_owned_task_liveness_does_not_reset_durable_no_progress_budget(
         await engine.dispose()
 
 
+@pytest.mark.graph_qualification
 @pytest.mark.asyncio
 async def test_owned_driver_with_expired_baseline_execution_is_quiesced_and_rearmed(
     tmp_path: Path,
@@ -754,7 +755,18 @@ async def test_owned_driver_with_expired_baseline_execution_is_quiesced_and_rear
         await held_driver_release.wait()
 
     try:
-        await _create_graph_run(session_factory, _graph_routine(), run_id=run_id, repo=repo)
+        await _create_graph_run(
+            session_factory,
+            _graph_routine(),
+            run_id=run_id,
+            repo=repo,
+            config={
+                "graph_execution_budget": {
+                    "max_runner_starts": 8,
+                    "max_execution_wall_seconds": 180,
+                }
+            },
+        )
         controller = await _seed_active_run(
             session_factory, run_id, graph_clock, ids, routine=_graph_routine()
         )
@@ -777,13 +789,11 @@ async def test_owned_driver_with_expired_baseline_execution_is_quiesced_and_rear
         await dispatcher.dispatch_pending()
         await agent.started.wait()
         projection = await controller.read_projection(run_id)
-        assert {attempt.state for attempt in execution_attempts_view(projection).values()} == {
-            "baseline_captured"
-        }
-
-        # Use the canonical 7,200-second baseline budget anchor captured by
-        # Slice 02, not an interval recomputed from runtime observation time.
-        graph_clock.advance(7_201)
+        (attempt,) = execution_attempts_view(projection).values()
+        assert attempt.state == "baseline_captured"
+        assert attempt.execution_budget_seconds == 180
+        # Expire the configured deadline while the runner still owns a live lease.
+        graph_clock.advance(180)
         consumer = SignalConsumer(
             session_factory,
             create_service,
@@ -807,7 +817,7 @@ async def test_owned_driver_with_expired_baseline_execution_is_quiesced_and_rear
         assert durable.last_action == "execution_budget_exhausted_rearmed"
         assert durable.no_progress_attempts == 1
         assert durable.active_lease_count == 1
-        assert durable.expired_lease_count == 1
+        assert durable.expired_lease_count == 0
         assert durable.stalled_execution_id is not None
         assert durable.root_error is not None
         assert "canonical pre-submit budget" in durable.root_error

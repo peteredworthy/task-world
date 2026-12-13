@@ -657,33 +657,57 @@ async def test_graph_driver_uses_graph_lifecycle_when_workflow_row_is_stale(
     )
 
 
+@pytest.mark.graph_qualification
 @pytest.mark.asyncio
 async def test_live_execution_is_renewed_before_expiry_sweep(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
 ) -> None:
-    """Cross an actual SQLite lease deadline while its dispatch task is live."""
+    """Two renewals keep a live worker eligible to submit past the old two-hour limit."""
     _, session_factory = file_db
     repo = tmp_path / "repo-live-lease-boundary"
     _init_repo(repo)
     run_id = "graph-live-lease-boundary"
     clock = FixedClock()
     ids = SequentialIds()
-    await _create_graph_run(session_factory, _routine(), run_id=run_id, repo=repo)
+    await _create_graph_run(
+        session_factory,
+        _routine(),
+        run_id=run_id,
+        repo=repo,
+        config={"graph_execution_budget": {"max_runner_starts": 8}},
+    )
     await seed_run(session_factory, _routine(), run_id=run_id, clock=clock, id_gen=ids)
     controller = GraphController(session_factory, clock, ids, auto_dispatch=False)
     await controller.handle_command(run_id, await controller.current_position(run_id), "accept_run")
     await controller.handle_command(run_id, await controller.current_position(run_id), "start")
 
     agent = HoldingSubmitAgent()
+    registry = RunnerOwnedProcessRegistry()
     executor = GraphDispatchExecutor(
         session_factory,
         controller,
         AgentFactory({"worker": agent}, []),
         worktree_path=repo,
         artifact_store=FilesystemArtifactStore(tmp_path / "artifacts-live-boundary"),
+        process_registry=registry,
+        utcnow=clock.now,
     )
     dispatcher = OutboxDispatcher(session_factory, executor, clock)
+    driver_release = asyncio.Event()
+
+    async def held_driver(_run_id: str) -> None:
+        await driver_release.wait()
+
+    consumer = SignalConsumer(
+        session_factory,
+        _create_service,
+        graph_runner=held_driver,
+        graph_execution_quiescence_preparer=registry.prepare_run_quiescence,
+        graph_execution_quiescer=registry.quiesce_run,
+        graph_owner_checker=registry.has_run_owners,
+        liveness_clock=clock,
+    )
     try:
         await controller.handle_command(
             run_id,
@@ -729,9 +753,31 @@ async def test_live_execution_is_renewed_before_expiry_sweep(
             and event.payload.get("reason") == "lease_expired_without_callback"
             for event in boundary_events
         )
+        clock.advance(MANAGED_LEASE_TTL_SECONDS - 10)
+        assert await _renew_running_leases_near_expiry(
+            run_id,
+            controller,
+            executor,
+            project_graph_projection_snapshot(boundary_events),
+            clock.now(),
+        )
+        clock.advance(11)
+        assert await consumer.arm_graph_run(run_id)
+        await asyncio.sleep(0)
+        reconciled = await consumer.reconcile_graph_liveness_once()
+        assert reconciled.already_owned == 1
+        assert not reconciled.rearmed_run_ids
     finally:
         agent.release.set()
         await executor.wait_for_all()
+        driver_release.set()
+        await consumer._quiesce_graph_run(run_id)
+
+    events = await _events(session_factory, run_id)
+    assert not any(e.event_type == "runner_execution_budget_exhausted" for e in events)
+    assert sum(e.event_type == "runner_submission_staged" for e in events) == 1
+    (finalized,) = (e for e in events if e.event_type == "runner_execution_finalized")
+    assert finalized.payload["disposition"] == "finalized_accepted"
 
 
 @pytest.mark.asyncio

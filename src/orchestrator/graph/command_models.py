@@ -83,6 +83,8 @@ class GraphCommandContext(BaseModel):
     # Set from the durable admission policy by the controller. A model-start
     # ceiling does not consume a controller-owned command or its grant slot.
     runner_start_blocker: str | None = None
+    # Supplied by the controller from the run policy, independently of starts.
+    max_execution_wall_seconds: int | None = Field(default=None, ge=1, le=86400)
     # Only restart reconciliation can establish this from the exact
     # workspace, supervised process, execution and lease generation.
     settled_check_execution_id: CommandIdentifier | None = None
@@ -251,7 +253,7 @@ class RecordRunnerBaselineCommand(StrictCommandPayload):
     baseline_snapshot_ref: CommandIdentifier
     baseline_commit_sha: CommandIdentifier
     baseline_tree_sha: CommandIdentifier
-    execution_budget_seconds: int = Field(default=7200, ge=1, le=86400)
+    execution_budget_seconds: int | None = Field(default=None, ge=1, le=86400)
     entries: list[RunnerBoundaryEntry]
     boundary_hash: CommandIdentifier
     cache_authority_hash: CommandIdentifier | None = None

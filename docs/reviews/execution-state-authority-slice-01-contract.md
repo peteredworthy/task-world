@@ -55,6 +55,10 @@ existing effect mapping; it is not an untracked background task.
 
 ## Deadline and timeout policy
 
+> **12 December 2026 update.** The [current execution policy](../ARCHITECTURE.md#graph-execution-deadlines-and-liveness)
+> supersedes the two-hour default below. New pre-submit deadlines require an
+> explicit limit. [Verification evidence](execution-state-authority-gap-ledger.md#explicit-execution-deadlines)
+
 - The durable orderly-close deadline is **180 seconds from the canonical
   `submission_staged` event timestamp**, for every supported graph adapter.
   The controller commits that timestamp and exact close request identity with

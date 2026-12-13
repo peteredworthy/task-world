@@ -273,6 +273,7 @@ class GraphController:
         holds even if two callers somehow race past the explicit check below.
         """
         command_payload = dict(payload or {})
+        execution_limit: int | None = None
 
         # Phase 1: load the persisted projection snapshot and fold only the
         # event tail OUTSIDE any write lock. This is the part that can take
@@ -291,19 +292,8 @@ class GraphController:
                     run_id,
                     now=self._clock.now(),
                 )
-                raw_seconds = command_payload.get("execution_budget_seconds", 7200)
-                if (
-                    budget is not None
-                    and budget.policy.max_execution_wall_seconds is not None
-                    and isinstance(raw_seconds, int)
-                    and not isinstance(raw_seconds, bool)
-                ):
-                    # Normalize before the pure handler compares durable
-                    # baseline identity, including an exact transport retry.
-                    command_payload["execution_budget_seconds"] = min(
-                        raw_seconds,
-                        budget.policy.max_execution_wall_seconds,
-                    )
+                if budget is not None:
+                    execution_limit = budget.policy.max_execution_wall_seconds
         reconciled = None
         if (
             command_type == "submit_patch"
@@ -376,7 +366,10 @@ class GraphController:
             async with self._session_factory() as signal_session:
                 pending_stop = await has_pending_graph_stop(signal_session, run_id)
             command_context = command_context.model_copy(
-                update={"lifecycle_stop_pending": pending_stop}
+                update={
+                    "lifecycle_stop_pending": pending_stop,
+                    "max_execution_wall_seconds": execution_limit,
+                }
             )
         elif command_type == "complete":
             async with self._session_factory() as effect_session:
@@ -543,6 +536,22 @@ class GraphController:
                         execution_id=execution_id if isinstance(execution_id, str) else None,
                         node_id=node_id if isinstance(node_id, str) else None,
                     )
+                    if command_type == "record_runner_baseline":
+                        # Recheck under the writer lock. A changed policy must
+                        # also govern receipt comparison, before start admission.
+                        limit = budget.policy.max_execution_wall_seconds if budget else None
+                        if limit != execution_limit:
+                            planned_events = apply_command(
+                                projection,
+                                command_events,
+                                command_type,
+                                command_payload,
+                                command_context.model_copy(
+                                    update={"max_execution_wall_seconds": limit}
+                                ),
+                                self._clock,
+                                self._id_gen,
+                            )
                     if budget is not None:
                         reason = budget.block_reason(
                             now=self._clock.now(),
@@ -591,29 +600,6 @@ class GraphController:
                                     "command_rejected",
                                     {"command_type": command_type, "reason": reason},
                                 )
-                            ]
-                        elif (
-                            command_type == "record_runner_baseline"
-                            and budget.policy.max_execution_wall_seconds is not None
-                        ):
-                            planned_events = [
-                                event.model_copy(
-                                    update={
-                                        "payload": {
-                                            **event.payload,
-                                            "execution_budget_seconds": min(
-                                                int(
-                                                    event.payload.get("execution_budget_seconds")
-                                                    or 7200
-                                                ),
-                                                budget.policy.max_execution_wall_seconds,
-                                            ),
-                                        }
-                                    }
-                                )
-                                if event.event_type == "runner_baseline_recorded"
-                                else event
-                                for event in planned_events
                             ]
                         elif (
                             command_type == "stage_runner_submission" and close_seconds is not None

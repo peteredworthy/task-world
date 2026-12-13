@@ -3652,13 +3652,12 @@ def _reduce_runner_execution(state: GraphProjection, event: EventEnvelope) -> Gr
         baseline_data["baseline_cache_status_evidence"] = (
             baseline_data.pop("cache_status_evidence", []) or []
         )
+        baseline_data["execution_started_at"] = event.timestamp
         budget_seconds = payload.execution_budget_seconds
         if budget_seconds is not None:
-            baseline_data["execution_started_at"] = event.timestamp
             baseline_data["execution_deadline_at"] = event.timestamp + timedelta(
                 seconds=budget_seconds
             )
-            baseline_data["execution_budget_seconds"] = budget_seconds
         candidate = ExecutionAttemptValue.model_validate(
             {
                 **baseline_data,

@@ -359,7 +359,22 @@ def handle_record_runner_baseline(
     if reason := _authority_reason(projection, payload):
         return _conflict(make_event, "record_runner_baseline", reason)
     attempt = execution_attempts_view(projection).get(payload.execution_id)
+    # Resolve once, after validation and before comparing a duplicate receipt.
+    # A start allowance or a renewable lease is not a wall-clock limit.
+    seconds = payload.execution_budget_seconds
+    limit = context.max_execution_wall_seconds
+    if limit is not None:
+        seconds = limit if seconds is None else min(seconds, limit)
+    elif (
+        attempt is not None
+        and attempt.execution_budget_seconds == 7200
+        and "execution_budget_seconds" not in payload.model_fields_set
+    ):
+        # Historical dispatch omitted the field even though the old command
+        # recorded two hours. Only a retry may inherit that recorded value.
+        seconds = attempt.execution_budget_seconds
     event_payload = payload.model_dump(mode="json", exclude={"cache_roots"})
+    event_payload["execution_budget_seconds"] = seconds
     if attempt is not None:
         if (
             attempt.state == "baseline_captured"
@@ -372,7 +387,7 @@ def handle_record_runner_baseline(
             and attempt.baseline_commit_sha == payload.baseline_commit_sha
             and attempt.baseline_tree_sha == payload.baseline_tree_sha
             and attempt.baseline_boundary_hash == payload.boundary_hash
-            and attempt.execution_budget_seconds == payload.execution_budget_seconds
+            and attempt.execution_budget_seconds == seconds
             and tuple(item.model_dump(mode="json") for item in attempt.baseline_entries)
             == tuple(event_payload["entries"])
             and tuple(attempt.baseline_cache_roots) == tuple(payload.cache_roots)

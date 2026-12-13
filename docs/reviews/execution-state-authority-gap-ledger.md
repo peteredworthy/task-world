@@ -116,3 +116,24 @@ inspection:
 - `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`
   (0 errors), both permanent boundary scripts, and `git diff --check` pass
   after the final code and documentation edits.
+
+## Explicit execution deadlines
+
+12 December 2026
+
+Run r259 used Codex Server with a ceiling of eight starts. The graph recorded
+`runner_execution_budget_exhausted` at position 440 despite a lease renewal
+about twelve seconds earlier. Both the supervisor and submission admission
+read the deadline derived from the execution baseline.
+
+| Requirement | Observed result using disposable Git, SQLite and an injected clock |
+|---|---|
+| A worker with a current lease can keep running without a wall limit. | With four renewals and no run budget, the same supervisor probe at 7,200 seconds went from one expiry and one runner exit to zero of each. Only the original driver remained. |
+| A starts-only run can finish after two hours. | `test_live_execution_is_renewed_before_expiry_sweep` reproduced the rearm before the change. After two renewals the worker now stages once and records `finalized_accepted` once. |
+| A configured cutoff still stops a worker. | `test_owned_driver_with_expired_baseline_execution_is_quiesced_and_rearmed` recorded one expiry and one runner exit at 180 seconds with zero expired leases. |
+
+The pure [boundary tests](../../tests/unit/test_graph_runner_boundary_commands.py)
+also cover submission exactly at the cutoff, strict duration validation,
+policy caps and historical receipt retries after checkpoint restoration.
+Historical baselines retain their duration. Replay derives the start from
+the baseline timestamp even when an older event omitted its duration.

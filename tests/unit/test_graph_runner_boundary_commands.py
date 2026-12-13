@@ -539,6 +539,7 @@ def test_replaced_execution_generation_cannot_publish_patch() -> None:
 
 def _staged_projection(
     *,
+    execution_budget_seconds: int | None = None,
     kind: str = "worker",
     role: str | None = None,
     attempt_number: int | None = None,
@@ -558,6 +559,11 @@ def _staged_projection(
         projection,
         "record_runner_baseline",
         {
+            **(
+                {"execution_budget_seconds": execution_budget_seconds}
+                if execution_budget_seconds is not None
+                else {}
+            ),
             "execution_id": "exec",
             "node_id": "node",
             "lease_id": "lease",
@@ -715,6 +721,7 @@ def test_execution_admission_matrix_uses_attempt_lease_actor_and_deadline() -> N
         baseline,
         "record_runner_baseline",
         {
+            "execution_budget_seconds": 7200,
             "execution_id": "exec",
             "node_id": "node",
             "lease_id": "lease",
@@ -980,7 +987,8 @@ def test_staged_close_obligation_replays_and_checkpoint_decodes_immutably() -> N
     assert attempt.close_timeout_seconds == 180
     assert attempt.close_deadline_at - attempt.staged_at == timedelta(seconds=180)
     assert attempt.staged_watchdog_deadline_at - attempt.staged_at == timedelta(seconds=300)
-    assert attempt.execution_started_at == attempt.staged_at
+    assert attempt.execution_started_at == baseline_event.timestamp
+    assert attempt.execution_deadline_at is None
 
     replayed_once = reduce_event(baseline, stage_event)
     replayed_twice = reduce_event(replayed_once, stage_event)
@@ -989,6 +997,7 @@ def test_staged_close_obligation_replays_and_checkpoint_decodes_immutably() -> N
         replayed = execution_attempts_view(candidate)["exec"]
         assert replayed.close_request_id == attempt.close_request_id
         assert replayed.close_deadline_at == attempt.close_deadline_at
+        assert replayed.execution_started_at == baseline_event.timestamp
         assert replayed.execution_deadline_at == attempt.execution_deadline_at
     with pytest.raises(ValidationError):
         attempt.close_request_id = "changed"
@@ -1016,9 +1025,8 @@ def test_staged_close_obligation_replays_and_checkpoint_decodes_immutably() -> N
     assert legacy_attempt.close_deadline_at is None
 
 
-def test_baseline_idempotency_compares_execution_budget() -> None:
-    projection = _projection()
-    baseline_payload: dict[str, object] = {
+def _baseline_payload(**overrides: object) -> dict[str, object]:
+    return {
         "execution_id": "exec",
         "node_id": "node",
         "lease_id": "lease",
@@ -1028,16 +1036,63 @@ def test_baseline_idempotency_compares_execution_budget() -> None:
         "baseline_commit_sha": OID,
         "baseline_tree_sha": OID,
         "entries": [],
-        "execution_budget_seconds": 7200,
+        "boundary_hash": boundary_manifest_hash(OID, []),
+        **overrides,
     }
+
+
+@pytest.mark.parametrize(
+    ("request_fields", "expected"),
+    [
+        ({}, 180),
+        ({"execution_budget_seconds": None}, 180),
+        ({"execution_budget_seconds": 90}, 90),
+        ({"execution_budget_seconds": 3600}, 180),
+        ({"execution_budget_seconds": True}, None),
+        ({"execution_budget_seconds": 0}, None),
+        ({"execution_budget_seconds": 86401}, None),
+    ],
+)
+def test_execution_policy_caps_only_valid_baselines(
+    request_fields: dict[str, object], expected: int | None
+) -> None:
+    projection = _projection()
+    context = GraphCommandContext(
+        run_id="run", current_graph_position=2, max_execution_wall_seconds=180
+    )
+    payload = _baseline_payload(**request_fields)
+    clock = FakeClock()
+    ids = SequentialIdGenerator()
+    (event,) = apply_command(projection, [], "record_runner_baseline", payload, context, clock, ids)
+    if expected is None:
+        assert event.event_type == "command_rejected"
+        assert "invalid command payload" in event.payload["reason"]
+        return
+    assert event.event_type == "runner_baseline_recorded"
+    captured = reduce_event(projection, event)
+    attempt = execution_attempts_view(captured)["exec"]
+    assert attempt.execution_budget_seconds == expected
+    assert attempt.execution_deadline_at == event.timestamp + timedelta(seconds=expected)
+    assert apply_command(captured, [], "record_runner_baseline", payload, context, clock, ids) == []
+
+
+def test_baseline_idempotency_compares_execution_budget() -> None:
+    projection = _projection()
+    baseline_payload = _baseline_payload(execution_budget_seconds=7200)
     baseline_event = _apply(projection, "record_runner_baseline", baseline_payload)[0]
     captured = reduce_event(projection, baseline_event)
     assert _apply(captured, "record_runner_baseline", baseline_payload) == []
+    # Before the cutoff became opt-in, the dispatcher omitted the duration and
+    # the recorded event carried 7200. Its original command is still a retry.
+    restored = projection_from_checkpoint(projection_to_checkpoint(captured))
+    assert _apply(restored, "record_runner_baseline", _baseline_payload()) == []
+    historical = execution_attempts_view(restored)["exec"]
+    assert historical.execution_deadline_at == baseline_event.timestamp + timedelta(seconds=7200)
 
     conflicting = _apply(
         captured,
         "record_runner_baseline",
-        {**baseline_payload, "execution_budget_seconds": 3600},
+        _baseline_payload(execution_budget_seconds=3600),
     )
     assert conflicting[0].event_type == "command_rejected"
     assert "baseline conflicts" in str(conflicting[0].payload["reason"])
@@ -1085,27 +1140,20 @@ def test_exact_staged_receipt_remains_readable_after_lease_release() -> None:
     assert conflicting[0].event_type == "command_rejected"
 
 
-def test_expired_pre_submit_budget_is_a_duplicate_safe_canonical_event() -> None:
+@pytest.mark.parametrize("seconds", [None, 7200], ids=["ordinary", "explicit"])
+def test_only_explicit_pre_submit_expiry_blocks_a_late_submission(seconds: int | None) -> None:
     baseline = _projection()
     clock = FakeClock()
     ids = SequentialIdGenerator()
     context = GraphCommandContext(run_id="run", current_graph_position=0)
+    baseline_payload = _baseline_payload()
+    if seconds is not None:
+        baseline_payload["execution_budget_seconds"] = seconds
     baseline_event = apply_command(
         baseline,
         [],
         "record_runner_baseline",
-        {
-            "execution_id": "exec",
-            "node_id": "node",
-            "lease_id": "lease",
-            "lease_generation": 1,
-            "baseline_snapshot_id": "snap",
-            "baseline_snapshot_ref": "refs/orchestrator/snapshots/snap",
-            "baseline_commit_sha": OID,
-            "baseline_tree_sha": OID,
-            "entries": [],
-            "boundary_hash": boundary_manifest_hash(OID, []),
-        },
+        baseline_payload,
         context,
         clock,
         ids,
@@ -1139,6 +1187,13 @@ def test_expired_pre_submit_budget_is_a_duplicate_safe_canonical_event() -> None
         clock,
         ids,
     )
+    if seconds is None:
+        assert execution_attempts_view(captured)["exec"].execution_deadline_at is None
+        assert [event.event_type for event in budget_events] == [
+            "runner_submission_staged",
+            "runner_close_requested",
+        ]
+        return
     budget_event = budget_events[0]
     assert budget_event.event_type == "runner_execution_budget_exhausted"
     assert budget_events[1].event_type == "command_rejected"
@@ -1158,18 +1213,7 @@ def test_controller_budget_expiry_command_checks_identity_deadline_and_replay() 
         projection,
         [],
         "record_runner_baseline",
-        {
-            "execution_id": "exec",
-            "node_id": "node",
-            "lease_id": "lease",
-            "lease_generation": 1,
-            "baseline_snapshot_id": "snap",
-            "baseline_snapshot_ref": "refs/orchestrator/snapshots/snap",
-            "baseline_commit_sha": OID,
-            "baseline_tree_sha": OID,
-            "entries": [],
-            "boundary_hash": boundary_manifest_hash(OID, []),
-        },
+        _baseline_payload(execution_budget_seconds=7200),
         context,
         clock,
         ids,
@@ -1240,8 +1284,9 @@ def test_controller_budget_expiry_command_checks_identity_deadline_and_replay() 
     )
     assert duplicate == []
 
-    staged = _staged_projection()
+    staged = _staged_projection(execution_budget_seconds=7200)
     staged_attempt = execution_attempts_view(staged)["exec"]
+    assert staged_attempt.execution_deadline_at is not None
     staged_expiry = _apply_raw(
         staged,
         "record_execution_budget_exhaustion",

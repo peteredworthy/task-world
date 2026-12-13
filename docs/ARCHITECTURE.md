@@ -634,6 +634,18 @@ Git operation retains the reservation for inspection. A settled interrupted
 check enters the normal runtime-death recovery policy. A healthy check settles
 its owner before publishing its result.
 
+### Graph execution deadlines and liveness
+
+Before submission, ordinary graph executions have no default wall-clock limit.
+`max_runner_starts` counts starts. It never sets a timer. The baseline command
+records the shorter of any explicit `execution_budget_seconds` and the run's
+`graph_execution_budget.max_execution_wall_seconds`. The baseline timestamp
+always records the start. Only a recorded duration creates a deadline, which
+both submission admission and liveness reconciliation enforce. Lease renewals,
+redelivery and restart preserve that deadline, including the former two-hour
+default on existing attempts. Whole-run limits, individual check timeouts and
+the staged close and recovery deadlines apply independently.
+
 Independent liveness reconciliation scans ACTIVE graph runs in bounded keyset
 pages. Its retry budget is derived from semantic graph progress and canonical
 `graph_runtime_reconciled` events, so restarting the server or merely keeping an

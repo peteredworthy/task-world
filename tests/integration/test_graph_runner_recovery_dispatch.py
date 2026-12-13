@@ -550,6 +550,7 @@ async def test_clarification_admission_samples_deadline_after_sqlite_lock_wait(
         "record_runner_baseline",
         {
             **identity,
+            "execution_budget_seconds": 7200,
             "baseline_snapshot_id": baseline.id,
             "baseline_snapshot_ref": baseline.ref,
             "baseline_commit_sha": baseline.commit_sha,
