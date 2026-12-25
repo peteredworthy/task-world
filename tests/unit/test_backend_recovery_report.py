@@ -39,6 +39,13 @@ def current() -> Identity:
     return identity()
 
 
+def _passed_checks() -> list[dict[str, str]]:
+    return [
+        {"name": name, "expected": "passed", "observed": "passed", "run_id": "a" * 64}
+        for name in OBSERVATIONS["C1"].tests
+    ]
+
+
 @pytest.mark.parametrize("corruption", ["stale", "missing", "skipped", "relabel", "tamper"])
 def test_release_rejects_stale_or_misrepresented_evidence(
     tmp_path: Path, corruption: str, current: Identity
@@ -53,15 +60,7 @@ def test_release_rejects_stale_or_misrepresented_evidence(
         evidence={
             "identity": current.model_dump(),
             "mode": "scripted",
-            "checks": [
-                {
-                    "name": name,
-                    "expected": "passed",
-                    "observed": "passed",
-                    "run_id": "a" * 64,
-                }
-                for name in OBSERVATIONS["C1"].tests
-            ],
+            "checks": _passed_checks(),
         },
     )
     verify_result(report, "C1", current=current)
@@ -117,7 +116,7 @@ def test_relabeling_an_old_observation_on_a_new_report_does_not_refresh_it(
     tmp_path: Path, current: Identity
 ) -> None:
     report = begin_report(tmp_path, current=current)
-    checks = [{"name": "created", "expected": 201, "observed": 201, "run_id": "example"}]
+    checks = _passed_checks()
     for bad in (
         {
             "identity": {**current.model_dump(), "revision": "0" * 64},
@@ -129,14 +128,31 @@ def test_relabeling_an_old_observation_on_a_new_report_does_not_refresh_it(
         {
             "identity": current.model_dump(),
             "mode": "scripted",
-            "checks": [{**checks[0], "observed": 422}],
+            "checks": [{**checks[0], "observed": "failed"}, *checks[1:]],
         },
     ):
         record_result(
-            report, "L1", command=["test"], mode="scripted", evidence=bad, current=current
+            report, "C1", command=["test"], mode="scripted", evidence=bad, current=current
         )
         with pytest.raises(ProofError):
-            verify_result(report, "L1", current=current)
+            verify_result(report, "C1", current=current)
+
+
+def test_a_result_cannot_be_added_to_the_report_of_another_revision(
+    tmp_path: Path, current: Identity
+) -> None:
+    report = begin_report(tmp_path, current=current)
+    before = report.read_text()
+    with pytest.raises(ProofError, match="stale"):
+        record_result(
+            report,
+            "C1",
+            command=["test"],
+            mode="scripted",
+            evidence={},
+            current=current.model_copy(update={"revision": "0" * 64}),
+        )
+    assert report.read_text() == before
 
 
 def test_case_requires_the_named_controls_and_foreground_captures(

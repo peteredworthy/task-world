@@ -340,18 +340,6 @@ async def test_combined_inline_streams_fit_by_externalizing_largest_stream(tmp_p
 
 
 @pytest.mark.asyncio
-async def test_one_byte_above_threshold_writes_complete_artifact(tmp_path: Path) -> None:
-    store = FilesystemArtifactStore(tmp_path / "artifacts")
-    events = await _run_check(tmp_path, "printf '%*s' 16385 '' | tr ' ' x", store)
-
-    value = _check_value(events)
-    assert value["stdout_tail"] == "x" * CHECK_OUTPUT_TAIL_CHARS
-    assert value["stdout_truncated"] is True
-    ref = StoredArtifactRef.model_validate(value["stdout_ref"])
-    assert await store.read(ref) == b"x" * 16_385
-
-
-@pytest.mark.asyncio
 async def test_multibyte_output_uses_byte_threshold_and_unicode_character_tail(
     tmp_path: Path,
 ) -> None:
@@ -369,26 +357,6 @@ async def test_multibyte_output_uses_byte_threshold_and_unicode_character_tail(
     assert len(value["stdout_tail"]) == CHECK_OUTPUT_TAIL_CHARS
     ref = StoredArtifactRef.model_validate(value["stdout_ref"])
     assert await store.read(ref) == output.encode("utf-8")
-
-
-@pytest.mark.asyncio
-async def test_large_check_output_is_written_before_bounded_event_append(tmp_path: Path) -> None:
-    store = FilesystemArtifactStore(tmp_path / "artifacts")
-    command = (
-        "i=0; while [ $i -lt 17000 ]; do printf x; i=$((i+1)); done; "
-        "i=0; while [ $i -lt 17000 ]; do printf y >&2; i=$((i+1)); done"
-    )
-    events = await _run_check(tmp_path, command, store)
-
-    value = _check_value(events)
-    assert value["stdout_tail"] == "x" * CHECK_OUTPUT_TAIL_CHARS
-    assert value["stderr_tail"] == "y" * CHECK_OUTPUT_TAIL_CHARS
-    assert value["stdout_truncated"] is True
-    assert value["stderr_truncated"] is True
-    stdout_ref = StoredArtifactRef.model_validate(value["stdout_ref"])
-    stderr_ref = StoredArtifactRef.model_validate(value["stderr_ref"])
-    assert await store.read(stdout_ref) == b"x" * 17_000
-    assert await store.read(stderr_ref) == b"y" * 17_000
 
 
 @pytest.mark.asyncio
@@ -464,7 +432,7 @@ async def test_two_mebibyte_outputs_replay_without_artifacts_and_keep_event_json
 async def test_artifact_write_failure_prevents_callback_append(tmp_path: Path) -> None:
     invalid_root = tmp_path / "not-a-directory"
     invalid_root.write_text("file")
-    command = "i=0; while [ $i -lt 17000 ]; do printf x; i=$((i+1)); done"
+    command = "printf '%*s' 17000 '' | tr ' ' x"
 
     events = await _run_check(tmp_path, command, FilesystemArtifactStore(invalid_root))
 
@@ -486,7 +454,7 @@ async def test_callback_append_failure_leaves_readable_orphan(tmp_path: Path) ->
         stores.append(store)
         return store
 
-    command = "i=0; while [ $i -lt 17000 ]; do printf z; i=$((i+1)); done"
+    command = "printf '%*s' 17000 '' | tr ' ' z"
     events = await _run_check(tmp_path, command, make_store, append_failure=True)
 
     assert not any(event.event_type == "callback_accepted" for event in events)

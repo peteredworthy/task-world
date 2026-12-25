@@ -45,7 +45,7 @@ from tests.integration.test_graph_startup_recovery import _build_driver
 pytestmark = pytest.mark.graph_qualification
 
 
-async def _active_unclaimed_run(tmp_path: Path):
+async def _active_unclaimed_run(tmp_path: Path, *, max_runner_starts: int = 16):
     repo = tmp_path / "repo"
     _init_repo(repo)
     engine = create_engine(tmp_path / "graph.db")
@@ -53,7 +53,13 @@ async def _active_unclaimed_run(tmp_path: Path):
     sessions = create_session_factory(engine)
     run_id = "startup-dispatch-ownership"
     routine = _routine()
-    await _create_graph_run(sessions, routine, run_id=run_id, repo=repo)
+    await _create_graph_run(
+        sessions,
+        routine,
+        run_id=run_id,
+        repo=repo,
+        config={"graph_execution_budget": {"max_runner_starts": max_runner_starts}},
+    )
     clock = FixedClock()
     ids = SequentialIds()
     await seed_run(sessions, routine, run_id=run_id, clock=clock, id_gen=ids)
@@ -72,7 +78,10 @@ async def _active_unclaimed_run(tmp_path: Path):
 
 
 async def test_driver_dispatches_exact_never_claimed_startup_intent(tmp_path: Path) -> None:
-    engine, sessions, repo, run_id, dispatch = await _active_unclaimed_run(tmp_path)
+    # The run stops once the seeded dispatch has had its one start.
+    engine, sessions, repo, run_id, dispatch = await _active_unclaimed_run(
+        tmp_path, max_runner_starts=1
+    )
     order: list[str] = []
     try:
         driver = _build_driver(
@@ -82,8 +91,13 @@ async def test_driver_dispatches_exact_never_claimed_startup_intent(tmp_path: Pa
             dispatch_order=order,
         )
         outcome = await asyncio.wait_for(driver.run(run_id), 45)
-        assert order and order[0] == "worker"
+        assert order == ["worker"]
         events = await _events(sessions, run_id)
+        assert [
+            event.payload["execution_id"]
+            for event in events
+            if event.event_type == "runner_execution_finalized"
+        ] == [dispatch.payload["execution_id"]]
         assert not any(
             event.event_type == "agent_died"
             and event.payload.get("execution_id") == dispatch.payload["execution_id"]
@@ -234,7 +248,14 @@ async def test_driver_restores_durable_orphan_before_dispatching_sibling(tmp_pat
     await init_db(engine)
     sessions = create_session_factory(engine)
     run_id = "startup-orphan-before-sibling"
-    await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
+    # The orphan and its sibling use both starts, so the run ends after the sibling.
+    await _create_graph_run(
+        sessions,
+        _routine(),
+        run_id=run_id,
+        repo=repo,
+        config={"graph_execution_budget": {"max_runner_starts": 2}},
+    )
     async with sessions() as session:
         await seed_default_agents(session)
     common = {

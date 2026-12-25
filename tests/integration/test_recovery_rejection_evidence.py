@@ -338,15 +338,31 @@ class _UnavailableEvidenceRecorder:
 
 @pytest.mark.asyncio
 async def test_exact_rejection_capture_and_isolated_sqlite_replay(tmp_path: Path) -> None:
-    engine, artifacts, source, public_ref, response = await _capture_fixture(tmp_path)
+    # As many events as a known run had when its successor was rejected.
+    engine, artifacts, source, public_ref, response = await _capture_fixture(
+        tmp_path, pad_to_position=160
+    )
     replay_engine = create_engine(tmp_path / "replay.db")
     await init_db(replay_engine)
     replay_sessions = create_session_factory(replay_engine)
     try:
-        captured = RejectionEvidenceArtifact.model_validate_json(
-            await artifacts.read(public_ref.artifact_ref)
-        )
+        public_json = public_ref.model_dump_json()
+        assert "private-token-123" not in public_json
+        assert "missing-requirement" not in public_json
+        assert set(public_ref.model_dump()) == {
+            "artifact_ref",
+            "content_hash",
+            "size_bytes",
+            "classification",
+            "replayable",
+        }
+        protected = await artifacts.read(public_ref.artifact_ref)
+        assert b"private-token-123" in protected
+        captured = RejectionEvidenceArtifact.model_validate_json(protected)
         assert captured.replayable is True
+        assert captured.graph_position == 160
+        assert captured.graph_prefix_complete is True
+        assert captured.request_response_complete is True
         assert captured.request == _rejected_request(captured.graph_position)
         assert captured.response == response
         assert captured.source_identity.complete is True
@@ -411,26 +427,6 @@ async def test_capture_failure_preserves_rejection_with_static_safe_metadata(
 
 
 @pytest.mark.asyncio
-async def test_public_reference_redacts_request_and_response(tmp_path: Path) -> None:
-    engine, artifacts, _source, public_ref, _response = await _capture_fixture(tmp_path)
-    try:
-        public_json = public_ref.model_dump_json()
-        assert "private-token-123" not in public_json
-        assert "missing-requirement" not in public_json
-        assert set(public_ref.model_dump()) == {
-            "artifact_ref",
-            "content_hash",
-            "size_bytes",
-            "classification",
-            "replayable",
-        }
-        protected = await artifacts.read(public_ref.artifact_ref)
-        assert b"private-token-123" in protected
-    finally:
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
 async def test_production_capture_identifies_executing_orchestrator_not_target_repo(
     tmp_path: Path,
 ) -> None:
@@ -460,35 +456,6 @@ async def test_production_capture_identifies_executing_orchestrator_not_target_r
         assert captured.source_identity.head_commit == executing_head
         assert captured.source_identity.head_commit != target_head
     finally:
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_exact_replay_retains_known_successor_scale_prefix(tmp_path: Path) -> None:
-    engine, artifacts, source, public_ref, response = await _capture_fixture(
-        tmp_path,
-        pad_to_position=160,
-    )
-    replay_engine = create_engine(tmp_path / "successor-scale-replay.db")
-    await init_db(replay_engine)
-    try:
-        captured = RejectionEvidenceArtifact.model_validate_json(
-            await artifacts.read(public_ref.artifact_ref)
-        )
-        assert captured.graph_position == 160
-        assert captured.graph_prefix_complete is True
-        assert captured.request_response_complete is True
-        replayed = await replay_reliable_plan_rejection(
-            artifact_store=artifacts,
-            evidence_ref=public_ref.artifact_ref,
-            isolated_session_factory=create_session_factory(replay_engine),
-            clock=FakeClock(),
-            id_gen=SequentialIdGenerator(),
-            worktree_path=source,
-        )
-        assert replayed.response == response
-    finally:
-        await replay_engine.dispose()
         await engine.dispose()
 
 

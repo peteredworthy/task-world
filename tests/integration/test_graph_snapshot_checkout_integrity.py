@@ -6,6 +6,8 @@ import json
 import shlex
 import shutil
 import subprocess
+import tempfile
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -32,8 +34,16 @@ pytestmark = pytest.mark.graph_qualification
 
 
 def _repository(tmp_path: Path) -> tuple[Path, Any]:
-    repo = tmp_path / "repo"
-    repo.mkdir()
+    """A copy of one repository with one accepted snapshot."""
+    accepted, captured = _accepted_repository()
+    repo = shutil.copytree(accepted.name, tmp_path / "repo", symlinks=True)
+    return repo, captured
+
+
+@cache
+def _accepted_repository() -> tuple[tempfile.TemporaryDirectory[str], Any]:
+    directory = tempfile.TemporaryDirectory(prefix="orchestrator-accepted-repo-")
+    repo = Path(directory.name)
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     (repo / "value.txt").write_text("accepted\n", encoding="utf-8")
     (repo / ".gitattributes").write_text("value.txt filter=checkoutprobe\n", encoding="utf-8")
@@ -52,7 +62,7 @@ def _repository(tmp_path: Path) -> tuple[Path, Any]:
         cwd=repo,
         check=True,
     )
-    return repo, snapshot(repo, "accepted snapshot")
+    return directory, snapshot(repo, "accepted snapshot")
 
 
 def _git(repo: Path, *args: str) -> str:

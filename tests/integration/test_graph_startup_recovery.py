@@ -269,48 +269,6 @@ async def test_resume_blocks_ambiguous_lease_without_ownership_evidence(
 
 @pytest.mark.graph_qualification
 @pytest.mark.asyncio
-async def test_resume_after_clean_completion_is_idempotent_noop(
-    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],  # noqa: F811
-    tmp_path: Path,
-) -> None:
-    """Re-arming an already-completed graph run does not re-seed or regress it."""
-    _, session_factory = file_db
-    repo = tmp_path / "repo-rearm-complete"
-    _init_repo(repo)
-    run_id = "graph-recover-complete"
-    await _create_graph_run(session_factory, _routine(), run_id=run_id, repo=repo)
-
-    driver = _build_driver(
-        session_factory,
-        repo=repo,
-        agents={"worker": SubmitAgent(), "verifier": GradingAgent("A")},
-        dispatch_order=[],
-    )
-    assert (await driver.run(run_id)).completed is True
-    async with session_factory() as session:
-        position_after_first = await GraphEventStore(session).current_position(run_id)
-
-    # Re-arm: a second run() over a completed graph adds no new graph mutation
-    # events (no re-seed, nothing to dispatch) and the run stays completed.
-    driver2 = _build_driver(
-        session_factory,
-        repo=repo,
-        agents={"worker": SubmitAgent(), "verifier": GradingAgent("A")},
-        dispatch_order=[],
-    )
-    await driver2.run(run_id)
-    async with session_factory() as session:
-        position_after_second = await GraphEventStore(session).current_position(run_id)
-
-    events = await _events(session_factory, run_id)
-    assert project_run_state(events) == "completed"
-    assert position_after_second == position_after_first
-    assert await _graph_status(session_factory, run_id) == "completed"
-    assert await _run_status(session_factory, run_id) == RunStatus.DRAFT
-
-
-@pytest.mark.graph_qualification
-@pytest.mark.asyncio
 async def test_startup_recovery_isolates_invalid_history_and_rearms_healthy_parent(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,

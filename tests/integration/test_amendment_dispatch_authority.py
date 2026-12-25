@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from collections.abc import Iterable
 import subprocess
 from typing import Any
 
@@ -14,11 +13,6 @@ from orchestrator.artifacts import FilesystemArtifactStore
 from orchestrator.db import GraphOutboxModel
 from orchestrator.graph import (
     CheckResultRecord,
-    EventEnvelope,
-    GraphProjection,
-    build_projection,
-    compile_batch_decision,
-    compile_correction_decision,
     FailureRecord,
     FakeClock,
     leases_view,
@@ -49,7 +43,7 @@ from tests.integration.test_codex_dynamic_tool_receipts import (
 from tests.integration.test_amendment_dispatch_causality import (
     _incident,
     _load,
-    _events,
+    _verified_refinement_events,
 )
 
 
@@ -202,92 +196,6 @@ async def test_captured_invalid_amendment_horizon_fails_causally_without_outbox_
         assert not any(event.event_type == "runner_started" for event in events[358:])
     finally:
         await engine.dispose()
-
-
-def _verified_refinement_events() -> tuple[EventEnvelope, ...]:
-    """The captured run up to its verified plan refinement, as today's compiler writes it.
-
-    The capture predates the fix for its recovery planners' horizons. The exact
-    plan, failed verification, passed check and accepted refinement stay as
-    captured. Only the nodes the two decisions create are compiled again.
-    """
-    incident, captured = _incident(), _events()
-
-    def created(ops: Iterable[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-        return {op["node"]["node_id"]: op["node"] for op in ops if op.get("op") == "create_node"}
-
-    def rewrite(nodes: dict[str, dict[str, Any]], through: int) -> list[EventEnvelope]:
-        return [
-            event.model_copy(
-                update={"payload": {**event.payload, **nodes[event.payload["node_id"]]}}
-            )
-            if event.event_type == "node_created" and event.payload.get("node_id") in nodes
-            else event
-            for event in captured[:through]
-        ]
-
-    def project(events: list[EventEnvelope]) -> GraphProjection:
-        # A stored snapshot is read back without its default record version.
-        read = [
-            event.model_copy(
-                update={
-                    "payload": {k: v for k, v in event.payload.items() if k != "schema_version"}
-                }
-            )
-            if event.payload.get("record_type") == "routine_snapshot"
-            else event
-            for event in events
-        ]
-        return build_projection(read)
-
-    batch = compile_batch_decision(
-        project(rewrite({}, 145)),
-        node_id=incident["initial_successor_node_id"],
-        decision_request_id=incident["initial_successor_request_id"],
-        base_graph_position=145,
-        answer=incident["proceed_answer"],
-    )
-    horizons = {
-        node_id: {"planning_horizon": node["planning_horizon"]}
-        for node_id, node in created(batch.ops).items()
-        if node.get("role") == "gap_planner"
-    }
-    correction = compile_correction_decision(
-        project(rewrite(horizons, 281)),
-        node_id=incident["gap_node_id"],
-        decision_request_id=captured[313].payload["value"]["decision_request_id"],
-        base_graph_position=281,
-        answer=incident["amendment_answer"],
-    )
-    events = rewrite(horizons | created(correction.ops), 358)
-    (evidence,) = [
-        {key: value for key, value in op.items() if key != "op"}
-        for op in correction.ops
-        if op.get("op") == "create_edge"
-        and op["to_node_id"] == incident["amendment_successor_node_id"]
-        and op["to_port"] == "verification_evidence"
-    ]
-    record_id = evidence["accepted_record_selector"]["record_id"]
-    bound = {
-        "edge_id": evidence["edge_id"],
-        "to_node_id": evidence["to_node_id"],
-        "to_port": "verification_evidence",
-        "record_ids": [record_id],
-        "bound_at_position": 360,
-        "record_bound_positions": {record_id: 266},
-    }
-    for event_type, payload in (("edge_created", evidence), ("input_bound", bound)):
-        events.append(
-            events[-1].model_copy(
-                update={
-                    "event_id": f"derived-failed-evidence-{event_type}",
-                    "position": len(events) + 1,
-                    "event_type": event_type,
-                    "payload": payload,
-                }
-            )
-        )
-    return tuple(events)
 
 
 # Replays 360 captured events and dispatches four nodes, so the suite's default

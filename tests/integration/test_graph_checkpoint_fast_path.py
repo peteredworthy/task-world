@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-import multiprocessing
 import sqlite3
+import threading
 from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
@@ -51,13 +51,16 @@ async def _seed(sessions: Any, run_id: str) -> None:
         await session.commit()
 
 
-def _write_from_independent_process(
-    db_path: Path, run_id: str, ready: Any, write_now: Any, done: Any
+def _write_from_independent_connection(
+    db_path: Path,
+    run_id: str,
+    ready: threading.Event,
+    write_now: threading.Event,
+    done: threading.Event,
 ) -> None:
     async def write() -> None:
         other_engine = create_engine(db_path)
         try:
-            await init_db(other_engine)
             ready.set()
             if not await asyncio.to_thread(write_now.wait, 15):
                 raise AssertionError("reader did not start its authority query")
@@ -111,16 +114,19 @@ async def test_checkpoint_read_is_coherent_when_independent_writer_commits(tmp_p
     sessions = create_session_factory(engine)
     run_id = "concurrent-checkpoint"
     await _seed(sessions, run_id)
-    process_context = multiprocessing.get_context("spawn")
-    writer_ready = process_context.Event()
-    write_now = process_context.Event()
-    writer_done = process_context.Event()
+    writer_ready, write_now, writer_done = (threading.Event() for _ in range(3))
     observed: list[str] = []
-    writer = process_context.Process(
-        target=_write_from_independent_process,
-        args=(db_path, run_id, writer_ready, write_now, writer_done),
+    # Another connection on another thread: SQLite isolates connections, not processes.
+    writer = asyncio.create_task(
+        asyncio.to_thread(
+            _write_from_independent_connection,
+            db_path,
+            run_id,
+            writer_ready,
+            write_now,
+            writer_done,
+        )
     )
-    writer.start()
 
     def commit_after_authority_query(
         _conn: object, _cursor: object, statement: str, *_rest: object
@@ -147,13 +153,9 @@ async def test_checkpoint_read_is_coherent_when_independent_writer_commits(tmp_p
         assert node_states_view(projection) == {"first": "planned"}
     finally:
         write_now.set()
-        await asyncio.to_thread(writer.join, 15)
-        if writer.is_alive():
-            writer.terminate()
-            await asyncio.to_thread(writer.join, 15)
+        await writer
         await engine.dispose()
 
-    assert writer.exitcode == 0
     fresh_engine = create_engine(db_path)
     try:
         async with create_session_factory(fresh_engine)() as session:

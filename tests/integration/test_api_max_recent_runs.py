@@ -10,10 +10,12 @@ from orchestrator.api.app import create_app
 from orchestrator.config import RoutineSource
 from orchestrator.db import init_db
 
+pytestmark = pytest.mark.asyncio(loop_scope="module")
+
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "routines"
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 async def client() -> AsyncGenerator[AsyncClient, None]:
     """Create test client with in-memory database."""
     app = create_app(

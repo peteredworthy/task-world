@@ -623,6 +623,7 @@ class TwoStartRun:
     """A run resumed with another model, whose two agents then spent its two runner starts."""
 
     run_id: str
+    repo: Path
     database: Path
     sessions: async_sessionmaker[AsyncSession]
     clock: FixedClock
@@ -698,7 +699,7 @@ async def driven_two_start_run(
     reviewed = verifier.execution_context
     prompt = reviewed.prompt if reviewed is not None else ""
     return database, TwoStartRun(
-        run_id, database / "run.db", sessions, clock, outcome, dispatched, selected, prompt
+        run_id, repo, database / "run.db", sessions, clock, outcome, dispatched, selected, prompt
     )
 
 
@@ -3898,3 +3899,28 @@ async def test_driver_pauses_a_unit_run_with_a_typed_reason_when_revisions_run_o
         and str(event.payload.get("node_id")).startswith("escalate-")
     ]
     assert planner_states[-1] == "completed"
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.xdist_group("two_start_run")
+async def test_resume_after_clean_completion_is_idempotent_noop(
+    two_start_run: TwoStartRun,
+) -> None:
+    """Re-arming an already-completed graph run does not re-seed or regress it."""
+    sessions, run_id = two_start_run.sessions, two_start_run.run_id
+    before = await _events(sessions, run_id)
+    assert project_run_state(before) == "completed"
+    dispatched: list[str] = []
+    await _shared_driver(
+        sessions,
+        repo=two_start_run.repo,
+        agents={"worker": SubmitAgent(), "verifier": GradingAgent("A")},
+        dispatch_order=dispatched,
+        clock=FixedClock(),
+        ids=SequentialIds(),
+    ).run(run_id)
+
+    assert dispatched == []
+    assert await _events(sessions, run_id) == before
+    assert await _graph_status(sessions, run_id) == "completed"
+    assert await _run_status(sessions, run_id) == RunStatus.DRAFT

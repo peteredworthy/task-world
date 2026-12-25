@@ -50,12 +50,12 @@ class Review:
     run_id: str
     checkout: Path
 
-    def state(self) -> tuple[bytes, str, str, str]:
+    def state(self) -> tuple[bytes, str, str]:
+        """The file under review, the unstaged changes, and the commit and index (by object id)."""
         return (
             (self.checkout / "README.md").read_bytes(),
-            _git(["rev-parse", "HEAD"], cwd=self.checkout),
             _git(["diff"], cwd=self.checkout),
-            _git(["diff", "--cached"], cwd=self.checkout),
+            _git(["status", "--porcelain=v2", "--branch"], cwd=self.checkout),
         )
 
     async def post(self, endpoint: str, body: dict[str, Any]) -> Response:
@@ -136,7 +136,7 @@ async def _assert_refused(review: Review, owner: str) -> None:
         assert owner in response.json()["detail"].lower()
 
 
-async def test_manual_review_refuses_unsettled_gate(review: Review) -> None:
+async def test_manual_review_refuses_each_unsettled_owner(review: Review) -> None:
     # Make both index and unstaged comparisons meaningful.
     readme = review.checkout / "README.md"
     readme.write_bytes(b"staged runner edits\n")
@@ -152,27 +152,28 @@ async def test_manual_review_refuses_unsettled_gate(review: Review) -> None:
     assert "keep.txt" in diff
     assert "README.md" not in diff
     assert review.state() == before
+    await review.record_gate("workspace_settled")
+    _git(["checkout", "HEAD", "--", "README.md"], cwd=review.checkout)
 
-
-async def test_manual_review_refuses_unsettled_git_checkout(review: Review) -> None:
     root = review.checkout.parent / "semantic-review-owner"
-    await review.append(
-        GraphSemanticWorkspaceObserved(
-            run_id=review.run_id,
-            node_id="worker",
-            execution_id="semantic-execution",
-            lease_id="released-lease",
-            lease_generation=1,
-            ownership_id="review-owner",
-            workspace_root=str(root),
-            checkout=str(root / "snapshot"),
-            state="workspace_cleanup",
-        )
+    semantic = GraphSemanticWorkspaceObserved(
+        run_id=review.run_id,
+        node_id="worker",
+        execution_id="semantic-execution",
+        lease_id="released-lease",
+        lease_generation=1,
+        ownership_id="review-owner",
+        workspace_root=str(root),
+        checkout=str(root / "snapshot"),
+        state="workspace_cleanup",
     )
+    await review.append(semantic)
     await _assert_refused(review, "git checkout workspace")
+    settled = semantic.model_dump(exclude={"event_type", "event_id"}) | {
+        "state": "workspace_settled"
+    }
+    await review.append(GraphSemanticWorkspaceObserved.model_validate(settled))
 
-
-async def test_manual_review_refuses_interrupted_worktree_commit(review: Review) -> None:
     request = RunWorktreeCommitRequested(
         run_id=review.run_id,
         task_id="__run_finalization__",
@@ -182,7 +183,6 @@ async def test_manual_review_refuses_interrupted_worktree_commit(review: Review)
     )
     await review.append(request)
     await _assert_refused(review, "git checkout commit")
-
     await review.append(
         RunWorktreeCommitCompleted.model_validate(
             request.model_dump(exclude={"event_type", "event_id"})

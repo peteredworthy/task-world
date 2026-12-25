@@ -9,9 +9,7 @@ from httpx import ASGITransport, AsyncClient
 from orchestrator.api.app import create_app
 from orchestrator.runners.types import AgentRunnerQuota
 
-# All tests share an agents_data fixture that calls detect_all(), which spawns
-# a codex app-server subprocess (15 s select timeout internally per call).
-# Any test may be first in its worker process, so the whole module needs 60 s.
+pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 
 # ---------------------------------------------------------------------------
@@ -33,44 +31,22 @@ class _AgentWithCredit:
         )
 
 
-@pytest.fixture
-async def client_with_quota() -> AsyncGenerator[AsyncClient, None]:
-    """Client backed by a ToolDetector that has a quota-capable agent registered."""
-    from orchestrator.runners import ToolDetector
-
+@pytest.fixture(scope="module")
+async def client() -> AsyncGenerator[AsyncClient, None]:
+    """One app for the module: its first request looks for real runners on this machine."""
     app = create_app(db_path=":memory:")
-    app.state.tool_detector = ToolDetector(agents=[_AgentWithCredit()])
-
+    # A server registers its quota readers when it starts, which a test client skips.
+    app.state.tool_detector.register_quota_agent(_AgentWithCredit())
     transport = ASGITransport(app=app)  # type: ignore[arg-type]
     async with AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
 
 
-# Module-level cache to avoid creating a new app and calling detect_all()
-# for every test function.
-_cached_client: AsyncClient | None = None
-_cached_agents_data: list[dict[str, Any]] | None = None
-
-
-@pytest.fixture
-async def client() -> AsyncGenerator[AsyncClient, None]:
-    global _cached_client
-    if _cached_client is None:
-        app = create_app(db_path=":memory:")
-        transport = ASGITransport(app=app)  # type: ignore[arg-type]
-        _cached_client = AsyncClient(transport=transport, base_url="http://test")
-    yield _cached_client
-
-
-@pytest.fixture
+@pytest.fixture(scope="module")
 async def agents_data(client: AsyncClient) -> list[dict[str, Any]]:
-    """Fetch agent-runners once and cache across all tests in this module."""
-    global _cached_agents_data
-    if _cached_agents_data is None:
-        response = await client.get("/api/agent-runners")
-        assert response.status_code == 200
-        _cached_agents_data = response.json()
-    return _cached_agents_data
+    response = await client.get("/api/agent-runners")
+    assert response.status_code == 200
+    return response.json()
 
 
 async def test_list_agents(agents_data: list[dict[str, Any]]) -> None:
@@ -212,11 +188,7 @@ async def test_non_null_quota_has_required_fields(agents_data: list[dict[str, An
             assert not missing, f"Agent {agent.get('name')!r} quota is missing fields: {missing}"
 
 
-async def test_at_least_one_agent_has_non_null_quota(
-    client_with_quota: AsyncClient,
-) -> None:
+async def test_at_least_one_agent_has_non_null_quota(agents_data: list[dict[str, Any]]) -> None:
     """A registered agent's quota reaches the JSON of GET /api/agent-runners."""
-    response = await client_with_quota.get("/api/agent-runners")
-    assert response.status_code == 200
-    quotas = {agent["name"]: agent.get("quota") for agent in response.json()}
+    quotas = {agent["name"]: agent.get("quota") for agent in agents_data}
     assert quotas[_AgentWithCredit.name]["balance_usd"] == 80.0

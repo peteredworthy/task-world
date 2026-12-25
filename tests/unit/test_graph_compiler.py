@@ -43,6 +43,7 @@ from orchestrator.graph import (
     validate_edge_payload,
     validate_node_payload,
     task_region_id,
+    task_units_view,
 )
 from tests.unit.graph_test_utils import apply_command, command_context
 
@@ -1220,6 +1221,43 @@ def test_compiled_projection_schedules_first_worker_and_blocks_downstream_step()
         and event.payload["reason"] == "upstream_pending:worker-s-01-t-01"
         for event in deferred
     )
+
+
+def test_every_step_waits_for_the_step_before_it() -> None:
+    routine = RoutineConfig(
+        id="long",
+        name="Long",
+        steps=[
+            StepConfig(id=f"S-{n}", title="Step", tasks=[TaskConfig(id=f"T-{n}", title="Task")])
+            for n in range(1, 7)
+        ],
+    )
+
+    events = _apply(_with_lifecycle_started(_compile(routine)), "schedule_tick", {"max_grants": 10})
+
+    (lease,) = schedule_events_by_type(events, "lease_granted")
+    workers = [lease.payload["node_id"]]
+    waiting = {
+        event.payload["reason"]: event.payload["node_id"]
+        for event in schedule_events_by_type(events, "node_deferred")
+    }
+    while (reason := f"upstream_pending:{workers[-1]}") in waiting:
+        workers.append(waiting[reason])
+    assert workers == [f"worker-s-{n}-t-{n}" for n in range(1, 7)]
+
+
+def test_a_fan_out_task_is_declared_as_one_unit() -> None:
+    fan_out = FanOutConfig(input_glob="*.md", output_pattern="{name}", per_item_prompt="Sum up")
+    routine = _routine_with_task(TaskConfig(id="T-01", title="Task", fan_out=fan_out))
+
+    projection = _project(
+        compile_routine(
+            routine, FakeClock(), SequentialIdGenerator(), run_id="run-1", task_units=True
+        )
+    )
+
+    (declared,) = task_units_view(projection).values()
+    assert declared.unit.worker_node_id == "worker-s-01-t-01"
 
 
 def test_two_step_routine_worker_completion_unblocks_next_step_worker() -> None:

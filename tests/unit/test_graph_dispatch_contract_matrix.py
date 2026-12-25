@@ -18,6 +18,7 @@ from orchestrator.runners import (
 pytestmark = pytest.mark.graph_qualification
 
 
+@pytest.mark.xdist_group("openhands-sdk")
 def test_every_graph_capable_runner_declares_owned_execution_and_close() -> None:
     supported = get_graph_capable_agent_runner_types()
     assert supported

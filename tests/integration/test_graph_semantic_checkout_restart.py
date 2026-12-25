@@ -9,8 +9,10 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -155,7 +157,25 @@ class HoldingSemantic(HostileReadOnlySemanticAgent):
             await self.child.wait()
 
 
+@cache
+def _prepared_run() -> tempfile.TemporaryDirectory[str]:
+    """One run ready for discovery for this process, removed when the process exits."""
+    directory = tempfile.TemporaryDirectory(prefix="orchestrator-test-semantic-run-")
+    asyncio.run(_prepare_run(Path(directory.name)))
+    return directory
+
+
 async def setup(root: Path) -> None:
+    prepared = await asyncio.to_thread(_prepared_run)
+    shutil.copytree(prepared.name, root, dirs_exist_ok=True)
+    engine = create_engine(root / "graph.db")
+    async with create_session_factory(engine)() as session:
+        await session.execute(update(RunModel).values(worktree_path=str(root / "repo")))
+        await session.commit()
+    await engine.dispose()
+
+
+async def _prepare_run(root: Path) -> None:
     repo = root / "repo"
     _init_repo(repo)
     (repo / ".gitignore").write_text(".ignored-*\n", encoding="utf-8")

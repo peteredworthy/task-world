@@ -56,6 +56,12 @@ def test_create_worktree(git_repo: tuple[Path, Path]) -> None:
     branch_list = _git(["branch", "--list", wt.branch], cwd=repo)
     assert wt.branch in branch_list
 
+    # The run cannot get a second one
+    with pytest.raises(WorktreeExistsError) as exc_info:
+        manager.create("test-run-1")
+    assert exc_info.value.run_id == "test-run-1"
+    assert "test-run-1" in str(exc_info.value)
+
 
 def test_create_worktree_writes_git_metadata_writable_roots(git_repo: tuple[Path, Path]) -> None:
     """Sandbox settings include git metadata and cache roots needed for commits."""
@@ -130,22 +136,6 @@ def test_create_worktree_custom_directory(git_repo: tuple[Path, Path]) -> None:
     assert wt.path.exists()
 
 
-def test_create_worktree_already_exists(git_repo: tuple[Path, Path]) -> None:
-    """Test creating a worktree that already exists raises an error."""
-    repo, worktrees = git_repo
-    manager = WorktreeManager(repo, worktrees)
-
-    # Create first worktree
-    manager.create("test-run-4")
-
-    # Try to create again
-    with pytest.raises(WorktreeExistsError) as exc_info:
-        manager.create("test-run-4")
-
-    assert exc_info.value.run_id == "test-run-4"
-    assert "test-run-4" in str(exc_info.value)
-
-
 def test_create_worktree_invalid_base_branch(git_repo: tuple[Path, Path]) -> None:
     """Test creating a worktree from non-existent branch raises an error."""
     repo, worktrees = git_repo
@@ -158,8 +148,8 @@ def test_create_worktree_invalid_base_branch(git_repo: tuple[Path, Path]) -> Non
     assert not (worktrees / "test-run-5").exists()
 
 
-def test_worktree_isolation(git_repo: tuple[Path, Path]) -> None:
-    """Test that worktree changes don't affect main repo."""
+def test_worktree_isolation_and_delete(git_repo: tuple[Path, Path]) -> None:
+    """Committed worktree changes don't affect the main repo or prevent a delete."""
     repo, worktrees = git_repo
     manager = WorktreeManager(repo, worktrees)
 
@@ -177,17 +167,7 @@ def test_worktree_isolation(git_repo: tuple[Path, Path]) -> None:
     # Verify changes are in worktree
     assert (wt.path / "worktree-file.txt").exists()
 
-
-def test_delete_worktree(git_repo: tuple[Path, Path]) -> None:
-    """Test deleting a worktree."""
-    repo, worktrees = git_repo
-    manager = WorktreeManager(repo, worktrees)
-
-    # Create and then delete
-    wt = manager.create("test-run-7")
-    assert wt.path.exists()
-
-    manager.delete("test-run-7")
+    manager.delete("test-run-6")
     assert not wt.path.exists()
 
 
@@ -287,22 +267,12 @@ def test_cleanup_stale_lifecycle(git_repo: tuple[Path, Path]) -> None:
     assert not wt2.path.exists()
     assert not wt3.path.exists()
 
-
-def test_cleanup_stale_no_active_runs_forces_uncommitted(git_repo: tuple[Path, Path]) -> None:
-    """With no active runs, cleanup_stale removes every worktree, including
-    one with uncommitted changes (force removal)."""
-    repo, worktrees_dir = git_repo
-    manager = WorktreeManager(repo, worktrees_dir)
-
-    wt1 = manager.create("stale-run-3")
-    wt2 = manager.create("stale-run-4")
-    (wt2.path / "uncommitted.txt").write_text("uncommitted\n")
-
-    removed = manager.cleanup_stale(set())
-
-    assert removed == 2
+    # No active runs → everything goes, also with uncommitted changes (force removal)
+    wt4 = manager.create("stale-run-3")
+    (wt1.path / "uncommitted.txt").write_text("uncommitted\n")
+    assert manager.cleanup_stale(set()) == 2
     assert not wt1.path.exists()
-    assert not wt2.path.exists()
+    assert not wt4.path.exists()
 
 
 # --- cleanup_expired tests ---
@@ -311,7 +281,7 @@ def test_cleanup_stale_no_active_runs_forces_uncommitted(git_repo: tuple[Path, P
 def test_cleanup_expired_orphaned_expired_and_retained(git_repo: tuple[Path, Path]) -> None:
     """cleanup_expired removes worktrees that are orphaned (run not in DB) or
     completed beyond retention, and keeps recently-completed and active
-    runs."""
+    runs. An empty run set is not trusted: it would orphan every worktree."""
     repo, worktrees_dir = git_repo
     manager = WorktreeManager(repo, worktrees_dir)
 
@@ -319,6 +289,9 @@ def test_cleanup_expired_orphaned_expired_and_retained(git_repo: tuple[Path, Pat
     wt_expired = manager.create("expired-run")
     wt_recent = manager.create("recent-run")
     wt_active = manager.create("active-run")
+
+    assert manager.cleanup_expired(set(), {}, retention=timedelta(days=14)) == 0
+    assert all(wt.path.exists() for wt in (wt_orphan, wt_expired, wt_recent, wt_active))
 
     now = datetime(2025, 3, 1, tzinfo=timezone.utc)
     all_run_ids = {"expired-run", "recent-run", "active-run"}  # orphan-run not in DB
@@ -337,27 +310,6 @@ def test_cleanup_expired_orphaned_expired_and_retained(git_repo: tuple[Path, Pat
     assert not wt_expired.path.exists()
     assert wt_recent.path.exists()
     assert wt_active.path.exists()
-
-
-def test_cleanup_expired_refuses_empty_run_set(git_repo: tuple[Path, Path]) -> None:
-    """Test cleanup_expired refuses to delete worktrees when all_run_ids is empty."""
-    repo, worktrees_dir = git_repo
-    manager = WorktreeManager(repo, worktrees_dir)
-
-    # Create worktrees that would be "orphaned" if run set is trusted
-    wt1 = manager.create("run-a")
-    wt2 = manager.create("run-b")
-
-    # Pass empty run set — should refuse to remove anything
-    removed = manager.cleanup_expired(
-        all_run_ids=set(),
-        run_completed_at={},
-        retention=timedelta(days=14),
-    )
-
-    assert removed == 0
-    assert wt1.path.exists()
-    assert wt2.path.exists()
 
 
 # --- broken worktree detection tests ---

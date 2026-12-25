@@ -131,7 +131,7 @@ async def test_pending_required_effect_blocks_graph_completion(tmp_path: Path) -
             GraphOutboxModel(
                 event_id="required-effect-event",
                 run_id=run_id,
-                kind="runner_recovery",
+                kind="agent_dispatch",
                 payload={"execution_id": "execution-1"},
                 status="pending",
                 attempts=0,

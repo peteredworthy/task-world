@@ -28,7 +28,7 @@ from tests.integration.test_graph_runner_e2e import FixedClock, _init_repo
 from tests.integration.test_graph_semantic_checkout_restart import RUN_ID, setup
 from tests.integration.test_workspace_tmpdir_restart import _act, _git, _start
 
-pytestmark = pytest.mark.graph_qualification
+pytestmark = [pytest.mark.graph_qualification, pytest.mark.xdist_group("forked_python_3")]
 
 
 async def _refuse_foreign_workspace(tmp_path: Path, *, kind: str, other_owner: bool) -> None:
