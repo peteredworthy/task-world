@@ -160,3 +160,12 @@ def test_agent_list_reports_each_runner_and_how_to_install_missing_ones() -> Non
         assert f"{'✓' if option['available'] else '✗'} {option['name']}" in text.output
         if not option["available"] and option["install_hint"]:
             assert f"Install: {option['install_hint']}" in text.output
+
+
+def test_a_refused_command_leaves_the_database_in_one_file(tmp_path: Path) -> None:
+    """A leftover WAL would make a later restore refuse the path."""
+    runner = CliRunner()
+    with runner.isolated_filesystem(tmp_path):
+        for refused in (("list", "--status", "unknown"), ("start", "missing")):
+            assert runner.invoke(cli, ["--db", "local.db", "runs", *refused]).exit_code == 1
+            assert [path.name for path in Path().glob("local.db*")] == ["local.db"]

@@ -96,3 +96,17 @@ async def test_startup_refuses_unsupported_materialized_metadata_after_valid_dra
             assert await session.scalar(select(RunModel.routine_embedded)) == unsupported
     finally:
         await engine.dispose()
+
+
+async def test_a_refused_startup_leaves_the_database_in_one_file(tmp_path: Path) -> None:
+    """A leftover WAL would make a restore refuse the path that needs it."""
+    db_path = tmp_path / "orchestrator.db"
+    journal_path = resolve_default_journal_path(db_path)
+    assert journal_path is not None
+    journal_path.parent.mkdir(parents=True)
+    journal_path.write_text("{}\n")
+    app = create_app(db_path=str(db_path), spawn_agents=False)
+    with pytest.raises(UnsupportedPersistenceFormatError):
+        async with app.router.lifespan_context(app):
+            pass
+    assert [path.name for path in tmp_path.glob("orchestrator.db*")] == [db_path.name]

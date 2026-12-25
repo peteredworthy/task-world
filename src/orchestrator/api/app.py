@@ -339,7 +339,7 @@ async def run_graph_archival_maintenance(app: FastAPI) -> None:
 
 @asynccontextmanager
 async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
-    """Application lifespan: create tables on startup, dispose engine on shutdown."""
+    """Application lifespan: create tables on startup, stop background work on shutdown."""
     from orchestrator.db import RunRepository
     from orchestrator.api.deps import (
         make_graph_lifecycle_service_factory,
@@ -358,14 +358,11 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
 
         # Validate recovery inputs without importing history or starting execution.
         journal_path = resolve_default_journal_path(app.state.engine.url.database)
-        try:
-            async with session_factory() as session:
-                await bootstrap_from_jsonl(
-                    session, journal_path, ProjectionRegistry(), validate_only=True
-                )
-            yield
-        finally:
-            await app.state.engine.dispose()
+        async with session_factory() as session:
+            await bootstrap_from_jsonl(
+                session, journal_path, ProjectionRegistry(), validate_only=True
+            )
+        yield
         return
 
     # Validate current graph-only journals on every startup. Import and rebuild
@@ -531,22 +528,27 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
     # Stop signal consumer
     await signal_consumer.stop()
 
-    await app.state.engine.dispose()
-
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    """Log application lifecycle boundaries around the full core lifespan."""
+    """Log the boundaries of the core lifespan, then close the database."""
     session_dir = os.environ.get("ORCHESTRATOR_SERVER_SESSION_DIR")
     session_id = Path(session_dir).name if session_dir else None
     logger.info("Server lifespan starting pid=%s session=%s", os.getpid(), session_id)
     try:
-        async with _lifespan_core(app):
-            logger.info("Server lifespan ready pid=%s session=%s", os.getpid(), session_id)
-            try:
-                yield
-            finally:
-                logger.info("Server lifespan stopping pid=%s session=%s", os.getpid(), session_id)
+        try:
+            async with _lifespan_core(app):
+                logger.info("Server lifespan ready pid=%s session=%s", os.getpid(), session_id)
+                try:
+                    yield
+                finally:
+                    logger.info(
+                        "Server lifespan stopping pid=%s session=%s", os.getpid(), session_id
+                    )
+        finally:
+            # Also after a refused startup: idle connections would leave WAL files
+            # behind, and a restore refuses a path that has them.
+            await app.state.engine.dispose()
     except BaseException:
         logger.exception(
             "Server lifespan terminated with an error pid=%s session=%s", os.getpid(), session_id
