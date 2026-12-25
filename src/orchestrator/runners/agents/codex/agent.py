@@ -696,14 +696,13 @@ class CodexServerAgent:
                 stdin=_sp.PIPE,
                 stdout=_sp.PIPE,
                 stderr=_sp.DEVNULL,
-                text=True,
-                bufsize=1,
+                # select() below cannot see lines that a buffered reader took.
+                bufsize=0,
             )
 
             def _send(msg: dict[str, Any]) -> None:
                 assert proc.stdin is not None
-                proc.stdin.write(json.dumps(msg) + "\n")
-                proc.stdin.flush()
+                proc.stdin.write(json.dumps(msg).encode() + b"\n")
 
             _send(
                 {
