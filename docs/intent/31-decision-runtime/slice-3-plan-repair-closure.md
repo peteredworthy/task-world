@@ -64,7 +64,8 @@ Current focused evidence:
 The combined builder run recorded 74 passes and one fixture-position failure;
 the corrected new unit file then passed all 12 cases. The parent reran the
 original standalone diagnostic after updating its final inspection to select
-completed corrections rather than a dormant recovery node:
+completed corrections rather than a dormant recovery node (the script has since
+been removed; `tests/unit/test_decision_initial_plan_repair.py` covers its scenario):
 
 ```text
 PYTHONPATH=. UV_CACHE_DIR=/tmp/orchestrator-recovery-uv uv run --no-sync python \

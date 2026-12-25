@@ -11,99 +11,13 @@ import sys
 import pytest
 
 from orchestrator.graph import build_projection, program_result, task_units_view
-from orchestrator.runners import ExecutionContext, ExecutionResult
+from orchestrator.runners import ExecutionContext
 from tests.integration.git_helpers import _git
 from tests.integration.prepared_journeys import Grade, program_app
-from tests.integration.test_graph_sequential_product_path import (
-    _RecordingFactory,
-    _ScriptedAgent,
-    _DecisionScriptedAgent,
-)
 from tests.unit.delivery_stories import program_input, proposal, verdict
 from tests.unit.graph_program_harness import routine_source
 
 pytestmark = [pytest.mark.graph_qualification, pytest.mark.timeout(160)]
-
-
-class PresetRunner(_RecordingFactory):
-    def __init__(self, *, grow: bool = False):
-        super().__init__()
-        self.grow = grow
-        self.attempts = 0
-        self.packets = []
-
-    def _build_runner(self, *args: Any, **kwargs: Any) -> Any:
-        if self._building_context.node_role == "data_agent":
-            return _DecisionScriptedAgent(self.answer, self.execution_contexts)
-        return _ScriptedAgent(self.perform, self.execution_contexts)
-
-    async def answer(self, context: Any) -> dict[str, Any]:
-        packet = json.JSONDecoder().raw_decode(context.prompt.split("Program input:\n", 1)[1])[0]
-        self.packets.append(packet)
-        if packet["node"] == "inventory":
-            return {
-                "semantic_artifact": {
-                    "observations": ["The repository has no base or dependent file."]
-                }
-            }
-        if packet["node"] == "audit":
-            assert (Path(context.working_dir) / "dependent.txt").read_text() == "dependent-ok\n"
-            assert (Path(context.working_dir) / "base.txt").read_text() == "base-ok\n"
-            assert len(packet["accepted"]) == 2
-            return {
-                "semantic_artifact": {
-                    "verdict": "passed",
-                    "reason": "Both files verified on accepted tree.",
-                    "coverage": packet["coverage"],
-                    "evidence": list(packet["sources"]),
-                }
-            }
-        assert self.grow
-        assert "Preserve base-ok" in packet["specification"]
-        second = bool(packet["accepted"])
-        key = "dependent" if second else "base"
-        if second:
-            assert (Path(context.working_dir) / "base.txt").read_text() == "base-ok\n"
-        return {
-            "semantic_artifact": {
-                "because": "The accepted base now supports the second file."
-                if second
-                else "Need a base first.",
-                "evidence": list(packet["sources"]),
-                "finish": second,
-                "work": {
-                    "key": key,
-                    "objective": f"Add {key}.",
-                    "scope": [key + ".txt"],
-                    "covers": ["specification"],
-                    "needs": ["base"] if second else [],
-                },
-            }
-        }
-
-    async def perform(self, context: Any, submit: Any, grade: Any) -> ExecutionResult:
-        checkout = Path(context.working_dir)
-        base = checkout / "base.txt"
-        if context.node_kind == "worker":
-            self.attempts += 1
-            if "dependent" in context.node_id:
-                assert base.read_text() == "base-ok\n"
-                (checkout / "dependent.txt").write_text("dependent-ok\n")
-            elif self.attempts == 1:
-                base.write_text("base-draft\n")
-            else:
-                assert "FIX-BASE" in context.prompt
-                base.write_text("base-ok\n")
-        else:
-            passed = base.read_text() == "base-ok\n"
-            for req in context.requirements:
-                await grade(
-                    req.partition(":")[0],
-                    "A" if passed else "F",
-                    "Correct" if passed else "FIX-BASE needs base-ok",
-                )
-        await submit()
-        return ExecutionResult(success=True)
 
 
 GOOD = b"#" * 5000 + b"\nquota = 1024\n"

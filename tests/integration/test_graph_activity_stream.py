@@ -84,17 +84,10 @@ class SequentialIds:
 
 
 class AgentFactory:
-    def __init__(
-        self,
-        agents: dict[str, AgentRunner],
-        dispatch_contexts: list[GraphDispatchContext] | None = None,
-    ) -> None:
+    def __init__(self, agents: dict[str, AgentRunner]) -> None:
         self._agents = agents
-        self._dispatch_contexts = dispatch_contexts
 
     def create_runner(self, context: GraphDispatchContext) -> AgentRunner:
-        if self._dispatch_contexts is not None:
-            self._dispatch_contexts.append(context)
         return self._agents[context.node_kind]
 
 
@@ -350,7 +343,6 @@ def _driver(
     repo: Path,
     agents: dict[str, AgentRunner],
     on_agent_output: Any,
-    dispatch_contexts: list[GraphDispatchContext] | None = None,
     process_registry: RunnerOwnedProcessRegistry | None = None,
 ) -> GraphRunDriver:
     clock = FixedClock()
@@ -374,7 +366,7 @@ def _driver(
         executor = GraphDispatchExecutor(
             session_factory_arg,
             controller,
-            AgentFactory(agents, dispatch_contexts),
+            AgentFactory(agents),
             worktree_path=repo,
             artifact_store=artifact_store,
             on_agent_output=on_agent_output,

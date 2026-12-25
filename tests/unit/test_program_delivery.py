@@ -679,7 +679,7 @@ def test_a_late_audit_cannot_close_over_work_added_while_it_ran() -> None:
     result = program_result(run.state)
     assert result["from"] == "audit-3.data"
     assert result["content"]["coverage"] != before["coverage"]
-    # The finished run is sealed: no plan has authority left, whoever sends it.
+    # An execution that has answered cannot answer again, and an unknown one never can.
     repeated, amended = _restore(planner.packet()), proposal(planner.packet(), "more")
     old = replace(planner, context=replace(planner.context, lease_id="old", execution_id="old"))
     for sender, answer in ((planner, repeated), (planner, amended), (old, amended)):

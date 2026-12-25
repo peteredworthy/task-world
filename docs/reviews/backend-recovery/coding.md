@@ -1,9 +1,17 @@
 # C2–C6 · Evidence on the named coding preset
 
-Run the [coding controls](../../../tests/integration/test_coding_evidence.py) from the repository root. The directory containing each version of the routine is a new Git repository. The fixture commits the YAML before discovery. Every launch obtains a coding-v1 reference over HTTP and requires 201 on both qualification and run creation, 202 on start, then reads the applied state. The production signal consumer, dispatcher, snapshot checkouts, check processes, review callbacks, and branch finalization run against disposable Git and SQLite state. Only the agents are scripted. These controls do not establish an autonomous model's ability to solve the feature.
+The runs recorded on this page came from end-to-end coding controls. Most of their cases are now unit tests on the same graph code, and one [joined run](../../../tests/integration/test_coding_program.py) still covers launch, repair, audit and commit. [`observe.py`](../../../scripts/backend_recovery/observe.py) lists the tests behind each of C2–C6.
+
+In the recorded runs, the directory containing each version of the routine is a new Git repository. The fixture commits the YAML before discovery. Every launch obtains a coding-v1 reference over HTTP and requires 201 on both qualification and run creation, 202 on start, then reads the applied state. The production signal consumer, dispatcher, snapshot checkouts, check processes, review callbacks, and branch finalization run against disposable Git and SQLite state. Only the agents are scripted. These controls do not establish an autonomous model's ability to solve the feature.
 
 ```sh
-uv run pytest --run-slow -n 4 --dist=load -rP -q --tb=short tests/integration/test_coding_evidence.py
+uv run pytest --run-slow -n 4 --dist=load -rP -q --tb=short \
+  tests/unit/test_program_delivery.py tests/unit/test_graph_decisions.py \
+  tests/unit/test_decision_unit_delivery.py tests/unit/test_verification_evidence_context.py \
+  tests/integration/test_coding_evidence.py tests/integration/test_coding_program.py \
+  tests/integration/test_coding_fault_readback.py \
+  tests/integration/test_graph_decision_unit_product_path.py \
+  tests/integration/test_graph_revision_evidence_readback.py
 ```
 
 ## C2–C4 · Dependent repair and proof integrity
