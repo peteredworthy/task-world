@@ -6,6 +6,7 @@ The subprocess runners use this module to enforce a consistent PATH-first
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import tempfile
@@ -27,10 +28,12 @@ def _ensure_git_wrapper_shim() -> str:
 
     The repository keeps the wrapper under a descriptive filename, so this helper
     creates/refreshes a ``git`` executable in a temp cache directory that shells
-    can resolve directly from PATH.
+    can resolve directly from PATH. Each checkout has its own: a shared one would
+    follow whichever checkout ran last, and dangle once that checkout is deleted.
     """
     wrapper_path = _find_git_wrapper()
-    cache_dir = Path(tempfile.gettempdir()) / _WRAPPER_CACHE_DIR
+    checkout_key = hashlib.sha256(str(wrapper_path).encode()).hexdigest()[:12]
+    cache_dir = Path(tempfile.gettempdir()) / f"{_WRAPPER_CACHE_DIR}-{checkout_key}"
     cache_dir.mkdir(parents=True, exist_ok=True)
     git_shim = cache_dir / "git"
 
