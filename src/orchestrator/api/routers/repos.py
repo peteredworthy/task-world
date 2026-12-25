@@ -127,7 +127,8 @@ async def remove_repository(
 ) -> None:
     """Remove a repository from the repos directory."""
     entry = repos_path / name
-    if not entry.exists() and not entry.is_symlink():
+    # "." and ".." name the repos directory itself and its parent.
+    if name in {".", ".."} or (not entry.exists() and not entry.is_symlink()):
         raise HTTPException(status_code=404, detail="Repository not found")
 
     if entry.is_symlink():
