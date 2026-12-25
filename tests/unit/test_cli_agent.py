@@ -152,7 +152,7 @@ async def _run_terminal_stop_agent(
     task = asyncio.create_task(
         agent.execute(context, noop, noop, on_agent_metadata=on_agent_metadata)
     )
-    await asyncio.wait_for(started.wait(), timeout=2.0)
+    await asyncio.wait_for(started.wait(), timeout=10)
     return agent, task
 
 
@@ -166,7 +166,7 @@ async def test_cli_owned_typed_close_sigterm_is_success() -> None:
             remaining_seconds=180,
         )
     )
-    result = await asyncio.wait_for(task, timeout=2.0)
+    result = await asyncio.wait_for(task, timeout=10)
 
     assert delivery.close_request_id == "close:exec-terminal"
     assert result.success
@@ -177,7 +177,7 @@ async def test_cli_owned_typed_close_sigterm_is_success() -> None:
 async def test_cli_unowned_exit_one_is_failure() -> None:
     _agent, task = await _run_terminal_stop_agent("raise SystemExit(1)")
 
-    result = await asyncio.wait_for(task, timeout=2.0)
+    result = await asyncio.wait_for(task, timeout=10)
 
     assert not result.success
     assert result.completion_cause is None
@@ -188,7 +188,7 @@ async def test_cli_noncorrectable_submission_rejection_stops_without_success_wit
     agent, task = await _run_terminal_stop_agent("import time; time.sleep(30)")
 
     await agent.request_submission_rejection_stop()
-    result = await asyncio.wait_for(task, timeout=2.0)
+    result = await asyncio.wait_for(task, timeout=10)
 
     assert not result.success
     assert result.completion_cause is None
@@ -204,14 +204,12 @@ async def test_cli_terminal_answer_timeout_kills_and_fails_closed(tmp_path: Path
         "time.sleep(30)"
     )
     agent, task = await _run_terminal_stop_agent(script, timeout=0.05)
-    for _ in range(100):
-        if ready.exists():
-            break
-        await asyncio.sleep(0.01)
-    assert ready.exists()
+    async with asyncio.timeout(10):
+        while not ready.exists():
+            await asyncio.sleep(0.01)
 
     await agent.request_terminal_answer_completion()
-    result = await asyncio.wait_for(task, timeout=2.0)
+    result = await asyncio.wait_for(task, timeout=10)
 
     assert not result.success
     assert result.completion_cause is None

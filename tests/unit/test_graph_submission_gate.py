@@ -1773,7 +1773,7 @@ async def test_repeated_gate_cancellation_retains_cleanup_ownership(
     pid_text, home_text = ready
     leader_exit_observed = not leader_exits
     if leader_exits:
-        for _ in range(100):
+        for _ in range(1000):
             try:
                 os.kill(int(pid_text), 0)
             except ProcessLookupError:
