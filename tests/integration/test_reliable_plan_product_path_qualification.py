@@ -60,6 +60,7 @@ from orchestrator.graph_runtime import (
     JoinedCaseId,
     JoinedDriverEvidence,
     run_joined_cases_in_processes,
+    run_joined_driver_case,
     run_reliable_plan_joined_cases,
     run_reliable_plan_product_path_scenarios,
     verified_reliable_plan_seed_config,
@@ -2534,7 +2535,7 @@ async def test_product_path_runner_records_decision_v1_identity_separately_from_
 async def test_a_joined_case_can_wait_for_input_or_stay_cancelled_after_a_restart(
     tmp_path: Path,
 ) -> None:
-    """Two joined cases really run, each in its own process, as in the product.
+    """Two joined cases really run, one of them in the product's process pool.
 
     The other outcomes are proven in ``test_frozen_evaluation_outcomes.py``, and
     ``test_joined_qualification_execution.py`` executes all of them on request.
@@ -2543,10 +2544,15 @@ async def test_a_joined_case_can_wait_for_input_or_stay_cancelled_after_a_restar
     async def execute(
         root: Path, case_ids: tuple[JoinedCaseId, ...]
     ) -> dict[JoinedCaseId, JoinedDriverEvidence]:
-        evidence = {case_id: scripted_case_evidence(case_id) for case_id in case_ids}
-        return evidence | await run_joined_cases_in_processes(
-            root, ("blocked", "cancellation-restart")
+        executed = await run_joined_cases_in_processes(root, ("blocked",))
+        executed["cancellation-restart"] = await run_joined_driver_case(
+            root, "cancellation-restart"
         )
+        return executed | {
+            case_id: scripted_case_evidence(case_id)
+            for case_id in case_ids
+            if case_id not in ("blocked", "cancellation-restart")
+        }
 
     result = await run_reliable_plan_joined_cases(
         canonical_decision_v1_joined_case_manifest(), root=tmp_path, execute=execute

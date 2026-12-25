@@ -42,7 +42,11 @@ from tests.integration.test_graph_run_driver import (
     _routine,
 )
 
-pytestmark = [pytest.mark.graph_qualification, pytest.mark.timeout(120)]
+pytestmark = [
+    pytest.mark.graph_qualification,
+    pytest.mark.timeout(120),
+    pytest.mark.xdist_group("forked_python_2"),
+]
 
 _DRIVER = """
 import asyncio, sys

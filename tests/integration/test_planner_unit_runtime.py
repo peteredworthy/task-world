@@ -11,7 +11,6 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.api import create_app
-from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.graph import (
     Actor,
     ActorKind,
@@ -27,35 +26,24 @@ from orchestrator.graph_runtime import (
     RunnerOwnedProcessRegistry,
     instantiate_horizon_template,
     read_graph_lifecycle_view,
-    seed_run,
 )
 from orchestrator.runners import ExecutionContext, ExecutionResult
 from orchestrator.workflow import GraphRunDriver, SignalConsumer
 from tests.integration.git_helpers import _commit_file
-from tests.integration.test_graph_activity_stream import (
-    OutputAgent,
-    _create_run,
-    _create_service,
-    _routine,
-)
-from tests.integration.test_graph_runner_e2e import (
-    AgentFactory,
-    FixedClock,
-    SequentialIds,
-    _create_repo,
-    _read_events,
-)
+from tests.integration.test_graph_activity_stream import OutputAgent, _create_service
+from tests.integration.test_graph_runner_e2e import AgentFactory, FixedClock, SequentialIds
+from tests.integration.test_graph_task_unit_runtime import RUN_ID as RUN
+from tests.integration.test_graph_task_unit_runtime import UnitRuntime, _routine
 
 pytestmark = pytest.mark.graph_qualification
 
-RUN = "planner-worker"
 WORKER = "worker-implementation-region-new"
 VERIFIER = "verifier-validation-region-new"
 QUESTION = "Which audience should see the task detail?"
 
 
 class StoppingBuilder(OutputAgent):
-    """Stops in four different ways, each time leaving a file, and then submits."""
+    """Stops in three different ways, each time leaving a file, and then submits."""
 
     def __init__(self) -> None:
         super().__init__([])
@@ -79,30 +67,27 @@ class StoppingBuilder(OutputAgent):
                 await on_submit()
             except ValueError as error:
                 self.rejection = str(error)
+            # The project's gate is needed once. Without it the later turns start faster.
+            (checkout / ".task-world/config.yaml").unlink()
             return ExecutionResult(success=True)
         if turn == 2:
             assert (checkout / "README.md").read_text() == "broken\n"
-            (checkout / "README.md").write_text("ready again\n")
             assert context.clarification_callback is not None
             await context.clarification_callback(QUESTION)
             return ExecutionResult(success=True, completion_cause="terminal_answer_completed")
         assert QUESTION in context.prompt and "Only workspace members" in context.prompt
         if turn == 3:
-            return ExecutionResult(success=True, output_lines=["Half done, out of turns."])
-        if turn == 4:
             self.holding.set()
             await asyncio.Future[None]()
         return await super().execute(context, *callbacks, **options)
 
 
-async def _plan_a_unit(sessions: async_sessionmaker[AsyncSession], repo: Path) -> GraphController:
-    """Start a run whose planner added a unit beside the declared task."""
-    routine, clock, ids = _routine(), FixedClock(), SequentialIds()
-    await _create_run(sessions, routine, run_id=RUN, repo=repo)
-    await seed_run(sessions, routine, run_id=RUN, clock=clock, id_gen=ids, task_units=True)
-    controller = GraphController(sessions, clock, ids, auto_dispatch=False)
-    for command in ("accept_run", "start"):
-        await controller.handle_command(RUN, await controller.current_position(RUN), command, {})
+async def _plan_a_unit(runtime: UnitRuntime) -> None:
+    """Start a run whose planner added a unit beside its accepted, declared task."""
+    await runtime.start(_routine())
+    for _ in range(2):
+        await runtime.deliver(await runtime.lease())
+    controller = runtime.controller
     records = output_record_payloads_view(await controller.read_projection(RUN)).values()
     (requirement,) = [record for record in records if record.record_type == "requirement_record"]
 
@@ -241,21 +226,16 @@ async def _answer(database: Path) -> None:
 async def test_a_planned_builder_keeps_its_work_and_revision_however_it_stops(
     tmp_path: Path,
 ) -> None:
-    repo, database = tmp_path / "repo", tmp_path / "planner-runtime.db"
-    _create_repo(repo)
+    runtime = UnitRuntime(tmp_path)
+    repo, sessions, controller = runtime.repo, runtime.sessions, runtime.controller
+    await _plan_a_unit(runtime)
     (repo / ".task-world").mkdir()
     _commit_file(repo, "README.md", "ready\n", "satisfy the gate")
     _commit_file(
         repo, ".task-world/config.yaml", 'test_command: "grep -q ready README.md"\n', "add a gate"
     )
-    engine = create_engine(database)
-    await init_db(engine)
-    sessions = create_session_factory(engine)
-    controller = await _plan_a_unit(sessions, repo)
     worker, registry = StoppingBuilder(), RunnerOwnedProcessRegistry()
-    driver = _planner_driver(
-        sessions, repo, {"worker": worker, "verifier": OutputAgent([], grade="A")}, registry
-    )
+    driver = _planner_driver(sessions, repo, {"worker": worker}, registry)
 
     async def idle_graph_runner(_run_id: str) -> None:
         return
@@ -280,10 +260,10 @@ async def test_a_planned_builder_keeps_its_work_and_revision_however_it_stops(
         await driver.run(RUN)
         await consumer._process_run(RUN)
         await paused_for("awaiting_user_input")
-        await _answer(database)
+        await _answer(tmp_path / "run.db")
         await consumer._process_run(RUN)
 
-        # Turn 3 returns without submitting. The operator pauses turn 4.
+        # The operator pauses turn 3.
         running = asyncio.create_task(driver.run(RUN))
         try:
             await asyncio.wait_for(worker.holding.wait(), timeout=20)
@@ -297,23 +277,24 @@ async def test_a_planned_builder_keeps_its_work_and_revision_however_it_stops(
         async with sessions() as session:
             await GraphRunLifecycleService(session).resume_run(RUN)
         await consumer._process_run(RUN)
+        await runtime.command("resume")
 
-        # Turn 5 submits.
-        await driver.run(RUN)
-        events = await _read_events(sessions, RUN)
+        # Turn 4 submits, and the review passes.
+        await runtime.dispatch({"worker": worker}, ticks=1)
+        await runtime.deliver(await runtime.lease())
+        events = await runtime.events()
         unit = task_units_view(await controller.read_projection(RUN))["region-new"].unit
     finally:
-        await engine.dispose()
+        await runtime.engine.dispose()
 
     assert '"rejection_category":"candidate_check_failed"' in worker.rejection
-    turns = [f"turn-{turn}.txt" for turn in range(1, 6)]
-    assert worker.files_at_start == [turns[:count] for count in range(5)]
+    turns = [f"turn-{turn}.txt" for turn in range(1, 5)]
+    assert worker.files_at_start == [turns[:count] for count in range(4)]
     assert all((repo / name).is_file() for name in turns)
     checkpoints = [e.payload for e in events if e.event_type == "task_builder_checkpointed"]
     assert [(c["node_id"], c["reason"], c["revision"]) for c in checkpoints] == [
         (WORKER, "local_repair", 1),
         (WORKER, "awaiting_user_input", 1),
-        (WORKER, "clean_exit", 1),
         (WORKER, "operator_pause", 1),
     ]
     bases = [

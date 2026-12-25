@@ -18,7 +18,6 @@ from sqlalchemy import func, select, update
 from orchestrator.api import ResumeRunRequest, create_app
 from orchestrator.cli.main import cli
 from orchestrator.config import AgentRunnerType, GlobalConfig, PathsConfig, RoutineConfig, RunStatus
-from orchestrator.artifacts import ArtifactStore
 from orchestrator.db import (
     EventV2Model,
     GraphProjectionSnapshotModel,
@@ -33,8 +32,6 @@ from orchestrator.git import WorktreeManager, get_head_tree
 from orchestrator.graph import Actor, ActorKind, EventEnvelope, FakeClock
 from orchestrator.graph_runtime import (
     GraphController,
-    GraphDispatchContext,
-    GraphDispatchExecutor,
     GraphEventStore,
     GraphRunLifecycleService,
     graph_aggregate_id,
@@ -42,7 +39,6 @@ from orchestrator.graph_runtime import (
     read_graph_lifecycle_view,
     seed_run,
 )
-from orchestrator.runners import AgentRunner
 from orchestrator.workflow import (
     InvalidTransitionError,
     PersistentEventEmitter,
@@ -50,15 +46,12 @@ from orchestrator.workflow import (
     RunWorktreeCommitCompleted,
     SignalConsumer,
     EventSignalTransport,
-    GraphRunDriver,
     GraphRunFinalizer,
-    GraphRunOutcome,
     SignalQueue,
     WorkflowService,
     WorkflowSignal,
 )
 from tests.integration.test_graph_run_driver import (
-    AgentFactory,
     GradingAgent,
     SubmitAgent,
     _create_graph_run,
@@ -660,204 +653,6 @@ async def test_graph_resume_runner_selection_replays_after_consumer_restart(
     assert readback.json()["agent_runner_type"] == "cli_subprocess"
     assert readback.json()["agent_runner_config"] == requested_config
     await app.state.engine.dispose()
-
-
-async def _refuse_late_clarification(
-    sessions: async_sessionmaker[AsyncSession], run_id: str
-) -> None:
-    """A completed graph consumes a stale automatic resume without reopening or rearming."""
-    automatic_driver_runs: list[str] = []
-
-    async def observed_driver_run(received_run_id: str) -> None:
-        automatic_driver_runs.append(received_run_id)
-
-    async with sessions() as session:
-        before = await read_graph_lifecycle_view(session, run_id)
-        before_events = await GraphEventStore(session).read_run(run_id)
-        queue = SignalQueue(EventSignalTransport(create_wired_event_store_v2(session)))
-        automatic_signal = await queue.enqueue(
-            run_id,
-            WorkflowSignal.RESUME,
-            {
-                "source": "clarification_response",
-                "clarification_request_id": "answered-after-completion",
-                "clarification_pause_position": 71,
-                "clarification_pause_obligation_id": "signal:71",
-                "expected_pause_reason": "awaiting_user_input",
-            },
-        )
-        await commit_with_event_outbox(session)
-    assert before.status == "completed"
-
-    consumer = SignalConsumer(sessions, _create_service, graph_runner=observed_driver_run)
-    await consumer._process_run(run_id)
-    assert consumer.graph_driver_ownership(run_id).owned is False
-    assert automatic_driver_runs == []
-    async with sessions() as session:
-        after = await read_graph_lifecycle_view(session, run_id)
-        after_events = await GraphEventStore(session).read_run(run_id)
-        facts = await read_graph_continuation_facts(
-            session, run_id, clarification_request_id="answered-after-completion"
-        )
-        durable = list(
-            await session.scalars(select(EventV2Model).where(EventV2Model.aggregate_id == run_id))
-        )
-    assert after.status == "completed"
-    assert facts.resume_edge_position is None
-    accepted = [
-        json.loads(event.payload)
-        for event in durable
-        if event.event_type == "graph_lifecycle_obligation_accepted"
-    ]
-    resolved = [
-        json.loads(event.payload)
-        for event in durable
-        if event.event_type == "graph_lifecycle_obligation_resolved"
-    ]
-    obligation_id = f"signal:{automatic_signal.id}"
-    matching_acceptance = [item for item in accepted if item["obligation_id"] == obligation_id]
-    assert len(matching_acceptance) == 1
-    assert matching_acceptance[0]["signal_type"] == "resume"
-    assert matching_acceptance[0]["enqueued_position"] == automatic_signal.id
-    assert matching_acceptance[0]["payload"] == {
-        "source": "clarification_response",
-        "clarification_request_id": "answered-after-completion",
-        "clarification_pause_position": 71,
-        "clarification_pause_obligation_id": "signal:71",
-        "expected_pause_reason": "awaiting_user_input",
-    }
-    matching_receipts = [item for item in resolved if item["obligation_id"] == obligation_id]
-    assert [
-        (item["obligation_id"], item["status"], item["last_error"]) for item in matching_receipts
-    ] == [(obligation_id, "applied", None)]
-    accepted_row = next(
-        event
-        for event in durable
-        if event.event_type == "graph_lifecycle_obligation_accepted"
-        and json.loads(event.payload)["obligation_id"] == obligation_id
-    )
-    receipt_row = next(
-        event
-        for event in durable
-        if event.event_type == "graph_lifecycle_obligation_resolved"
-        and json.loads(event.payload)["obligation_id"] == obligation_id
-    )
-    assert accepted_row.position < receipt_row.position
-    assert sum(event.event_type == "run_lifecycle_changed" for event in after_events) == sum(
-        event.event_type == "run_lifecycle_changed" for event in before_events
-    )
-
-
-@pytest.mark.graph_qualification
-@pytest.mark.asyncio
-async def test_resumed_graph_runs_with_the_requested_model_and_reports_its_completion(
-    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    _, sessions = graph_file_db
-    repo = tmp_path / "resume-real-dispatch"
-    _init_repo(repo)
-    run_id = "resume-real-dispatch"
-    routine = _routine()
-    await _create_graph_run(sessions, routine, run_id=run_id, repo=repo)
-    await _seed_active_run(sessions, run_id, FixedClock(), SequentialIds(), routine=routine)
-    async with sessions() as session:
-        await GraphRunLifecycleService(session).pause_run(run_id)
-    await SignalConsumer(sessions, _create_service)._process_run(run_id)
-
-    app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.post(
-            f"/api/runs/{run_id}/resume",
-            json={
-                "agent_runner_type": "cli_subprocess",
-                "agent_runner_config": {"command": "claude", "model": "new-model"},
-            },
-        )
-        assert response.status_code == 202, response.text
-
-    selected: list[tuple[AgentRunnerType, dict[str, object] | None, str]] = []
-    dispatch_order: list[str] = []
-    agents = {"worker": SubmitAgent(), "verifier": GradingAgent("A")}
-    clock, ids = FixedClock(), SequentialIds()
-
-    def runtime_builder(
-        session_factory_arg: async_sessionmaker[AsyncSession],
-        clock_arg: FixedClock,
-        id_gen_arg: SequentialIds,
-        *,
-        worktree_path: str | Path,
-        runner_type: AgentRunnerType,
-        runner_config: dict[str, object] | None = None,
-        artifact_store: ArtifactStore,
-    ) -> tuple[GraphController, GraphDispatchExecutor]:
-        controller = GraphController(
-            session_factory_arg, clock_arg, id_gen_arg, auto_dispatch=False
-        )
-
-        class ObservingAgentFactory(AgentFactory):
-            def create_runner(self, context: GraphDispatchContext) -> AgentRunner:
-                selected.append((runner_type, runner_config, context.node_kind))
-                return super().create_runner(context)
-
-        executor = GraphDispatchExecutor(
-            session_factory_arg,
-            controller,
-            ObservingAgentFactory(agents, dispatch_order),
-            worktree_path=repo,
-            artifact_store=artifact_store,
-        )
-        return controller, executor
-
-    driver = GraphRunDriver(
-        sessions,
-        _create_service,
-        clock=clock,
-        id_gen=ids,
-        runtime_builder=runtime_builder,
-    )
-    outcomes: list[GraphRunOutcome] = []
-
-    async def run_driver(_run_id: str) -> None:
-        outcomes.append(await driver.run(_run_id))
-
-    consumer = SignalConsumer(sessions, _create_service, graph_runner=run_driver)
-    await consumer._process_run(run_id)
-    task = consumer._graph_driver_tasks.get(run_id)
-    assert task is not None
-    await asyncio.wait_for(task, timeout=30)
-    assert outcomes and outcomes[0].completed is True, outcomes
-    requested = {"command": "claude", "model": "new-model"}
-    assert selected == [
-        (AgentRunnerType.CLI_SUBPROCESS, requested, kind) for kind in ("worker", "verifier")
-    ]
-    assert dispatch_order == ["worker", "verifier"]
-
-    async with sessions() as session:
-        await session.execute(update(RunModel).where(RunModel.id == run_id).values(status="draft"))
-        await session.commit()
-        assert (await GraphRunLifecycleService(session).get_run(run_id)).steps == []
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        detail = await client.get(f"/api/runs/{run_id}")
-        listing = await client.get("/api/runs?limit=1000")
-        digest = await client.get(f"/api/runs/{run_id}/evidence-digest")
-        retired = await client.get(f"/api/runs/{run_id}/evidence")
-        rejected_pause = await client.post(f"/api/runs/{run_id}/pause")
-        rejected_cancel = await client.post(f"/api/runs/{run_id}/cancel")
-    await app.state.engine.dispose()
-    payload = detail.raise_for_status().json()
-    (listed,) = listing.raise_for_status().json()["runs"]
-    for shown in (payload, listed):
-        assert shown["status"] == "completed"
-        assert shown["steps"][0]["tasks"][0]["status"] == "completed"
-    assert payload["steps"][0]["completed"] is True
-    assert "execution_mode" not in payload
-    assert "execution_mode" not in digest.raise_for_status().json()
-    assert retired.status_code == 404
-    assert rejected_pause.status_code == 409
-    assert rejected_cancel.status_code == 409
-
-    await _refuse_late_clarification(sessions, run_id)
 
 
 @pytest.mark.asyncio

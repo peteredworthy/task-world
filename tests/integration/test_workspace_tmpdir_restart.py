@@ -36,7 +36,7 @@ from tests.integration.test_graph_runner_e2e import FixedClock
 from tests.integration.test_graph_semantic_checkout_restart import RUN_ID, semantic_receipts, setup
 from tests.integration.test_graph_submission_quality_gate import HostileReadOnlySemanticAgent
 
-pytestmark = pytest.mark.graph_qualification
+pytestmark = [pytest.mark.graph_qualification, pytest.mark.xdist_group("forked_python_2")]
 
 
 class _WaitingSemantic(HostileReadOnlySemanticAgent):

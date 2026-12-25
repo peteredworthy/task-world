@@ -42,7 +42,6 @@ class ObservedLogHandler(logging.Handler):
 handler = ObservedLogHandler()
 logging.getLogger().addHandler(handler)
 importlib.import_module("tests.conftest")
-importlib.import_module("tests.integration.test_native_work_result_inspection")
 importlib.import_module("openhands.sdk")
 after = {name: logging.getLogger(name).level for name in configured}
 logging.getLogger("sqlalchemy").warning("bootstrap-proof-warning")

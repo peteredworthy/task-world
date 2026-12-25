@@ -31,7 +31,7 @@ pytestmark = [pytest.mark.slow, pytest.mark.graph_qualification]
 SCENARIOS = ("general", "edge-heavy", "record-heavy")
 EVENT_COUNT = 10_000
 # CPU seconds of _reference_loop on a performance core of an Apple M1 Max.
-REFERENCE_LOOP_SECONDS = 0.057
+REFERENCE_LOOP_SECONDS = 0.0114
 
 
 def _performance_event(index: int, event_type: str, payload: dict[str, object]) -> EventEnvelope:
@@ -140,7 +140,7 @@ def _replay(events: tuple[EventEnvelope, ...]) -> GraphProjection:
 
 def _reference_loop() -> float:
     started = thread_time()
-    sum(number * number % 7 for number in range(1_000_000))
+    sum(number * number % 7 for number in range(200_000))
     return thread_time() - started
 
 

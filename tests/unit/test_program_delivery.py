@@ -320,6 +320,7 @@ def test_planner_sees_accepted_work_and_an_open_feature_until_audit() -> None:
     assert not any(r["value"]["exit_code"] for r in run.records("check_result"))
     reviews = run.records("verification_report", BASE)
     assert [report["outcome"] for report in reviews] == ["failed", "passed"]
+    assert sorted(f.unit.revision for f in task_units_view(run.state).values()) == [1, 2]
     first, second = (run.seen(f"program-plan-{n}")[0].packet() for n in (1, 2))
     audit = run.seen("program-audit")[0].packet()
     assert first["specification"] == second["specification"] == audit["specification"] == goal
@@ -329,7 +330,11 @@ def test_planner_sees_accepted_work_and_an_open_feature_until_audit() -> None:
     assert [item["work"]["key"] for item in second["accepted"]] == ["base"]
     assert second["accepted"][0]["checks"]["acceptance"]["exit_code"] == 0
     # The next planner reads the accepted tree.
-    assert run.seen("program-plan-2")[0].files == {"base.txt": b"base-ok\n"}
+    accepted = {"base.txt": b"base-ok\n"}
+    assert run.seen("program-plan-2")[0].files == accepted
+    # So does the task it plans, and the audit reads both changes.
+    assert run.seen(f"worker-{DEPENDENT}")[0].base == accepted
+    assert run.seen("program-audit")[0].files == {**accepted, "dependent.txt": b"dependent-ok\n"}
     # A reviewer is asked for this task's contribution, never the whole feature.
     feature = first["requirements"]["specification"]
     for key in ("base", "dependent"):

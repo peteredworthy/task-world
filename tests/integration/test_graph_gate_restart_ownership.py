@@ -49,7 +49,7 @@ from tests.integration.test_graph_run_driver import (
     _shared_driver,
 )
 
-pytestmark = pytest.mark.graph_qualification
+pytestmark = [pytest.mark.graph_qualification, pytest.mark.xdist_group("forked_python_1")]
 
 
 async def test_live_gate_recovery_error_does_not_expose_command() -> None:

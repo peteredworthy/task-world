@@ -361,7 +361,7 @@ async def _create_service(session: AsyncSession) -> WorkflowService:
 
 @dataclass(frozen=True)
 class FailedReview:
-    """A real run, saved just after its first candidate failed review."""
+    """A run with a real first candidate, saved just after its review failed."""
 
     live: Path
     saved: Path
@@ -378,12 +378,14 @@ async def failed_review(tmp_path_factory: pytest.TempPathFactory) -> FailedRevie
     try:
         await runtime.start(_routine())
         builder = WritingAgent({f"{BUILDER}-attempt-1.txt": "attempt 1\n", **_ordinary_change()})
-        verifier = SequencedGradingAgent(["C"])
-        await runtime.dispatch({"worker": builder, "verifier": verifier}, ticks=2)
+        await runtime.dispatch({"worker": builder}, ticks=1)
+        review = await runtime.lease()
+        verifier_prompt = prepare_runner_prompt(await runtime.context(review))[0]
+        await runtime.deliver(review, "fail")
     finally:
         await runtime.engine.dispose()
     shutil.copytree(live, root / "saved")
-    return FailedReview(live, root / "saved", builder.prompts[0], verifier.prompts[0])
+    return FailedReview(live, root / "saved", builder.prompts[0], verifier_prompt)
 
 
 @pytest.fixture
@@ -493,34 +495,24 @@ async def test_an_ordinary_few_file_change_fits_the_event_envelope(reviewed: Uni
     assert "git" not in file_state["payload"]
 
 
-async def test_a_change_of_many_files_is_finalized(reviewed: UnitRuntime) -> None:
-    """A change past the old ~150-path ceiling stages and finalizes.
+async def test_a_revision_survives_a_crash_and_a_stall_and_finalizes_many_files(
+    reviewed: UnitRuntime,
+) -> None:
+    """Revision 2 keeps candidate 1 however its builder stops, until one submits.
 
-    Run f6a543f9's builder changed 311 files. Inline manifests and file-state
-    inventories exceeded the 32 KiB event envelope, so the builder could not
-    finalize and was left running.
+    A crash recovers to that execution's start, and the retry sees it as this
+    revision's prior failure. A builder that returns without a change or a
+    submission pauses the run: the API says so without asking for an answer, and
+    resuming continues the same revision on the same worktree.
+
+    The last builder changes more files than the old ~150-path ceiling. Run
+    f6a543f9's builder changed 311: inline manifests and file-state inventories
+    exceeded the 32 KiB event envelope, so it could not finalize and was left
+    running.
     """
-    change = {f"generated/file-{index:04d}.txt": f"{index}\n" for index in range(160)}
-    await reviewed.dispatch({"worker": WritingAgent(change)}, ticks=1)
+    builder = ScriptedUnitWorkerAgent({BUILDER: ["crash", "stall"]}, first_attempt=2)
 
-    projection = await reviewed.controller.read_projection(RUN_ID)
-    assert node_states_view(projection)[BUILDER] == "submitted"
-    events = await reviewed.events()
-    assert _payloads(events, "runner_boundary_manifest_recorded")
-    assert _payloads(events, "file_state_paths_recorded")
-    assert not _payloads(events, "runner_recovery_requested")
-    assert max(len(event.model_dump_json().encode()) for event in events) <= 32 * 1024
-
-
-async def test_a_crash_in_a_revision_keeps_the_previous_candidate(reviewed: UnitRuntime) -> None:
-    """A crash in revision 2 recovers to that execution's start, which holds candidate 1.
-
-    The retry continues the revision (same candidate id, same findings) and sees
-    the crash as this revision's prior failure.
-    """
-    builder = ScriptedUnitWorkerAgent({BUILDER: ["crash", "submit"]}, first_attempt=2)
-
-    # The builder crashes, its worktree is restored, and the builder retries.
+    # The builder crashes, its worktree is restored, and the retry stalls.
     await reviewed.dispatch({"worker": builder}, ticks=3)
 
     first = f"{BUILDER}-attempt-1.txt"
@@ -529,28 +521,7 @@ async def test_a_crash_in_a_revision_keeps_the_previous_candidate(reviewed: Unit
     assert "prior_attempt_failure" not in crashed
     assert f"{BUILDER} attempt 2 crashed" in retried
     assert "revision: attempt 2 of 3." in retried
-    unit = await reviewed.unit()
-    assert (unit.status, unit.revision) == ("open", 2)
-    candidates = _payloads(
-        await reviewed.events(), "output_record_accepted", producer_node_id=BUILDER
-    )
-    assert candidates[-1]["candidate_id"] == "candidate-step-1-task-1-2"
-
-
-async def test_a_stalled_builder_holds_the_run_until_the_operator_resumes_it(
-    reviewed: UnitRuntime,
-) -> None:
-    """A builder that returns without a change or a submission pauses the run.
-
-    The API says so without asking for an answer, and resuming continues the
-    same review revision on the same worktree.
-    """
-    builder = ScriptedUnitWorkerAgent({BUILDER: ["stall", "submit"]}, first_attempt=2)
-
-    await reviewed.dispatch({"worker": builder}, ticks=2)
-
     projection = await reviewed.controller.read_projection(RUN_ID)
-    assert builder.attempts == {BUILDER: 2}
     assert node_states_view(projection)[BUILDER] == "suspended"
     assert project_graph_outcome(
         RUN_ID, project_graph_projection_snapshot([], projection=projection)
@@ -577,22 +548,29 @@ async def test_a_stalled_builder_holds_the_run_until_the_operator_resumes_it(
 
     for name in ("resume", "resume"):
         await reviewed.command(name)
-    await reviewed.dispatch({"worker": builder}, ticks=1)
+    finisher = WritingAgent({f"generated/file-{n:04d}.txt": f"{n}\n" for n in range(160)})
+    await reviewed.dispatch({"worker": finisher}, ticks=1)
 
-    assert builder.files_at_start[BUILDER] == [[f"{BUILDER}-attempt-1.txt"]] * 2
-    resumed = builder.prompts[BUILDER][1]
+    # The last builder left the attempts' files as it found them.
+    assert [path.name for path in reviewed.repo.glob(f"{BUILDER}-attempt-*.txt")] == [first]
+    (resumed,) = finisher.prompts
     assert "pick up the next unfinished action" in resumed
-    assert "attempt 2: half done, out of turns." in resumed
+    assert "attempt 3: half done, out of turns." in resumed
     unit = await reviewed.unit()
     assert (unit.status, unit.revision) == ("open", 2)
     assert [
         (saved.revision, saved.changed_path_count, saved.paused)
         for saved in unit.builder_checkpoints
     ] == [(2, 0, True)]
-    candidates = _payloads(
-        await reviewed.events(), "output_record_accepted", producer_node_id=BUILDER
-    )
+    projection = await reviewed.controller.read_projection(RUN_ID)
+    assert node_states_view(projection)[BUILDER] == "submitted"
+    events = await reviewed.events()
+    candidates = _payloads(events, "output_record_accepted", producer_node_id=BUILDER)
     assert candidates[-1]["candidate_id"] == "candidate-step-1-task-1-2"
+    assert _payloads(events, "runner_boundary_manifest_recorded")
+    assert _payloads(events, "file_state_paths_recorded")
+    assert len(_payloads(events, "runner_recovery_requested")) == 1  # the crash
+    assert max(len(event.model_dump_json().encode()) for event in events) <= 32 * 1024
 
 
 async def test_every_task_phase_is_briefed_with_the_authored_context(tmp_path: Path) -> None:

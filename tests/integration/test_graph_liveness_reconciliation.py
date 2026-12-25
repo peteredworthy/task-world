@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from sqlalchemy import select
@@ -33,6 +34,7 @@ from orchestrator.graph_runtime import (
     GraphRunLifecycleService,
     OutboxDispatcher,
     RunnerOwnedProcessRegistry,
+    inspect_execution_resource_settlement,
     read_graph_lifecycle_view,
 )
 from orchestrator.graph_runtime.process_ownership import (
@@ -533,15 +535,6 @@ async def _wait_until_unowned(consumer: SignalConsumer, run_id: str) -> None:
         await asyncio.sleep(0)
 
 
-async def _wait_for_owner_count(
-    registry: RunnerOwnedProcessRegistry,
-    run_id: str,
-    expected: int,
-) -> None:
-    while registry.run_owner_count(run_id) != expected:
-        await asyncio.sleep(0.01)
-
-
 @pytest.mark.asyncio
 async def test_runtime_observation_read_is_latest_per_active_execution_not_global_tail(
     tmp_path: Path,
@@ -835,384 +828,51 @@ async def test_owned_driver_with_expired_baseline_execution_is_quiesced_and_rear
         await engine.dispose()
 
 
-@pytest.mark.asyncio
-async def test_manual_pause_joins_staged_in_process_owner_before_recovery(
-    tmp_path: Path,
-) -> None:
-    """STOPPING remains visible until child, task, owner, and lease are gone."""
-    engine = create_engine(tmp_path / "graph-manual-pause.db")
-    await init_db(engine)
-    session_factory = create_session_factory(engine)
-    repo = tmp_path / "repo-manual-pause"
-    _init_repo(repo)
-    run_id = "manual-pause"
-    graph_clock = FixedClock()
-    ids = SequentialIds()
-    agent = PausableObservedAgent(stage_submission=True)
-    process_registry = RunnerOwnedProcessRegistry()
+@dataclass(frozen=True)
+class StoppableRuns:
+    """Runs with real owned runners behind one driver and one process registry."""
+
+    sessions: async_sessionmaker[AsyncSession]
+    clock: FixedClock
+    ids: SequentialIds
+    registry: RunnerOwnedProcessRegistry
+    driver: GraphRunDriver
+    executors: list[GraphDispatchExecutor]
+
+    def consumer(self) -> SignalConsumer:
+        return SignalConsumer(
+            self.sessions,
+            _workflow_service,
+            graph_runner=self.driver.run,
+            graph_execution_quiescence_preparer=self.registry.prepare_run_quiescence,
+            graph_execution_quiescer=self.registry.quiesce_run,
+            graph_safe_effect_drainer=self.driver.quiesce_run,
+            graph_owner_checker=self.registry.has_run_owners,
+            liveness_clock=self.clock,
+        )
+
+    def controller(self) -> GraphController:
+        return GraphController(self.sessions, self.clock, self.ids, auto_dispatch=False)
+
+    async def status(self, run_id: str) -> str:
+        """The visible status. The compatibility row never changes."""
+        async with self.sessions() as session:
+            assert (await WorkflowService(session).get_run(run_id)).status == RunStatus.DRAFT
+            return (await read_graph_lifecycle_view(session, run_id)).status
+
+
+async def _workflow_service(session: AsyncSession) -> WorkflowService:
+    return WorkflowService(session)
+
+
+def _stoppable_runs(
+    sessions: async_sessionmaker[AsyncSession], agents: dict[Path, PausableObservedAgent]
+) -> StoppableRuns:
     executors: list[GraphDispatchExecutor] = []
 
-    async def create_service(session: AsyncSession) -> WorkflowService:
-        return WorkflowService(session)
-
-    async def active_admission(received_run_id: str) -> bool:
-        async with session_factory() as session:
-            view = await read_graph_lifecycle_view(session, received_run_id)
-        return view.run_state == "active" and not view.pending_stop
-
-    def runtime_builder(
-        sf: async_sessionmaker[AsyncSession],
-        clock: FixedClock,
-        id_gen: SequentialIds,
-        *,
-        worktree_path: Path,
-        runner_type: AgentRunnerType,
-        runner_config: dict[str, object] | None = None,
-        artifact_store: FilesystemArtifactStore,
-        process_registry: RunnerOwnedProcessRegistry,
-    ) -> tuple[GraphController, GraphDispatchExecutor]:
-        del worktree_path, runner_type, runner_config
-        controller = GraphController(sf, clock, id_gen, auto_dispatch=False)
-        executor = GraphDispatchExecutor(
-            sf,
-            controller,
-            GraphAgentFactory({"worker": agent, "verifier": GradingAgent("A")}),
-            worktree_path=repo,
-            artifact_store=artifact_store,
-            process_registry=process_registry,
-            agent_dispatch_admission=active_admission,
-            runner_health_interval=30.0,
-            utcnow=clock.now,
-        )
-        executors.append(executor)
-        return controller, executor
-
-    try:
-        await _create_graph_run(session_factory, _graph_routine(), run_id=run_id, repo=repo)
-        driver = GraphRunDriver(
-            session_factory,
-            create_service,
-            clock=graph_clock,
-            id_gen=ids,
-            runtime_builder=runtime_builder,
-            process_registry=process_registry,
-        )
-        consumer = SignalConsumer(
-            session_factory,
-            create_service,
-            graph_runner=driver.run,
-            graph_execution_quiescence_preparer=process_registry.prepare_run_quiescence,
-            graph_execution_quiescer=process_registry.quiesce_run,
-            graph_safe_effect_drainer=driver.quiesce_run,
-            graph_owner_checker=process_registry.has_run_owners,
-            liveness_clock=graph_clock,
-        )
-        async with session_factory() as session:
-            await GraphRunLifecycleService(session).start_run(run_id)
-        await consumer._process_run(run_id)
-        await agent.reached.wait()
-        projection = await GraphController(
-            session_factory, graph_clock, ids, auto_dispatch=False
-        ).read_projection(run_id)
-        execution_id, attempt = next(iter(execution_attempts_view(projection).items()))
-        assert attempt.state == "submission_staged"
-        assert process_registry.has_run_owners(run_id) is True
-        assert agent.process is None
-        assert agent.execution_unwound_count == 0
-
-        async with session_factory() as session:
-            stopping = await GraphRunLifecycleService(session).pause_run(
-                run_id,
-                reason="manual_pause",
-            )
-        assert stopping.status == RunStatus.DRAFT
-        async with session_factory() as session:
-            assert (await read_graph_lifecycle_view(session, run_id)).status == "stopping"
-        assert process_registry.has_run_owners(run_id) is True
-
-        stop_controller = GraphController(session_factory, graph_clock, ids, auto_dispatch=False)
-        pending_stop_write = await stop_controller.handle_command(
-            run_id,
-            await stop_controller.current_position(run_id),
-            "schedule_tick",
-        )
-        assert pending_stop_write.events == []
-
-        await consumer._process_run(run_id)
-
-        async with session_factory() as session:
-            paused = await WorkflowService(session).get_run(run_id)
-            paused_view = await read_graph_lifecycle_view(session, run_id)
-        assert paused.status == RunStatus.DRAFT
-        assert paused_view.status == "paused"
-        assert consumer.graph_driver_ownership(run_id).owned is False
-        assert process_registry.has_run_owners(run_id) is False
-        assert agent.execution_unwound_count == 1
-
-        projection = await GraphController(
-            session_factory, graph_clock, ids, auto_dispatch=False
-        ).read_projection(run_id)
-        recovery_request = next(
-            event
-            for event in await _events(session_factory, run_id)
-            if event.event_type == "runner_recovery_requested"
-        )
-        assert recovery_request.payload["retry_after_recovery"] is True
-        assert all(lease.state != "active" for lease in leases_view(projection).values())
-        recovered = execution_attempts_view(projection)[execution_id]
-        assert recovered.state == "recovered"
-        assert recovered.recovery_reason == "cancelled"
-        assert recovered.retry_after_recovery is True
-
-        for executor in executors:
-            await OutboxDispatcher(session_factory, executor, graph_clock).dispatch_pending(
-                run_id=run_id
-            )
-        restarted = SignalConsumer(
-            session_factory,
-            create_service,
-            graph_runner=driver.run,
-            graph_execution_quiescence_preparer=process_registry.prepare_run_quiescence,
-            graph_execution_quiescer=process_registry.quiesce_run,
-            graph_safe_effect_drainer=driver.quiesce_run,
-            graph_owner_checker=process_registry.has_run_owners,
-            liveness_clock=graph_clock,
-        )
-        assert (await restarted.reconcile_graph_liveness_once()).graph_runs == 0
-        assert process_registry.has_run_owners(run_id) is False
-        assert agent.cancel_count == 1
-
-        async with session_factory() as session:
-            resume_source = await GraphRunLifecycleService(session).resume_run(run_id)
-        assert resume_source.status == RunStatus.DRAFT
-        await restarted._process_run(run_id)
-        await _wait_for_owner_count(process_registry, run_id, 1)
-        while agent.start_count != 2:
-            await asyncio.sleep(0.01)
-        await asyncio.wait_for(agent.reached.wait(), timeout=5)
-        assert agent.start_count == 2
-        assert process_registry.run_owner_count(run_id) == 1
-        resumed_projection = await GraphController(
-            session_factory, graph_clock, ids, auto_dispatch=False
-        ).read_projection(run_id)
-        assert run_state(resumed_projection) == "active"
-        assert (
-            sum(lease.state == "active" for lease in leases_view(resumed_projection).values()) == 1
-        )
-
-        async with session_factory() as session:
-            await GraphRunLifecycleService(session).pause_run(
-                run_id, reason="resume_proof_complete"
-            )
-        await restarted._process_run(run_id)
-        await _wait_for_owner_count(process_registry, run_id, 0)
-        async with session_factory() as session:
-            repaused = await WorkflowService(session).get_run(run_id)
-            repaused_view = await read_graph_lifecycle_view(session, run_id)
-        assert repaused.status == RunStatus.DRAFT
-        assert repaused_view.status == "paused"
-        repaused_projection = await GraphController(
-            session_factory, graph_clock, ids, auto_dispatch=False
-        ).read_projection(run_id)
-        assert run_state(repaused_projection) == "paused"
-        assert restarted.graph_driver_ownership(run_id).owned is False
-        async with asyncio.timeout(5):
-            while agent.execution_unwound_count < agent.start_count:
-                await asyncio.sleep(0.01)
-        assert agent.execution_unwound_count == agent.start_count
-    finally:
-        agent.release.set()
-        for executor in executors:
-            executor.cancel_all()
-            await executor.wait_for_all()
-        await engine.dispose()
-
-
-async def _exercise_manual_cancel_recovery(tmp_path: Path, *, stage_submission: bool) -> None:
-    """A public cancel cannot become terminal while a real runner still owns work."""
-    suffix = "staged" if stage_submission else "baseline"
-    engine = create_engine(tmp_path / f"graph-manual-cancel-{suffix}.db")
-    await init_db(engine)
-    session_factory = create_session_factory(engine)
-    repo = tmp_path / f"repo-manual-cancel-{suffix}"
-    _init_repo(repo)
-    run_id = f"manual-cancel-{suffix}"
-    graph_clock = FixedClock()
-    ids = SequentialIds()
-    agent = PausableObservedAgent(stage_submission=stage_submission)
-    process_registry = RunnerOwnedProcessRegistry()
-    executors: list[GraphDispatchExecutor] = []
-
-    async def create_service(session: AsyncSession) -> WorkflowService:
-        return WorkflowService(session)
-
-    async def active_admission(received_run_id: str) -> bool:
-        async with session_factory() as session:
-            view = await read_graph_lifecycle_view(session, received_run_id)
-        return view.run_state == "active" and not view.pending_stop
-
-    def runtime_builder(
-        sf: async_sessionmaker[AsyncSession],
-        clock: FixedClock,
-        id_gen: SequentialIds,
-        *,
-        worktree_path: Path,
-        runner_type: AgentRunnerType,
-        runner_config: dict[str, object] | None = None,
-        artifact_store: FilesystemArtifactStore,
-        process_registry: RunnerOwnedProcessRegistry,
-    ) -> tuple[GraphController, GraphDispatchExecutor]:
-        del worktree_path, runner_type, runner_config
-        controller = GraphController(sf, clock, id_gen, auto_dispatch=False)
-        executor = GraphDispatchExecutor(
-            sf,
-            controller,
-            GraphAgentFactory({"worker": agent, "verifier": GradingAgent("A")}),
-            worktree_path=repo,
-            artifact_store=artifact_store,
-            process_registry=process_registry,
-            agent_dispatch_admission=active_admission,
-            runner_health_interval=30.0,
-            utcnow=clock.now,
-        )
-        executors.append(executor)
-        return controller, executor
-
-    try:
-        await _create_graph_run(session_factory, _graph_routine(), run_id=run_id, repo=repo)
-        driver = GraphRunDriver(
-            session_factory,
-            create_service,
-            clock=graph_clock,
-            id_gen=ids,
-            runtime_builder=runtime_builder,
-            process_registry=process_registry,
-        )
-        consumer = SignalConsumer(
-            session_factory,
-            create_service,
-            graph_runner=driver.run,
-            graph_execution_quiescence_preparer=process_registry.prepare_run_quiescence,
-            graph_execution_quiescer=process_registry.quiesce_run,
-            graph_safe_effect_drainer=driver.quiesce_run,
-            graph_owner_checker=process_registry.has_run_owners,
-            liveness_clock=graph_clock,
-        )
-        async with session_factory() as session:
-            await GraphRunLifecycleService(session).start_run(run_id)
-        await consumer._process_run(run_id)
-        await agent.reached.wait()
-        projection = await GraphController(
-            session_factory, graph_clock, ids, auto_dispatch=False
-        ).read_projection(run_id)
-        execution_id, attempt = next(iter(execution_attempts_view(projection).items()))
-        assert attempt.state == ("submission_staged" if stage_submission else "baseline_captured")
-        assert process_registry.run_owner_count(run_id) == 1
-        assert agent.process is None
-        assert agent.execution_unwound_count == 0
-
-        async with session_factory() as session:
-            stopping = await GraphRunLifecycleService(session).cancel_run(
-                run_id,
-                reason="manual_cancel",
-            )
-        assert stopping.status == RunStatus.DRAFT
-        async with session_factory() as session:
-            assert (await read_graph_lifecycle_view(session, run_id)).status == "stopping"
-        assert process_registry.run_owner_count(run_id) == 1
-
-        await consumer._process_run(run_id)
-
-        async with session_factory() as session:
-            cancelled = await WorkflowService(session).get_run(run_id)
-            cancelled_view = await read_graph_lifecycle_view(session, run_id)
-        graph_events = await _events(session_factory, run_id)
-        assert cancelled.status == RunStatus.DRAFT
-        assert cancelled_view.status == "cancelled"
-        assert consumer.graph_driver_ownership(run_id).owned is False
-        assert process_registry.run_owner_count(run_id) == 0
-        assert agent.execution_unwound_count == 1
-
-        projection = await GraphController(
-            session_factory, graph_clock, ids, auto_dispatch=False
-        ).read_projection(run_id)
-        assert all(lease.state != "active" for lease in leases_view(projection).values())
-        recovered = execution_attempts_view(projection)[execution_id]
-        assert recovered.state == "recovered"
-        assert recovered.recovery_reason == "cancelled"
-
-        recovery_requested = next(
-            event.position
-            for event in graph_events
-            if event.event_type == "runner_recovery_requested"
-        )
-        recovery_completed = next(
-            event.position
-            for event in graph_events
-            if event.event_type == "runner_recovery_completed"
-        )
-        graph_cancelled = next(
-            event.position
-            for event in graph_events
-            if event.event_type == "run_lifecycle_changed"
-            and event.payload.get("to_state") == "cancelled"
-        )
-        assert recovery_requested < recovery_completed < graph_cancelled
-        forbidden_between_recovery_and_cancel = [
-            event
-            for event in graph_events
-            if recovery_completed < event.position < graph_cancelled
-            and (
-                event.event_type in {"runtime_retry_scheduled", "lease_granted"}
-                or (
-                    event.event_type == "node_state_changed"
-                    and event.payload.get("new_state") == "ready"
-                )
-            )
-        ]
-        assert forbidden_between_recovery_and_cancel == []
-        assert agent.cancel_count == 1
-    finally:
-        agent.release.set()
-        for executor in executors:
-            executor.cancel_all()
-            await executor.wait_for_all()
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_manual_cancel_orders_recovery_before_graph_and_workflow_terminal(
-    tmp_path: Path,
-) -> None:
-    await _exercise_manual_cancel_recovery(tmp_path, stage_submission=False)
-
-
-@pytest.mark.asyncio
-async def test_manual_cancel_joins_staged_in_process_owner_before_terminal_state(
-    tmp_path: Path,
-) -> None:
-    await _exercise_manual_cancel_recovery(tmp_path, stage_submission=True)
-
-
-async def test_manual_pause_isolated_to_exact_run_owner_and_lease(tmp_path: Path) -> None:
-    """Pausing one run recovers its own runner and cannot touch another run's real child."""
-    engine = create_engine(tmp_path / "graph-pause-cross-run.db")
-    await init_db(engine)
-    session_factory = create_session_factory(engine)
-    graph_clock = FixedClock()
-    ids = SequentialIds()
-    process_registry = RunnerOwnedProcessRegistry()
-    run_ids = ("pause-isolation-a", "pause-isolation-b")
-    repos = {run_id: tmp_path / f"repo-{run_id}" for run_id in run_ids}
-    agents = {run_id: PausableObservedAgent(stage_submission=False) for run_id in run_ids}
-    executors: list[GraphDispatchExecutor] = []
-
-    async def create_service(session: AsyncSession) -> WorkflowService:
-        return WorkflowService(session)
-
-    async def active_admission(received_run_id: str) -> bool:
-        async with session_factory() as session:
-            view = await read_graph_lifecycle_view(session, received_run_id)
+    async def active_admission(run_id: str) -> bool:
+        async with sessions() as session:
+            view = await read_graph_lifecycle_view(session, run_id)
         return view.run_state == "active" and not view.pending_stop
 
     def runtime_builder(
@@ -1227,107 +887,197 @@ async def test_manual_pause_isolated_to_exact_run_owner_and_lease(tmp_path: Path
         process_registry: RunnerOwnedProcessRegistry,
     ) -> tuple[GraphController, GraphDispatchExecutor]:
         del runner_type, runner_config
-        run_id = next(candidate for candidate, repo in repos.items() if repo == worktree_path)
         controller = GraphController(sf, clock, id_gen, auto_dispatch=False)
         executor = GraphDispatchExecutor(
             sf,
             controller,
-            GraphAgentFactory({"worker": agents[run_id], "verifier": GradingAgent("A")}),
+            GraphAgentFactory({"worker": agents[worktree_path], "verifier": GradingAgent("A")}),
             worktree_path=worktree_path,
             artifact_store=artifact_store,
             process_registry=process_registry,
             agent_dispatch_admission=active_admission,
             runner_health_interval=30.0,
+            utcnow=clock.now,
         )
         executors.append(executor)
         return controller, executor
 
+    clock, ids, registry = FixedClock(), SequentialIds(), RunnerOwnedProcessRegistry()
+    driver = GraphRunDriver(
+        sessions,
+        _workflow_service,
+        clock=clock,
+        id_gen=ids,
+        runtime_builder=runtime_builder,
+        process_registry=registry,
+    )
+    return StoppableRuns(sessions, clock, ids, registry, driver, executors)
+
+
+async def _assert_one_live_execution(
+    runs: StoppableRuns, run_id: str, agent: PausableObservedAgent, *, start: int
+) -> str:
+    """Exactly one runner owns the run, at the point where its agent holds it."""
+    async with asyncio.timeout(10):
+        while agent.start_count != start:
+            await asyncio.sleep(0.01)
+        await agent.reached.wait()
+    projection = await runs.controller().read_projection(run_id)
+    assert run_state(projection) == "active"
+    assert sum(lease.state == "active" for lease in leases_view(projection).values()) == 1
+    held_at = "submission_staged" if agent.stage_submission else "baseline_captured"
+    (execution_id,) = [
+        execution_id
+        for execution_id, attempt in execution_attempts_view(projection).items()
+        if attempt.state == held_at
+    ]
+    assert runs.registry.run_owner_count(run_id) == 1
+    assert agent.process is None
+    assert agent.cancel_count == agent.execution_unwound_count == start - 1
+    return execution_id
+
+
+async def _stop_joins_the_owner_before_it_is_visible(
+    runs: StoppableRuns,
+    consumer: SignalConsumer,
+    run_id: str,
+    agent: PausableObservedAgent,
+    execution_id: str,
+    stop: Literal["paused", "cancelled"],
+) -> None:
+    """STOPPING remains visible until task, owner, and lease are gone."""
+    async with runs.sessions() as session:
+        lifecycle = GraphRunLifecycleService(session)
+        request = lifecycle.pause_run if stop == "paused" else lifecycle.cancel_run
+        await request(run_id, reason="operator_stop")
+    assert await runs.status(run_id) == "stopping"
+    assert runs.registry.run_owner_count(run_id) == 1
+    pending_stop_write = await runs.controller().handle_command(
+        run_id, await runs.controller().current_position(run_id), "schedule_tick"
+    )
+    assert pending_stop_write.events == []
+
+    await consumer._process_run(run_id)
+
+    assert await runs.status(run_id) == stop
+    assert consumer.graph_driver_ownership(run_id).owned is False
+    assert runs.registry.has_run_owners(run_id) is False
+    assert agent.cancel_count == agent.execution_unwound_count == agent.start_count
+    projection = await runs.controller().read_projection(run_id)
+    assert all(lease.state != "active" for lease in leases_view(projection).values())
+    recovered = execution_attempts_view(projection)[execution_id]
+    assert recovered.state == "recovered"
+    assert recovered.recovery_reason == "cancelled"
+    assert recovered.retry_after_recovery is (stop == "paused")
+
+
+async def test_manual_stops_join_their_own_runner_and_leave_other_runs_alone(
+    tmp_path: Path,
+) -> None:
+    """Pause, restart, resume and cancel two runs: one staged, one still working."""
+    engine = create_engine(tmp_path / "graph-manual-stops.db")
+    await init_db(engine)
+    sessions = create_session_factory(engine)
+    agents = {
+        run_id: PausableObservedAgent(stage_submission=run_id == "staged")
+        for run_id in ("staged", "working")
+    }
+    staged, working = agents.values()
+    runs = _stoppable_runs(sessions, {tmp_path / run_id: agents[run_id] for run_id in agents})
+    limits = {"max_runner_starts": 8, "max_execution_wall_seconds": 180}
+    executions: dict[str, str] = {}
     try:
-        for run_id in run_ids:
-            _init_repo(repos[run_id])
+        first = runs.consumer()
+        for run_id, agent in agents.items():
+            _init_repo(tmp_path / run_id)
             await _create_graph_run(
-                session_factory,
+                sessions,
                 _graph_routine(),
                 run_id=run_id,
-                repo=repos[run_id],
+                repo=tmp_path / run_id,
+                # Runs with a wall-clock limit also keep receipts of what their runners used.
+                config={"graph_execution_budget": limits} if run_id == "working" else None,
             )
-        driver = GraphRunDriver(
-            session_factory,
-            create_service,
-            clock=graph_clock,
-            id_gen=ids,
-            runtime_builder=runtime_builder,
-            process_registry=process_registry,
-        )
-        consumer = SignalConsumer(
-            session_factory,
-            create_service,
-            graph_runner=driver.run,
-            graph_execution_quiescence_preparer=process_registry.prepare_run_quiescence,
-            graph_execution_quiescer=process_registry.quiesce_run,
-            graph_safe_effect_drainer=driver.quiesce_run,
-            graph_owner_checker=process_registry.has_run_owners,
-            liveness_clock=graph_clock,
-        )
-        for run_id in run_ids:
-            async with session_factory() as session:
+            async with sessions() as session:
                 await GraphRunLifecycleService(session).start_run(run_id)
-            await consumer._process_run(run_id)
-            await agents[run_id].reached.wait()
-        assert all(process_registry.run_owner_count(run_id) == 1 for run_id in run_ids)
+            await first._process_run(run_id)
+            executions[run_id] = await _assert_one_live_execution(runs, run_id, agent, start=1)
 
-        paused_run, unaffected_run = run_ids
-        unaffected_agent = agents[unaffected_run]
-        async with session_factory() as session:
-            await GraphRunLifecycleService(session).pause_run(paused_run, reason="manual_pause")
-        await consumer._process_run(paused_run)
-
-        async with session_factory() as session:
-            paused = await WorkflowService(session).get_run(paused_run)
-            unaffected = await WorkflowService(session).get_run(unaffected_run)
-            paused_view = await read_graph_lifecycle_view(session, paused_run)
-            unaffected_view = await read_graph_lifecycle_view(session, unaffected_run)
-        assert paused.status == RunStatus.DRAFT
-        assert unaffected.status == RunStatus.DRAFT
-        assert paused_view.status == "paused"
-        assert unaffected_view.status == "active"
-        assert process_registry.run_owner_count(paused_run) == 0
-        assert process_registry.run_owner_count(unaffected_run) == 1
-        assert consumer.graph_driver_ownership(paused_run).owned is False
-        assert consumer.graph_driver_ownership(unaffected_run).owned is True
-        assert unaffected_agent.cancel_count == 0
-        assert unaffected_agent.execution_unwound_count == 0
-        assert agents[paused_run].execution_unwound_count == 1
-        paused_projection = await GraphController(
-            session_factory, graph_clock, ids, auto_dispatch=False
-        ).read_projection(paused_run)
-        assert all(lease.state != "active" for lease in leases_view(paused_projection).values())
-        (recovered,) = execution_attempts_view(paused_projection).values()
-        assert recovered.state == "recovered"
-        assert recovered.recovery_reason == "cancelled"
-        assert recovered.retry_after_recovery is True
-        unaffected_projection = await GraphController(
-            session_factory, graph_clock, ids, auto_dispatch=False
-        ).read_projection(unaffected_run)
+        await _stop_joins_the_owner_before_it_is_visible(
+            runs, first, "staged", staged, executions["staged"], "paused"
+        )
+        # The other run keeps its driver, its runner and its lease.
+        assert await runs.status("working") == "active"
+        assert first.graph_driver_ownership("working").owned is True
         assert (
-            sum(lease.state == "active" for lease in leases_view(unaffected_projection).values())
-            == 1
+            await _assert_one_live_execution(runs, "working", working, start=1)
+            == executions["working"]
         )
-        assert all(
-            attempt.state == "baseline_captured"
-            for attempt in execution_attempts_view(unaffected_projection).values()
+        await _stop_joins_the_owner_before_it_is_visible(
+            runs, first, "working", working, executions["working"], "paused"
         )
 
-        async with session_factory() as session:
-            await GraphRunLifecycleService(session).pause_run(
-                unaffected_run,
-                reason="isolation_proof_complete",
+        # Neither a leftover effect nor a restart starts a paused run again.
+        for executor in runs.executors:
+            for run_id in agents:
+                await OutboxDispatcher(sessions, executor, runs.clock).dispatch_pending(
+                    run_id=run_id
+                )
+        restarted = runs.consumer()
+        assert (await restarted.reconcile_graph_liveness_once()).graph_runs == 0
+        for run_id, agent in agents.items():
+            assert runs.registry.has_run_owners(run_id) is False
+            assert agent.start_count == 1
+            async with sessions() as session:
+                await GraphRunLifecycleService(session).resume_run(run_id)
+            await restarted._process_run(run_id)
+            executions[run_id] = await _assert_one_live_execution(runs, run_id, agent, start=2)
+
+        for run_id, agent in agents.items():
+            await _stop_joins_the_owner_before_it_is_visible(
+                runs, restarted, run_id, agent, executions[run_id], "cancelled"
             )
-        await consumer._process_run(unaffected_run)
-        assert process_registry.run_owner_count(unaffected_run) == 0
-        assert unaffected_agent.execution_unwound_count == 1
+            events = await _events(sessions, run_id)
+            requested, completed = (
+                next(
+                    event.position
+                    for event in events
+                    if event.event_type == f"runner_recovery_{step}"
+                    and event.payload["execution_id"] == executions[run_id]
+                )
+                for step in ("requested", "completed")
+            )
+            cancelled = next(
+                event.position
+                for event in events
+                if event.event_type == "run_lifecycle_changed"
+                and event.payload.get("to_state") == "cancelled"
+            )
+            assert requested < completed < cancelled
+            assert not [
+                event
+                for event in events
+                if completed < event.position < cancelled
+                and (
+                    event.event_type in {"runtime_retry_scheduled", "lease_granted"}
+                    or event.payload.get("new_state") == "ready"
+                )
+            ]
+            projection = await runs.controller().read_projection(run_id)
+            assert {item.state for item in execution_attempts_view(projection).values()} == {
+                "recovered"
+            }
+        # A later reader can prove from those receipts that nothing survived.
+        async with sessions() as session:
+            assert not await inspect_execution_resource_settlement(
+                session,
+                run_id="working",
+                projection=await runs.controller().read_projection("working"),
+            )
     finally:
-        for executor in executors:
+        for agent in agents.values():
+            agent.release.set()
+        for executor in runs.executors:
             executor.cancel_all()
             await executor.wait_for_all()
         await engine.dispose()

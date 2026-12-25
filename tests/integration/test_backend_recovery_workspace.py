@@ -67,28 +67,29 @@ def test_grader_refuses_an_external_root_before_either_reset(tmp_path: Path) -> 
     other.mkdir()
     sentinel = other / "keep.txt"
     sentinel.write_text("preserve")
-    original = (repo / "main.py").read_text()
-    for redirect_on_load in (1, 2):
-        (repo / "main.py").write_text(
-            original + '\nload = globals().get("load", 0) + 1\n'
-            f"if load >= {redirect_on_load}: DESKTOP_FS_ROOT = Path({str(other)!r})\n"
+    # The grader resets the root of the loaded app, reloads the app, and resets again.
+    # So the first case meets this root at its second reset, every later one at its first.
+    with (repo / "main.py").open("a") as app:
+        app.write(
+            '\nload = globals().get("load", 0) + 1\n'
+            f"if load >= 2: DESKTOP_FS_ROOT = Path({str(other)!r})\n"
         )
-        _git(
+    _git(
+        repo,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=t@example.com",
+        "commit",
+        "-am",
+        "Set an invalid app root",
+    )
+    with pytest.raises(GradingError, match="desktop_fs"):
+        grade_commit(
             repo,
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=t@example.com",
-            "commit",
-            "-am",
-            "Set an invalid app root",
+            branch="main",
+            commit=_git(repo, "rev-parse", "HEAD"),
+            tree=_git(repo, "rev-parse", "HEAD^{tree}"),
         )
-        with pytest.raises(GradingError, match="desktop_fs"):
-            grade_commit(
-                repo,
-                branch="main",
-                commit=_git(repo, "rev-parse", "HEAD"),
-                tree=_git(repo, "rev-parse", "HEAD^{tree}"),
-            )
-        assert sentinel.read_text() == "preserve"
-        assert list(other.iterdir()) == [sentinel]
+    assert sentinel.read_text() == "preserve"
+    assert list(other.iterdir()) == [sentinel]

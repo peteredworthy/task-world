@@ -22,7 +22,7 @@ from orchestrator.workflow import RunCreated
 from tests.forked_python import ForkedPython
 
 
-pytestmark = pytest.mark.graph_qualification
+pytestmark = [pytest.mark.graph_qualification, pytest.mark.xdist_group("forked_python_2")]
 
 
 async def _create_current_database(path: Path, run_id: str | None = None) -> None:

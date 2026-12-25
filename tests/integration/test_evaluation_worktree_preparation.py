@@ -27,6 +27,8 @@ from orchestrator.state import create_run_from_routine
 from orchestrator.workflow import PersistentEventEmitter, WorkflowService
 from tests.forked_python import python_context
 
+pytestmark = pytest.mark.xdist_group("forked_python_3")
+
 
 def _stop_after_worktree_path_commit(root: str, run_id: str, ready: Any) -> None:
     async def prepare() -> None:

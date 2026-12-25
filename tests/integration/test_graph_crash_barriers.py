@@ -48,6 +48,8 @@ from tests.integration.test_graph_runner_e2e import (
     _routine,
 )
 
+pytestmark = pytest.mark.xdist_group("forked_python_2")
+
 
 async def _exercise_dispatch_barrier_boundary(tmp_path: Path, point: CrashBarrierPoint) -> None:
     engine = create_engine(tmp_path / f"{point}.db")

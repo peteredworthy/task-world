@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from orchestrator.artifacts import FilesystemArtifactStore
-from orchestrator.db import EventV2Model, create_engine, create_session_factory, init_db
+from orchestrator.db import EventV2Model, create_engine, create_session_factory
 from orchestrator.graph import FakeClock, SequentialIdGenerator, node_payload_view
 from orchestrator.graph_runtime import (
     DecisionAnswerReceiptArtifact,
@@ -19,7 +19,13 @@ from orchestrator.graph_runtime import (
     graph_aggregate_id,
     replay_decision_answer_receipt,
 )
-from tests.integration.test_decision_answer_replay import _capture, _replay, _request, _source_repo
+from tests.integration.test_decision_answer_replay import (
+    RUN_ID,
+    _capture,
+    _prepare,
+    _replay,
+    _request,
+)
 from tests.integration.test_decision_recovery_crash_matrix import _decision_seed
 
 
@@ -29,17 +35,15 @@ async def test_late_staged_receipt_preserves_owner_authority(tmp_path: Path) -> 
 
     ``test_decision_answer_replay.py`` replays both statuses after a short prefix.
     """
-    source = _source_repo(tmp_path)
+    source = await _prepare(tmp_path) / "source"
     artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
     engine = create_engine(tmp_path / "authority.db")
     isolated = create_engine(tmp_path / "isolated.db")
-    await init_db(engine)
-    await init_db(isolated)
     sessions = create_session_factory(engine)
     isolated_sessions = create_session_factory(isolated)
-    run_id = "decision-receipt-run"
+    run_id = RUN_ID
     try:
-        request_model, context, position = await _request(artifacts, sessions, run_id)
+        request_model, context, position = await _request(artifacts, sessions)
         seed = _decision_seed(run_id)
         template = seed[-1]
         cache_authority_hash = next(
@@ -161,7 +165,8 @@ async def test_pre_compression_receipt_retains_its_seal_and_authorized_replay(
     tmp_path: Path,
 ) -> None:
     artifacts, ref, source, sessions, isolated_sessions = await _capture(
-        tmp_path,
+        await _prepare(tmp_path / "prepared"),
+        tmp_path / "capture",
         status="rejected",
         response="answer_validation: invalid disposition",
         authorize=False,

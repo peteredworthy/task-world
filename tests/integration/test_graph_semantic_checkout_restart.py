@@ -72,7 +72,7 @@ from tests.integration.test_graph_submission_quality_gate import (
 )
 
 RUN_ID = "semantic-cleanup-real-process-probe"
-pytestmark = pytest.mark.graph_qualification
+pytestmark = [pytest.mark.graph_qualification, pytest.mark.xdist_group("forked_python_3")]
 
 
 class SlowSemantic(HostileReadOnlySemanticAgent):

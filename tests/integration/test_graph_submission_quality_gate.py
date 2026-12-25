@@ -1304,30 +1304,18 @@ async def test_gate_rejects_before_stage_then_persists_exact_witness_after_corre
         await seed_default_agents(agent_session)
     repo = tmp_path / "repo"
     _init_repo(repo)
-    config_dir = repo / ".task-world"
-    config_dir.mkdir()
-    config_path = config_dir / "config.yaml"
-    config_path.write_text(
-        'test_command: "test -s README.md"\nhost_validation_command: "grep -q ready README.md"\n',
-        encoding="utf-8",
+    (repo / ".task-world").mkdir()
+    # Long output and long commands are kept whole in the audit, not in the witness.
+    noisy = """awk 'BEGIN { for (i=0; i<2500; i++) print "é" }'"""
+    host_command = f"{noisy} && grep -q ready README.md"
+    project_command = f"test -s README.md && {noisy} # {'é' * 4_000}"
+    _commit_file(
+        repo,
+        ".task-world/config.yaml",
+        json.dumps({"host_validation_command": host_command, "test_command": project_command}),
+        "declare submission gate",
     )
-    subprocess.run(["git", "add", ".task-world/config.yaml"], cwd=repo, check=True)
-    subprocess.run(
-        [
-            "git",
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.com",
-            "commit",
-            "-m",
-            "declare submission gate",
-        ],
-        cwd=repo,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    config_path = repo / ".task-world" / "config.yaml"
     clock = FixedClock()
     ids = SequentialIds()
     run_id = "submission-gate-same-session"
@@ -1419,10 +1407,27 @@ async def test_gate_rejects_before_stage_then_persists_exact_witness_after_corre
         assert audits[1].failure_fingerprint is None
         assert audits[1].report["results"][0]["failure_identity_status"] == "unknown"
         assert audits[2].candidate_tree_sha == witness["validated_boundary"]["tree_sha"]
+        assert witness["durable_audit_reference"] == f"graph-event:{run_id}:{audits[2].id}"
+        declared = {
+            "project_host_validation_command": host_command,
+            "project_test_command": project_command,
+        }
+        assert {result["source"] for result in audits[2].report["results"]} == declared.keys()
+        for audit in audits:
+            for result in audit.report["results"]:
+                assert result["command"] == declared[result["source"]]
+                assert result["stdout_tail"] == "é\n" * 2500
+        assert command["command"] == host_command
+        assert commands["project_test_command"]["command_truncated"] is True
+        for result in audits[2].report["results"]:
+            for field in ("status", "command_sha256", "stdout_sha256", "stdout_bytes"):
+                assert commands[result["source"]][field] == result[field]
 
         projection = await controller.read_projection(run_id)
         attempt = execution_attempts_view(projection)[staged[0].payload["execution_id"]]
         assert attempt.validation_witness is not None
+        assert attempt.completion_disposition == "finalized_accepted"
+        assert not any(event.event_type == "runner_recovery_requested" for event in events)
         # Only the corrected submission staged/finalized. The rejected callback
         # neither consumed its lease nor created a competing execution.
         assert len(leases_view(projection)) == 1
@@ -1549,87 +1554,6 @@ async def test_gate_deadline_checkpoints_exact_candidate_without_charging_a_mode
         projection = await controller.read_projection(run_id)
         assert node_states_view(projection)[checkpoint.payload["node_id"]] == "suspended"
         assert all(lease.state != "active" for lease in leases_view(projection).values())
-    finally:
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-@pytest.mark.graph_qualification
-async def test_passing_noisy_gate_stages_exact_candidate_with_audit_provenance(
-    tmp_path: Path,
-) -> None:
-    engine = create_engine(tmp_path / "noisy-submission-gate.db")
-    await init_db(engine)
-    sessions = create_session_factory(engine)
-    async with sessions() as session:
-        await seed_default_agents(session)
-    repo = tmp_path / "repo"
-    _init_repo(repo)
-    (repo / ".task-world").mkdir()
-    noisy = """awk 'BEGIN { for (i=0; i<2500; i++) print "é" }'"""
-    host_command = f"test -s README.md && {noisy}"
-    project_command = f"{noisy} # {'é' * 4_000}"
-    _commit_file(
-        repo,
-        ".task-world/config.yaml",
-        json.dumps({"host_validation_command": host_command, "test_command": project_command}),
-        "declare noisy validation",
-    )
-    run_id = "noisy-submission-gate"
-    clock = FixedClock()
-    agent = ContractGateAgent("readme")
-    try:
-        controller = await _seed_active_run(sessions, run_id, clock, SequentialIds())
-        executor = GraphDispatchExecutor(
-            sessions,
-            controller,
-            AgentFactory({"worker": agent, "verifier": GradingAgent("A")}),
-            worktree_path=repo,
-            artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
-        )
-        dispatcher = OutboxDispatcher(sessions, executor, clock)
-        await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
-
-        async with sessions() as session:
-            baseline, submission = await GraphSubmissionGateAuditRepository(session).list_for_run(
-                run_id, limit=20
-            )
-        assert baseline.status == submission.status == "passed"
-        commands = {
-            "project_host_validation_command": host_command,
-            "project_test_command": project_command,
-        }
-        for audit in (baseline, submission):
-            outcomes = {result["source"]: result for result in audit.report["results"]}
-            assert outcomes.keys() == commands.keys()
-            for source, command in commands.items():
-                assert outcomes[source]["command"] == command
-                assert outcomes[source]["stdout_tail"] == "é\n" * 2500
-        events = await _read_events(sessions, run_id)
-        staged = [event for event in events if event.event_type == "runner_submission_staged"]
-        assert len(staged) == 1, [
-            event.payload.get("error_detail")
-            for event in events
-            if event.event_type == "runner_recovery_requested"
-        ]
-        event = staged[0]
-        witness = event.payload["validation_witness"]
-        assert witness["durable_audit_reference"] == f"graph-event:{run_id}:{submission.id}"
-        assert witness["validated_boundary"]["tree_sha"] == submission.candidate_tree_sha
-        assert witness["validated_boundary"]["snapshot_id"] == event.payload["staged_snapshot_id"]
-        assert witness["baseline"]["base_tree_sha"] == baseline.base_tree_sha
-        assert witness["baseline"]["status"] == "passed"
-        compact = {result["source"]: result for result in witness["commands"]}
-        assert compact["project_host_validation_command"]["command"] == host_command
-        assert compact["project_test_command"]["command_truncated"] is True
-        for result in submission.report["results"]:
-            summary = compact[result["source"]]
-            for field in ("status", "command_sha256", "stdout_sha256", "stdout_bytes"):
-                assert summary[field] == result[field]
-        projection = await controller.read_projection(run_id)
-        attempt = execution_attempts_view(projection)[event.payload["execution_id"]]
-        assert attempt.completion_disposition == "finalized_accepted"
-        assert not any(event.event_type == "runner_recovery_requested" for event in events)
     finally:
         await engine.dispose()
 

@@ -179,6 +179,7 @@ async def test_expired_staged_worker_recovers_after_sqlite_writer_releases(tmp_p
 
     events = await _events(sessions, run_id)
     assert not outcome.completed
+    assert "graph_execution_budget_exhausted" in (outcome.blocked_reason or "")
     assert dispatched == ["worker"]
     assert any(item.event_type == "runner_recovery_requested" for item in events)
     assert any(item.event_type == "runner_recovery_completed" for item in events)
@@ -455,69 +456,6 @@ async def _assert_pre_agent_cancellation_keeps_recovery_owned(
         await engine.dispose()
 
 
-async def test_invalid_baseline_gate_recovers_managed_attempt_with_diagnostic(
-    tmp_path: Path,
-) -> None:
-    """A real gate error settles its baseline before releasing the lease."""
-    repo = tmp_path / "repo"
-    _init_repo(repo)
-    config = repo / ".task-world" / "config.yaml"
-    config.parent.mkdir()
-    config.write_text("[]\n")
-    subprocess.run(["git", "add", str(config.relative_to(repo))], cwd=repo, check=True)
-    subprocess.run(
-        [
-            "git",
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.com",
-            "commit",
-            "-m",
-            "add invalid gate config",
-        ],
-        cwd=repo,
-        check=True,
-        capture_output=True,
-    )
-    engine = create_engine(tmp_path / "graph.db")
-    await init_db(engine)
-    sessions = create_session_factory(engine)
-    run_id = "invalid-baseline-gate"
-    await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
-    dispatched: list[str] = []
-    driver = _shared_driver(
-        sessions,
-        repo=repo,
-        agents={"worker": SubmitAgent(), "verifier": GradingAgent("pass")},
-        dispatch_order=dispatched,
-        clock=FixedClock(),
-        ids=SequentialIds(),
-    )
-    try:
-        outcome = await driver.run(run_id)
-        events = await _events(sessions, run_id)
-        assert not outcome.completed
-        assert dispatched == ["worker"]
-        assert any(item.event_type == "runner_recovery_requested" for item in events)
-        assert any(item.event_type == "runner_recovery_completed" for item in events)
-        assert not any(item.event_type == "agent_died" for item in events)
-        assert project_graph_projection_snapshot(events).active_leases == {}
-        assert any(
-            item.event_type == "runner_recovery_requested"
-            and "must contain a YAML object" in (item.payload.get("error_detail") or "")
-            for item in events
-        )
-        async with sessions() as session:
-            stored = await create_wired_event_store_v2(session).get_stream(run_id)
-        assert any(
-            item.event_type == "agent_error" and "must contain a YAML object" in item.payload
-            for item in stored
-        )
-    finally:
-        await engine.dispose()
-
-
 async def test_repeated_quiescence_keeps_crash_recovery_owned_during_sqlite_contention(
     tmp_path: Path,
 ) -> None:
@@ -670,6 +608,7 @@ async def _assert_repeated_quiescence_keeps_error_recovery_owned(
 
         outcome = await asyncio.wait_for(asyncio.shield(task), 20)
         assert not outcome.completed
+        assert dispatched == ["worker"]
         events = await _events(sessions, run_id)
         assert any(item.event_type == "runner_recovery_requested" for item in events)
         assert any(item.event_type == "runner_recovery_completed" for item in events)
@@ -690,8 +629,9 @@ async def _assert_repeated_quiescence_keeps_error_recovery_owned(
                 item.event_type == "agent_error" and expected_error in item.payload
                 for item in stored
             )
-        if failure_phase in {"rejected", "exhausted", "invalid", "clean_rejected"}:
+        if failure_phase != "runner":
             expected_reason = {
+                "baseline": "validation_environment_blocked",
                 "rejected": "submission_format_rejected",
                 "exhausted": "submission_repair_exhausted",
                 "invalid": "invalid_planner_proposal",

@@ -9,6 +9,8 @@ import pytest
 from orchestrator.git import get_head_tree
 from tests.forked_python import ForkedPython
 
+pytestmark = pytest.mark.xdist_group("forked_python_2")
+
 
 @pytest.fixture(scope="module")
 def module_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:

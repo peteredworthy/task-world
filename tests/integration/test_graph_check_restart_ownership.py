@@ -48,7 +48,7 @@ from tests.integration.test_graph_run_driver import (
     _workflow_events,
 )
 
-pytestmark = pytest.mark.graph_qualification
+pytestmark = [pytest.mark.graph_qualification, pytest.mark.xdist_group("forked_python_1")]
 
 _EXECUTE_CHECK = """
 import asyncio, sys

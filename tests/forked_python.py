@@ -8,6 +8,10 @@ and it ends only when it exits or is killed. It starts with modules loaded and
 nothing running: no thread, no event loop and no open database.
 
 Use a fresh interpreter instead when start-up itself is under test.
+
+Every pytest worker that starts a child pays once for the clean process. The files
+that use it therefore share the ``forked_python_*`` xdist groups, so few workers
+do. Keep each group short, because all of it waits for one worker.
 """
 
 import asyncio

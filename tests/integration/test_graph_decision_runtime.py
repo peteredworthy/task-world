@@ -241,16 +241,36 @@ def _ordered_rejected_amendment_seed_events(
             position=0,
         ),
     )
-    cache_authority_hash = next(
-        cast(str, event.payload["cache_authority_hash"])
+    nodes = {
+        event.payload["node_id"]: event.payload
         for event in events
-        if event.event_type == "node_created" and event.payload.get("node_id") == "root"
-    )
+        if event.event_type == "node_created"
+    }
+    cache_authority_hash = cast(str, nodes["root"]["cache_authority_hash"])
+    # Dispatch starts a runner only under the assignment sealed on the root.
+    sealed_assignment = {
+        key: nodes["planner-plan"][key]
+        for key in (
+            "reliable_plan_skeleton_id",
+            "reliable_plan_assignment_carrier",
+            "reliable_plan_qualification_evidence_hash",
+        )
+    }
     positioned: list[Any] = []
     for position, event in enumerate(events, start=1):
         payload = dict(event.payload)
         if event.event_type == "node_created":
             payload.setdefault("cache_authority_hash", cache_authority_hash)
+            if payload["node_id"] == "root":
+                payload.update(deepcopy(sealed_assignment))
+            elif payload["node_id"] == gap_id:
+                payload.update(
+                    {
+                        "reliable_plan_assignment_role": "successor_planner",
+                        "runner_model_override": "test-model",
+                        "profile": "architect",
+                    }
+                )
         if event.event_type == "output_record_accepted":
             payload["graph_position"] = position
         if event.event_type == "input_bound":
@@ -433,6 +453,7 @@ async def _exercise_work_result_worker(
     mutate_after_answer: bool = False,
     fail_check: bool = False,
     revision: str | None = None,
+    refused_first: dict[str, Any] | None = None,
     dispatch_recovery: bool = False,
     expected_recovery_node_state: str | None = None,
     expected_recovery_detail: str | None = None,
@@ -530,6 +551,7 @@ async def _exercise_work_result_worker(
         registry=registry,
         mutate_after_answer=mutate_after_answer,
         authority_change=revise_authority if revision is not None else None,
+        refused_first=refused_first,
     )
 
     def build_runner(
@@ -729,6 +751,9 @@ async def _exercise_work_result_worker(
             ]
         await engine.dispose()
         return
+    assert sum(event.event_type == "decision_answer_rejected" for event in events) == (
+        refused_first is not None
+    )
     assert len(decision_records) == 1
     assert decision_records[0].value.family == "work_result"
     assert bool(semantic_records) is expect_semantic_output
@@ -764,7 +789,10 @@ async def _exercise_work_result_worker(
 async def test_work_result_worker_commits_candidate_and_semantic_product(
     tmp_path: Path,
 ) -> None:
-    """A revision of a requirement this worker does not read changes nothing."""
+    """The worker first leaves out its required product, is refused, and corrects its answer.
+
+    A revision of a requirement this worker does not read changes nothing.
+    """
     await _exercise_work_result_worker(
         tmp_path=tmp_path,
         answer={
@@ -774,6 +802,7 @@ async def test_work_result_worker_commits_candidate_and_semantic_product(
             },
             "semantic_artifact": {"release_note": "The parser now handles empty input."},
         },
+        refused_first={"status": "ready", "summary": "The implementation is ready."},
         expected_node_state="completed",
         expect_candidate=True,
         include_semantic_output=True,
@@ -808,23 +837,6 @@ async def test_work_result_worker_records_offered_blocker_without_candidate(
 
 
 @pytest.mark.asyncio
-async def test_work_result_missing_required_semantic_product_is_rejected(
-    tmp_path: Path,
-) -> None:
-    await _exercise_work_result_worker(
-        tmp_path=tmp_path,
-        answer={"status": "ready", "summary": "The implementation is ready."},
-        expected_node_state="failed",
-        expect_candidate=False,
-        include_semantic_output=True,
-        expect_semantic_output=False,
-        expect_submission_rejection=True,
-        runner_type=AgentRunnerType.CODEX_SERVER,
-        expected_recovery_detail="semantic_artifact",
-    )
-
-
-@pytest.mark.asyncio
 async def test_work_result_post_answer_mutation_publishes_no_effects(
     tmp_path: Path,
 ) -> None:
@@ -855,6 +867,7 @@ async def test_work_result_rejects_bound_authority_revision_before_staging(
         expect_submission_rejection=True,
         runner_type=AgentRunnerType.CODEX_SERVER,
         revision="bound",
+        expected_recovery_detail="decision read authority changed",
     )
 
 
@@ -1608,10 +1621,12 @@ class _WorkResultRunner:
         mutate_after_answer: bool = False,
         authority_change: Callable[[ExecutionContext], Awaitable[None]] | None = None,
         answer_factory: Callable[[ExecutionContext], dict[str, Any]] | None = None,
+        refused_first: dict[str, Any] | None = None,
     ) -> None:
         self._worktree = worktree
         self._answer = answer
         self._answer_factory = answer_factory
+        self._refused_first = refused_first
         self._expect_rejection = expect_rejection
         self._runner_type = runner_type
         self._registry = registry
@@ -1673,9 +1688,12 @@ class _WorkResultRunner:
             "outputs": self._answer if "decision" in self._answer else {"decision": self._answer}
         }
         if self._runner_type == AgentRunnerType.CODEX_SERVER:
-            transport = ScriptedJsonRpcTransport(
-                _handshake_and(_tool_call(7, "submit", arguments), _turn_completed())
-            )
+            calls = [_tool_call(7, "submit", arguments)]
+            if self._refused_first is not None:
+                calls.insert(
+                    0, _tool_call(6, "submit", {"outputs": {"decision": self._refused_first}})
+                )
+            transport = ScriptedJsonRpcTransport(_handshake_and(*calls, _turn_completed()))
             self._codex = CodexServerAgent(api_key=None, _environ={}, _transport=transport)
             try:
                 result = await self._codex.execute(
@@ -1695,6 +1713,10 @@ class _WorkResultRunner:
             response = next(message for message in transport.sent if message.get("id") == 7)
             self.submission_rejected = not response["result"]["success"]
             assert self.submission_rejected is self._expect_rejection, response
+            if self._refused_first is not None:
+                refusal = next(message for message in transport.sent if message.get("id") == 6)
+                assert not refusal["result"]["success"]
+                assert "semantic_artifact" in json.dumps(refusal["result"]), refusal
         else:
             assert context.graph_mcp_url is not None and self._registry is not None
             client = _GraphMcpProtocolClient(self._registry, context.graph_mcp_url)
@@ -2272,6 +2294,19 @@ async def test_rejected_plan_repair_post_answer_mutation_publishes_no_effects(
     final = await controller.read_projection(run_id)
     async with sessions() as session:
         events = await GraphEventStore(session).read_run(run_id)
+    assert runner.execution_context is not None
+    assert not runner.submission_rejected
+    staged = next(event for event in events if event.event_type == "runner_submission_staged")
+    revision = next(
+        event for event in events if event.event_type == "requirement_revision_recorded"
+    )
+    assert staged.payload["node_id"] == gap_id
+    assert staged.position < revision.position
+    (recovery,) = [event for event in events if event.event_type == "runner_recovery_requested"]
+    assert recovery.payload["node_id"] == gap_id
+    assert recovery.payload["error_detail"].endswith(
+        f"decision read authority changed at {revision.event_id}"
+    )
     gap_outputs = [
         record
         for record in output_record_payloads_view(final).values()
@@ -2288,6 +2323,7 @@ async def test_rejected_plan_repair_post_answer_mutation_publishes_no_effects(
         for event in events
     )
     assert node_states_view(final)[gap_id] == "failed"
+    assert not any(item.state == "active" for item in leases_view(final).values())
     await engine.dispose()
 
 

@@ -118,9 +118,12 @@ def _play(turn: Turn) -> Any:
         return INVENTORY
     if turn.node == "program-audit":
         return _passed(turn.packet())
+    if turn.node.startswith("program-plan-"):
+        return _proposal(turn.packet())
     if turn.kind == "verifier":
         return {item.partition(":")[0]: ("A", "Correct") for item in turn.context.requirements}
-    turn.files["base.txt"] = b"base-ok\n"
+    key = turn.node.removeprefix("worker-delivery-")
+    turn.files[f"{key}.txt"] = f"{key}-ok\n".encode()
     return None
 
 
@@ -150,9 +153,11 @@ def _routine(name: str) -> dict[str, Any]:
     elif name in {*BARRIERS, "commit"}:
         fixed = name not in {"binding", "expansion"}
         source = routine_source("feature-delivery-fixed" if fixed else "feature-delivery")
-        if fixed:
-            source["graph"]["work"] = source["graph"]["work"][:1]
-            del source["graph"]["requirements"]["dependent"]
+        if fixed and name != "commit":
+            graph = source["graph"]
+            graph["work"] = graph["work"][:1]
+            graph["checks"] = graph["work"][0].pop("checks")
+            del graph["requirements"]["dependent"]
     else:
         inventory = routine_source("read-inventory")["graph"]["contracts"]["inventory"]
         source = {
@@ -165,6 +170,10 @@ def _routine(name: str) -> dict[str, Any]:
             },
         }
     return {**source, "id": name}
+
+
+def _committed(repo: Path) -> Files:
+    return {path.name: path.read_bytes() for path in repo.glob("*.md")}
 
 
 def _history(name: str, commands: dict[str, list[str]], files: Files) -> ProgramRun:
@@ -225,25 +234,18 @@ async def _serve(root: Path, phase: str) -> None:
         assert node and execution
         with (root / f"{phase}.launches").open("a") as output:
             print(json.dumps([name, node, execution, context.prompt]), file=output)
-        if phase == "restart" and name not in {"unanswered", "binding"}:
-            # The boundary under test is behind this run. Its next step need not finish.
+        if phase == "restart" and not node.startswith("program-"):
+            # The boundary under test is behind this run. Its next task need not finish.
             await asyncio.Event().wait()
-        kind, _, key = node.partition("-delivery-")
-        revised = key != "base" or "FIX-BASE" in context.prompt
-        if kind == "worker":
-            text = f"{key}-ok\n" if revised else "draft\n"
-            (Path(context.working_dir) / f"{key}.txt").write_text(text)
+        if node == f"worker-{BASE}":
+            (Path(context.working_dir) / "base.txt").write_text("base-ok\n")
             await submit()
-        elif kind == "verifier":
-            verdict = ("A", "Correct") if revised else ("F", "FIX-BASE needs base-ok")
+        elif node == f"verifier-{BASE}":
             for requirement in context.requirements:
-                await grade(requirement.partition(":")[0], *verdict)
+                await grade(requirement.partition(":")[0], "F", "FIX-BASE")
             await submit()
-        elif node.startswith("program-plan-"):
+        elif node == "program-plan-1":
             answer = _proposal(_packet(context.prompt))
-            await submit(_reply(execution, {"semantic_artifact": answer}))
-        elif node == "program-audit":
-            answer = _passed(_packet(context.prompt))
             await submit(_reply(execution, {"semantic_artifact": answer}))
         elif name == "staged-answer":
             await submit(_reply(execution, {"semantic_artifact": {"count": 2}}))
@@ -355,6 +357,7 @@ class Restarted:
     held: HeldCommit | None = None
     before: dict[str, list[EventEnvelope]] = field(default_factory=dict)
     after: dict[str, list[EventEnvelope]] = field(default_factory=dict)
+    folded: dict[str, list[EventEnvelope]] = field(default_factory=dict)
     results: dict[str, dict[str, Any]] = field(default_factory=dict)
     owners: dict[str, Owner] = field(default_factory=dict)
     receipts: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
@@ -439,8 +442,7 @@ async def _prepare(root: Path, names: list[str]) -> dict[str, ProgramApp]:
                 grant=routine["graph"].get("preset") == "coding-v1",
             )
             await runs[name].create()
-            files = {path.name: path.read_bytes() for path in repo.glob("*.md")}
-            await runs[name].adopt(_history(name, commands, files))
+            await runs[name].adopt(_history(name, commands, _committed(repo)))
             if name == "commit":
                 _hold_commit(repo)
         return runs
@@ -473,7 +475,9 @@ async def _stored(state: Restarted) -> dict[str, list[EventEnvelope]]:
                 projection, _, _ = await store.load_projection_with_tail(
                     run.run_id, persist_checkpoint=False
                 )
-                assert projection == build_projection(await store.read_run_projection(run.run_id))
+                folded = await store.read_run_projection(run.run_id)
+                assert projection == build_projection(folded)
+                state.folded[name] = folded
                 histories[name] = await store.read_run(run.run_id)
                 full = build_projection(histories[name])
                 for view in (leases_view, execution_attempts_view, pending_clarifications_view):
@@ -563,7 +567,8 @@ def _recover_every_run(state: Restarted, client: httpx.Client) -> None:
 
     for name in ("expansion", "revision", "staging"):
         _until(partial(state.launches, "restart", name), f"{name} recovery")
-    finished = ("binding", "unanswered", "staged-answer", "check-live", "check-expired", "commit")
+    _until(lambda: state.launches("restart", "binding")[1:], "the first planned task")
+    finished = ("unanswered", "staged-answer", "check-live", "check-expired", "commit")
     for name in finished:
         path = state.runs[name].path
         run = _until(partial(_stopped, client, path), f"{name} recovery")
@@ -606,7 +611,7 @@ def test_a_witnessed_worker_finishes_without_a_second_start(restarted: Restarted
     assert node == f"verifier-{BASE}" and "base-check" in prompt
     (candidate,) = restarted.new("staging", "file_state_accepted")
     recovered = candidate.payload["git"]["commit_sha"] + ":base.txt"
-    assert _git(["show", recovered], restarted.repo("staging")) == "draft"
+    assert _git(["show", recovered], restarted.repo("staging")) == "base-ok"
 
 
 def test_a_witnessed_answer_finishes_without_a_second_start(restarted: Restarted) -> None:
@@ -653,29 +658,45 @@ def test_a_reply_to_a_dead_execution_cannot_answer_for_its_replacement(
 def test_a_delivery_killed_before_its_first_plan_still_completes_both_changes(
     restarted: Restarted,
 ) -> None:
-    """Two planned changes, the first one revised, on the real driver to a final commit."""
-    before, after = restarted.before["binding"], restarted.after["binding"]
+    """The replacement server makes the first plan and starts its task. What that server
+    stored is then enough for the graph to finish: nothing it needs died with the first."""
+    before = restarted.before["binding"]
     ports = [e.payload["to_port"] for e in before if e.event_type == "input_bound"]
     assert ports.count("input_inventory") == 1
     assert not restarted.launches("first", "binding")
-    launches = restarted.launches("restart", "binding")
-    assert launches[0][0] == "program-plan-1" and launches[0][1] != restarted.cut("binding")
+    planned, started = restarted.launches("restart", "binding")
+    assert planned[0] == "program-plan-1" and planned[1] != restarted.cut("binding")
+    assert started[0] == f"worker-{BASE}"
     rebound = [e.payload["to_node_id"] for e in restarted.new("binding", "input_bound")]
     assert "program-plan-1" not in rebound
 
-    accepted = restarted.new("binding", "graph_patch_accepted")
+    # Continue with the events the runtime folds, from just before the parked task.
+    (lease,) = [
+        e
+        for e in restarted.new("binding", "lease_granted")
+        if e.payload["node_id"] == f"worker-{BASE}"
+    ]
+    stored = [e for e in restarted.folded["binding"] if e.position < lease.position]
+    commands = {"acceptance": [sys.executable, "-V"]}
+    run = replace(
+        _history("binding", commands, _committed(restarted.repo("binding"))),
+        run_id=restarted.runs["binding"].run_id,
+        events=stored,
+        state=build_projection(stored),
+    ).drive(_play)
+    accepted = [e for e in run.events if e.event_type == "graph_patch_accepted"]
     planners = [e.payload["proposed_by_node_id"] for e in accepted]
     assert planners == ["program-plan-1", "program-plan-2"]
-    nodes = [e.payload["node_id"] for e in after if e.event_type == "node_created"]
+    nodes = [e.payload["node_id"] for e in run.events if e.event_type == "node_created"]
     assert len(set(nodes)) == len(nodes)
     assert {"worker-delivery-base", "worker-delivery-dependent"} <= set(nodes)
-    projection = build_projection(after)
-    assert sorted(f.unit.revision for f in task_units_view(projection).values()) == [1, 2]
-    result = restarted.results["binding"]
-    assert result["content"]["verdict"] == "passed" and program_result(projection) == result
-    branch = f"orchestrator/run-{restarted.runs['binding'].run_id}"
-    for key in ("base", "dependent"):
-        assert _git(["show", f"{branch}:{key}.txt"], restarted.repo("binding")) == f"{key}-ok"
+    assert sorted(f.unit.revision for f in task_units_view(run.state).values()) == [1, 1]
+    assert program_result(run.state)["content"]["verdict"] == "passed"
+    (audit,) = run.seen("program-audit")
+    assert (audit.files["base.txt"], audit.files["dependent.txt"]) == (
+        b"base-ok\n",
+        b"dependent-ok\n",
+    )
 
 
 def test_a_committed_plan_expands_the_graph_once(restarted: Restarted) -> None:
@@ -736,7 +757,8 @@ def test_an_existing_final_commit_is_receipted_without_another_commit(
     branch = f"orchestrator/run-{restarted.runs['commit'].run_id}"
     assert _git(["rev-parse", branch], repo) == held.commit
     assert _git(["rev-parse", "HEAD^"], held.checkout) == held.base
-    assert _git(["show", "HEAD:base.txt"], held.checkout) == "base-ok"
+    for key in ("base", "dependent"):
+        assert _git(["show", f"HEAD:{key}.txt"], held.checkout) == f"{key}-ok"
     assert _git(["rev-parse", "main"], repo) == held.base
 
 
