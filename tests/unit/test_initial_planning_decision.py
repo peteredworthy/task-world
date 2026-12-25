@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
+from dataclasses import replace
+from functools import cache
 from typing import Any, cast
 import hashlib
 import json
@@ -70,6 +73,8 @@ def test_initial_discovery_schema_and_receipt_bind_only_supplied_paths() -> None
         answer=answer,
     )
     assert compilation.decision_record.value.answer["paths_to_inspect"] == ["docs/spec.md"]
+    # A revision of the bound requirement must refuse this answer before staging.
+    assert "dynamic_feature_acceptance" in compilation.read_set
     assert (
         compilation.decision_record.value.answer_schema_sha256
         == "sha256:"
@@ -183,6 +188,7 @@ def _durable_initial_events(
     *,
     feature_spec_path: str | None = "docs/spec.md",
     extra_run_config: dict[str, Any] | None = None,
+    task_units: bool = False,
 ) -> list[Any]:
     assignments = {
         role: {
@@ -204,6 +210,7 @@ def _durable_initial_events(
         FakeClock(),
         SequentialIdGenerator(),
         run_id="initial-decision",
+        task_units=task_units,
         run_config={
             "feature_spec_path": feature_spec_path,
             "feature_spec_content": "Implement the bounded parser feature.",
@@ -263,7 +270,16 @@ def _initial_context(
 
 
 def _discovery_context(*, extra_run_config: dict[str, Any] | None = None) -> GraphDispatchContext:
-    initial = _initial_context(extra_run_config=extra_run_config)
+    """A context of its own over one graph per run config; projections never change in place."""
+    built = _built_discovery_context(json.dumps(extra_run_config))
+    return replace(
+        built, node_payload=deepcopy(built.node_payload), graph_events=list(built.graph_events)
+    )
+
+
+@cache
+def _built_discovery_context(extra_run_config: str) -> GraphDispatchContext:
+    initial = _initial_context(extra_run_config=json.loads(extra_run_config))
     compilation = compile_discovery_brief(
         initial.graph_projection,
         node_id=initial.node_id,

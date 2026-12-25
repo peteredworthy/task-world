@@ -885,24 +885,24 @@ def test_revise_plan_builds_full_superseding_plan_and_verification_gate() -> Non
     ("events", "mutate", "message"),
     [
         (
-            _two_batch_events(horizon=2),
+            {"horizon": 2},
             lambda answer: answer["amendment"]["refinements"][0].update(batch="core"),
             "accepted prefix",
         ),
         (
-            _two_batch_events(horizon=2),
+            {"horizon": 2},
             lambda answer: answer["amendment"]["refinements"][0].update(
                 scope=["src/api.py", "src/new.py"]
             ),
             "scope",
         ),
         (
-            _two_batch_events(horizon=2),
+            {"horizon": 2},
             lambda answer: answer["amendment"]["refinements"][0].update(depends_on=["missing"]),
             "unknown dependencies",
         ),
         (
-            _two_batch_events(horizon=1),
+            {"horizon": 1},
             lambda answer: answer["amendment"].update(
                 refinements=[],
                 additional_batches=[
@@ -919,7 +919,7 @@ def test_revise_plan_builds_full_superseding_plan_and_verification_gate() -> Non
             "patch budget",
         ),
         (
-            _two_batch_events(horizon=2, patch_budget=3),
+            {"horizon": 2, "patch_budget": 3},
             lambda answer: answer["amendment"].update(
                 refinements=[],
                 additional_batches=[
@@ -936,14 +936,14 @@ def test_revise_plan_builds_full_superseding_plan_and_verification_gate() -> Non
             "authorized scope",
         ),
         (
-            _two_batch_events(horizon=1),
+            {"horizon": 1},
             lambda answer: answer["amendment"]["refinements"][0].update(
                 batch="core", scope=["src/core.py"], depends_on=["api"]
             ),
             "dependency cycle",
         ),
         (
-            _two_batch_events(horizon=2, patch_budget=3),
+            {"horizon": 2, "patch_budget": 3},
             lambda answer: answer["amendment"].update(
                 refinements=[],
                 additional_batches=[
@@ -962,9 +962,9 @@ def test_revise_plan_builds_full_superseding_plan_and_verification_gate() -> Non
     ],
 )
 def test_revise_plan_rejects_authority_weakening_without_effects(
-    events: list[Any], mutate: Any, message: str
+    events: dict[str, int], mutate: Any, message: str
 ) -> None:
-    projection = build_projection(events)
+    projection = build_projection(_two_batch_events(**events))
     answer = _amendment_answer()
     mutate(answer)
 

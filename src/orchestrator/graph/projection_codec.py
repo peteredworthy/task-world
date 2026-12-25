@@ -181,7 +181,8 @@ def projection_to_checkpoint(
             PROJECTION_CHECKPOINT_SCHEMA_VERSION, source_fingerprint, position, state
         ),
     )
-    return envelope.model_dump(mode="json")
+    # The state is already plain JSON, and nothing else holds a reference to it.
+    return dict(envelope)
 
 
 def _validate_envelope_checksum(envelope: ProjectionCheckpointEnvelope) -> None:

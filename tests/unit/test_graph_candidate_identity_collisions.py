@@ -1,5 +1,7 @@
 """Candidate records remain distinct from logical IDs in accepted graph history."""
 
+from functools import cache
+
 import pytest
 
 from orchestrator.graph import (
@@ -29,6 +31,7 @@ from tests.unit.graph_task_unit_harness import (
     durable_event,
     member_delivery_payload,
     rejections,
+    started_run,
     unit_routine,
 )
 from tests.unit.test_graph_planner_task_units import _accepted, _horizon_ops
@@ -40,7 +43,7 @@ pytestmark = pytest.mark.graph_qualification
 def test_old_record_id_matching_new_logical_id_does_not_decide_new_candidate(
     old_verdict: Verdict,
 ) -> None:
-    run = UnitRun(unit_routine(steps=1, checks=()), task_units=False).start()
+    run = started_run(steps=1, checks=(), task_units=False)
     worker = next(node_id for node_id in run.states() if node_id.startswith("worker-"))
     verifier = next(node_id for node_id in run.states() if node_id.startswith("verifier-"))
     region = node_payload_view(run.projection, worker)["task_region_id"]
@@ -227,7 +230,7 @@ def test_final_audit_binds_only_the_closed_units_current_candidate(
     bind_time: str, candidate_reference: str
 ) -> None:
     """A record/logical-ID collision cannot hide the accepted revision or expose an older one."""
-    run = UnitRun(unit_routine(steps=1, checks=("lint",))).start()
+    run = started_run(steps=1, checks=("lint",))
     worker, verifier = "worker-s-01-t-01", "verifier-s-01-t-01"
     check = next(node for node in run.states() if node.startswith("check-"))
     unit_id = run.unit_for(worker).unit_id
@@ -398,13 +401,10 @@ def test_final_audit_binds_only_the_closed_units_current_candidate(
     assert build_projection(run.events) == run.projection
 
 
-@pytest.mark.parametrize("candidate_reference", ["record", "logical"])
-@pytest.mark.parametrize("foreign_stamp", [False, True])
-def test_current_unit_audit_correction_uses_only_its_exact_accepted_snapshot(
-    candidate_reference: str, foreign_stamp: bool
-) -> None:
-    """An accepted current unit can recover an authenticated run-wide audit failure."""
-    run = UnitRun(unit_routine(steps=1, checks=("lint",))).start()
+@cache
+def _unit_run_with_audit_gap(candidate_reference: str) -> tuple[UnitRun, str, str, str, str, str]:
+    """Return a run whose final audit failed, leased to its gap planner. Fork it before use."""
+    run = started_run(steps=1, checks=("lint",))
     worker, verifier = "worker-s-01-t-01", "verifier-s-01-t-01"
     check = next(node for node in run.states() if node.startswith("check-"))
     facts = run.unit_for(worker)
@@ -528,6 +528,22 @@ def test_current_unit_audit_correction_uses_only_its_exact_accepted_snapshot(
     _apply_patch(run, gap_ops, proposer="planner-test", patch_id="audit-gap")
     gap = "planner-gap-audit"
     assert gap in run.tick(base_snapshot_id="baseline")
+    return run, candidate, snapshot_id, passed_id, check_id, failed_id
+
+
+@pytest.mark.parametrize("candidate_reference", ["record", "logical"])
+@pytest.mark.parametrize("foreign_stamp", [False, True])
+def test_current_unit_audit_correction_uses_only_its_exact_accepted_snapshot(
+    candidate_reference: str, foreign_stamp: bool
+) -> None:
+    """An accepted current unit can recover an authenticated run-wide audit failure."""
+    started, candidate, snapshot_id, passed_id, check_id, failed_id = _unit_run_with_audit_gap(
+        candidate_reference
+    )
+    run = started.fork()
+    check = next(node for node in run.states() if node.startswith("check-"))
+    unit_id = run.unit_for("worker-s-01-t-01").unit_id
+    audit, gap = "audit-final", "planner-gap-audit"
     lease = run.leases[gap]
     gap_id = "classified-gap-" + lease["execution_id"]
     implementation = instantiate_horizon_template(
@@ -664,7 +680,7 @@ def _legacy_candidate_region(run: UnitRun, region: str, verdict: Verdict) -> str
 
 
 def _started_legacy_run() -> UnitRun:
-    run = UnitRun(unit_routine(steps=1, checks=()), task_units=False).start()
+    run = started_run(steps=1, checks=(), task_units=False)
     assert run.tick() == ["worker-s-01-t-01"]
     assert not rejections(run.deliver("worker-s-01-t-01"))
     assert run.tick() == ["verifier-s-01-t-01"]
@@ -774,7 +790,7 @@ def test_bound_evaluators_require_one_safe_snapshot_across_candidate_file_states
     file_states: str,
 ) -> None:
     """Multiple receipts must agree on snapshot and Git authority before leasing."""
-    run = UnitRun(unit_routine(steps=1), task_units=False).start()
+    run = started_run(steps=1, task_units=False)
     worker, verifier = "worker-s-01-t-01", "verifier-s-01-t-01"
     check = next(node_id for node_id in run.states() if node_id.startswith("check-"))
     assert run.tick() == [worker]
@@ -862,7 +878,7 @@ def test_bound_evaluators_require_one_safe_snapshot_across_candidate_file_states
 
 def test_bound_verifier_does_not_lease_compromised_candidate_snapshot() -> None:
     """A gatekeeper cleanup request removes a cited tree from lease authority."""
-    run = UnitRun(unit_routine(steps=1, checks=()), task_units=False).start()
+    run = started_run(steps=1, checks=(), task_units=False)
     worker, verifier = "worker-s-01-t-01", "verifier-s-01-t-01"
     assert run.tick() == [worker]
     lease = run.leases.pop(worker)
@@ -905,7 +921,7 @@ def test_bound_verifier_does_not_lease_compromised_candidate_snapshot() -> None:
 
 def test_bound_verifier_uses_historical_nested_candidate_file_state_citation() -> None:
     """Replay keeps historical candidates whose file-state IDs live in value."""
-    run = UnitRun(unit_routine(steps=1, checks=()), task_units=False).start()
+    run = started_run(steps=1, checks=(), task_units=False)
     worker, verifier = "worker-s-01-t-01", "verifier-s-01-t-01"
     assert run.tick() == [worker]
     lease = run.leases.pop(worker)
@@ -958,14 +974,9 @@ def test_legacy_rejected_candidate_requires_one_matching_tree(second_rejection: 
         assert run.leases[worker_id]["base_snapshot_id"] == expected
 
 
-@pytest.mark.parametrize(
-    "candidate_ref", ["candidate-shared", "record-new"], ids=["logical", "record"]
-)
-@pytest.mark.parametrize("foreign_stamp", [False, True], ids=["unstamped", "foreign-stamp"])
-def test_legacy_audit_correction_uses_exact_accepted_tree(
-    candidate_ref: str, foreign_stamp: bool
-) -> None:
-    """A shared logical ID does not authorize a different region's snapshot."""
+@cache
+def _legacy_run_with_audit_gap(candidate_ref: str) -> tuple[UnitRun, str, str, str, str]:
+    """Return a run whose final audit failed, leased to its gap planner. Fork it before use."""
     run = _started_legacy_run()
     old_report = _legacy_candidate_region(run, "old", "fail")
     new_report = _legacy_candidate_region(run, "new", "pass")
@@ -1111,6 +1122,20 @@ def test_legacy_audit_correction_uses_exact_accepted_tree(
     _apply_patch(run, gap_ops, proposer="planner-test", patch_id="audit-gap")
     gap = "planner-gap-audit"
     assert gap in run.tick(base_snapshot_id="baseline")
+    return run, accepted.snapshot_id, old_report, check_id, audit_id
+
+
+@pytest.mark.parametrize(
+    "candidate_ref", ["candidate-shared", "record-new"], ids=["logical", "record"]
+)
+@pytest.mark.parametrize("foreign_stamp", [False, True], ids=["unstamped", "foreign-stamp"])
+def test_legacy_audit_correction_uses_exact_accepted_tree(
+    candidate_ref: str, foreign_stamp: bool
+) -> None:
+    """A shared logical ID does not authorize a different region's snapshot."""
+    started, snapshot_id, old_report, check_id, audit_id = _legacy_run_with_audit_gap(candidate_ref)
+    run = started.fork()
+    check, audit, gap = "check-new-acceptance", "audit-final", "planner-gap-audit"
     lease = run.leases[gap]
     gap_id = "classified-gap-" + lease["execution_id"]
     implementation = instantiate_horizon_template(
@@ -1218,11 +1243,11 @@ def test_legacy_audit_correction_uses_exact_accepted_tree(
     else:
         assert "recovery_of_record_id" not in node_payload_view(run.projection, fixworker)
         assert fixworker in scheduled
-        assert run.leases[fixworker]["base_snapshot_id"] == accepted.snapshot_id
+        assert run.leases[fixworker]["base_snapshot_id"] == snapshot_id
 
 
 def test_corrective_candidate_record_id_closes_its_recovery_region() -> None:
-    run = UnitRun(unit_routine(steps=1, checks=()), task_units=False).start()
+    run = started_run(steps=1, checks=(), task_units=False)
     worker, verifier = "worker-s-01-t-01", "verifier-s-01-t-01"
     assert run.tick() == [worker]
     assert not rejections(run.deliver(worker))

@@ -71,9 +71,8 @@ from orchestrator.graph_runtime.store import GraphEventStore
 
 file_db = driver_test_support.file_db
 
-pytestmark = pytest.mark.slow
 
-
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_startup_rearms_canonical_active_graph_among_stale_rows(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],  # noqa: F811

@@ -29,8 +29,7 @@ from orchestrator.git.snapshot import (
     parse_snapshot_refs,
 )
 from orchestrator.git.snapshot import _run_git as default_run_git
-
-GIT = "/usr/bin/git"
+from tests.git_repositories import GIT_BIN, init_repo, start_repo
 
 
 def _run_git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -41,8 +40,8 @@ def _run_git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
     }
     env["PRE_COMMIT_ALLOW_NO_CONFIG"] = "1"
     return subprocess.run(
-        [GIT, *args],
-        cwd=repo,
+        [GIT_BIN, "-C", str(repo), *args],
+        close_fds=False,
         capture_output=True,
         text=True,
         env=env,
@@ -53,12 +52,7 @@ def _run_git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
 def _make_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     repo.mkdir()
-    _run_git(repo, "init", "-q")
-    _run_git(repo, "config", "user.email", "test@example.com")
-    _run_git(repo, "config", "user.name", "Test User")
-    (repo / "README.md").write_text("# Test\n", encoding="utf-8")
-    _run_git(repo, "add", "README.md")
-    _run_git(repo, "commit", "-q", "-m", "initial")
+    init_repo(repo)
     return repo
 
 
@@ -104,9 +98,7 @@ def test_round_trip_untracked(tmp_path: Path) -> None:
 def test_prepared_snapshot_captures_files_in_unborn_repository(tmp_path: Path) -> None:
     repo = tmp_path / "unborn"
     repo.mkdir()
-    _run_git(repo, "init", "-q")
-    _run_git(repo, "config", "user.email", "test@example.com")
-    _run_git(repo, "config", "user.name", "Test User")
+    start_repo(repo)
     (repo / "draft.txt").write_text("no commit yet\n", encoding="utf-8")
 
     prepared = prepare_snapshot(repo, "unborn boundary", snapshot_id="unborn")

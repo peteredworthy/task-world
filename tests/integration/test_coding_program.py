@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from typing import Any
 import json
@@ -9,22 +10,17 @@ import sys
 
 import pytest
 
-from orchestrator.config import ProgramCommand, RoutineSource
-from orchestrator.graph import (
-    build_projection,
-    task_units_view,
-    output_record_payloads_view,
-    node_kinds_view,
-)
-from orchestrator.runners import ExecutionResult
-from tests.integration.git_helpers import _git, _commit_file
-from tests.integration.test_backend_program import install_program
+from orchestrator.graph import build_projection, program_result, task_units_view
+from orchestrator.runners import ExecutionContext, ExecutionResult
+from tests.integration.git_helpers import _git
+from tests.integration.prepared_journeys import Grade, program_app
 from tests.integration.test_graph_sequential_product_path import (
-    _make_joined_harness,
     _RecordingFactory,
     _ScriptedAgent,
     _DecisionScriptedAgent,
 )
+from tests.unit.delivery_stories import program_input, proposal, verdict
+from tests.unit.graph_program_harness import routine_source
 
 pytestmark = [pytest.mark.graph_qualification, pytest.mark.timeout(160)]
 
@@ -110,91 +106,85 @@ class PresetRunner(_RecordingFactory):
         return ExecutionResult(success=True)
 
 
-async def test_fixed_program_revises_and_audits_without_planning(tmp_path: Path) -> None:
-    await _exercise(tmp_path, grow=False)
+GOOD = b"#" * 5000 + b"\nquota = 1024\n"
+BAD = b"#" * 5000 + b"\nquota = -1\n"
+CHECK = (
+    "from pathlib import Path; text = Path('quota.py').read_text(); "
+    "assert '-' not in text, 'HTTP 413: the quota is negative'"
+)
 
 
-async def test_planner_extends_from_accepted_tree_and_preserves_prior_unit(tmp_path: Path) -> None:
-    await _exercise(tmp_path, grow=True)
+async def test_a_named_program_is_launched_repaired_audited_and_committed(tmp_path: Path) -> None:
+    """The one journey through every production step. Its rules have their own unit tests."""
+    prompts: dict[str, list[str]] = {}
 
+    async def play(context: ExecutionContext, checkout: Path, grade: Grade) -> Any:
+        node = context.node_id or ""
+        prompts.setdefault(node, []).append(context.prompt)
+        quota = checkout / "quota.py"
+        if node == "worker-delivery-quota":
+            quota.write_bytes(GOOD if quota.exists() else BAD)
+            return None
+        if node == "verifier-delivery-quota":
+            # The reviewer is told the digest of the whole file, past any excerpt.
+            assert hashlib.sha256(quota.read_bytes()).hexdigest() in context.prompt
+            good = quota.read_bytes() == GOOD
+            await grade("specification", "A" if good else "F", "Good" if good else "FIX-QUOTA")
+            return None
+        packet = program_input(context.prompt)
+        if node == "program-inventory":
+            assert packet["specification"] == "Set a nonnegative quota."
+            answer: dict[str, Any] = {"observations": [p.name for p in checkout.glob("*.md")]}
+        elif node == "program-plan-1":
+            answer = proposal(packet, "quota", scope=["quota.py"], finish=True)
+        else:
+            assert node == "program-audit" and quota.read_bytes() == GOOD
+            answer = verdict(packet)
+        return {"semantic_artifact": answer}
 
-async def _exercise(tmp_path: Path, grow: bool) -> None:
-    runner = PresetRunner(grow=grow)
-    h = await _make_joined_harness(tmp_path, None, scenario="coding", factory_override=runner)
-    try:
-        name = "feature-delivery" if grow else "feature-delivery-fixed"
-        source = tmp_path / "programs"
-        sha = install_program(source, name)
-        if grow:
-            _commit_file(h.repo, "SPEC.md", "Preserve base-ok when adding dependent-ok.", "Goal")
-        h.app.state.routine_dirs = [(source, RoutineSource.LOCAL)]
-        check = "from pathlib import Path; assert Path('base.txt').read_text().strip() in ('base-ok','base-draft')"
-        command = ProgramCommand(argv=[sys.executable, "-c", check])
-        h.app.state.global_config.program_commands = {"base-check": command, "acceptance": command}
-        body = dict(
-            repo_name="project",
-            branch="main",
-            routine_id=name,
-            agent_runner_type="codex_server",
-            agent_runner_config={"model": "gpt-5.6-luna"},
-        )
-        ref = await h.client.post(
-            "/api/runs/reliable-plan-qualification",
-            json={"interaction_contract": "coding-v1", "launch": body},
-        )
-        assert ref.status_code == 201, ref.text
-        body["reliable_plan_qualification_reference"] = ref.json()["reference"]
-        assert (
-            await h.client.post("/api/runs", json={**body, "merge_strategy": "merge"})
-        ).status_code == 422
-        for config in (
-            {"acceptance_command_timeout_seconds": "180"},
-            {"_program_commands": {}},
-            {"acceptance_command_timeout_seconds": 120},
-        ):
-            bad = await h.client.post("/api/runs", json={**body, "config": config})
-            assert bad.status_code == 422, bad.text
-        assert (await h.client.get("/api/runs")).json()["runs"] == []
-        created = await h.client.post("/api/runs", json=body)
-        assert created.status_code == 201, created.text
-        assert created.json()["routine_sha"] == sha
-        assert (await h.client.post("/api/runs", json=body)).status_code == 409
-        rid = created.json()["id"]
-        path = f"/api/runs/{rid}"
-        start = await h.client.post(path + "/start")
-        assert start.status_code == 202, start.text
-        await h.drain_start(rid)
-        outcome = await h.wait_driver(rid)
-        run = (await h.client.get(path)).json()
-        events = await h.events(rid)
-        for e in events:
-            if "rejected" in e.event_type or "recovery_requested" in e.event_type:
-                print(
-                    e.event_type,
-                    str(e.payload.get("reason")),
-                    str(e.payload.get("error_detail"))[:480],
-                )
-        assert run["status"] == "completed", (run["last_error"], outcome)
+    async with program_app(
+        tmp_path,
+        play,
+        routine_source("feature-delivery"),
+        {"acceptance": [sys.executable, "-B", "-c", CHECK]},
+        specification="Set a nonnegative quota.",
+    ) as app:
+        # The operator already has the same bytes, uncommitted, in the project checkout.
+        project = app.harness.repo
+        (project / "quota.py").write_bytes(GOOD)
+        await app.create()
+        assert app.detail["routine_sha"] == _git(["rev-parse", "HEAD"], tmp_path / "programs")
+        run = await app.finish()
+
+        assert run["status"] == "completed", (run["last_error"], app.harness.outcomes)
+        assert {node: len(seen) for node, seen in prompts.items()} == {
+            "program-inventory": 1,
+            "program-plan-1": 1,
+            "worker-delivery-quota": 2,
+            "verifier-delivery-quota": 2,
+            "program-audit": 1,
+        }
+        assert "FIX-QUOTA" in prompts["worker-delivery-quota"][1]
+        events = await app.events()
         projection = build_projection(events)
-        assert sorted(v.unit.revision for v in task_units_view(projection).values()) == [1, 2]
-        assert len(runner.packets) == (4 if grow else 1)
-        assert runner.packets[-1]["node"] == "audit"
-        facts = output_record_payloads_view(projection)
-        assert sum(r.record_type == "check_result" for r in facts.values()) >= 3
-        assert list(node_kinds_view(projection).values()).count("check") >= 2
+        (facts,) = task_units_view(projection).values()
+        assert facts.unit.revision == 2
+        failed, passed = [
+            event.payload["value"]
+            for event in events
+            if event.event_type == "output_record_accepted"
+            and event.payload["record_type"] == "check_result"
+        ]
+        assert (failed["status"], passed["status"]) == ("failed", "passed")
+        assert "HTTP 413" in failed["stderr_tail"]
+
+        result = await app.get("/graph/result")
+        assert result == program_result(projection)
+        assert (result["content"]["verdict"], result["outstanding_count"]) == ("passed", 0)
+        commit = (await app.get("/branch-status"))["final_commit"]
+        assert _git(["show", f"{commit}:quota.py"], project) == GOOD.decode().strip()
         worktree = Path(run["worktree_path"])
-        assert _git(["show", "HEAD:base.txt"], worktree) == "base-ok"
-        assert _git(["show", "HEAD:dependent.txt"], worktree) == "dependent-ok"
+        assert _git(["rev-parse", "HEAD"], worktree) == commit
         assert not _git(["status", "--porcelain"], worktree)
-        print(
-            json.dumps(
-                {
-                    "id": rid,
-                    "commit": _git(["rev-parse", "HEAD"], worktree),
-                    "tree": _git(["rev-parse", "HEAD^{tree}"], worktree),
-                    "coverage": runner.packets[-1]["coverage"],
-                }
-            )
-        )
-    finally:
-        await h.close()
+        assert (project / "quota.py").read_bytes() == GOOD
+        print(json.dumps({"id": app.run_id, "commit": commit, "coverage": result["content"]}))

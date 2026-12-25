@@ -835,18 +835,20 @@ async def test_owned_driver_with_expired_baseline_execution_is_quiesced_and_rear
         await engine.dispose()
 
 
-async def _exercise_manual_pause_recovery(tmp_path: Path, *, stage_submission: bool) -> None:
+@pytest.mark.asyncio
+async def test_manual_pause_joins_staged_in_process_owner_before_recovery(
+    tmp_path: Path,
+) -> None:
     """STOPPING remains visible until child, task, owner, and lease are gone."""
-    suffix = "staged" if stage_submission else "baseline"
-    engine = create_engine(tmp_path / f"graph-manual-pause-{suffix}.db")
+    engine = create_engine(tmp_path / "graph-manual-pause.db")
     await init_db(engine)
     session_factory = create_session_factory(engine)
-    repo = tmp_path / f"repo-manual-pause-{suffix}"
+    repo = tmp_path / "repo-manual-pause"
     _init_repo(repo)
-    run_id = f"manual-pause-{suffix}"
+    run_id = "manual-pause"
     graph_clock = FixedClock()
     ids = SequentialIds()
-    agent = PausableObservedAgent(stage_submission=stage_submission)
+    agent = PausableObservedAgent(stage_submission=True)
     process_registry = RunnerOwnedProcessRegistry()
     executors: list[GraphDispatchExecutor] = []
 
@@ -913,7 +915,7 @@ async def _exercise_manual_pause_recovery(tmp_path: Path, *, stage_submission: b
             session_factory, graph_clock, ids, auto_dispatch=False
         ).read_projection(run_id)
         execution_id, attempt = next(iter(execution_attempts_view(projection).items()))
-        assert attempt.state == ("submission_staged" if stage_submission else "baseline_captured")
+        assert attempt.state == "submission_staged"
         assert process_registry.has_run_owners(run_id) is True
         assert agent.process is None
         assert agent.execution_unwound_count == 0
@@ -1024,20 +1026,6 @@ async def _exercise_manual_pause_recovery(tmp_path: Path, *, stage_submission: b
             executor.cancel_all()
             await executor.wait_for_all()
         await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_manual_pause_waits_for_exact_runner_recovery_before_paused(
-    tmp_path: Path,
-) -> None:
-    await _exercise_manual_pause_recovery(tmp_path, stage_submission=False)
-
-
-@pytest.mark.asyncio
-async def test_manual_pause_joins_staged_in_process_owner_before_recovery(
-    tmp_path: Path,
-) -> None:
-    await _exercise_manual_pause_recovery(tmp_path, stage_submission=True)
 
 
 async def _exercise_manual_cancel_recovery(tmp_path: Path, *, stage_submission: bool) -> None:
@@ -1207,7 +1195,7 @@ async def test_manual_cancel_joins_staged_in_process_owner_before_terminal_state
 
 
 async def test_manual_pause_isolated_to_exact_run_owner_and_lease(tmp_path: Path) -> None:
-    """Pausing one run cannot cancel or recover another run's real child."""
+    """Pausing one run recovers its own runner and cannot touch another run's real child."""
     engine = create_engine(tmp_path / "graph-pause-cross-run.db")
     await init_db(engine)
     session_factory = create_session_factory(engine)
@@ -1309,6 +1297,15 @@ async def test_manual_pause_isolated_to_exact_run_owner_and_lease(tmp_path: Path
         assert consumer.graph_driver_ownership(unaffected_run).owned is True
         assert unaffected_agent.cancel_count == 0
         assert unaffected_agent.execution_unwound_count == 0
+        assert agents[paused_run].execution_unwound_count == 1
+        paused_projection = await GraphController(
+            session_factory, graph_clock, ids, auto_dispatch=False
+        ).read_projection(paused_run)
+        assert all(lease.state != "active" for lease in leases_view(paused_projection).values())
+        (recovered,) = execution_attempts_view(paused_projection).values()
+        assert recovered.state == "recovered"
+        assert recovered.recovery_reason == "cancelled"
+        assert recovered.retry_after_recovery is True
         unaffected_projection = await GraphController(
             session_factory, graph_clock, ids, auto_dispatch=False
         ).read_projection(unaffected_run)

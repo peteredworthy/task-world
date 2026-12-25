@@ -14,13 +14,17 @@ from pathlib import Path
 import pytest
 
 from orchestrator.runners.errors import AgentNotAvailableError
-from orchestrator.runners import OpenHandsAgent, _SDK_AVAILABLE  # pyright: ignore[reportPrivateUsage]
+from orchestrator import runners
 from orchestrator.runners.types import ExecutionContext
 from orchestrator.config import ChecklistStatus
 from orchestrator.graph_runtime.process_ownership import (
     ExecutionCancellation,
     RunnerOwnedProcessRegistry,
 )
+
+# Reading an OpenHands name from runners loads the SDK, which takes over a second.
+# Do it while a test runs, not on import, and keep those tests on one worker.
+pytestmark = pytest.mark.xdist_group("openhands-sdk")
 
 
 def _make_context() -> ExecutionContext:
@@ -45,7 +49,7 @@ async def _noop_submit() -> None:
 
 
 @pytest.mark.skipif(
-    not _SDK_AVAILABLE,
+    "not runners._SDK_AVAILABLE",
     reason="OpenHands SDK is required to exercise the missing-API-key path",
 )
 async def test_openhands_missing_api_key_raises() -> None:
@@ -54,7 +58,7 @@ async def test_openhands_missing_api_key_raises() -> None:
     # returns empty (api_key="" is falsy, so it falls back to os.environ).
     saved = os.environ.pop("OPENAI_API_KEY", None)
     try:
-        agent = OpenHandsAgent(api_key="")
+        agent = runners.OpenHandsAgent(api_key="")
 
         with pytest.raises(AgentNotAvailableError, match="OPENAI_API_KEY"):
             await agent.execute(_make_context(), _noop_update, _noop_submit)
@@ -67,16 +71,16 @@ async def test_openhands_health_check_no_api_key() -> None:
     """check_health still returns True without API key (local LLM supported)."""
     saved = os.environ.pop("OPENAI_API_KEY", None)
     try:
-        agent = OpenHandsAgent(api_key="")
+        agent = runners.OpenHandsAgent(api_key="")
         # API key is not required when using a local LLM
-        assert await agent.check_health() == _SDK_AVAILABLE
+        assert await agent.check_health() == runners._SDK_AVAILABLE
     finally:
         if saved is not None:
             os.environ["OPENAI_API_KEY"] = saved
 
 
 @pytest.mark.asyncio
-@pytest.mark.skipif(not _SDK_AVAILABLE, reason="OpenHands SDK is required")
+@pytest.mark.skipif("not runners._SDK_AVAILABLE", reason="OpenHands SDK is required")
 async def test_execute_cancellation_joins_local_conversation_before_process_owner_releases(
     tmp_path: Path,
 ) -> None:
@@ -103,7 +107,7 @@ async def test_execute_cancellation_joins_local_conversation_before_process_owne
             with marker.open("a", encoding="utf-8") as stream:
                 stream.write("finished\n")
 
-    agent = OpenHandsAgent(
+    agent = runners.OpenHandsAgent(
         api_key="test-key",
         tools=[],
         conversation_factory=ControlledConversation,

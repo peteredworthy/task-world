@@ -52,6 +52,7 @@ from orchestrator.db.access.graph_runtime_supervision import (
 
 # Connection management
 from orchestrator.db.access.connection import (
+    DecodedRowCache,
     create_engine,
     create_session_factory,
     init_db,
@@ -197,6 +198,7 @@ __all__ = [
     "AgentRunnerModelProfileDefaultModel",
     "RoutineMetaModel",
     # access
+    "DecodedRowCache",
     "create_engine",
     "create_session_factory",
     "init_db",

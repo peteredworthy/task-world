@@ -6,11 +6,13 @@ the I1-I7 invariant oracle checked after every command.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
+from functools import cache, partial
+from typing import Any
+
 import pytest
-from hypothesis import settings
+from hypothesis import given, settings
 from hypothesis import strategies as st
-from hypothesis import event
-from hypothesis.stateful import RuleBasedStateMachine, rule
 
 from orchestrator.config import StepConfig
 from orchestrator.graph import (
@@ -39,6 +41,7 @@ from orchestrator.graph import (
 
 from tests.unit.graph_task_unit_harness import (
     ESCALATION_GUIDANCE,
+    CommandResult,
     UnitInvariantOracle,
     UnitRun,
     Verdict,
@@ -46,6 +49,7 @@ from tests.unit.graph_task_unit_harness import (
     durable_event,
     member_delivery_payload,
     rejections,
+    started_run,
     unit_routine,
 )
 
@@ -63,11 +67,9 @@ def _run(
     rubric: bool = True,
     checks: tuple[str, ...] = ("lint",),
 ) -> UnitRun:
-    run = UnitRun(
-        unit_routine(steps=steps, revision_budget=revision_budget, rubric=rubric, checks=checks)
+    return started_run(
+        steps=steps, revision_budget=revision_budget, rubric=rubric, checks=checks, oracle=True
     )
-    run.after_command.append(UnitInvariantOracle())
-    return run.start()
 
 
 def _evaluate(run: UnitRun, verdicts: dict[str, Verdict]) -> None:
@@ -377,7 +379,7 @@ def test_a_unit_left_delivered_and_undecided_is_named_as_an_i3_violation() -> No
     # The kernel decides a unit in the command that completes it, so this
     # state needs a defect. Simulate one by moving the evaluators to
     # submitted outside apply_command, where no unit decision runs.
-    run = UnitRun(unit_routine(steps=2, revision_budget=3)).start()
+    run = started_run(steps=2, revision_budget=3)
     _submit_worker(run)
     template = next(e for e in reversed(run.events) if e.event_type == "node_state_changed")
     for node_id in (S1_CHECK, S1_VERIFIER):
@@ -503,115 +505,212 @@ def test_every_unit_closes_when_each_fails_once_then_passes() -> None:
     ] * 3
 
 
-# A few hundred changed paths is past the inline event limit (defect 3).
-LARGE_CHANGE = 400
+def _deliver(run: UnitRun, node_id: str, **outcome: Any) -> CommandResult:
+    result = run.deliver(node_id, **outcome)
+    assert not rejections(result), [event.payload for event in rejections(result)]
+    return result
 
 
-class TaskUnitMachine(RuleBasedStateMachine):
-    """Random outcomes over a three-step routine, oracle after every command.
-
-    Outcomes: a pass or fail verdict, a worker that exits without submitting,
-    a worker change too large to inline, and a runner crash (with or without
-    a large partial change) while the node still has crash budget.
-
-    Liveness at teardown: once every later evaluation passes, each unit closes,
-    or a unit is exhausted and everything after it never started.
-    """
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.run = _run(steps=3, revision_budget=3)
-
-    def _next_leased(self) -> str | None:
-        if not self.run.leases:
-            self.run.tick()
-        return sorted(self.run.leases)[0] if self.run.leases else None
-
-    @rule(
-        verdict=st.sampled_from(["pass", "fail"]),
-        worker_exits_early=st.booleans(),
-        large_change=st.booleans(),
-    )
-    def deliver_next(self, verdict: Verdict, worker_exits_early: bool, large_change: bool) -> None:
-        node_id = self._next_leased()
-        if node_id is None:
-            return
-        kind = node_kinds_view(self.run.projection)[node_id]
-        if kind == "worker":
-            result = self.run.deliver(
-                node_id,
-                incomplete_message=("stopped before finishing" if worker_exits_early else None),
-                changed_paths=LARGE_CHANGE if large_change else 0,
-            )
-            if large_change:
-                event("large change delivered")
-                assert "file_state_paths_recorded" in {e.event_type for e in result.events}
-        else:
-            result = self.run.deliver(node_id, verdict=verdict)
+def _crash(run: UnitRun, node_id: str, *, changed_paths: int = 0) -> None:
+    """Crash a leased node; its retry is the same revision, from the same base."""
+    attempts = node_attempts_view(run.projection).get(node_id, 1)
+    base = run.leases[node_id]["base_snapshot_id"]
+    revisions = {unit_id: facts.unit.revision for unit_id, facts in run.units().items()}
+    results = run.crash(node_id, changed_paths=changed_paths)
+    for result in results:
         assert not rejections(result), [event.payload for event in rejections(result)]
-
-    @rule(large_partial_change=st.booleans())
-    def crash_next(self, large_partial_change: bool) -> None:
-        node_id = self._next_leased()
-        if node_id is None:
-            return
-        attempts = node_attempts_view(self.run.projection).get(node_id, 1)
-        if attempts >= project_node_max_attempts(self.run.projection)[node_id]:
-            return  # Out of crash budget: failing the node is not a unit outcome.
-        base = self.run.leases[node_id]["base_snapshot_id"]
-        unit = next(
-            (
-                facts.unit
-                for facts in self.run.units().values()
-                if node_id in facts.unit.member_node_ids
-            ),
-            None,
-        )
-        results = self.run.crash(node_id, changed_paths=LARGE_CHANGE if large_partial_change else 0)
-        for result in results:
-            assert not rejections(result), [event.payload for event in rejections(result)]
-        recorded = {e.event_type for result in results for e in result.events}
-        assert ("runner_boundary_manifest_recorded" in recorded) == large_partial_change
-        assert node_attempts_view(self.run.projection)[node_id] == attempts + 1
-        event(f"crash of a {node_kinds_view(self.run.projection)[node_id]}")
-        if unit is not None and unit.revision > 1:
-            event("crash during a revision")
-        if large_partial_change:
-            event("crash with a large partial change")
-        if unit is not None:
-            # A crash retry is the same revision, from the same base.
-            assert self.run.unit_for(node_id).unit.revision == unit.revision
-        if node_id in self.run.tick() or node_id in self.run.leases:
-            assert self.run.leases[node_id]["base_snapshot_id"] == base
-
-    @rule()
-    def reconcile(self) -> None:
-        self.run.command("reconcile", {})
-
-    def teardown(self) -> None:
-        for node_id in sorted(self.run.leases):
-            assert not rejections(self.run.deliver(node_id, verdict="pass"))
-        drive(self.run, lambda _run, _node: "pass")
-        statuses = [facts.unit.status for facts in self.run.units().values()]
-        units_in_step_order = sorted(
-            self.run.units().values(), key=lambda facts: facts.unit.worker_node_id
-        )
-        if "exhausted" not in statuses:
-            assert statuses == ["closed"] * len(statuses), statuses
-            return
-        exhausted_at = [facts.unit.status for facts in units_in_step_order].index("exhausted")
-        assert all(facts.unit.status == "closed" for facts in units_in_step_order[:exhausted_at])
-        for facts in units_in_step_order[exhausted_at + 1 :]:
-            assert facts.unit.revision == 1
-            assert facts.member_states[facts.unit.worker_node_id] == "planned"
+    recorded = {e.event_type for result in results for e in result.events}
+    assert ("runner_boundary_manifest_recorded" in recorded) == bool(changed_paths)
+    assert node_attempts_view(run.projection)[node_id] == attempts + 1
+    assert {unit_id: facts.unit.revision for unit_id, facts in run.units().items()} == revisions
+    run.tick()
+    if node_id in run.leases:
+        assert run.leases[node_id]["base_snapshot_id"] == base
 
 
-TaskUnitMachine.TestCase.settings = settings(max_examples=50, stateful_step_count=30, deadline=None)
-# 30-40 s with large changes and crashes; its own limit keeps a loaded
-# parallel run from tripping the 30 s default.
-test_task_unit_state_machine = pytest.mark.timeout(180)(
-    pytest.mark.graph_qualification(TaskUnitMachine.TestCase)
-)
+def _assert_settled(run: UnitRun) -> None:
+    """Each unit closed, or one is exhausted and everything after it never started."""
+    units = sorted(run.units().values(), key=lambda facts: facts.unit.worker_node_id)
+    statuses = [facts.unit.status for facts in units]
+    if "exhausted" not in statuses:
+        assert statuses == ["closed"] * len(statuses), statuses
+        return
+    exhausted_at = statuses.index("exhausted")
+    assert statuses[:exhausted_at] == ["closed"] * exhausted_at
+    for facts in units[exhausted_at + 1 :]:
+        assert facts.unit.revision == 1
+        assert facts.member_states[facts.unit.worker_node_id] == "planned"
+
+
+def _progress(run: UnitRun) -> tuple[str, int, int]:
+    unit = _s1_unit(run).unit
+    return unit.status, unit.revision, unit.revision_budget
+
+
+def _situation(run: UnitRun) -> tuple[object, ...]:
+    """What decides the first unit's future; how it got here is left out."""
+    facts = _s1_unit(run)
+    attempts = node_attempts_view(run.projection)
+    return (
+        _progress(run),
+        tuple(sorted(facts.member_states.items())),
+        bool(facts.failing_record_ids),
+        tuple((node_id, attempts.get(node_id, 1)) for node_id in sorted(run.leases)),
+    )
+
+
+def _outcomes(run: UnitRun) -> Iterator[Callable[[UnitRun], object]]:
+    """Every way the next command can go, a passing delivery first."""
+    kinds = node_kinds_view(run.projection)
+    attempts = node_attempts_view(run.projection)
+    for node_id in sorted(run.leases):
+        yield partial(_deliver, node_id=node_id)
+        if kinds[node_id] == "worker":
+            yield partial(_deliver, node_id=node_id, incomplete_message="stopped early")
+        else:
+            yield partial(_deliver, node_id=node_id, verdict="fail")
+        if attempts.get(node_id, 1) == 1:
+            yield partial(_crash, node_id=node_id)
+    yield lambda run: run.command("reconcile", {})
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.parametrize("escalated", [False, True], ids=["until-escalation", "after-escalation"])
+def test_every_outcome_from_every_reachable_unit_situation_is_decided(escalated: bool) -> None:
+    """Explore one unit exhaustively, with the oracle after every command.
+
+    Each distinct situation is expanded once with every outcome: pass, fail,
+    incomplete delivery, a first crash per lease, and a reconcile. Passing
+    from any situation on must release the next step or settle the run.
+    """
+    if escalated:
+        start = _run(revision_budget=1)
+        _exhaust_into_escalation(start)
+        expected = {
+            ("escalating", 1, 1),
+            ("exhausted", 1, 1),
+            ("open", 2, 3),
+            ("open", 3, 3),
+            ("exhausted", 3, 3),
+            ("closed", 2, 3),
+            ("closed", 3, 3),
+        }
+    else:
+        start = _run(revision_budget=2)
+        expected = {
+            ("open", 1, 2),
+            ("open", 2, 2),
+            ("escalating", 2, 2),
+            ("closed", 1, 2),
+            ("closed", 2, 2),
+        }
+    start.tick()
+    pending = [start]
+    seen = {_situation(start)}
+    reached = {_progress(start)}
+    after_pass: dict[object, object] = {}
+    while pending:
+        run = pending.pop()
+        here = _situation(run)
+        for outcome in _outcomes(run):
+            after = run.fork()
+            outcome(after)
+            if not after.leases:
+                after.tick()
+            there = _situation(after)
+            after_pass.setdefault(here, there)
+            if there in seen:
+                continue
+            seen.add(there)
+            # Checked here too, so revisions that never end fail instead of hanging.
+            assert _progress(after) in expected
+            reached.add(_progress(after))
+            if not after.leases:
+                _assert_settled(after)
+            elif after.leases.keys() == {S2_WORKER}:
+                assert _s1_unit(after).unit.status == "closed"
+            elif escalated or _s1_unit(after).unit.status != "escalating":
+                pending.append(after)
+
+    for situation in seen:
+        for _ in seen:
+            situation = after_pass.get(situation, situation)
+        assert situation not in after_pass, f"passing never settles {situation}"
+    assert reached == expected
+
+
+# Long paths past the inline limits of a file state and of a crash manifest (defect 3).
+LARGE_CHANGE = 22
+LARGE_PARTIAL_CHANGE = 10
+
+
+@cache
+def _second_unit_started() -> UnitRun:
+    run = _run(steps=3, revision_budget=3)
+    run.tick()
+    _deliver(run, S1_WORKER, changed_paths=LARGE_CHANGE)
+    _evaluate(run, {S1_CHECK: "pass", S1_VERIFIER: "fail"})
+    _submit_worker(run)
+    _evaluate(run, {S1_CHECK: "pass", S1_VERIFIER: "pass"})
+    return run
+
+
+@pytest.mark.graph_qualification
+def test_a_unit_survives_crashes_up_to_its_budget_with_changes_too_large_to_inline() -> None:
+    """One fixed history, so these limits do not depend on the random draw below."""
+    run = _second_unit_started().fork()
+    while run.leases or run.tick():
+        node_id = min(run.leases)
+        while (
+            node_attempts_view(run.projection).get(node_id, 1)
+            < (project_node_max_attempts(run.projection)[node_id])
+        ):
+            _crash(run, node_id, changed_paths=LARGE_PARTIAL_CHANGE)
+            assert node_id in run.leases
+        is_worker = node_kinds_view(run.projection)[node_id] == "worker"
+        result = _deliver(run, node_id, changed_paths=LARGE_CHANGE if is_worker else 0)
+        recorded = {event.event_type for event in result.events}
+        assert ("file_state_paths_recorded" in recorded) == is_worker
+    _assert_settled(run)
+    assert {facts.unit.status for facts in run.units().values()} == {"closed"}
+
+
+@pytest.mark.graph_qualification
+@settings(max_examples=5, deadline=None)
+@given(data=st.data())
+def test_random_histories_of_later_units_settle(data: st.DataObject) -> None:
+    """Follow whole runs to their end, with the oracle after every command.
+
+    The exhaustive test above decides one unit from each situation. This mixes
+    what that leaves out: crashes until the crash budget is gone, changes too
+    large to inline, and units that follow and precede others.
+    """
+    run = _second_unit_started().fork()
+    while run.leases or run.tick():
+        node_id = data.draw(st.sampled_from(sorted(run.leases)))
+        kind = node_kinds_view(run.projection)[node_id]
+        attempts = node_attempts_view(run.projection).get(node_id, 1)
+        outcomes = ["pass", "incomplete" if kind == "worker" else "fail"]
+        if attempts < project_node_max_attempts(run.projection)[node_id]:
+            # Past the crash budget the node fails, which is not a unit outcome.
+            outcomes.append("crash")
+        outcome = data.draw(st.sampled_from(outcomes))
+        large = data.draw(st.sampled_from([False, False, True]))
+        if outcome == "crash":
+            _crash(run, node_id, changed_paths=LARGE_PARTIAL_CHANGE if large else 0)
+        elif kind == "worker":
+            message = "stopped early" if outcome == "incomplete" else None
+            result = _deliver(
+                run,
+                node_id,
+                incomplete_message=message,
+                changed_paths=LARGE_CHANGE if large else 0,
+            )
+            recorded = {event.event_type for event in result.events}
+            assert ("file_state_paths_recorded" in recorded) == large
+        else:
+            _deliver(run, node_id, verdict=outcome)
+    _assert_settled(run)
 
 
 def test_an_incomplete_delivery_reopens_at_once_without_running_evaluators() -> None:
@@ -688,11 +787,97 @@ def test_unit_members_get_the_crash_budget_and_the_unit_gets_the_revision_budget
 
 
 def test_a_revision_starts_with_a_fresh_crash_budget() -> None:
+    """Two crashes in each of two revisions fit a crash budget of three."""
+    run = _run()
+
+    for verdict in ("fail", "pass"):
+        assert node_attempts_view(run.projection)[S1_WORKER] == 1
+        for _ in range(2):
+            assert run.tick() == [S1_WORKER]
+            assert not any(rejections(result) for result in run.crash(S1_WORKER))
+        _submit_worker(run)
+        _evaluate(run, {S1_CHECK: "pass", S1_VERIFIER: verdict})
+
+    unit = _s1_unit(run).unit
+    assert (unit.status, unit.revision) == ("closed", 2)
+
+
+def _blocked_reason(run: UnitRun) -> str | None:
+    return project_graph_outcome(
+        run.run_id, project_graph_projection_snapshot([], projection=run.projection)
+    ).blocked_reason
+
+
+def _two_builders_in_one_step() -> UnitRun:
+    routine = unit_routine(checks=())
+    first, second = routine.steps
+    step = first.model_copy(update={"tasks": [*first.tasks, *second.tasks]})
+    run = UnitRun(routine.model_copy(update={"steps": [step]}))
+    run.after_command.append(UnitInvariantOracle())
+    return run.start()
+
+
+def test_a_builder_that_stops_making_progress_is_paused_and_keeps_the_worktree() -> None:
+    """Saved work permits one unchanged return in a revision; the next one pauses.
+
+    The unfinished build owns the worktree, so the other builder of its step
+    does not start, neither between its executions nor while it is paused.
+    """
+    run = _two_builders_in_one_step()
+
+    for changed_paths in (1, 0, 1, 0):
+        assert run.states()[S1_WORKER] != "suspended"
+        assert run.tick() == [S1_WORKER]
+        assert not rejections(run.checkpoint(S1_WORKER, changed_paths=changed_paths))
+
+    assert run.states()[S1_WORKER] == "suspended"
+    assert run.tick() == []
+    assert _blocked_reason(run) == (
+        f"task_builder_paused: {S1_WORKER} "
+        "(Builder ended without submitting. Work was saved in a checkpoint.)"
+    )
+
+    for command in ("pause", "pause", "resume", "resume"):
+        assert not rejections(run.command(command, {}))
+    _submit_worker(run)
+    unit = _s1_unit(run).unit
+    assert unit.revision == 1
+    assert [saved.paused for saved in unit.builder_checkpoints] == [False, False, False, True]
+    assert run.tick() == ["verifier-s-01-t-01"]
+    assert not rejections(run.deliver("verifier-s-01-t-01"))
+    assert run.tick() == ["worker-s-01-t-02"]
+
+
+def test_a_builder_that_returns_without_any_work_is_paused_at_once() -> None:
+    run = _run()
+    assert run.tick() == [S1_WORKER]
+
+    assert not rejections(run.checkpoint(S1_WORKER))
+
+    assert run.states()[S1_WORKER] == "suspended"
+
+
+def test_an_operator_pause_saves_the_build_and_resumes_its_revision() -> None:
     run = _run()
     _submit_worker(run)
     _evaluate(run, {S1_CHECK: "pass", S1_VERIFIER: "fail"})
+    assert run.tick() == [S1_WORKER]
 
-    assert node_attempts_view(run.projection)[S1_WORKER] == 1
+    saved = run.checkpoint(S1_WORKER, changed_paths=1, reason="operator_pause")
+    assert not rejections(saved)
+    assert run.states()[S1_WORKER] == "suspended"
+    for command in ("pause", "resume", "resume"):
+        assert not rejections(run.command(command, {}))
+
+    (lease,) = [
+        event.payload
+        for event in run.command("schedule_tick", {"max_grants": 1, "lease_seconds": 600}).events
+        if event.event_type == "lease_granted"
+    ]
+    assert lease["node_id"] == S1_WORKER
+    assert lease["base_snapshot_id"] == saved.events[0].payload["snapshot_id"]
+    unit = _s1_unit(run).unit
+    assert (unit.status, unit.revision) == ("open", 2)
 
 
 def _exhaust_first_unit(run: UnitRun) -> None:

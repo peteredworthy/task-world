@@ -129,6 +129,7 @@ from orchestrator.runners.agents.openhands.common import (
     DEFAULT_OPENHANDS_TOOLS,
     GetRequirementsExecutor,
     OPENHANDS_TOOL_IMPORTS,
+    OpenHandsQuotaAgent,
     SetGradeExecutor,
     SubmitExecutor,
     UpdateChecklistExecutor,
@@ -399,6 +400,7 @@ __all__ = [
     "MockBehavior",
     "OpenHandsAgent",
     "OpenHandsEventParser",
+    "OpenHandsQuotaAgent",
     "RealStdioTransport",
     # Parsers
     "ClaudeStreamParser",

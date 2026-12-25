@@ -23,7 +23,6 @@ from orchestrator.graph.models import (
     FileStateRecord,
     InputBindingProjection,
     LeaseProjection,
-    OutputRecordAcceptedPayload,
     RequirementRecord,
     RoutineSnapshotRecord,
     SemanticSchemaDeclarationRecord,
@@ -37,6 +36,8 @@ from orchestrator.graph.models import (
     OutputRecord,
     RecoveryPlanRecord,
     VerifierVerdictProjection,
+    detached_copy,
+    detached_view,
 )
 from orchestrator.graph.cache_authority import (
     CacheAuthorityBinding,
@@ -238,9 +239,7 @@ def evidence_closure_for_node(
     )
     evidence_ids = _record_ids_for_binding_ports(bindings, evidence_ports)
 
-    output_records = record_payloads_view(projection)
-    file_states = file_state_records_view(projection)
-    known_ids = {*output_records, *file_states}
+    records = projection.records.by_id
     final_audit_candidate_ids: list[str] = []
     if consumer == "final_audit":
         for record_id in _record_ids_for_binding_ports(bindings, ("dynamic_feature_acceptance",)):
@@ -256,7 +255,7 @@ def evidence_closure_for_node(
                 )
             final_audit_candidate_ids.append(candidate_id)
     for record_id in tuple(candidate_ids):
-        payload = output_records.get(record_id)
+        payload = _record_payload(projection, record_id)
         if payload is not None:
             file_state_ids.extend(_citation_ids(payload, "file_state_record_ids"))
 
@@ -270,14 +269,14 @@ def evidence_closure_for_node(
             raise EvidenceClosureError(f"evidence citation cycle: {cycle}")
         if record_id in visited:
             return
-        if record_id not in known_ids:
+        if record_id not in records:
             # Legacy/replayed projections may retain a typed citation after its
             # record body has been compacted. Preserve the durable ID as an
             # opaque leaf; only accepted record bodies can extend the closure.
             visited.add(record_id)
             return
         visiting.append(record_id)
-        payload = output_records.get(record_id)
+        payload = _record_payload(projection, record_id)
         if payload is not None:
             candidate_ids.extend(_citation_ids(payload, "candidate_record_ids"))
             file_state_ids.extend(_citation_ids(payload, "file_state_record_ids"))
@@ -294,13 +293,15 @@ def evidence_closure_for_node(
 
     candidate_ids = _unique_ids(candidate_ids)
     for candidate_id in candidate_ids:
-        payload = output_records.get(candidate_id)
+        payload = _record_payload(projection, candidate_id)
         if payload is not None:
             file_state_ids.extend(_citation_ids(payload, "file_state_record_ids"))
     if not file_state_ids and node.get("semantic_stage") != "plan_verification":
         region_id = node.get("task_region_id")
         if isinstance(region_id, str):
-            for record_id, record in file_states.items():
+            for record_id, record in records.items():
+                if not isinstance(record, FileStateRecord):
+                    continue
                 record_region_id = record.task_region_id
                 if not isinstance(record_region_id, str) and isinstance(
                     record.producer_node_id, str
@@ -320,7 +321,7 @@ def evidence_closure_for_node(
             [
                 file_state_id
                 for candidate_id in candidate_ids
-                if (payload := output_records.get(candidate_id)) is not None
+                if (payload := _record_payload(projection, candidate_id)) is not None
                 for file_state_id in _citation_ids(payload, "file_state_record_ids")
             ]
         )
@@ -563,18 +564,14 @@ def output_record_payload_view(
     record = projection.records.by_id.get(record_id)
     if record is None or record.record_type == "file_state":
         return None
-    return OutputRecordAcceptedPayload.model_validate(
-        record.model_dump(mode="json", by_alias=True)
-    ).root
+    return detached_copy(record)
 
 
 def output_record_payloads_view(
     projection: GraphProjection,
 ) -> dict[str, AcceptedOutputRecordPayload]:
     return {
-        record_id: OutputRecordAcceptedPayload.model_validate(
-            record.model_dump(mode="json", by_alias=True)
-        ).root
+        record_id: detached_copy(record)
         for record_id, record in projection.records.by_id.items()
         if record.record_type != "file_state"
     }
@@ -590,43 +587,43 @@ def output_record_payloads_by_type_view(
     mutable public copies so unrelated record payloads are never rebuilt.
     """
     return {
-        record_id: OutputRecordAcceptedPayload.model_validate(
-            record.model_dump(mode="json", by_alias=True)
-        ).root
+        record_id: detached_copy(record)
         for record_id, record in projection.records.by_id.items()
         if record.record_type != "file_state" and isinstance(record, record_types)
     }
 
 
+_RECORD_ENVELOPE_FIELDS = frozenset(
+    {"record_id", "record_type", "record_kind", "producer_node_id", "port", "schema_"}
+)
+
+
 def record_payloads_view(projection: GraphProjection) -> dict[str, dict[str, Any]]:
     """Return independent canonical payloads for all accepted graph records."""
-    payloads: dict[str, dict[str, Any]] = {}
-    for record_id in projection.records.by_id:
-        record = _accepted_output_record(projection, record_id)
-        payload = record.model_dump(
-            mode="json", by_alias=True, exclude_defaults=True, exclude_none=True
-        )
-        # Literal envelope fields remain part of a canonical record even when
-        # their value equals the concrete model's default.  Prompt hydration
-        # and citations use these fields to describe a projected record without
-        # reaching back into the event history.
-        payload.update(
-            record.model_dump(
-                mode="json",
-                by_alias=True,
-                include={
-                    "record_id",
-                    "record_type",
-                    "record_kind",
-                    "producer_node_id",
-                    "port",
-                    "schema_",
-                },
-                exclude_none=True,
-            )
-        )
-        payloads[record_id] = payload
-    return payloads
+    return {
+        record_id: payload
+        for record_id in projection.records.by_id
+        if (payload := _record_payload(projection, record_id)) is not None
+    }
+
+
+def _record_payload(projection: GraphProjection, record_id: str) -> dict[str, Any] | None:
+    if record_id not in projection.records.by_id:
+        return None
+    record = _accepted_output_record(projection, record_id)
+    payload = record.model_dump(
+        mode="json", by_alias=True, exclude_defaults=True, exclude_none=True
+    )
+    # Literal envelope fields remain part of a canonical record even when
+    # their value equals the concrete model's default.  Prompt hydration
+    # and citations use these fields to describe a projected record without
+    # reaching back into the event history.
+    for name, field in type(record).model_fields.items():
+        if name in _RECORD_ENVELOPE_FIELDS and name in record.model_fields_set:
+            value = getattr(record, name)
+            if value is not None:
+                payload[field.alias or name] = value
+    return payload
 
 
 def accepted_no_successor_patches_by_node_view(
@@ -705,7 +702,7 @@ def cleanup_requested_events_view(
 
 def edges_view(projection: GraphProjection) -> dict[str, EdgeProjection]:
     return {
-        edge_id: EdgeProjection.model_validate(edge.model_dump(mode="json"))
+        edge_id: detached_view(edge, EdgeProjection, patch_id=None)
         for edge_id, edge in projection.topology.edges.items()
     }
 
@@ -713,7 +710,7 @@ def edges_view(projection: GraphProjection) -> dict[str, EdgeProjection]:
 def edge_by_id(projection: GraphProjection, edge_id: str) -> EdgeProjection | None:
     """Return a detached edge without rebuilding the rest of the topology."""
     edge = projection.topology.edges.get(edge_id)
-    return EdgeProjection.model_validate(edge.model_dump(mode="json")) if edge is not None else None
+    return detached_view(edge, EdgeProjection, patch_id=None) if edge is not None else None
 
 
 def environment_failures_view(
@@ -739,14 +736,9 @@ def failed_verification_results_by_record_id_view(
 
 
 def file_state_records_view(projection: GraphProjection) -> dict[str, FileStateRecord]:
+    """Return detached file states without their projection-owned identity."""
     return {
-        record_id: FileStateRecord.model_validate(
-            {
-                key: value
-                for key, value in record.model_dump(mode="json", by_alias=True).items()
-                if key != "acceptance_identity"
-            }
-        )
+        record_id: detached_copy(record, unset=("acceptance_identity",))
         for record_id, record in projection.records.by_id.items()
         if isinstance(record, FileStateRecord)
     }
@@ -757,7 +749,7 @@ def input_bindings_view(
 ) -> dict[str, dict[str, InputBindingProjection]]:
     return {
         node_id: {
-            port: InputBindingProjection.model_validate(ports[port].model_dump(mode="json"))
+            port: detached_view(ports[port], InputBindingProjection)
             for port in projection.topology.input_binding_port_order.get(node_id, ())
         }
         for node_id, ports in projection.topology.input_bindings.items()
@@ -772,7 +764,7 @@ def input_bindings_for_node_view(
     if ports is None:
         return {}
     return {
-        port: InputBindingProjection.model_validate(ports[port].model_dump(mode="json"))
+        port: detached_view(ports[port], InputBindingProjection)
         for port in projection.topology.input_binding_port_order.get(node_id, ())
     }
 
@@ -906,9 +898,9 @@ def node_payload_view(projection: GraphProjection, node_id: str) -> dict[str, An
     payload = thaw_json(node.spec.dispatch_payload)
     if not isinstance(payload, dict):
         payload = {}
-    stable = node.spec.model_dump(mode="json", exclude_none=True)
-    stable.pop("dispatch_payload", None)
-    stable.pop("creation_position", None)
+    stable = node.spec.model_dump(
+        mode="json", exclude_none=True, exclude={"dispatch_payload", "creation_position"}
+    )
     payload.update(stable)
     runtime = node.runtime.model_dump(
         mode="json", exclude_none=True, exclude={"work_started_position", "previous_work_position"}

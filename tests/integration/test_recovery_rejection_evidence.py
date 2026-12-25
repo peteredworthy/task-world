@@ -38,8 +38,6 @@ from orchestrator.graph_runtime import (
     resolve_orchestrator_source_root,
 )
 
-pytestmark = pytest.mark.slow
-
 
 def _git(repo: Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)

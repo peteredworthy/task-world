@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import multiprocessing
 from pathlib import Path
 import subprocess
 import threading
@@ -26,6 +25,7 @@ from orchestrator.graph_runtime import GraphWorktreePreparer
 from orchestrator.git import WorktreeManager
 from orchestrator.state import create_run_from_routine
 from orchestrator.workflow import PersistentEventEmitter, WorkflowService
+from tests.forked_python import python_context
 
 
 def _stop_after_worktree_path_commit(root: str, run_id: str, ready: Any) -> None:
@@ -138,7 +138,7 @@ async def test_process_death_after_path_commit_preserves_routine_files(tmp_path:
     run.routine_source_dir = str(routine_dir)
     async with sessions() as session:
         await (await create_service(session)).create_run(run)
-    context = multiprocessing.get_context("spawn")
+    context = python_context()
     ready = context.Event()
     process = context.Process(
         target=_stop_after_worktree_path_commit, args=(str(tmp_path), run.id, ready)
@@ -162,11 +162,8 @@ async def test_process_death_after_path_commit_preserves_routine_files(tmp_path:
 
 
 @pytest.mark.graph_qualification
-@pytest.mark.slow
-@pytest.mark.xdist_group("decision_v1_joined_run")
-@pytest.mark.timeout(300)
 async def test_frozen_preparation_recovers_process_death_without_granting_reused_checkouts(
-    tmp_path: Path, decision_v1_joined_run: Any
+    tmp_path: Path,
 ) -> None:
     from datetime import UTC, datetime
 
@@ -174,15 +171,13 @@ async def test_frozen_preparation_recovers_process_death_without_granting_reused
 
     from orchestrator.api import create_app
     from orchestrator.db import ReliablePlanQualificationModel
-    from orchestrator.graph import canonical_decision_v1_reliable_plan_scenario_manifest
     from orchestrator.graph_runtime import (
         EvaluationAdmissionError,
         prepare_frozen_evaluation_repository,
-        qualify_reliable_plan_joined_run,
         validate_bound_evaluation_worktree,
     )
     from orchestrator.runners import seed_default_agents
-    from tests.qualification_selection import validated_joined_evidence
+    from tests.qualification_evidence import scripted_qualifier
 
     config = GlobalConfig.model_validate(
         {"paths": {"repos_dir": str(tmp_path / "repos"), "worktrees_dir": str(tmp_path / "runs")}}
@@ -190,20 +185,14 @@ async def test_frozen_preparation_recovers_process_death_without_granting_reused
     app = create_app(db_path=str(tmp_path / "state.db"), routine_dirs=[], global_config=config)
     app.state.codex_models_fn = lambda: ["gpt-5.6-sol", "gpt-5.6-luna"]
 
-    async def qualify(manifest: Any, *, root: Path) -> Any:
-        assert manifest == canonical_decision_v1_reliable_plan_scenario_manifest()
-        return await qualify_reliable_plan_joined_run(
-            manifest, validated_joined_evidence(decision_v1_joined_run), root=root
-        )
-
-    app.state.reliable_plan_qualifier = qualify
+    app.state.reliable_plan_qualifier = scripted_qualifier
     await init_db(app.state.engine)
     async with app.state.session_factory() as session:
         await seed_default_agents(session)
         await session.commit()
 
     async def stop_child(target: Any, run_id: str) -> None:
-        context = multiprocessing.get_context("spawn")
+        context = python_context()
         ready = context.Event()
         process = context.Process(target=target, args=(str(tmp_path), run_id, ready))
         process.start()

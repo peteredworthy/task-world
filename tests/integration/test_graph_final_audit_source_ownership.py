@@ -70,7 +70,7 @@ from tests.unit.graph_task_unit_harness import (
 )
 from tests.unit.test_graph_final_audit_recovery import _add_check_audit
 
-pytestmark = [pytest.mark.slow, pytest.mark.graph_qualification]
+pytestmark = pytest.mark.graph_qualification
 
 
 async def test_unknown_audit_lease_keeps_registry_and_worktree_lock_owned(

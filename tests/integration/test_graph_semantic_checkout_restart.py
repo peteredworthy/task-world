@@ -63,6 +63,7 @@ from orchestrator.workflow import (
 from orchestrator.workflow.errors import RunFinalizationError
 from orchestrator.workflow.graph_finalization import GraphRunFinalizer
 from orchestrator.workflow.graph_driver import GraphRunDriver, UuidIdGenerator
+from tests.forked_python import ForkedPython
 from tests.integration.test_graph_run_driver import AgentFactory, _create_service
 from tests.integration.test_graph_runner_e2e import FixedClock, GradingAgent, _init_repo
 from tests.integration.test_graph_submission_quality_gate import (
@@ -71,14 +72,7 @@ from tests.integration.test_graph_submission_quality_gate import (
 )
 
 RUN_ID = "semantic-cleanup-real-process-probe"
-pytestmark = [pytest.mark.slow, pytest.mark.graph_qualification]
-
-
-def _child_environment() -> dict[str, str]:
-    return {
-        **os.environ,
-        "PYTHONPATH": os.pathsep.join((str(Path.cwd()), os.environ.get("PYTHONPATH", ""))),
-    }
+pytestmark = pytest.mark.graph_qualification
 
 
 class SlowSemantic(HostileReadOnlySemanticAgent):
@@ -93,7 +87,7 @@ class SlowSemantic(HostileReadOnlySemanticAgent):
         if self.slow:
             slow_dir = checkout / ".ignored-cleanup-probe"
             slow_dir.mkdir()
-            for group in range(100):
+            for group in range(25):
                 folder = slow_dir / str(group)
                 folder.mkdir()
                 for index in range(200):
@@ -576,26 +570,20 @@ def _observe_cleanup_spawn(root: Path) -> None:
 
 async def test_finalized_semantic_cleanup_fences_restart(tmp_path: Path) -> None:
     root = tmp_path
-    owner_process: subprocess.Popen[bytes] | None = None
+    owner_process: ForkedPython | None = None
     owner_birth: float | None = None
     cleanup_child: psutil.Process | None = None
     birth: float | None = None
     checkout: Path | None = None
     try:
         await setup(root)
-        with (root / "owner.log").open("wb") as log:
-            owner_process = subprocess.Popen(
-                [sys.executable, str(Path(__file__).resolve()), "owner", str(root)],
-                cwd=Path.cwd(),
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-                env=_child_environment(),
-            )
+        owner_process = ForkedPython(
+            Path(__file__), "owner", root, log=root / "owner.log", new_session=True
+        )
         owner_birth = psutil.Process(owner_process.pid).create_time()
         deadline = time.monotonic() + 45
         while time.monotonic() < deadline:
-            if owner_process.poll() is not None:
+            if owner_process.returncode is not None:
                 raise RuntimeError(
                     f"owner exited {owner_process.returncode}: {(root / 'owner.log').read_text()}"
                 )
@@ -617,7 +605,7 @@ async def test_finalized_semantic_cleanup_fences_restart(tmp_path: Path) -> None
         assert before["successor_state"] == "planned"
         assert cleanup_child.status() == psutil.STATUS_STOPPED
         owner_process.kill()
-        await asyncio.to_thread(owner_process.wait, 10)
+        await asyncio.to_thread(owner_process.join, 10)
         assert birth is not None and exact_process(cleanup_child.pid, birth) is not None
         await assert_direct_restart_is_fenced(root)
         assert cleanup_child.status() == psutil.STATUS_STOPPED
@@ -629,13 +617,13 @@ async def test_finalized_semantic_cleanup_fences_restart(tmp_path: Path) -> None
         assert receipts[-1]["operator_attention_required"] is True
         assert receipts[-1]["checkout"] == str(checkout)
     finally:
-        if owner_process is not None and owner_process.poll() is None:
+        if owner_process is not None and owner_process.returncode is None:
             if (
                 owner_birth is not None
                 and exact_process(owner_process.pid, owner_birth) is not None
             ):
                 os.killpg(owner_process.pid, signal.SIGKILL)
-            await asyncio.to_thread(owner_process.wait, 10)
+            await asyncio.to_thread(owner_process.join, 10)
         # Even if setup/assertion fails after spawning, the receipt names only
         # the child that this test's owner actually launched.
         if (root / "cleanup-child").exists():
@@ -808,23 +796,21 @@ async def test_cancelled_semantic_cleanup_waits_for_git_and_records_settlement(
 ) -> None:
     """Cancellation cannot detach the child or write a premature settlement."""
     await setup(tmp_path)
-    process: subprocess.Popen[bytes] | None = None
+    process: ForkedPython | None = None
     process_birth: float | None = None
     checkout: Path | None = None
     try:
-        with (tmp_path / "owner.log").open("wb") as log:
-            process = subprocess.Popen(
-                [sys.executable, str(Path(__file__).resolve()), "cancellable-owner", str(tmp_path)],
-                cwd=Path.cwd(),
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-                env=_child_environment(),
-            )
+        process = ForkedPython(
+            Path(__file__),
+            "cancellable-owner",
+            tmp_path,
+            log=tmp_path / "owner.log",
+            new_session=True,
+        )
         process_birth = psutil.Process(process.pid).create_time()
         deadline = time.monotonic() + 45
         while not (tmp_path / "cleanup-paused").exists() and time.monotonic() < deadline:
-            if process.poll() is not None:
+            if process.returncode is not None:
                 raise RuntimeError((tmp_path / "owner.log").read_text())
             await asyncio.sleep(0.01)
         assert (tmp_path / "cleanup-paused").exists()
@@ -834,21 +820,21 @@ async def test_cancelled_semantic_cleanup_waits_for_git_and_records_settlement(
         assert child is not None and child.status() == psutil.STATUS_STOPPED
         os.kill(process.pid, signal.SIGUSR1)
         await asyncio.sleep(0.2)
-        assert process.poll() is None
+        assert process.returncode is None
         assert child.status() == psutil.STATUS_STOPPED
         receipts = await semantic_receipts(tmp_path)
         assert receipts[-1]["state"] == "workspace_cleanup"
         child.resume()
-        assert await asyncio.to_thread(process.wait, 20) == 0
+        assert await asyncio.to_thread(process.join, 20) == 0
         assert exact_process(identity["pid"], identity["birth"]) is None
         receipts = await semantic_receipts(tmp_path)
         assert receipts[-1]["state"] == "workspace_settled"
         assert not checkout.exists()
     finally:
-        if process is not None and process.poll() is None:
+        if process is not None and process.returncode is None:
             if process_birth is not None and exact_process(process.pid, process_birth) is not None:
                 os.killpg(process.pid, signal.SIGKILL)
-            await asyncio.to_thread(process.wait, 10)
+            await asyncio.to_thread(process.join, 10)
         if (tmp_path / "cleanup-child").exists():
             identity = json.loads((tmp_path / "cleanup-child").read_text())
             checkout = Path(identity["checkout"])
@@ -877,23 +863,17 @@ async def test_cancelled_semantic_cleanup_waits_for_git_and_records_settlement(
 
 async def test_pause_signal_does_not_apply_while_cleanup_git_is_live(tmp_path: Path) -> None:
     await setup(tmp_path)
-    process: subprocess.Popen[bytes] | None = None
+    process: ForkedPython | None = None
     process_birth: float | None = None
     checkout: Path | None = None
     try:
-        with (tmp_path / "owner.log").open("wb") as log:
-            process = subprocess.Popen(
-                [sys.executable, str(Path(__file__).resolve()), "owner", str(tmp_path)],
-                cwd=Path.cwd(),
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-                env=_child_environment(),
-            )
+        process = ForkedPython(
+            Path(__file__), "owner", tmp_path, log=tmp_path / "owner.log", new_session=True
+        )
         process_birth = psutil.Process(process.pid).create_time()
         deadline = time.monotonic() + 45
         while not (tmp_path / "cleanup-paused").exists() and time.monotonic() < deadline:
-            if process.poll() is not None:
+            if process.returncode is not None:
                 raise RuntimeError((tmp_path / "owner.log").read_text())
             await asyncio.sleep(0.01)
         assert (tmp_path / "cleanup-paused").exists()
@@ -902,7 +882,7 @@ async def test_pause_signal_does_not_apply_while_cleanup_git_is_live(tmp_path: P
         child = exact_process(identity["pid"], identity["birth"])
         assert child is not None and child.status() == psutil.STATUS_STOPPED
         process.kill()
-        await asyncio.to_thread(process.wait, 10)
+        await asyncio.to_thread(process.join, 10)
         await assert_resume_fenced_before_worktree_preparation(tmp_path)
         status, error = await process_pause(tmp_path, expect_fenced=True)
         assert status == "stopping"
@@ -910,10 +890,10 @@ async def test_pause_signal_does_not_apply_while_cleanup_git_is_live(tmp_path: P
         assert child.status() == psutil.STATUS_STOPPED
         assert (await semantic_receipts(tmp_path))[-1]["operator_attention_required"] is True
     finally:
-        if process is not None and process.poll() is None:
+        if process is not None and process.returncode is None:
             if process_birth is not None and exact_process(process.pid, process_birth) is not None:
                 os.killpg(process.pid, signal.SIGKILL)
-            await asyncio.to_thread(process.wait, 10)
+            await asyncio.to_thread(process.join, 10)
         if (tmp_path / "cleanup-child").exists():
             identity = json.loads((tmp_path / "cleanup-child").read_text())
             checkout = Path(identity["checkout"])

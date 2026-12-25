@@ -17,13 +17,12 @@ Integration tests (tests/integration/) may use all of the above freely.
 from __future__ import annotations
 
 import ast
-import os
-import subprocess
-import shutil
 import time
 from pathlib import Path
 
 import pytest
+
+from tests.unit.git_helpers import _init_repo
 
 _collection_start: float = 0.0
 _files_checked = 0
@@ -62,25 +61,8 @@ def _unit_base_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     base = tmp_path_factory.mktemp("unit_base_repo")
     repo = base / "repo"
     repo.mkdir()
-    git_binary = shutil.which("git", path="/usr/bin:/bin:/usr/local/bin") or "/usr/bin/git"
 
-    def _git(*args: str) -> None:
-        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        env["PRE_COMMIT_ALLOW_NO_CONFIG"] = "1"
-        normalized = list(args)
-        if normalized and normalized[0] == "git":
-            normalized = normalized[1:]
-        subprocess.run(
-            [git_binary, *normalized], cwd=repo, check=True, capture_output=True, env=env
-        )
-
-    _git("init")
-    _git("config", "user.email", "test@test.com")
-    _git("config", "user.name", "Test")
-    (repo / "README.md").write_text("# Test\n")
-    _git("add", ".")
-    _git("commit", "-m", "Initial commit")
-    _git("branch", "-M", "main")
+    _init_repo(repo)
     return repo
 
 

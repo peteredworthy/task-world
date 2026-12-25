@@ -22,6 +22,7 @@ from typing import Protocol, Any, Literal, cast
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from orchestrator.git import git_command
 from orchestrator.graph import (
     MAX_EVENT_ENVELOPE_BYTES,
     GraphProjection,
@@ -42,7 +43,7 @@ from orchestrator.graph_runtime.owned_workspace_paths import (
 from orchestrator.graph_runtime.semantic_workspace_ownership import SemanticWorkspaceOwnership
 from orchestrator.graph_runtime.snapshot_checkout import (
     SnapshotCheckoutError,
-    verify_snapshot_checkout,
+    verify_checkout_tree,
 )
 from orchestrator.runners import parse_health_check_command
 
@@ -1370,7 +1371,10 @@ async def start_supervised_process(
     start_task = asyncio.create_task(
         asyncio.create_subprocess_exec(
             sys.executable,
-            *(("-I",) if stdin_fd is not None else ()),
+            # The supervisor needs only the standard library. Without `-I` it
+            # would also compile that library into each new gate cache.
+            "-I",
+            "-S",
             "-c",
             _GATE_SUPERVISOR_CODE,
             str(status_write_fd),
@@ -1820,15 +1824,6 @@ def _prepare_submission_gate_workspace(
             raise SubmissionQualityGateError(
                 "submission quality gate checkout does not name its accepted commit"
             )
-        try:
-            verify_snapshot_checkout(
-                checkout,
-                expected_commit_sha=commit_sha,
-                expected_tree_sha=expected_tree_sha,
-                deadline=deadline,
-            )
-        except SnapshotCheckoutError as exc:
-            raise SubmissionQualityGateError(str(exc)) from exc
         environment = _isolated_gate_environment(
             runtime,
             checkout=checkout,
@@ -1836,12 +1831,7 @@ def _prepare_submission_gate_workspace(
             host_environment=host_environment,
         )
         try:
-            verify_snapshot_checkout(
-                checkout,
-                expected_commit_sha=commit_sha,
-                expected_tree_sha=expected_tree_sha,
-                deadline=deadline,
-            )
+            verify_checkout_tree(checkout, expected_tree_sha, deadline=deadline)
         except SnapshotCheckoutError as exc:
             raise SubmissionQualityGateError(str(exc)) from exc
         if perf_counter() > deadline:
@@ -2167,16 +2157,25 @@ def _run_gate_git(
         raise SubmissionQualityGateError(
             "submission quality gate snapshot workspace operation timed out"
         )
+    executable_path = _safe_host_executable_path()
     try:
         result = subprocess.run(
-            ["git", "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", *args],
-            cwd=source_worktree,
+            git_command(
+                source_worktree,
+                "-c",
+                f"core.hooksPath={os.devnull}",
+                "-c",
+                "core.fsmonitor=false",
+                *args,
+                executable=shutil.which("git", path=executable_path) or "git",
+            ),
+            close_fds=False,
             capture_output=True,
             text=True,
             timeout=timeout,
             check=False,
             env={
-                "PATH": _safe_host_executable_path(),
+                "PATH": executable_path,
                 "HOME": os.devnull,
                 "GIT_CONFIG_NOSYSTEM": "1",
                 "GIT_CONFIG_GLOBAL": os.devnull,
@@ -2201,6 +2200,8 @@ def _safe_host_executable_path() -> str:
         Path("/opt/homebrew/sbin"),
         Path("/usr/local/bin"),
         Path("/usr/local/sbin"),
+        # On macOS /usr/bin/git is a launcher that looks up and starts this one.
+        Path("/Library/Developer/CommandLineTools/usr/bin"),
         Path("/usr/bin"),
         Path("/usr/sbin"),
         Path("/bin"),

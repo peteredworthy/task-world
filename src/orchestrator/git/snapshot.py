@@ -19,6 +19,7 @@ from orchestrator.git.errors import (
     SnapshotSubmoduleUnsupportedError,
     WorktreeError,
 )
+from orchestrator.git.process import git_command
 from orchestrator.git.worktree import WORKTREE_METADATA_PATHS
 
 SNAPSHOT_REF_PREFIX = "refs/orchestrator/snapshots"
@@ -235,11 +236,11 @@ def _require_audit_tree_without_submodules(
     args = ["ls-tree", "--full-tree", "-r", "-z", commit_sha]
     with tempfile.TemporaryFile() as stderr_file:
         process = subprocess.Popen(
-            [_git_executable(), *args],
-            cwd=path,
+            git_command(path, *args, executable=_git_executable()),
             stdout=subprocess.PIPE,
             stderr=stderr_file,
             env=env,
+            close_fds=False,
         )
         assert process.stdout is not None
         buffer = b""
@@ -370,8 +371,8 @@ def _blob_sha256_digests(
         return {}
     try:
         result = subprocess.run(
-            [_git_executable(), "cat-file", "--batch"],
-            cwd=worktree,
+            git_command(worktree, "cat-file", "--batch", executable=_git_executable()),
+            close_fds=False,
             input="".join(f"{object_id}\n" for object_id in object_ids).encode("ascii"),
             capture_output=True,
             timeout=300,
@@ -426,8 +427,8 @@ def ensure_snapshot_ref(
     if actual_tree != expected_tree_sha:
         raise WorktreeError("Snapshot recovery commit does not match owned tree")
     existing = subprocess.run(
-        [_git_executable(), "rev-parse", "--verify", "--quiet", ref],
-        cwd=path,
+        git_command(path, "rev-parse", "--verify", "--quiet", ref, executable=_git_executable()),
+        close_fds=False,
         capture_output=True,
         text=True,
         timeout=30,
@@ -778,8 +779,8 @@ def _git_env() -> dict[str, str]:
 def _run_git(cwd: Path, args: list[str], env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     try:
         result = subprocess.run(
-            [_git_executable(), *args],
-            cwd=cwd,
+            git_command(cwd, *args, executable=_git_executable()),
+            close_fds=False,
             capture_output=True,
             text=True,
             timeout=30,
@@ -829,8 +830,8 @@ def _find_snapshot_by_tree(
 def _open_git_archive(cwd: Path, commit: str, *, env: dict[str, str]) -> subprocess.Popen[bytes]:
     try:
         return subprocess.Popen(
-            [_git_executable(), "archive", "--format=tar", commit],
-            cwd=cwd,
+            git_command(cwd, "archive", "--format=tar", commit, executable=_git_executable()),
+            close_fds=False,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             env=env,
@@ -859,15 +860,16 @@ def _extract_snapshot_path(
 ) -> None:
     try:
         archive = subprocess.Popen(
-            [
-                _git_executable(),
+            git_command(
+                cwd,
                 "archive",
                 "--format=tar",
                 commit,
                 "--",
                 _literal_pathspec(relative_path),
-            ],
-            cwd=cwd,
+                executable=_git_executable(),
+            ),
+            close_fds=False,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             env=env,
@@ -1085,8 +1087,8 @@ def _existing_worktree_metadata_paths(worktree: Path) -> list[str]:
 
 def _has_head(cwd: Path, env: dict[str, str]) -> bool:
     result = subprocess.run(
-        [_git_executable(), "rev-parse", "--verify", "--quiet", "HEAD"],
-        cwd=cwd,
+        git_command(cwd, "rev-parse", "--verify", "--quiet", "HEAD", executable=_git_executable()),
+        close_fds=False,
         capture_output=True,
         text=True,
         timeout=30,
@@ -1102,7 +1104,11 @@ def _collect_untracked_paths(
     """Read NUL-delimited Git paths incrementally before staging any of them."""
     with tempfile.TemporaryFile() as stderr_file:
         process = subprocess.Popen(
-            [_git_executable(), *args], cwd=cwd, stdout=subprocess.PIPE, stderr=stderr_file, env=env
+            git_command(cwd, *args, executable=_git_executable()),
+            close_fds=False,
+            stdout=subprocess.PIPE,
+            stderr=stderr_file,
+            env=env,
         )
         assert process.stdout is not None
         buffer = b""

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from orchestrator.git.errors import WorktreeCommitError, WorktreeResetError
+from orchestrator.git.process import git_command
 
 logger = logging.getLogger(__name__)
 
@@ -39,8 +40,8 @@ def _run_git_reset_command(
 ) -> subprocess.CompletedProcess[str]:
     try:
         result = subprocess.run(
-            [_git_executable(), *args],
-            cwd=worktree_path,
+            git_command(worktree_path, *args, executable=_git_executable()),
+            close_fds=False,
             capture_output=True,
             text=True,
             timeout=30,
@@ -181,8 +182,8 @@ def get_head_commit(path: Path) -> str | None:
     """
     try:
         result = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            cwd=path,
+            git_command(path, "rev-parse", "HEAD"),
+            close_fds=False,
             capture_output=True,
             text=True,
             check=True,
@@ -196,8 +197,8 @@ def get_head_tree(path: Path) -> str | None:
     """Return the tree committed at HEAD, or None when HEAD is unavailable."""
     try:
         result = subprocess.run(
-            ["git", "rev-parse", "HEAD^{tree}"],
-            cwd=path,
+            git_command(path, "rev-parse", "HEAD^{tree}"),
+            close_fds=False,
             capture_output=True,
             text=True,
             check=True,

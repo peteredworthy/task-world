@@ -32,6 +32,7 @@ from tests.unit.graph_task_unit_harness import (
     _verification_record,
     member_delivery_payload,
     rejections,
+    started_run,
     unit_routine,
 )
 from tests.unit.test_graph_final_audit_recovery import (
@@ -63,7 +64,7 @@ def test_final_audit_alias_without_canonical_recovery_check_is_not_leased(port: 
 
 
 def test_final_audit_without_check_does_not_block_an_unrelated_worker() -> None:
-    run = UnitRun(unit_routine(steps=1), task_units=False).start()
+    run = started_run(steps=1, task_units=False)
     _add_check_audit(run, "no-check-audit", [])
 
     grants = run.tick(base_snapshot_id="baseline")
@@ -239,7 +240,7 @@ def test_blocked_audit_becomes_ready_and_leases_after_required_evidence_arrives(
 def test_unsupported_audit_does_not_block_failed_check_recovery(
     has_runnable_work: bool, linked_to_failed_check: bool
 ) -> None:
-    run = UnitRun(unit_routine(steps=1, checks=()), task_units=False).start()
+    run = started_run(steps=1, checks=(), task_units=False)
     worker, verifier = "worker-s-01-t-01", "verifier-s-01-t-01"
     assert worker in run.tick(base_snapshot_id="baseline")
     assert not rejections(run.deliver(worker))
@@ -395,7 +396,7 @@ def test_unsupported_audit_does_not_block_failed_check_recovery(
 
 
 def test_canonical_audit_with_unbound_required_edge_does_not_own_failed_check() -> None:
-    run = UnitRun(unit_routine(steps=1, checks=("lint",)), task_units=False).start()
+    run = started_run(steps=1, checks=("lint",), task_units=False)
     worker, verifier = "worker-s-01-t-01", "verifier-s-01-t-01"
     batch_check = "check-s-01-t-01-auto_verify-lint"
     assert worker in run.tick(base_snapshot_id="baseline")
@@ -732,7 +733,7 @@ def test_final_audit_rejects_a_pass_superseded_by_same_checks_later_failure() ->
 
 
 def test_accepted_final_check_resolves_record_id_despite_logical_id_collision() -> None:
-    run = UnitRun(unit_routine(steps=2, checks=("lint",)), task_units=False).start()
+    run = started_run(steps=2, checks=("lint",), task_units=False)
     first_worker, second_worker = "worker-s-01-t-01", "worker-s-02-t-02"
     second_candidate_id = (node_payload_view(run.projection, second_worker) or {})["candidate_id"]
     for index, worker in enumerate((first_worker, second_worker), start=1):

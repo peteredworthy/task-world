@@ -42,7 +42,7 @@ from tests.integration.test_graph_run_driver import (
 )
 from tests.integration.test_graph_startup_recovery import _build_driver
 
-pytestmark = [pytest.mark.slow, pytest.mark.graph_qualification]
+pytestmark = pytest.mark.graph_qualification
 
 
 async def _active_unclaimed_run(tmp_path: Path):

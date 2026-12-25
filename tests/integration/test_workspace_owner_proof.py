@@ -26,24 +26,22 @@ from orchestrator.workflow import GraphSemanticWorkspaceObserved, GraphSubmissio
 from orchestrator.workflow.graph_driver import UuidIdGenerator
 from tests.integration.test_graph_runner_e2e import FixedClock, _init_repo
 from tests.integration.test_graph_semantic_checkout_restart import RUN_ID, setup
-from tests.integration.test_workspace_tmpdir_restart import _finish, _git, _start
+from tests.integration.test_workspace_tmpdir_restart import _act, _git, _start
 
-pytestmark = [pytest.mark.slow, pytest.mark.graph_qualification]
+pytestmark = pytest.mark.graph_qualification
 
 
 async def _refuse_foreign_workspace(tmp_path: Path, *, kind: str, other_owner: bool) -> None:
-    first_tmp, next_tmp = tmp_path / "first-temp", tmp_path / "next-temp"
+    first_tmp = tmp_path / "first-temp"
     first_tmp.mkdir()
-    next_tmp.mkdir()
     await setup(tmp_path)
-    owner = await _start(tmp_path, "owner", kind, first_tmp)
+    owner = _start(tmp_path, "owner", kind, first_tmp)
     checkouts: list[Path] = []
     try:
         async with asyncio.timeout(45):
             while not (tmp_path / "semantic-ready").exists():
                 if owner.returncode is not None:
-                    output, _ = await owner.communicate()
-                    raise AssertionError(output.decode(errors="replace"))
+                    raise AssertionError(owner.output())
                 await asyncio.sleep(0.02)
         semantic = Path((tmp_path / "semantic-ready").read_text())
         checkouts.append(semantic)
@@ -53,12 +51,12 @@ async def _refuse_foreign_workspace(tmp_path: Path, *, kind: str, other_owner: b
         # Settle the genuine semantic workspace first so it cannot obscure
         # which owner protects the forged semantic target.
         if kind == "semantic":
-            await _finish(await _start(tmp_path, "recover", "semantic", next_tmp))
+            await _act("recover", tmp_path, "semantic")
         if other_owner and kind == "semantic":
-            await _finish(await _start(tmp_path, "semantic-other-create", "semantic", first_tmp))
+            await _act("semantic-other-create", tmp_path, "semantic")
             target = Path((tmp_path / "other-semantic-ready").read_text())
         elif other_owner:
-            await _finish(await _start(tmp_path, "gate-create", "gate", first_tmp))
+            await _act("gate-create", tmp_path, "gate")
             target = Path((tmp_path / "gate-ready").read_text())
         else:
             foreign_root = Path(
@@ -124,7 +122,7 @@ async def _refuse_foreign_workspace(tmp_path: Path, *, kind: str, other_owner: b
         finally:
             await engine.dispose()
 
-        await _finish(await _start(tmp_path, "reject", kind, next_tmp))
+        await _act("reject", tmp_path, kind)
         assert (target / "keep.txt").read_text(encoding="utf-8") == "preserve this workspace\n"
     finally:
         if owner.returncode is None:

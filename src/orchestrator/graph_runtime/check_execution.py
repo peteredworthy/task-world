@@ -40,9 +40,10 @@ from orchestrator.graph_runtime.owned_workspace_paths import (
 from orchestrator.graph_runtime.snapshot_checkout import (
     SnapshotCheckoutError,
     read_snapshot_git_records,
+    resolve_snapshot_objects,
     snapshot_git_command,
     snapshot_git_environment,
-    verify_snapshot_checkout,
+    verify_checkout_tree,
 )
 from orchestrator.workflow import GraphCheckWorkspaceObserved
 from orchestrator.graph_runtime.submission_gate import (
@@ -222,11 +223,11 @@ async def execute_check_workspace(
             await _run_sync_cancellation_safe(
                 _validate_check_snapshot, request, worktree_boundary=worktree_boundary
             )
+            assert worktree.expected_tree_sha is not None
             await _run_sync_cancellation_safe(
-                _verify_provisioned_check_worktree,
-                request,
-                worktree,
-                (),
+                verify_checkout_tree,
+                Path(worktree.path),
+                worktree.expected_tree_sha,
                 worktree_boundary=worktree_boundary,
             )
         status: Literal["passed", "failed", "timeout"] = (
@@ -765,30 +766,18 @@ def _validate_check_snapshot(request: CheckWorkspaceExecutionRequest) -> str | N
         raise ValueError("check snapshot ref does not match its accepted snapshot identity")
     if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", request.expected_commit_sha):
         raise ValueError("check snapshot commit identity is invalid")
-    git_environment = snapshot_git_environment()
-    commit_tree = subprocess.run(
-        snapshot_git_command(
-            "rev-parse", "--verify", f"{request.expected_commit_sha}^{{commit}}^{{tree}}"
-        ),
-        cwd=request.source_worktree_path,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-        env=git_environment,
+    tree_sha, ref_commit = resolve_snapshot_objects(
+        request.source_worktree_path,
+        f"{request.expected_commit_sha}^{{commit}}^{{tree}}",
+        request.snapshot_ref,
     )
-    if commit_tree.returncode != 0:
+    if tree_sha is None:
         raise ValueError("check snapshot commit identity is unavailable")
-    tree_sha = commit_tree.stdout.strip()
     if request.expected_tree_sha is not None and request.expected_tree_sha != tree_sha:
         raise ValueError("check snapshot commit does not name its accepted tree")
-    _verify_check_snapshot_ref(request, git_environment)
+    _require_check_snapshot_ref(request, ref_commit)
     if baseline:
-        verify_snapshot_checkout(
-            Path(request.source_worktree_path),
-            expected_commit_sha=request.expected_commit_sha,
-            expected_tree_sha=tree_sha,
-        )
+        verify_checkout_tree(Path(request.source_worktree_path), tree_sha)
     return tree_sha
 
 
@@ -800,21 +789,24 @@ def _prepare_check_execution_worktree(
     if tree_sha is None:
         return CheckExecutionWorktree(path=str(checkout or request.source_worktree_path))
     assert request.expected_commit_sha is not None
-    git_environment = snapshot_git_environment()
     tempdir = str(
         checkout or Path(tempfile.mkdtemp(prefix="orchestrator-check-snapshot-")).resolve()
     )
     try:
         result = subprocess.run(
             snapshot_git_command(
-                "worktree", "add", "--detach", tempdir, request.expected_commit_sha
+                request.source_worktree_path,
+                "worktree",
+                "add",
+                "--detach",
+                tempdir,
+                request.expected_commit_sha,
             ),
-            cwd=request.source_worktree_path,
             capture_output=True,
             text=True,
             timeout=30,
             check=False,
-            env=git_environment,
+            env=snapshot_git_environment(),
         )
     except Exception as exc:
         raise CheckWorkspacePreparationError(
@@ -833,23 +825,15 @@ def _prepare_check_execution_worktree(
         expected_tree_sha=tree_sha,
     )
     try:
-        _verify_check_snapshot_ref(request, git_environment)
-        actual_head = subprocess.run(
-            snapshot_git_command("rev-parse", "--verify", "HEAD"),
-            cwd=tempdir,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-            env=git_environment,
-        )
-        if actual_head.returncode or actual_head.stdout.strip() != request.expected_commit_sha:
+        assert request.snapshot_ref is not None
+        ref_commit, actual_head = resolve_snapshot_objects(tempdir, request.snapshot_ref, "HEAD")
+        if request.snapshot_ref == "HEAD":
+            # A baseline names the source checkout's HEAD, not this one's.
+            (ref_commit,) = resolve_snapshot_objects(request.source_worktree_path, "HEAD")
+        _require_check_snapshot_ref(request, ref_commit)
+        if actual_head != request.expected_commit_sha:
             raise SnapshotCheckoutError("prepared checkout no longer names the accepted commit")
-        verify_snapshot_checkout(
-            Path(tempdir),
-            expected_commit_sha=request.expected_commit_sha,
-            expected_tree_sha=tree_sha,
-        )
+        verify_checkout_tree(Path(tempdir), tree_sha)
     except Exception as exc:
         raise CheckWorkspacePreparationError(
             f"check snapshot checkout differs from accepted identity; retained {tempdir}: {exc}"
@@ -864,6 +848,9 @@ def _verify_provisioned_check_worktree(
 ) -> None:
     if request.expected_commit_sha is None or worktree.expected_tree_sha is None:
         raise SnapshotCheckoutError("bound check snapshot identity is incomplete")
+    if not provisioning:
+        # Nothing has run in the checkout since its preparation verified it.
+        return
     for result in provisioning:
         root = Path(worktree.path) / result.package_dir / "node_modules"
         try:
@@ -877,28 +864,15 @@ def _verify_provisioned_check_worktree(
     generated_roots = tuple(
         str(Path(result.package_dir) / "node_modules") for result in provisioning
     )
-    verify_snapshot_checkout(
-        Path(worktree.path),
-        expected_commit_sha=request.expected_commit_sha,
-        expected_tree_sha=worktree.expected_tree_sha,
-        allowed_generated_roots=generated_roots,
+    verify_checkout_tree(
+        Path(worktree.path), worktree.expected_tree_sha, allowed_generated_roots=generated_roots
     )
 
 
-def _verify_check_snapshot_ref(
-    request: CheckWorkspaceExecutionRequest, environment: dict[str, str]
+def _require_check_snapshot_ref(
+    request: CheckWorkspaceExecutionRequest, ref_commit: str | None
 ) -> None:
-    assert request.snapshot_ref is not None
-    result = subprocess.run(
-        snapshot_git_command("rev-parse", "--verify", request.snapshot_ref),
-        cwd=request.source_worktree_path,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-        env=environment,
-    )
-    if result.returncode or result.stdout.strip() != request.expected_commit_sha:
+    if ref_commit is None or ref_commit != request.expected_commit_sha:
         raise ValueError("check snapshot ref does not name the accepted commit identity")
 
 
@@ -912,8 +886,8 @@ def _cleanup_check_execution_worktree(
     environment = snapshot_git_environment()
     try:
         result = subprocess.run(
-            snapshot_git_command("worktree", "remove", "--force", tempdir),
-            cwd=source_worktree_path,
+            snapshot_git_command(source_worktree_path, "worktree", "remove", "--force", tempdir),
+            close_fds=False,
             capture_output=True,
             text=True,
             timeout=30,

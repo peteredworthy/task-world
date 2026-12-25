@@ -17,7 +17,7 @@ from orchestrator.graph_runtime.process_ownership import (
     RunnerProcessState,
     stop_exact_runner_process,
 )
-from orchestrator.runners import OpenHandsAgent
+from orchestrator import runners
 
 
 @pytest.mark.graph_qualification
@@ -82,6 +82,7 @@ async def test_uninspectable_root_cannot_be_accepted_as_exited() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.xdist_group("openhands-sdk")
 async def test_openhands_cancel_joins_actual_conversation_thread_before_owner_release() -> None:
     started = threading.Event()
     allow_exit = threading.Event()
@@ -94,7 +95,7 @@ async def test_openhands_cancel_joins_actual_conversation_thread_before_owner_re
             started.set()
             allow_exit.wait(timeout=5)
 
-    agent = OpenHandsAgent(api_key="test-key")
+    agent = runners.OpenHandsAgent(api_key="test-key")
     conversation = Conversation()
     agent._conversation = conversation
     worker = asyncio.create_task(asyncio.to_thread(conversation.run))

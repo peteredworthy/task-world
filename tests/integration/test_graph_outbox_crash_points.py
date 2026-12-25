@@ -49,8 +49,6 @@ from orchestrator.graph_runtime.controller import rebuild_projection
 from orchestrator.graph_runtime.outbox import append_outbox_rows
 from orchestrator.graph_runtime.store import graph_aggregate_id
 
-pytestmark = pytest.mark.slow
-
 
 class FixedClock:
     def __init__(self) -> None:
@@ -308,6 +306,7 @@ def _secret_verdict(path: str) -> dict[str, object]:
     }
 
 
+@pytest.mark.slow
 def test_file_state_snapshot_excludes_ignored_tool_cache(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     _init_repo(repo)
@@ -417,6 +416,7 @@ async def _seed_cleanup_request(
     return controller, record_id, old_snapshot_id
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_crash_before_append_no_events_no_outbox_no_dispatch(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -443,6 +443,7 @@ async def test_crash_before_append_no_events_no_outbox_no_dispatch(
     assert call_log == []
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_crash_after_append_before_outbox_starts_agent_restarts_dispatch(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -476,6 +477,7 @@ async def test_crash_after_append_before_outbox_starts_agent_restarts_dispatch(
     assert await _outbox_statuses(session_factory) == ["completed"]
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_recover_run_dispatches_only_matching_outbox_rows(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -516,6 +518,7 @@ async def test_recover_run_dispatches_only_matching_outbox_rows(
     ]
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_crash_after_agent_starts_before_start_ack_reports_awaiting_start_ack(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -561,6 +564,7 @@ async def test_crash_after_agent_starts_before_start_ack_reports_awaiting_start_
     assert node_states_view(projection)["worker-1"] == "leased"
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_recover_without_run_id_skips_terminal_snapshot_without_replay(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -611,6 +615,7 @@ async def test_recover_without_run_id_skips_terminal_snapshot_without_replay(
     assert report.awaiting_callback == []
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_recover_without_run_id_skips_terminal_run_when_snapshot_missing(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -671,6 +676,7 @@ async def test_recover_without_run_id_skips_terminal_run_when_snapshot_missing(
     assert report.awaiting_callback == []
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_maintenance_recovery_requires_explicit_bounded_pages(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -715,6 +721,7 @@ async def test_maintenance_recovery_requires_explicit_bounded_pages(
     assert second.next_run_id is None
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_crash_point_4_agent_died_revokes_lease_and_allows_release(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -808,6 +815,7 @@ async def test_crash_point_4_agent_died_revokes_lease_and_allows_release(
     assert await _outbox_statuses(session_factory) == ["completed", "completed"]
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_agent_died_without_retry_basis_fails_closed(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -870,6 +878,7 @@ async def test_agent_died_without_retry_basis_fails_closed(
     assert scheduled.outbox_items == []
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_duplicate_dispatch_pending_invokes_executor_once(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -892,6 +901,7 @@ async def test_duplicate_dispatch_pending_invokes_executor_once(
     assert await _outbox_statuses(session_factory) == ["completed"]
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_restart_mid_dispatching_row_is_retried_idempotently(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -932,6 +942,7 @@ async def test_restart_mid_dispatching_row_is_retried_idempotently(
     assert rows_after_recovery[0].attempts == 2
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_failed_dispatch_uses_backoff_before_retrying(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -995,6 +1006,7 @@ async def test_failed_dispatch_uses_backoff_before_retrying(
     assert rows_after_success[0].next_attempt_at is None
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_snapshot_waits_through_close_backoff_until_exact_close_completes(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -1053,6 +1065,7 @@ async def test_snapshot_waits_through_close_backoff_until_exact_close_completes(
     assert calls == ["close-event", "close-event", "stage-event"]
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_dispatcher_idles_when_only_future_backoff_rows_exist(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -1088,6 +1101,7 @@ async def test_dispatcher_idles_when_only_future_backoff_rows_exist(
     assert rows[0].next_attempt_at == _db_datetime(future)
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_retry_jitter_does_not_exceed_backoff_cap(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -1117,6 +1131,7 @@ async def test_retry_jitter_does_not_exceed_backoff_cap(
     assert rows[0].next_attempt_at - _db_datetime(clock.now()) <= timedelta(seconds=60)
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_recovery_preserves_future_backoff_until_due(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -1309,6 +1324,7 @@ async def test_snapshot_cleanup_recovers_after_ref_delete_before_record(
     assert await _outbox_statuses(session_factory) == ["completed"]
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_compromised_file_state_binding_is_refused_before_cleanup_completes(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -1428,6 +1444,7 @@ async def test_compromised_file_state_binding_is_refused_before_cleanup_complete
         )
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_events_and_outbox_rows_commit_atomically_on_outbox_failure(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -1475,6 +1492,7 @@ async def test_events_and_outbox_rows_commit_atomically_on_outbox_failure(
     assert await _outbox_count(session_factory) == 1
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_controller_does_not_start_side_effect_before_commit(
     file_db_with_path: tuple[Path, AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -1504,6 +1522,7 @@ async def test_controller_does_not_start_side_effect_before_commit(
     assert await _outbox_statuses(session_factory) == ["completed"]
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_controller_rolls_back_events_when_dispatch_outbox_insert_fails(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -1564,6 +1583,7 @@ async def test_controller_rolls_back_events_when_dispatch_outbox_insert_fails(
     assert call_log == []
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_agent_dispatch_requested_event_envelope_is_persisted_exactly(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -1606,6 +1626,7 @@ async def test_agent_dispatch_requested_event_envelope_is_persisted_exactly(
     assert result.outbox_items[0].event_id == dispatch_event.event_id
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_controller_round_trip_projection_matches_in_memory_projection(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],

@@ -6,14 +6,14 @@ The cases below used committed routines, public qualification, creation and star
 
 ```sh
 uv run pytest -q -n 3 --dist load -rP --run-slow --tb=short \
-  tests/integration/test_delivery_growth.py \
+  tests/unit/test_program_delivery.py \
   tests/integration/test_delivery_amendments.py \
   tests/integration/test_delivery_integration.py
 ```
 
 ## G1 and G2 · Same preset on a CLI
 
-For [CSV export](../../../tests/integration/test_delivery_growth.py), the inventory reader examined the committed entry points. The planner requested a separate inspection for each file. Each observation carried the path that the writer needed. The reviewer read the candidate past byte 4,096 and matched its digest. The test executed each CLI directly from the committed Git blob in a fresh interpreter. The JSON output and CSV parser both returned one row with the exact strings `one,two` and `say "hi"`.
+For [CSV export](../../../tests/unit/test_program_delivery.py), the inventory reader examined the committed entry points. The planner requested a separate inspection for each file. Each observation carried the path that the writer needed. The reviewer read the candidate past byte 4,096 and matched its digest. The runs below executed each CLI directly from the committed Git blob in a fresh interpreter. The JSON output and CSV parser both returned one row with the exact strings `one,two` and `say "hi"`.
 
 | Run | Observed paths | Bound inspections | Commit |
 |---|---|---:|---|

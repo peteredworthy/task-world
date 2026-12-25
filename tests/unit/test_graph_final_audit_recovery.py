@@ -1,6 +1,7 @@
 """Run-wide audits remain obligations after their source task has closed."""
 
 from collections.abc import Callable
+from functools import cache
 
 import pytest
 
@@ -23,11 +24,14 @@ from tests.unit.graph_task_unit_harness import (
     _verification_record,
     _worker_records,
     rejections,
-    unit_routine,
+    started_run,
 )
 from tests.unit.test_graph_candidate_identity_collisions import _apply_patch, _edge
 
 pytestmark = pytest.mark.graph_qualification
+
+AUDIT = "audit-final"
+CANDIDATE_RECORD_ID = "candidate-record-distinct"
 
 
 def _selected_audit_snapshot(run: UnitRun, node_id: str) -> str | None:
@@ -37,17 +41,13 @@ def _selected_audit_snapshot(run: UnitRun, node_id: str) -> str | None:
     )[0]
 
 
-def _closed_unit_with_failed_audit(
-    *,
-    explicit_snapshot: bool = True,
-    check_candidate_as_logical: bool = False,
-    before_submit: Callable[[UnitRun, str], None] | None = None,
-) -> tuple[UnitRun, str, str]:
-    run = UnitRun(unit_routine(steps=1, checks=("lint",))).start()
+@cache
+def _closed_unit_with_leased_audit(explicit_snapshot: bool) -> UnitRun:
+    run = started_run(steps=1, checks=("lint",))
     worker, verifier = "worker-s-01-t-01", "verifier-s-01-t-01"
     check = next(node for node in run.states() if node.startswith("check-"))
     unit = run.unit_for(worker)
-    candidate_record_id = "candidate-record-distinct"
+    candidate_record_id = CANDIDATE_RECORD_ID
 
     assert worker in run.tick(base_snapshot_id="baseline")
     lease = run.leases.pop(worker)
@@ -72,8 +72,6 @@ def _closed_unit_with_failed_audit(
     )
     check_lease = run.leases.pop(check)
     checked = _check_record(check, unit.unit_id, candidate_record_id, 1, check_lease, "pass")
-    if check_candidate_as_logical:
-        checked["candidate_id"] = unit.unit.current_candidate_id
     assert not rejections(
         run.command(
             "submit_callback", _callback_payload(check, check_lease, len(run.events) - 1, [checked])
@@ -81,7 +79,7 @@ def _closed_unit_with_failed_audit(
     )
     assert run.unit_for(worker).unit.status == "closed"
 
-    audit = "audit-final"
+    audit = AUDIT
     _apply_patch(
         run,
         [
@@ -158,16 +156,33 @@ def _closed_unit_with_failed_audit(
         patch_id="audit",
     )
     assert audit in run.tick(base_snapshot_id="baseline")
-    lease = run.leases.pop(audit)
+    return run
+
+
+def _closed_unit_with_failed_audit(
+    *,
+    explicit_snapshot: bool = True,
+    before_submit: Callable[[UnitRun, str], None] | None = None,
+) -> tuple[UnitRun, str, str]:
+    run, audit, failure_id = _failed_audit(explicit_snapshot, before_submit)
+    return run.fork(), audit, failure_id
+
+
+@cache
+def _failed_audit(
+    explicit_snapshot: bool, before_submit: Callable[[UnitRun, str], None] | None
+) -> tuple[UnitRun, str, str]:
+    run = _closed_unit_with_leased_audit(explicit_snapshot).fork()
+    lease = run.leases.pop(AUDIT)
     if before_submit is not None:
-        before_submit(run, audit)
-    failed = _verification_record(audit, "audit-region", candidate_record_id, "REQ-1", "fail")
+        before_submit(run, AUDIT)
+    failed = _verification_record(AUDIT, "audit-region", CANDIDATE_RECORD_ID, "REQ-1", "fail")
     assert not rejections(
         run.command(
-            "submit_callback", _callback_payload(audit, lease, len(run.events) - 1, [failed])
+            "submit_callback", _callback_payload(AUDIT, lease, len(run.events) - 1, [failed])
         )
     )
-    return run, audit, str(failed["record_id"])
+    return run, AUDIT, str(failed["record_id"])
 
 
 def test_final_audit_without_explicit_selection_uses_its_accepted_check_snapshot() -> None:
@@ -369,7 +384,13 @@ def _add_check_audit(
 
 
 def _two_closed_units_with_checks() -> tuple[UnitRun, list[str]]:
-    run = UnitRun(unit_routine(steps=2, checks=("lint",))).start()
+    run, check_ids = _two_closed_units()
+    return run.fork(), list(check_ids)
+
+
+@cache
+def _two_closed_units() -> tuple[UnitRun, list[str]]:
+    run = started_run(steps=2, checks=("lint",))
     check_nodes = []
     for index in (1, 2):
         worker = f"worker-s-{index:02d}-t-{index:02d}"
@@ -505,7 +526,7 @@ def test_final_audit_rejects_incompatible_check_input_snapshots(reverse: bool) -
 
 
 def test_final_audit_accepts_multiple_checks_on_the_same_snapshot() -> None:
-    run = UnitRun(unit_routine(steps=1, checks=("lint", "unit"))).start()
+    run = started_run(steps=1, checks=("lint", "unit"))
     worker, verifier = "worker-s-01-t-01", "verifier-s-01-t-01"
     check_nodes = [f"check-s-01-t-01-auto_verify-{name}" for name in ("lint", "unit")]
     assert worker in run.tick(base_snapshot_id="baseline")
@@ -665,7 +686,7 @@ def test_run_wide_final_audit_without_check_uses_latest_accepted_tree(
 def test_run_wide_final_audit_without_accepted_snapshots_uses_baseline(
     selection: str | None,
 ) -> None:
-    run = UnitRun(unit_routine(steps=1), task_units=False).start()
+    run = started_run(steps=1, task_units=False)
     _add_check_audit(run, "audit-baseline", [], selection=selection)
 
     assert _selected_audit_snapshot(run, "audit-baseline") == "baseline"
@@ -675,7 +696,7 @@ def test_run_wide_final_audit_without_accepted_snapshots_uses_baseline(
 
 
 def test_final_audit_does_not_use_a_check_from_a_replaced_revision() -> None:
-    run = UnitRun(unit_routine(steps=1, checks=("lint",))).start()
+    run = started_run(steps=1, checks=("lint",))
     worker, verifier = "worker-s-01-t-01", "verifier-s-01-t-01"
     check = "check-s-01-t-01-auto_verify-lint"
     assert worker in run.tick(base_snapshot_id="baseline")
@@ -706,9 +727,25 @@ def test_final_audit_does_not_use_a_check_from_a_replaced_revision() -> None:
     assert "audit-stale-alias" not in run.leases
 
 
-def _repair_and_reaudit(
-    run: UnitRun, audit: str, failure_id: str, *, new_audit_outcome: str
-) -> None:
+def _repaired_and_reaudited(new_audit_outcome: str) -> tuple[UnitRun, str]:
+    run, failure_id = _repaired_unit_with_leased_reaudit()
+    run = run.fork()
+    replacement = "audit-replacement"
+    lease = run.leases.pop(replacement)
+    report = _verification_record(
+        replacement, "audit-region", "corrected-candidate-record", "REQ-1", new_audit_outcome
+    )
+    assert not rejections(
+        run.command(
+            "submit_callback", _callback_payload(replacement, lease, len(run.events) - 1, [report])
+        )
+    )
+    return run, failure_id
+
+
+@cache
+def _repaired_unit_with_leased_reaudit() -> tuple[UnitRun, str]:
+    run, audit, failure_id = _closed_unit_with_failed_audit()
     worker = "worker-s-01-t-01"
     facts = run.unit_for(worker)
     records = output_record_payloads_view(run.projection)
@@ -956,24 +993,15 @@ def _repair_and_reaudit(
     )
 
     assert replacement in run.tick(base_snapshot_id="baseline")
-    lease = run.leases.pop(replacement)
-    assert lease["base_snapshot_id"] == candidate[1]["snapshot_id"]
-    report = _verification_record(
-        replacement, "audit-region", corrected_id, "REQ-1", new_audit_outcome
-    )
-    assert not rejections(
-        run.command(
-            "submit_callback", _callback_payload(replacement, lease, len(run.events) - 1, [report])
-        )
-    )
+    assert run.leases[replacement]["base_snapshot_id"] == candidate[1]["snapshot_id"]
+    return run, failure_id
 
 
 @pytest.mark.parametrize("verdict", ["pass", "fail"])
 def test_only_a_passing_replacement_audit_on_the_corrected_snapshot_clears_failure(
     verdict: str,
 ) -> None:
-    run, audit, failure_id = _closed_unit_with_failed_audit()
-    _repair_and_reaudit(run, audit, failure_id, new_audit_outcome=verdict)
+    run, _ = _repaired_and_reaudited(verdict)
     blockers = project_final_invariant_blockers(run.events, projection=run.projection)
     if verdict == "pass":
         assert not any(item.get("kind") == "failed_final_audit" for item in blockers)
@@ -985,8 +1013,7 @@ def test_only_a_passing_replacement_audit_on_the_corrected_snapshot_clears_failu
 
 
 def test_replayed_failed_classification_does_not_clear_final_audit() -> None:
-    run, audit, failure_id = _closed_unit_with_failed_audit()
-    _repair_and_reaudit(run, audit, failure_id, new_audit_outcome="pass")
+    run, failure_id = _repaired_and_reaudited("pass")
     events = []
     changed = False
     for event in run.events:

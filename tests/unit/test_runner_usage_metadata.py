@@ -11,6 +11,7 @@ from orchestrator.artifacts import FilesystemArtifactStore
 from orchestrator.config import AgentRunnerType
 from orchestrator.db import create_engine, create_session_factory
 from orchestrator.graph import FakeClock, SequentialIdGenerator
+from orchestrator import runners
 from orchestrator.runners import (
     ClaudeStreamParser,
     ExecutionContext,
@@ -18,8 +19,6 @@ from orchestrator.runners import (
     ExecutionResult,
     MockAgent,
     MockBehavior,
-    OpenHandsAgent,
-    DockerOpenHandsAgent,
     build_openhands_execution_result,
     extract_metrics_and_usage,
     extract_turn_finish_reasons,
@@ -258,11 +257,12 @@ def test_openhands_execution_result_seam_preserves_metrics_and_output() -> None:
     assert result.gen_ai_response_finish_reasons == []
 
 
-@pytest.mark.parametrize("adapter", [OpenHandsAgent, DockerOpenHandsAgent])
-def test_openhands_adapter_construction_paths_use_shared_metadata_defaults(adapter: Any) -> None:
+@pytest.mark.xdist_group("openhands-sdk")
+@pytest.mark.parametrize("adapter", ["OpenHandsAgent", "DockerOpenHandsAgent"])
+def test_openhands_adapter_construction_paths_use_shared_metadata_defaults(adapter: str) -> None:
     metrics = ExecutionMetrics(duration_ms=7)
 
-    result = adapter.build_execution_result(metrics, ["output"])
+    result = getattr(runners, adapter).build_execution_result(metrics, ["output"])
 
     assert result.metrics == metrics
     assert result.output_lines == ["output"]

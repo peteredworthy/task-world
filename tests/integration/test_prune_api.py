@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, Response
 
 from orchestrator.api.app import create_app
 from orchestrator.config import RoutineSource
@@ -35,7 +35,6 @@ from tests.integration.git_helpers import _commit_file, _git
 from tests.integration.graph_merge_setup import create_active_empty_graph_run
 from tests.integration.signal_helpers import DrainFn, make_drain_fn
 
-pytestmark = pytest.mark.slow
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "routines"
 
@@ -114,158 +113,75 @@ async def client_with_repo(
     yield client, git_repo, drain
 
 
+async def _run_with_changes(app: Any, client: AsyncClient, repo: Path) -> tuple[str, Path]:
+    """A run whose branch adds two files and changes two that main already has.
+
+    hunky.py gains one line near its top (hunk 0) and two near its end (hunk 1).
+    adj.py gains A, B and C as its lines 2, 3 and 4.
+    """
+    lines = [f"line{i}\n" for i in range(1, 25)]
+    _commit_file(repo, "hunky.py", "".join(lines), "Add hunky.py to main")
+    _commit_file(repo, "adj.py", "before\nafter\n", "Add adj.py to main")
+    run_data = await create_active_empty_graph_run(app, client, repo)
+    worktree_path = Path(run_data["worktree_path"])
+    changed = {
+        "prune_me.py": "x = 1\ny = 2\n",
+        "keep_me.py": "keep\n",
+        "hunky.py": "".join([*lines[:1], "HUNK0\n", *lines[1:18], "HUNK1\n", "END\n", *lines[18:]]),
+        "adj.py": "before\nA\nB\nC\nafter\n",
+    }
+    for name, content in changed.items():
+        (worktree_path / name).write_text(content)
+    _git(["add", "."], cwd=worktree_path)
+    _git(["commit", "-m", "Change four files"], cwd=worktree_path)
+    return run_data["id"], worktree_path
+
+
 # ---------------------------------------------------------------------------
 # POST /api/runs/{run_id}/review/prune/preview
 # ---------------------------------------------------------------------------
 
 
 class TestPrunePreview:
-    async def test_preview_file_mode_lifecycle(
+    async def test_preview_counts_exactly_the_selection_and_changes_nothing(
         self,
         client_with_repo: tuple[AsyncClient, Path, DrainFn],
         _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     ) -> None:
-        """Preview is read-only and returns full stats: an empty selection
-        yields zero stats, a file-mode selection reports counts and excludes
-        the pruned file from resulting_diff, and neither call modifies the
-        worktree."""
-        client, repo, drain = client_with_repo
-        run_data = await create_active_empty_graph_run(_shared_app_fixture[4], client, repo)
-        run_id = run_data["id"]
-        worktree_path = Path(run_data["worktree_path"])
-
-        _commit_file(worktree_path, "prune_me.py", "x = 1\ny = 2\n", "Add prune_me.py")
-        _commit_file(worktree_path, "keep_me.py", "keep\n", "Add keep_me.py")
+        client, repo, _drain = client_with_repo
+        run_id, worktree_path = await _run_with_changes(_shared_app_fixture[4], client, repo)
         head_before = _git(["rev-parse", "HEAD"], cwd=worktree_path)
-        content_before = (worktree_path / "prune_me.py").read_text()
 
-        # Empty selection → zero stats, full current diff
-        resp = await client.post(
-            f"/api/runs/{run_id}/review/prune/preview",
-            json={"scope": "aggregate", "files": []},
+        async def preview(*files: dict[str, Any]) -> dict[str, Any]:
+            resp = await client.post(
+                f"/api/runs/{run_id}/review/prune/preview",
+                json={"scope": "aggregate", "files": list(files)},
+            )
+            assert resp.status_code == 200, (files, resp.text)
+            return resp.json()
+
+        def counts(data: dict[str, Any]) -> tuple[int, int, int]:
+            return data["files_affected"], data["hunks_removed"], data["lines_removed"]
+
+        assert counts(await preview()) == (0, 0, 0)
+
+        whole_file = await preview({"path": "prune_me.py", "mode": "file"})
+        assert counts(whole_file) == (1, 1, 2)
+        assert "prune_me.py" not in whole_file["resulting_diff"]
+        assert "keep_me.py" in whole_file["resulting_diff"]
+
+        first_hunk = await preview({"path": "hunky.py", "mode": "hunk", "hunks": [0]})
+        assert counts(first_hunk) == (1, 1, 1)
+        second_hunk = await preview({"path": "hunky.py", "mode": "hunk", "hunks": [1]})
+        assert counts(second_hunk) == (1, 1, 2)
+
+        one_line = await preview(
+            {"path": "adj.py", "mode": "line", "lines": [{"start": 2, "end": 2}]}
         )
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["files_affected"] == 0
-        assert data["hunks_removed"] == 0
-        assert data["lines_removed"] == 0
+        assert (one_line["files_affected"], one_line["lines_removed"]) == (1, 1)
 
-        # File-mode selection → stats + schema, pruned file excluded from diff
-        resp = await client.post(
-            f"/api/runs/{run_id}/review/prune/preview",
-            json={
-                "scope": "aggregate",
-                "files": [{"path": "prune_me.py", "mode": "file"}],
-            },
-        )
-        assert resp.status_code == 200
-        data = resp.json()
-        required = {"resulting_diff", "files_affected", "hunks_removed", "lines_removed"}
-        assert required.issubset(set(data.keys()))
-        assert isinstance(data["resulting_diff"], str)
-        assert data["files_affected"] == 1
-        assert data["hunks_removed"] >= 1
-        assert data["lines_removed"] == 2
-        assert "prune_me.py" not in data["resulting_diff"]
-        assert "keep_me.py" in data["resulting_diff"]
-
-        # Read-only: HEAD and file content unchanged
         assert _git(["rev-parse", "HEAD"], cwd=worktree_path) == head_before
-        assert (worktree_path / "prune_me.py").read_text() == content_before
-
-    async def test_preview_hunk_mode_selects_hunks(
-        self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
-        _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
-    ) -> None:
-        """Hunk-mode preview counts lines for exactly the selected hunks;
-        previews are read-only so one two-hunk setup serves both selections."""
-        client, repo, drain = client_with_repo
-
-        # Add the base file to main so it exists at merge-base (enables multi-hunk diffs)
-        base_lines = [f"line{i}\n" for i in range(1, 21)]
-        _commit_file(repo, "hunky.py", "".join(base_lines), "Add hunky.py to main")
-
-        run_data = await create_active_empty_graph_run(_shared_app_fixture[4], client, repo)
-        run_id = run_data["id"]
-        worktree_path = Path(run_data["worktree_path"])
-
-        # Additions far apart → two separate hunks (hunk 0: 1 line, hunk 1: 2 lines)
-        modified = (
-            base_lines[:1]
-            + ["top_add\n"]
-            + base_lines[1:15]
-            + ["bot_add1\n", "bot_add2\n"]
-            + base_lines[15:]
-        )
-        (worktree_path / "hunky.py").write_text("".join(modified))
-        _git(["add", "hunky.py"], cwd=worktree_path)
-        _git(["commit", "-m", "Two hunks"], cwd=worktree_path)
-
-        resp = await client.post(
-            f"/api/runs/{run_id}/review/prune/preview",
-            json={
-                "scope": "aggregate",
-                "files": [{"path": "hunky.py", "mode": "hunk", "hunks": [0]}],
-            },
-        )
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["files_affected"] == 1
-        assert data["hunks_removed"] == 1
-        assert data["lines_removed"] == 1
-
-        resp = await client.post(
-            f"/api/runs/{run_id}/review/prune/preview",
-            json={
-                "scope": "aggregate",
-                "files": [{"path": "hunky.py", "mode": "hunk", "hunks": [1]}],
-            },
-        )
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["files_affected"] == 1
-        assert data["hunks_removed"] == 1
-        assert data["lines_removed"] == 2
-
-    async def test_preview_line_mode_returns_stats(
-        self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
-        _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
-    ) -> None:
-        """Preview with line mode returns stats for the selected line range."""
-        client, repo, drain = client_with_repo
-
-        # Add base file to main so it exists at merge-base
-        _commit_file(repo, "lined.py", "keep\n", "Add lined.py to main")
-
-        run_data = await create_active_empty_graph_run(_shared_app_fixture[4], client, repo)
-        run_id = run_data["id"]
-        worktree_path = Path(run_data["worktree_path"])
-
-        # HEAD: keep, add1, add2  (add1=line2, add2=line3)
-        (worktree_path / "lined.py").write_text("keep\nadd1\nadd2\n")
-        _git(["add", "lined.py"], cwd=worktree_path)
-        _git(["commit", "-m", "Add two lines"], cwd=worktree_path)
-
-        # Preview line 2 only (add1)
-        resp = await client.post(
-            f"/api/runs/{run_id}/review/prune/preview",
-            json={
-                "scope": "aggregate",
-                "files": [
-                    {
-                        "path": "lined.py",
-                        "mode": "line",
-                        "lines": [{"start": 2, "end": 2}],
-                    }
-                ],
-            },
-        )
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["files_affected"] == 1
-        assert data["lines_removed"] == 1
+        assert _git(["status", "--porcelain"], cwd=worktree_path) == ""
 
     async def test_preview_run_not_found_returns_404(
         self, client_with_repo: tuple[AsyncClient, Path, DrainFn]
@@ -307,185 +223,52 @@ class TestPrunePreview:
 
 
 class TestPruneApply:
-    async def test_apply_file_mode_lifecycle(
+    async def test_apply_commits_exactly_the_selection(
         self,
         client_with_repo: tuple[AsyncClient, Path, DrainFn],
         _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     ) -> None:
-        """File-mode apply over one run: an empty selection is a 400, applying
-        an added file removes it (new commit, correct stats, unselected files
-        untouched), and a follow-up apply restores a modified file to base."""
-        client, repo, drain = client_with_repo
-        run_data = await create_active_empty_graph_run(_shared_app_fixture[4], client, repo)
-        run_id = run_data["id"]
-        worktree_path = Path(run_data["worktree_path"])
+        """Each mode removes its own selection, each from a file of its own, and commits."""
+        client, repo, _drain = client_with_repo
+        run_id, worktree_path = await _run_with_changes(_shared_app_fixture[4], client, repo)
 
-        _commit_file(worktree_path, "f.py", "a\nb\nc\n", "Add f.py")
-        _commit_file(worktree_path, "keep.py", "keep\n", "Add keep.py")
+        async def apply(*files: dict[str, Any]) -> Response:
+            return await client.post(
+                f"/api/runs/{run_id}/review/prune/apply",
+                json={"scope": "aggregate", "files": list(files)},
+            )
+
         head_before = _git(["rev-parse", "HEAD"], cwd=worktree_path)
+        assert (await apply()).status_code == 400
+        assert _git(["rev-parse", "HEAD"], cwd=worktree_path) == head_before
 
-        # Empty files selection returns 400 (and mutates nothing)
-        resp = await client.post(
-            f"/api/runs/{run_id}/review/prune/apply",
-            json={"scope": "aggregate", "files": []},
-        )
-        assert resp.status_code == 400
-
-        # Apply removes the added file, commits, and reports stats
-        resp = await client.post(
-            f"/api/runs/{run_id}/review/prune/apply",
-            json={
-                "scope": "aggregate",
-                "files": [{"path": "f.py", "mode": "file"}],
-            },
-        )
-        assert resp.status_code == 200
+        # An added file is removed, and nothing else changes
+        resp = await apply({"path": "prune_me.py", "mode": "file"})
+        assert resp.status_code == 200, resp.text
         data = resp.json()
-        assert data["files_affected"] == 1
-        assert data["lines_removed"] == 3
-        assert "event_id" in data
+        assert (data["files_affected"], data["lines_removed"]) == (1, 2)
         assert isinstance(data["event_id"], str)
-        head_after = _git(["rev-parse", "HEAD"], cwd=worktree_path)
-        assert head_after != head_before
-        assert data["commit_sha"] == head_after
-        assert len(data["commit_sha"]) == 40
-        assert not (worktree_path / "f.py").exists()
-        # Files not in selection are not modified
-        assert (worktree_path / "keep.py").exists()
-        assert (worktree_path / "keep.py").read_text() == "keep\n"
+        assert len(data["commit_sha"]) == 40 and data["commit_sha"] != head_before
+        assert _git(["rev-parse", "HEAD"], cwd=worktree_path) == data["commit_sha"]
+        changed = _git(["diff", "--name-status", head_before, "HEAD"], cwd=worktree_path)
+        assert changed.split() == ["D", "prune_me.py"]
 
-        # Second apply on the same run restores a modified file to base content
-        (worktree_path / "README.md").write_text("# Changed Title\nextra line\n")
-        _git(["add", "README.md"], cwd=worktree_path)
-        _git(["commit", "-m", "Modify README"], cwd=worktree_path)
-
-        resp = await client.post(
-            f"/api/runs/{run_id}/review/prune/apply",
-            json={
-                "scope": "aggregate",
-                "files": [{"path": "README.md", "mode": "file"}],
-            },
-        )
-        assert resp.status_code == 200
-        # README should be restored to "# Test\n"
-        assert (worktree_path / "README.md").read_text() == "# Test\n"
-
-    async def test_apply_hunk_mode_partial_prune(
-        self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
-        _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
-    ) -> None:
-        """Hunk-mode apply prunes exactly the selected hunk of a multi-hunk
-        file, keeping the other hunk intact."""
-        client, repo, drain = client_with_repo
-
-        # Add base file to main so it exists at merge-base (enables multi-hunk diff)
-        base_lines = [f"x{i}\n" for i in range(1, 25)]
-        _commit_file(repo, "partial.py", "".join(base_lines), "Add partial.py to main")
-
-        run_data = await create_active_empty_graph_run(_shared_app_fixture[4], client, repo)
-        run_id = run_data["id"]
-        worktree_path = Path(run_data["worktree_path"])
-
-        # Two additions far apart → two separate hunks
-        modified = base_lines[:1] + ["HUNK0\n"] + base_lines[1:18] + ["HUNK1\n"] + base_lines[18:]
-        (worktree_path / "partial.py").write_text("".join(modified))
-        _git(["add", "partial.py"], cwd=worktree_path)
-        _git(["commit", "-m", "Two hunks"], cwd=worktree_path)
-
-        # Only prune hunk 1 (HUNK1)
-        resp = await client.post(
-            f"/api/runs/{run_id}/review/prune/apply",
-            json={
-                "scope": "aggregate",
-                "files": [{"path": "partial.py", "mode": "hunk", "hunks": [1]}],
-            },
-        )
-        assert resp.status_code == 200
-        content = (worktree_path / "partial.py").read_text()
+        # One hunk of two
+        resp = await apply({"path": "hunky.py", "mode": "hunk", "hunks": [1]})
+        assert resp.status_code == 200, resp.text
+        content = (worktree_path / "hunky.py").read_text()
         assert "HUNK0" in content
-        assert "HUNK1" not in content
+        assert "HUNK1" not in content and "END" not in content
 
-    async def test_apply_line_mode_removes_selected_lines(
-        self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
-        _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
-    ) -> None:
-        """Line-mode apply removes only the selected lines."""
-        client, repo, drain = client_with_repo
+        # One line between two other added lines
+        resp = await apply({"path": "adj.py", "mode": "line", "lines": [{"start": 3, "end": 3}]})
+        assert resp.status_code == 200, resp.text
+        assert (worktree_path / "adj.py").read_text() == "before\nA\nC\nafter\n"
 
-        # Add base file to main so it exists at merge-base (diff shows only added line)
-        _commit_file(repo, "lined.py", "keep1\nkeep2\n", "Add lined.py to main")
-
-        run_data = await create_active_empty_graph_run(_shared_app_fixture[4], client, repo)
-        run_id = run_data["id"]
-        worktree_path = Path(run_data["worktree_path"])
-
-        # HEAD: keep1, ADD, keep2  (ADD is HEAD line 2)
-        (worktree_path / "lined.py").write_text("keep1\nADD\nkeep2\n")
-        _git(["add", "lined.py"], cwd=worktree_path)
-        _git(["commit", "-m", "Add ADD"], cwd=worktree_path)
-
-        resp = await client.post(
-            f"/api/runs/{run_id}/review/prune/apply",
-            json={
-                "scope": "aggregate",
-                "files": [
-                    {
-                        "path": "lined.py",
-                        "mode": "line",
-                        "lines": [{"start": 2, "end": 2}],
-                    }
-                ],
-            },
-        )
-        assert resp.status_code == 200
-        content = (worktree_path / "lined.py").read_text()
-        assert "ADD" not in content
-        assert "keep1" in content
-        assert "keep2" in content
-
-    async def test_apply_adjacent_line_prune(
-        self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
-        _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
-    ) -> None:
-        """Apply line-mode correctly removes a subset of adjacent added lines."""
-        client, repo, drain = client_with_repo
-
-        # Add base file to main so it exists at merge-base
-        _commit_file(repo, "adj.py", "before\nafter\n", "Add adj.py to main")
-
-        run_data = await create_active_empty_graph_run(_shared_app_fixture[4], client, repo)
-        run_id = run_data["id"]
-        worktree_path = Path(run_data["worktree_path"])
-
-        # HEAD: before(1), A(2), B(3), C(4), after(5)
-        (worktree_path / "adj.py").write_text("before\nA\nB\nC\nafter\n")
-        _git(["add", "adj.py"], cwd=worktree_path)
-        _git(["commit", "-m", "Adjacent adds"], cwd=worktree_path)
-
-        # Remove only B (line 3)
-        resp = await client.post(
-            f"/api/runs/{run_id}/review/prune/apply",
-            json={
-                "scope": "aggregate",
-                "files": [
-                    {
-                        "path": "adj.py",
-                        "mode": "line",
-                        "lines": [{"start": 3, "end": 3}],
-                    }
-                ],
-            },
-        )
-        assert resp.status_code == 200
-        content = (worktree_path / "adj.py").read_text()
-        assert "A" in content
-        assert "B" not in content
-        assert "C" in content
-        assert "before" in content
-        assert "after" in content
+        # A changed file goes back to its content on main
+        resp = await apply({"path": "adj.py", "mode": "file"})
+        assert resp.status_code == 200, resp.text
+        assert (worktree_path / "adj.py").read_text() == "before\nafter\n"
 
     async def test_apply_run_not_found_returns_404(
         self, client_with_repo: tuple[AsyncClient, Path, DrainFn]
@@ -531,9 +314,10 @@ class TestRevertFileEndpoint:
         client_with_repo: tuple[AsyncClient, Path, DrainFn],
         _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     ) -> None:
-        """Revert over one run: a body without file_path is a 422, reverting
-        an added file removes it (new commit, full response schema), and a
-        follow-up revert restores a modified file to its base content."""
+        """Revert over one run: a body without file_path is a 422, a file with no
+        change to revert is a 500 (GitCommandError), reverting an added file removes
+        it (new commit, full response schema), and a follow-up revert restores a
+        modified file to its base content."""
         client, repo, drain = client_with_repo
         run_data = await create_active_empty_graph_run(_shared_app_fixture[4], client, repo)
         run_id = run_data["id"]
@@ -545,6 +329,13 @@ class TestRevertFileEndpoint:
             json={},
         )
         assert resp.status_code == 422
+
+        # README.md has no changes on the run branch — already at base
+        resp = await client.post(
+            f"/api/runs/{run_id}/review/revert-file",
+            json={"file_path": "README.md"},
+        )
+        assert resp.status_code == 500
 
         _commit_file(worktree_path, "fresh.py", "new code\n", "Add fresh.py")
         assert (worktree_path / "fresh.py").exists()
@@ -610,20 +401,3 @@ class TestRevertFileEndpoint:
             json={"file_path": "any.py"},
         )
         assert resp.status_code == 409
-
-    async def test_revert_file_already_at_base_returns_500(
-        self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
-        _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
-    ) -> None:
-        """Reverting a file with no diff from base returns 500 (GitCommandError)."""
-        client, repo, drain = client_with_repo
-        run_data = await create_active_empty_graph_run(_shared_app_fixture[4], client, repo)
-        run_id = run_data["id"]
-
-        # README.md has no changes on the run branch — already at base
-        resp = await client.post(
-            f"/api/runs/{run_id}/review/revert-file",
-            json={"file_path": "README.md"},
-        )
-        assert resp.status_code == 500

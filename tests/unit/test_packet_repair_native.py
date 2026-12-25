@@ -4,6 +4,7 @@ import gzip
 import hashlib
 import json
 from copy import deepcopy
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -75,6 +76,7 @@ def expand_fact_references(evidence: dict) -> dict:
     }
 
 
+@cache
 def native_context(prefix: int) -> GraphDispatchContext:
     raw = json.loads(gzip.decompress((FIXTURES / f"prefix-{prefix}.json.gz").read_bytes()))
     events = [EventEnvelope.model_validate(item) for item in raw["events"]]

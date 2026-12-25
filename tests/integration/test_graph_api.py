@@ -80,9 +80,8 @@ from orchestrator.workflow import (
 )
 from tests.unit.graph_test_utils import canonical_event_payload
 
-pytestmark = pytest.mark.slow
 
-
+@pytest.mark.slow
 def test_expired_lease_health_uses_latest_generation_for_each_node() -> None:
     leases = {
         "expired-old": {
@@ -246,6 +245,7 @@ async def _save_manual_graph_run(app: Any, run_id: str) -> None:
         await session.commit()
 
 
+@pytest.mark.slow
 async def test_crash_barrier_http_readback_uses_exact_durable_run_state(
     _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
     tmp_path: Path,
@@ -367,6 +367,7 @@ async def _seed_graph_run(
         await session.commit()
 
 
+@pytest.mark.slow
 async def test_graph_api_readback_ignores_stale_workflow_status(
     _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
 ) -> None:
@@ -428,6 +429,7 @@ async def test_graph_api_readback_ignores_stale_workflow_status(
     assert any(json.loads(signal.payload)["signal_type"] == "pause" for signal in signals)
 
 
+@pytest.mark.slow
 async def test_graph_operator_reopen_api_enqueues_authorized_identity_with_stale_row(
     _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
 ) -> None:
@@ -478,6 +480,7 @@ async def test_graph_operator_reopen_api_enqueues_authorized_identity_with_stale
     assert reopen_signals[0]["payload"]["operator_request_id"]
 
 
+@pytest.mark.slow
 async def test_graph_startup_rearms_active_graph_despite_stale_cancelled_row(
     _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
 ) -> None:
@@ -504,6 +507,7 @@ async def test_graph_startup_rearms_active_graph_despite_stale_cancelled_row(
     assert armer.armed == [run_id]
 
 
+@pytest.mark.slow
 async def test_graph_destructive_controls_ignore_stale_completed_workflow_row(
     _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
 ) -> None:
@@ -1247,6 +1251,7 @@ async def _seed_worker_verifier_cycle(app: Any, run_id: str) -> None:
     )
 
 
+@pytest.mark.slow
 async def test_graph_projection_empty_for_non_graph_run(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -1275,6 +1280,7 @@ async def test_graph_projection_empty_for_non_graph_run(
     assert projection["ready_nodes"] == []
 
 
+@pytest.mark.slow
 async def test_graph_health_returns_not_found_for_a_missing_run(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -1285,6 +1291,7 @@ async def test_graph_health_returns_not_found_for_a_missing_run(
     assert response.status_code == 404
 
 
+@pytest.mark.slow
 async def test_graph_health_returns_an_empty_bounded_snapshot_for_a_saved_run(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -1305,6 +1312,7 @@ async def test_graph_health_returns_an_empty_bounded_snapshot_for_a_saved_run(
     assert health["detail_meta"] == {}
 
 
+@pytest.mark.slow
 async def test_gate_ownership_activity_summary_omits_raw_command(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -1341,6 +1349,7 @@ async def test_gate_ownership_activity_summary_omits_raw_command(
     assert "Permission denied" in report["reason"]
 
 
+@pytest.mark.slow
 async def test_runtime_health_reads_bounded_canonical_facts_without_process_state(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -2113,6 +2122,7 @@ async def test_runtime_health_exposes_interrupted_checkout_after_graph_pause(
     }
 
 
+@pytest.mark.slow
 async def test_runtime_health_normalizes_legacy_runner_observation_through_typed_model(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -2158,6 +2168,7 @@ async def test_runtime_health_normalizes_legacy_runner_observation_through_typed
     assert "legacy alive" in runtime[0]["reason"]
 
 
+@pytest.mark.slow
 async def test_graph_health_reduces_current_typed_events_to_compact_operator_facts(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -2342,6 +2353,7 @@ async def test_graph_health_reduces_current_typed_events_to_compact_operator_fac
     assert len(response.content) < 4_000
 
 
+@pytest.mark.slow
 async def test_graph_health_compacts_over_budget_candidate_identities(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -2427,6 +2439,7 @@ async def test_graph_health_compacts_over_budget_candidate_identities(
     assert candidate_id not in response.text
 
 
+@pytest.mark.slow
 async def test_graph_summary_event_preserves_compact_candidate_identity_metadata(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -2477,6 +2490,7 @@ async def test_graph_summary_event_preserves_compact_candidate_identity_metadata
     assert candidate_id not in response.text
 
 
+@pytest.mark.slow
 async def test_graph_summary_event_keeps_persisted_depth_bounded_payload_opaque(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -2537,6 +2551,7 @@ async def test_graph_summary_event_keeps_persisted_depth_bounded_payload_opaque(
     assert payload == expected
 
 
+@pytest.mark.slow
 async def test_graph_health_keeps_hashed_and_literal_candidate_identities_distinct(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -2615,6 +2630,7 @@ async def test_graph_health_keeps_hashed_and_literal_candidate_identities_distin
     }
 
 
+@pytest.mark.slow
 async def test_graph_health_rejects_complete_legacy_summary_with_raw_over_budget_candidate(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -2672,6 +2688,7 @@ async def test_graph_health_rejects_complete_legacy_summary_with_raw_over_budget
     assert candidate_id not in response.text
 
 
+@pytest.mark.slow
 async def test_graph_health_reads_only_bounded_compact_details(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -2742,6 +2759,7 @@ async def test_graph_health_reads_only_bounded_compact_details(
     assert "compact_event_summaries" in stale_health["unavailable_checks"]
 
 
+@pytest.mark.slow
 async def test_graph_projection_reflects_seeded_events(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -2810,6 +2828,7 @@ async def _finish_archival_maintenance(app: Any, run_id: str, *, batch_size: int
     return attempts
 
 
+@pytest.mark.slow
 async def test_topology_and_regions_are_deprecated_without_contract_metadata_changes(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -2830,6 +2849,7 @@ async def test_topology_and_regions_are_deprecated_without_contract_metadata_cha
         assert response.json()[collection] == []
 
 
+@pytest.mark.slow
 async def test_archival_graph_views_page_over_cap_through_http(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -2924,6 +2944,7 @@ async def test_archival_graph_views_page_over_cap_through_http(
         assert received == first_body["total_known"]
 
 
+@pytest.mark.slow
 async def test_product_worker_publishes_coupled_archival_views(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -2967,6 +2988,7 @@ async def test_product_worker_publishes_coupled_archival_views(
         assert sibling.json()["event_count"] == anchor
 
 
+@pytest.mark.slow
 async def test_archival_append_keeps_published_rows_while_dirty(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -3022,6 +3044,7 @@ async def test_archival_append_keeps_published_rows_while_dirty(
     assert current.json()["event_count"] == 2
 
 
+@pytest.mark.slow
 async def test_archival_checkpoint_advances_by_projection_semantics(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -3085,6 +3108,7 @@ async def test_archival_checkpoint_advances_by_projection_semantics(
     assert stale.status_code == 503
 
 
+@pytest.mark.slow
 async def test_node_collection_prefix_publishes_without_worker_state(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -3121,6 +3145,7 @@ async def test_node_collection_prefix_publishes_without_worker_state(
     assert event_meta["sha256"] is None
 
 
+@pytest.mark.slow
 async def test_archival_graph_views_honor_expected_position_through_http(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -3174,6 +3199,7 @@ async def test_archival_graph_views_honor_expected_position_through_http(
     }
 
 
+@pytest.mark.slow
 async def test_archival_graph_views_byte_pack_oversized_entries_through_http(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -3220,6 +3246,7 @@ async def test_archival_graph_views_byte_pack_oversized_entries_through_http(
     assert len(region_body["regions"][0]["blockers"]) <= 100
 
 
+@pytest.mark.slow
 async def test_archival_nested_collections_are_truthfully_bounded_through_http(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -3404,6 +3431,7 @@ async def test_archival_nested_collections_are_truthfully_bounded_through_http(
     } == first_generation
 
 
+@pytest.mark.slow
 async def test_archival_read_rejects_falsified_oversized_json_before_decode(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -3433,6 +3461,7 @@ async def test_archival_read_rejects_falsified_oversized_json_before_decode(
     assert response.json()["detail"]["reason"] == "entry_exceeds_byte_cap"
 
 
+@pytest.mark.slow
 async def test_archival_generation_failure_rolls_back_all_three_owners(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -3534,6 +3563,7 @@ async def test_archival_generation_failure_rolls_back_all_three_owners(
         assert response.json()["detail"]["retryable"] is True
 
 
+@pytest.mark.slow
 async def test_archival_all_page_http_bodies_match_delete_and_rebuild(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -3587,6 +3617,7 @@ async def test_archival_all_page_http_bodies_match_delete_and_rebuild(
     assert rebuilt == live
 
 
+@pytest.mark.slow
 async def test_graph_final_blockers_surface_failed_outbox_rows(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -3661,6 +3692,7 @@ async def test_graph_final_blockers_surface_failed_outbox_rows(
     assert blocker["outbox_attempts"] == 3
 
 
+@pytest.mark.slow
 async def test_graph_final_blocker_outbox_cursor_keeps_the_boundary_row(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -3711,6 +3743,7 @@ async def test_graph_final_blocker_outbox_cursor_keeps_the_boundary_row(
     assert second_body["next_cursor"] is None
 
 
+@pytest.mark.slow
 async def test_graph_final_blockers_all_pages_do_not_repeat_outbox_overlay(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -3782,6 +3815,7 @@ async def test_graph_final_blockers_all_pages_do_not_repeat_outbox_overlay(
     assert sum(kind == "outbox" for kind, _ in identities) == 101
 
 
+@pytest.mark.slow
 async def test_graph_final_blockers_bound_failed_outbox_overlay_through_http(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -3841,6 +3875,7 @@ async def test_graph_final_blockers_bound_failed_outbox_overlay_through_http(
     assert second.json()["next_cursor"] is None
 
 
+@pytest.mark.slow
 async def test_operator_graph_patch_endpoint_accepts_human_patch(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -3880,6 +3915,7 @@ async def test_operator_graph_patch_endpoint_accepts_human_patch(
     )
 
 
+@pytest.mark.slow
 async def test_operator_graph_patch_generates_id_only_when_patch_id_is_omitted(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -3904,6 +3940,7 @@ async def test_operator_graph_patch_generates_id_only_when_patch_id_is_omitted(
     assert response.json()["patch_id"].startswith("operator-patch-")
 
 
+@pytest.mark.slow
 async def test_operator_graph_patch_rejects_noncanonical_payload_fields(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -3925,6 +3962,7 @@ async def test_operator_graph_patch_rejects_noncanonical_payload_fields(
     assert response.status_code == 422
 
 
+@pytest.mark.slow
 async def test_graph_projection_ignores_stale_paused_workflow_row(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -3951,6 +3989,7 @@ async def test_graph_projection_ignores_stale_paused_workflow_row(
     assert detail.json()["pause_reason"] is None
 
 
+@pytest.mark.slow
 async def test_graph_projection_uses_current_snapshot_task_states(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -3971,6 +4010,7 @@ async def test_graph_projection_uses_current_snapshot_task_states(
     assert projection["task_states"] == {"task-1": "snapshot-value"}
 
 
+@pytest.mark.slow
 async def test_graph_projection_uses_snapshot_without_replaying_large_history(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -4073,6 +4113,7 @@ async def _seed_rebuilt_human_gate_read_models(
         await session.commit()
 
 
+@pytest.mark.slow
 async def test_decision_route_cursor_uses_aggregate_pressure_field_prefix(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -4099,6 +4140,7 @@ async def test_decision_route_cursor_uses_aggregate_pressure_field_prefix(
     assert decisions_meta["fields"]["pending_gates"]["next_cursor"] == "gate-029"
 
 
+@pytest.mark.slow
 async def test_gate_routes_use_count_capped_field_prefix_cursors(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -4126,6 +4168,7 @@ async def test_gate_routes_use_count_capped_field_prefix_cursors(
     assert decisions_meta["fields"]["pending_gates"]["next_cursor"] == "gate-099"
 
 
+@pytest.mark.slow
 async def test_decision_route_attributes_nested_options_metadata_to_gate_identity(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -4150,6 +4193,7 @@ async def test_decision_route_attributes_nested_options_metadata_to_gate_identit
     assert options_meta["next_cursor"] == "option-049"
 
 
+@pytest.mark.slow
 async def test_active_graph_execution_readback_uses_bounded_summary_paths(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -4188,6 +4232,7 @@ async def test_active_graph_execution_readback_uses_bounded_summary_paths(
     assert all("routine" not in event["payload"] for event in node["events"])
 
 
+@pytest.mark.slow
 async def test_graph_projection_routes_report_deleted_read_models_unavailable(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -4275,6 +4320,7 @@ async def test_node_detail_reports_no_active_lease_after_release(
         assert response.json()["active_lease"] is None
 
 
+@pytest.mark.slow
 async def test_node_detail_returns_inputs_outputs_filestate_callbacks(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -4354,6 +4400,7 @@ async def test_node_detail_returns_inputs_outputs_filestate_callbacks(
     assert verifier_callback_types == ["node_state_changed", "callback_accepted"]
 
 
+@pytest.mark.slow
 async def test_full_node_detail_hydrates_only_target_node_event_rows(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -4486,6 +4533,7 @@ async def test_full_node_detail_hydrates_only_target_node_event_rows(
     assert all("value" not in event["payload"] for event in full["events"])
 
 
+@pytest.mark.slow
 async def test_full_node_detail_uses_summary_owner_contract_for_nested_collections(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -4577,6 +4625,7 @@ async def test_full_node_detail_uses_summary_owner_contract_for_nested_collectio
     assert len(full_resp.content) <= 262_144
 
 
+@pytest.mark.slow
 async def test_fresh_control_and_topology_readbacks_preserve_runtime_controls(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -4645,6 +4694,7 @@ async def test_fresh_control_and_topology_readbacks_preserve_runtime_controls(
     ]
 
 
+@pytest.mark.slow
 async def test_callback_lifecycle_readbacks_cover_heartbeat_cancel_artifact_and_failure(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -4694,6 +4744,7 @@ async def test_callback_lifecycle_readbacks_cover_heartbeat_cancel_artifact_and_
     assert "lease_revoked" in node_event_types
 
 
+@pytest.mark.slow
 async def test_patch_attempt_readback_surfaces_rejected_patch_diagnostics(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -4729,6 +4780,7 @@ async def test_patch_attempt_readback_surfaces_rejected_patch_diagnostics(
     assert "payload [value_error]" in attempt["rejection_reason"]
 
 
+@pytest.mark.slow
 async def test_node_detail_404_for_unknown_node(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -4740,6 +4792,7 @@ async def test_node_detail_404_for_unknown_node(
     assert response.status_code == 404
 
 
+@pytest.mark.slow
 async def test_node_detail_missing_current_owner_row_is_retryable_without_rebuild(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -4801,6 +4854,7 @@ async def test_node_detail_missing_current_owner_row_is_retryable_without_rebuil
         assert snapshot.position == snapshot_position
 
 
+@pytest.mark.slow
 async def test_is_graph_backed_flag_in_run_response(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -4820,6 +4874,7 @@ async def test_is_graph_backed_flag_in_run_response(
     assert run_entry["is_graph_backed"] is True
 
 
+@pytest.mark.slow
 async def test_is_graph_backed_false_for_legacy_run(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -4846,6 +4901,7 @@ async def test_is_graph_backed_false_for_legacy_run(
     assert run_entry["is_graph_backed"] is False
 
 
+@pytest.mark.slow
 async def test_graph_events_from_position(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
@@ -4863,6 +4919,7 @@ async def test_graph_events_from_position(
     assert events == sorted(events, key=lambda item: item["position"])
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_graph_events_have_bounded_consistent_pagination(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
@@ -4937,6 +4994,7 @@ async def test_graph_events_have_bounded_consistent_pagination(
         assert response.status_code == 422
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_graph_full_events_truthfully_bound_payloads_above_the_rendered_byte_cap(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],

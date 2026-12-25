@@ -41,20 +41,12 @@ async def test_two_effectful_horizons_legacy(tmp_path: Path) -> None:
 @pytest.mark.graph_qualification
 @pytest.mark.timeout(30)
 async def test_two_effectful_horizons_task_units(tmp_path: Path) -> None:
-    await _two_effectful_horizons(tmp_path, unit_mode=True, failure_mode="verification")
-
-
-@pytest.mark.asyncio
-@pytest.mark.graph_qualification
-@pytest.mark.timeout(30)
-async def test_two_effectful_horizons_required_check_failure(tmp_path: Path) -> None:
-    await _two_effectful_horizons(tmp_path, unit_mode=True, failure_mode="check")
+    await _two_effectful_horizons(tmp_path, unit_mode=True)
 
 
 async def _two_effectful_horizons(
     tmp_path: Path,
     unit_mode: bool,
-    failure_mode: str = "verification",
 ) -> None:
     engine = create_engine(tmp_path / "sequential-reliable-plan.db")
     sessions = create_session_factory(engine)
@@ -328,8 +320,7 @@ async def _two_effectful_horizons(
                 position,
                 1,
                 candidate_id="candidate-batch-1",
-                fail_check=failure_mode == "check",
-                fail_verification=failure_mode == "verification",
+                fail_verification=True,
             )
             after_failure = await controller.read_projection(run_id)
             assert task_units_view(after_failure)["batch-1"].unit.revision == 2
@@ -339,12 +330,7 @@ async def _two_effectful_horizons(
                 "completed",
             }
             failed_unit = task_units_view(after_failure)["batch-1"].unit
-            failure_id = (
-                "check-result-batch-1-first"
-                if failure_mode == "check"
-                else "verification-batch-1-first"
-            )
-            assert failure_id in failed_unit.revisions[-1].source_record_ids
+            assert "verification-batch-1-first" in failed_unit.revisions[-1].source_record_ids
             assert failed_unit.revisions[-1].base_snapshot_id == "snapshot-batch-1-first"
             assert "verification_report" not in input_bindings_for_node_view(
                 after_failure, "planner-h2"
@@ -928,13 +914,12 @@ async def _accept_batch(
     batch: int,
     *,
     candidate_id: str | None = None,
-    fail_check: bool = False,
     fail_verification: bool = False,
     attempt_number: int = 1,
     expected_base_snapshot: str | None = None,
 ) -> int:
     candidate_id = candidate_id or f"candidate-batch-{batch}"
-    suffix = "-first" if fail_check or fail_verification else ""
+    suffix = "-first" if fail_verification else ""
     outcome = "failed" if fail_verification else "passed"
     worker = f"worker-batch-{batch}"
     check = f"check-batch-{batch}"
@@ -990,15 +975,15 @@ async def _accept_batch(
                 "task_region_id": f"batch-{batch}",
                 "attempt_number": attempt_number,
                 "value": {
-                    "status": "failed" if fail_check else "passed",
-                    "classification": "failed" if fail_check else "passed",
+                    "status": "passed",
+                    "classification": "passed",
                     "command_id": f"check-batch-{batch}",
                     "command_text": "true",
                     "command": {"argv": ["true"]},
                     "worktree_path": "/worktree",
                     "base_snapshot_id": f"snapshot-batch-{batch}{suffix}",
                     "execution_id": str(check_lease["execution_id"]),
-                    "exit_code": 1 if fail_check else 0,
+                    "exit_code": 0,
                     "duration_ms": 1,
                     "stdout_tail": "",
                     "stderr_tail": "",

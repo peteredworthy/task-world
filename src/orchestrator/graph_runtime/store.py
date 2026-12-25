@@ -7,6 +7,7 @@ import json
 from copy import deepcopy
 from dataclasses import dataclass, field as dataclass_field
 from datetime import datetime
+from functools import cache
 from hashlib import sha256
 from types import MappingProxyType
 from typing import (
@@ -24,12 +25,16 @@ from typing import (
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import (
+    Integer,
     LargeBinary,
+    Select,
     and_,
+    bindparam,
     case,
     cast as sql_cast,
     delete,
     func,
+    insert,
     or_,
     select,
 )
@@ -37,6 +42,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.db import (
+    DecodedRowCache,
     EventV2Model,
     GraphArchivalViewCheckpointModel,
     GraphEventSummaryModel,
@@ -904,6 +910,63 @@ def json_utf8_byte_length(value: Any) -> Any:
 _json_utf8_byte_length = json_utf8_byte_length
 
 
+@cache
+def _extracting_statement(fields: tuple[str, ...]) -> Select[Any]:
+    """Select ``fields`` of a run's events. Building this costs more than running it."""
+    payload_selects = [
+        func.json_extract(EventV2Model.payload, f"$.payload.{field}").label(f"__payload_{field}")
+        for field in fields
+    ]
+    payload_type_selects = [
+        func.json_type(EventV2Model.payload, f"$.payload.{field}").label(f"__payload_type_{field}")
+        for field in fields
+    ]
+    nested_payload_selects = [
+        case(
+            (
+                and_(
+                    EventV2Model.event_type == "output_record_accepted",
+                    func.json_extract(EventV2Model.payload, "$.payload.record_type")
+                    == "decision_answer",
+                ),
+                func.json_extract(EventV2Model.payload, "$.payload.schema_version"),
+            ),
+            else_=None,
+        ).label("__decision_answer_schema_version"),
+        func.json_extract(EventV2Model.payload, "$.payload.value.status").label("__value_status"),
+        func.json_extract(EventV2Model.payload, "$.payload.value.classification").label(
+            "__value_classification"
+        ),
+        func.json_extract(EventV2Model.payload, "$.payload.value.outcome").label("__value_outcome"),
+        func.json_extract(EventV2Model.payload, "$.payload.value.grades").label("__value_grades"),
+        func.json_extract(EventV2Model.payload, "$.payload.value.reason").label("__value_reason"),
+        *[
+            func.json_extract(EventV2Model.payload, f"$.payload.value.{field}").label(
+                f"__decision_value_{field}"
+            )
+            for field in DECISION_RECORD_VALUE_FIELDS
+        ],
+    ]
+    return (
+        select(
+            EventV2Model.event_type,
+            EventV2Model.version,
+            EventV2Model.timestamp,
+            func.json_extract(EventV2Model.payload, "$.event_id").label("event_id"),
+            func.json_extract(EventV2Model.payload, "$.causation_id").label("causation_id"),
+            func.json_extract(EventV2Model.payload, "$.correlation_id").label("correlation_id"),
+            *payload_selects,
+            *payload_type_selects,
+            *nested_payload_selects,
+        )
+        .where(EventV2Model.aggregate_id == bindparam("aggregate_id"))
+        .where(EventV2Model.version >= bindparam("from_position"))
+        .order_by(EventV2Model.version)
+        .limit(bindparam("row_limit", type_=Integer))
+    )
+
+
+@cache
 def _compatibility_compacted_event_json() -> Any:
     """Return a SQL-only compacted envelope for bounded legacy reads.
 
@@ -1855,6 +1918,16 @@ def _pack_whole_owner_payload(
     """
     packed = deepcopy(payload)
     packed_collections = _read_contract_collections(packed, collections)
+    # Metadata lives beside the collections, never in them, so this loop leaves
+    # every original value unchanged.
+    for target in targets:
+        value = _value_at_path(packed, target.path)
+        _target_metadata(
+            packed_collections, target, _collection_content(value, target.reserved_keys)
+        )
+    if len(_canonical_json_bytes(packed)) <= GRAPH_RESPONSE_BYTES:
+        return packed
+
     originals = {
         target.path: deepcopy(
             _collection_content(_value_at_path(packed, target.path), target.reserved_keys)
@@ -1864,11 +1937,6 @@ def _pack_whole_owner_payload(
     owner_originals = {
         target.owner: deepcopy(_owner_collection_value(packed, target.owner)) for target in targets
     }
-
-    for target in targets:
-        original = originals[target.path]
-        _target_metadata(packed_collections, target, original)
-
     while len(_canonical_json_bytes(packed)) > GRAPH_RESPONSE_BYTES:
         candidates: list[tuple[int, str, _WholeOwnerPackTarget]] = []
         for target in targets:
@@ -2626,6 +2694,7 @@ class GraphEventStore:
         events: list[EventEnvelope],
         *,
         authoritative_projection: GraphProjection | None = None,
+        head_position: int | None = None,
     ) -> list[EventEnvelope]:
         """Append events if the run stream is still at ``expected_position``.
 
@@ -2633,12 +2702,15 @@ class GraphEventStore:
         by ``GraphController`` before planning a command.  The controller passes
         it only after re-checking the exact stream head inside its write
         transaction.  Direct store callers omit it and retain the independent
-        authoritative-prefix load.
+        authoritative-prefix load.  ``head_position`` is the stream head that the
+        caller read after it took the write lock in this same transaction.
         """
         if not events:
             return []
 
-        current_position = await self.current_position(run_id)
+        current_position = (
+            await self.current_position(run_id) if head_position is None else head_position
+        )
         if current_position < expected_position:
             msg = (
                 f"stale graph projection for run {run_id}: "
@@ -2647,7 +2719,7 @@ class GraphEventStore:
             raise StaleProjectionError(msg)
 
         stored_events: list[EventEnvelope] = []
-        rows: list[EventV2Model] = []
+        rows: list[dict[str, Any]] = []
         for offset, event in enumerate(events, start=1):
             position = expected_position + offset
             stored = event.model_copy(
@@ -2666,13 +2738,13 @@ class GraphEventStore:
                 )
             stored_events.append(stored)
             rows.append(
-                EventV2Model(
-                    aggregate_id=graph_aggregate_id(run_id),
-                    version=position,
-                    event_type=stored.event_type,
-                    payload=encoded.decode("utf-8"),
-                    timestamp=stored.timestamp.isoformat(),
-                )
+                {
+                    "aggregate_id": graph_aggregate_id(run_id),
+                    "version": position,
+                    "event_type": stored.event_type,
+                    "payload": encoded.decode("utf-8"),
+                    "timestamp": stored.timestamp.isoformat(),
+                }
             )
 
         # Validate relationships against the authoritative prefix before any
@@ -2696,28 +2768,22 @@ class GraphEventStore:
                 enforce_relationships=True,
             )
 
-        self._session.add_all(rows)
+        # One statement for the batch. A flush sends one INSERT per event.
         try:
-            await self._session.flush()
+            inserted = await self._session.execute(
+                insert(EventV2Model).returning(EventV2Model.version, EventV2Model.position), rows
+            )
         except IntegrityError as exc:
+            await self._session.rollback()
             msg = f"stale graph projection for run {run_id}"
             raise StaleProjectionError(msg) from exc
+        row_positions = {version: position for version, position in inserted.tuples()}
         journal_path = resolve_default_journal_path_from_session(self._session)
         if journal_path is not None:
             queue_event_outbox(
                 self._session,
                 JsonlOutboxObserver(journal_path, max_bytes=self._journal_max_bytes),
-                [
-                    StoredEvent(
-                        position=row.position,
-                        aggregate_id=row.aggregate_id,
-                        event_type=row.event_type,
-                        payload=row.payload,
-                        timestamp=row.timestamp,
-                        version=row.version,
-                    )
-                    for row in rows
-                ],
+                [StoredEvent(position=row_positions[row["version"]], **row) for row in rows],
             )
         await self.append_event_summaries(run_id, stored_events)
         await self.append_artifact_references(run_id, stored_events)
@@ -3197,71 +3263,14 @@ class GraphEventStore:
         include_nested_value_fallbacks: bool = True,
         limit: int | None = None,
     ) -> list[EventEnvelope]:
-        payload_selects = [
-            func.json_extract(EventV2Model.payload, f"$.payload.{field}").label(
-                f"__payload_{field}"
-            )
-            for field in fields
-        ]
-        payload_type_selects = [
-            func.json_type(EventV2Model.payload, f"$.payload.{field}").label(
-                f"__payload_type_{field}"
-            )
-            for field in fields
-        ]
-        nested_payload_selects = [
-            case(
-                (
-                    and_(
-                        EventV2Model.event_type == "output_record_accepted",
-                        func.json_extract(EventV2Model.payload, "$.payload.record_type")
-                        == "decision_answer",
-                    ),
-                    func.json_extract(EventV2Model.payload, "$.payload.schema_version"),
-                ),
-                else_=None,
-            ).label("__decision_answer_schema_version"),
-            func.json_extract(EventV2Model.payload, "$.payload.value.status").label(
-                "__value_status"
-            ),
-            func.json_extract(EventV2Model.payload, "$.payload.value.classification").label(
-                "__value_classification"
-            ),
-            func.json_extract(EventV2Model.payload, "$.payload.value.outcome").label(
-                "__value_outcome"
-            ),
-            func.json_extract(EventV2Model.payload, "$.payload.value.grades").label(
-                "__value_grades"
-            ),
-            func.json_extract(EventV2Model.payload, "$.payload.value.reason").label(
-                "__value_reason"
-            ),
-            *[
-                func.json_extract(EventV2Model.payload, f"$.payload.value.{field}").label(
-                    f"__decision_value_{field}"
-                )
-                for field in DECISION_RECORD_VALUE_FIELDS
-            ],
-        ]
-        stmt = (
-            select(
-                EventV2Model.event_type,
-                EventV2Model.version,
-                EventV2Model.timestamp,
-                func.json_extract(EventV2Model.payload, "$.event_id").label("event_id"),
-                func.json_extract(EventV2Model.payload, "$.causation_id").label("causation_id"),
-                func.json_extract(EventV2Model.payload, "$.correlation_id").label("correlation_id"),
-                *payload_selects,
-                *payload_type_selects,
-                *nested_payload_selects,
-            )
-            .where(EventV2Model.aggregate_id == graph_aggregate_id(run_id))
-            .where(EventV2Model.version >= from_position)
-            .order_by(EventV2Model.version)
+        result = await self._session.execute(
+            _extracting_statement(fields),
+            {
+                "aggregate_id": graph_aggregate_id(run_id),
+                "from_position": from_position,
+                "row_limit": -1 if limit is None else limit,
+            },
         )
-        if limit is not None:
-            stmt = stmt.limit(limit)
-        result = await self._session.execute(stmt)
 
         events: list[EventEnvelope] = []
         for row in result.mappings():
@@ -3545,11 +3554,9 @@ class GraphEventStore:
         if row is None:
             return None
         schema_version = row.projection_schema_version
-        if not checkpoint_schema_is_current(schema_version):
-            await self._session.delete(row)
-            await self._session.flush()
-            return None
         try:
+            if not checkpoint_schema_is_current(schema_version):
+                raise ValueError("projection checkpoint schema is not current")
             projection = _projection_from_checkpoint_row(row)
         except (
             ValidationError,
@@ -3571,6 +3578,27 @@ class GraphEventStore:
             schema_version=schema_version,
             terminal=row.terminal,
         )
+
+    async def _checkpoint_from_stored(
+        self, run_id: str, stored: dict[str, Any] | None
+    ) -> GraphProjectionCheckpoint | None:
+        """Validate a checkpoint, unless this exact content has already passed."""
+        if stored is None:
+            return None
+        cache = cast(DecodedRowCache | None, self._session.info.get(DecodedRowCache))
+        known = cache.get(run_id, stored) if cache is not None else None
+        if known is not None:
+            return cast(GraphProjectionCheckpoint, known)
+        # This row is only a value for validation. It never joins the session.
+        checkpoint = await self._validate_projection_checkpoint_row(
+            run_id,
+            GraphProjectionCheckpointModel(
+                **{**stored, "envelope": json.loads(stored["envelope"])}
+            ),
+        )
+        if cache is not None and checkpoint is not None:
+            cache.put(run_id, stored, checkpoint)
+        return checkpoint
 
     async def read_current_projection_view(self, run_id: str) -> GraphProjectionCheckpoint | None:
         """Return the current durable projection for a public derived view.
@@ -3650,15 +3678,12 @@ class GraphEventStore:
             # when its position matches that statement's authority head; a
             # later writer is observed by the next read or rejected by the
             # controller's transactional head recheck.
-            authority_position, row = await GraphHealthEvidenceReader(
+            authority_position, stored = await GraphHealthEvidenceReader(
                 self._session
-            ).read_current_owner(
-                run_id,
-                GraphProjectionCheckpointModel,
-                owner="graph_recovery",
-                guard_owner_until_complete=True,
+            ).read_current_owner_as_stored(
+                run_id, GraphProjectionCheckpointModel, owner="graph_recovery"
             )
-            checkpoint = await self._validate_projection_checkpoint_row(run_id, row)
+            checkpoint = await self._checkpoint_from_stored(run_id, stored)
         if checkpoint is None:
             events = await self._read_runtime_event_window(run_id, from_position=0)
             projection = _projection_from_events(events)

@@ -6,8 +6,10 @@ import asyncio
 import json
 import os
 import stat
+from contextlib import closing
 from tempfile import TemporaryDirectory
 import shutil
+import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -73,7 +75,21 @@ async def create_backup(
 
     # Copy database
     backup_db_path = backup_dir / f"orchestrator-{backup_id}.db"
-    shutil.copy2(str(db_path), str(backup_db_path))
+    if db_path.with_name(db_path.name + "-wal").exists():
+        # An open connection may hold commits that are only in the WAL, so the
+        # main file alone can be behind. Let SQLite copy both.
+        try:
+            backup_db_path.touch(mode=0o600)
+            shutil.copymode(db_path, backup_db_path)
+            with (
+                closing(sqlite3.connect(db_path)) as source,
+                closing(sqlite3.connect(backup_db_path)) as target,
+            ):
+                source.backup(target)
+        except sqlite3.Error as exc:
+            raise BackupError(f"Backup failed: {exc}") from exc
+    else:
+        shutil.copy2(str(db_path), str(backup_db_path))
 
     # Read max sequence from journal
     journal_sequence_marker = -1
@@ -175,7 +191,8 @@ def _check_restore_paths(manifest: Path, source: Path, target: Path) -> None:
             raise BackupError(
                 f"Backup refused: SQLite recovery sidecar exists at {sidecar}. "
                 "Stop all database writers. Retain the database and recovery files; "
-                "use a fresh target path or a verified standalone backup."
+                "use a fresh target path or a verified standalone backup. "
+                "A killed server leaves these files; the next clean shutdown removes them."
             )
 
 

@@ -7,11 +7,18 @@ from pathlib import Path
 
 import pytest
 
-from scripts.codemods.r04_otel_vocab import (
-    FIELD_RENAMES,
-    diagnose_source,
-    transform_source,
-)
+
+# The codemod loads libcst, a tenth of the time to collect all unit tests.
+def transform_source(source: str, *, path: str) -> str:
+    from scripts.codemods import r04_otel_vocab
+
+    return r04_otel_vocab.transform_source(source, path=path)
+
+
+def diagnose_source(source: str, *, path: str) -> tuple[str, ...]:
+    from scripts.codemods import r04_otel_vocab
+
+    return r04_otel_vocab.diagnose_source(source, path=path)
 
 
 SAMPLE = """\
@@ -91,6 +98,8 @@ snake_case = payload.get("input_tokens")
     assert 'payload["reasoningOutputTokens"]' in transformed
     assert 'payload.get("input_tokens")' in transformed
     assert diagnose_source(source, path="src/orchestrator/runners/agents/codex/parser.py") == ()
+    from scripts.codemods.r04_otel_vocab import FIELD_RENAMES
+
     assert FIELD_RENAMES["cache_read_tokens"] == "gen_ai_usage_cache_read_input_tokens"
     assert FIELD_RENAMES["tokens_reasoning"] == "gen_ai_usage_reasoning_output_tokens"
     assert FIELD_RENAMES["cache_write_tokens"] == "gen_ai_usage_cache_creation_input_tokens"

@@ -107,6 +107,8 @@ def test_generated_schema_and_compiler_accept_only_supplied_scope_item_selectors
         answer=answer,
     )
     assert projection_to_checkpoint(context.graph_projection, position=999) == before
+    # A revision of a bound requirement must refuse this answer before staging.
+    assert "REQ-1" in compiled.read_set
     assert baseline.selected_batch is not None
     assert baseline.selected_batch.scope == _fixture()["scope_items"]
     worker = next(

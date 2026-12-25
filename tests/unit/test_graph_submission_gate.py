@@ -37,25 +37,15 @@ from orchestrator.graph_runtime import (
     submission_gate_commands_from_baseline,
     submission_gate_failure_fingerprint,
 )
+from tests.git_repositories import git, start_repo
 from tests.unit.graph_test_utils import event
 
 
 def _snapshot_identity(repo: Path) -> tuple[str, str]:
-    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-    subprocess.run(["git", "config", "user.email", "gate@example.test"], cwd=repo, check=True)
-    subprocess.run(["git", "config", "user.name", "Gate Test"], cwd=repo, check=True)
-    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
-    subprocess.run(["git", "commit", "--allow-empty", "-qm", "fixture"], cwd=repo, check=True)
-    commit = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
-    ).stdout.strip()
-    tree = subprocess.run(
-        ["git", "rev-parse", "HEAD^{tree}"],
-        cwd=repo,
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
+    start_repo(repo)
+    git(["add", "-A"], cwd=repo)
+    git(["commit", "--allow-empty", "-qm", "fixture"], cwd=repo)
+    commit, tree = git(["rev-parse", "HEAD", "HEAD^{tree}"], cwd=repo).splitlines()
     return commit, tree
 
 
@@ -708,9 +698,12 @@ async def test_project_gate_reports_the_reason_for_a_failed_test(tmp_path: Path)
     ]
     assert command.startswith("uv run pytest ")
     # Use the installed test interpreter without resolving dependencies in this
-    # disposable repository; retain the project's pytest options and scope.
+    # disposable repository; retain the project's pytest options and scope. Reuse
+    # the installed bytecode, because a gate starts with an empty cache of its own.
     test_command = (
-        command.replace("uv run pytest ", f"{shlex.quote(sys.executable)} -m pytest ", 1) + " -n 0"
+        "env -u PYTHONPYCACHEPREFIX PYTHONDONTWRITEBYTECODE=1 "
+        + command.replace("uv run pytest ", f"{shlex.quote(sys.executable)} -m pytest ", 1)
+        + " -n 0"
     )
     config_path = repo / ".task-world" / "config.yaml"
     config_path.parent.mkdir()
@@ -1685,7 +1678,7 @@ async def test_cancelled_gate_settles_children_created_at_ready_boundary(tmp_pat
         while (ready := _complete_gate_ready_marker(reached)) is None:
             if task.done():
                 await task
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.001)
         pid_text, home_text = ready
         pgid = os.getpgid(int(pid_text))
         task.cancel()

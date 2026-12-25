@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from orchestrator.artifacts import ArtifactIntegrityError, ArtifactNotFoundError, ArtifactStore
 from orchestrator.config import FailureDiagnostic
 from orchestrator.db import EventV2Model
+from orchestrator.git import git_command
 from orchestrator.graph import (
     BoundaryValidationError,
     Clock,
@@ -1136,8 +1137,8 @@ def _sha256(content: bytes) -> str:
 
 def _run_git_bounded(root: Path, arguments: list[str]) -> tuple[bytes, bool]:
     process = subprocess.Popen(
-        ["git", *arguments],
-        cwd=root,
+        git_command(root, *arguments),
+        close_fds=False,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
     )
@@ -1198,14 +1199,19 @@ def _capture_source_identity_sync(root: Path) -> SourceIdentity:
             *_SOURCE_PATHS,
         ],
     )
-    tracked_diff, diff_complete = _run_git_bounded(
-        root,
-        ["diff", "--binary", "--no-ext-diff", "HEAD", "--", *_SOURCE_PATHS],
-    )
-    untracked, untracked_complete = _run_git_bounded(
-        root,
-        ["ls-files", "--others", "--exclude-standard", "-z", "--", *_SOURCE_PATHS],
-    )
+    if status_complete and not status:
+        # Nothing is changed or untracked, so there is nothing more to read.
+        tracked_diff, diff_complete = b"", True
+        untracked, untracked_complete = b"", True
+    else:
+        tracked_diff, diff_complete = _run_git_bounded(
+            root,
+            ["diff", "--binary", "--no-ext-diff", "HEAD", "--", *_SOURCE_PATHS],
+        )
+        untracked, untracked_complete = _run_git_bounded(
+            root,
+            ["ls-files", "--others", "--exclude-standard", "-z", "--", *_SOURCE_PATHS],
+        )
     untracked_digest, content_complete = _hash_files_bounded(root, untracked)
     return SourceIdentity(
         head_commit=head.decode("ascii", errors="replace").strip() or "unavailable",

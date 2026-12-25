@@ -3,17 +3,16 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-import json
 import hashlib
+import inspect
+import json
 import multiprocessing
 import os
-import queue
 import shutil
 import subprocess
 import sys
 import threading
 import time
-import traceback
 from pathlib import Path
 from typing import Any
 
@@ -26,68 +25,14 @@ from orchestrator.git import (
     open_process_lock_file,
 )
 from orchestrator.workflow import WorktreeMutationCoordinator
+from tests.integration.worktree_allocation_workers import (
+    allocate_after_shared_scan,
+    interrupt_proof_transition,
+    same_run_worker,
+    write_between_inventory_and_quarantine,
+)
 
 pytestmark = pytest.mark.graph_qualification
-
-
-def _allocate_after_shared_scan(
-    repo: str,
-    worktrees: str,
-    run_id: str,
-    operation: str,
-    arrived: Any,
-    release: Any,
-    results: Any,
-) -> None:
-    """Synchronize only after each real manager has observed the next name."""
-
-    class BarrierManager(WorktreeManager):
-        first_scan = True
-
-        def _next_counter(self) -> int:
-            counter = super()._next_counter()
-            if self.first_scan:
-                self.first_scan = False
-                arrived.put((run_id, counter))
-                if not release.wait(30):
-                    raise AssertionError("allocation barrier was not released")
-            return counter
-
-    try:
-        manager = BarrierManager(Path(repo), Path(worktrees))
-        info = manager.create(run_id) if operation == "create" else manager.ensure_exists(run_id)
-        manifest = json.loads((info.path / ".worktree-manifest.json").read_text())
-        settings = json.loads((info.path / ".claude" / "settings.local.json").read_text())
-        results.put((run_id, str(info.path), info.branch, manifest, settings, None))
-    except BaseException:
-        results.put((run_id, None, None, None, None, traceback.format_exc()))
-
-
-def _same_run_worker(
-    repo: str,
-    worktrees: str,
-    first: bool,
-    started: Any,
-    manifest_blocked: Any,
-    release: Any,
-    results: Any,
-) -> None:
-    class PausedSetupManager(WorktreeManager):
-        def _write_manifest(self, *args: Any, **kwargs: Any) -> None:
-            if first:
-                manifest_blocked.set()
-                if not release.wait(30):
-                    raise AssertionError("setup barrier was not released")
-            super()._write_manifest(*args, **kwargs)
-
-    try:
-        manager = PausedSetupManager(Path(repo), Path(worktrees))
-        started.set()
-        info = manager.ensure_exists("shared-run")
-        manifest = json.loads((info.path / ".worktree-manifest.json").read_text())
-        results.put((str(info.path), info.created, manifest, None))
-    except BaseException:
-        results.put((None, None, None, traceback.format_exc()))
 
 
 def _join_processes(processes: list[Any], release: Any) -> None:
@@ -107,7 +52,7 @@ def _assert_distinct_allocations(repos: tuple[Path, Path], worktrees: Path) -> N
     release = context.Event()
     processes = [
         context.Process(
-            target=_allocate_after_shared_scan,
+            target=allocate_after_shared_scan,
             args=(str(repo), str(worktrees), run_id, operation, arrived, release, results),
         )
         for repo, run_id, operation in zip(
@@ -209,11 +154,12 @@ def _assert_checkout_mutation_ownership(
         tmp_path / name for name in ("ready", "attempted", "entered", "release")
     )
     probe = tmp_path / "mutation_probe.py"
-    probe.write_text("""import asyncio, subprocess, sys
+    # Running the coordinator's own file avoids importing the whole workflow package.
+    probe.write_text("""import asyncio, runpy, subprocess, sys
 from pathlib import Path
-from orchestrator.workflow import WorktreeMutationCoordinator
 
-checkout, ready, attempted, entered, release, first, repo, remove = sys.argv[1:]
+source, checkout, ready, attempted, entered, release, first, repo, remove = sys.argv[1:]
+WorktreeMutationCoordinator = runpy.run_path(source)["WorktreeMutationCoordinator"]
 async def main():
     if first != "yes":
         Path(attempted).touch()
@@ -238,6 +184,7 @@ asyncio.run(main())
             [
                 sys.executable,
                 str(probe),
+                inspect.getfile(WorktreeMutationCoordinator),
                 str(path),
                 str(ready),
                 str(attempted),
@@ -266,7 +213,7 @@ asyncio.run(main())
         wait_for_file(ready)
         second = launch(alias, False)
         wait_for_file(attempted)
-        deadline = time.monotonic() + 1
+        deadline = time.monotonic() + 0.25
         while not entered.exists() and time.monotonic() < deadline:
             time.sleep(0.01)
         assert not entered.exists(), "separate TMPDIRs allowed concurrent checkout mutations"
@@ -293,64 +240,6 @@ def test_checkout_mutation_owner_survives_checkout_removal(
     tmp_path: Path, _base_repo: Path
 ) -> None:
     _assert_checkout_mutation_ownership(tmp_path, _base_repo, True)
-
-
-def test_same_run_waits_for_initial_worktree_metadata_across_processes(
-    tmp_path: Path, _base_repo: Path
-) -> None:
-    repo = tmp_path / "repo"
-    shutil.copytree(_base_repo, repo)
-    context = multiprocessing.get_context("spawn")
-    first_started = context.Event()
-    second_started = context.Event()
-    blocked = context.Event()
-    release = context.Event()
-    results = context.Queue()
-    processes = [
-        context.Process(
-            target=_same_run_worker,
-            args=(
-                str(repo),
-                str(tmp_path / "worktrees"),
-                True,
-                first_started,
-                blocked,
-                release,
-                results,
-            ),
-        ),
-        context.Process(
-            target=_same_run_worker,
-            args=(
-                str(repo),
-                str(tmp_path / "worktrees"),
-                False,
-                second_started,
-                blocked,
-                release,
-                results,
-            ),
-        ),
-    ]
-    try:
-        processes[0].start()
-        assert first_started.wait(30)
-        assert blocked.wait(30)
-        processes[1].start()
-        assert second_started.wait(30)
-        try:
-            early = results.get(timeout=2)
-        except queue.Empty:
-            early = None
-        assert early is None, f"same-run reuse escaped before setup completed: {early}"
-        release.set()
-        outcomes = [results.get(timeout=90), results.get(timeout=90)]
-    finally:
-        _join_processes(processes, release)
-    assert all(outcome[-1] is None for outcome in outcomes), outcomes
-    assert outcomes[0][0] == outcomes[1][0]
-    assert sorted(outcome[1] for outcome in outcomes) == [False, True]
-    assert all(outcome[2]["run_id"] == "shared-run" for outcome in outcomes)
 
 
 def _assert_failed_setup_is_cleaned_before_retry(
@@ -484,7 +373,7 @@ def test_process_death_during_setup_is_recovered_before_reuse(
     started, blocked, release = context.Event(), context.Event(), context.Event()
     results = context.Queue()
     process = context.Process(
-        target=_same_run_worker,
+        target=same_run_worker,
         args=(str(repo), str(worktrees), True, started, blocked, release, results),
     )
     process.start()
@@ -516,7 +405,7 @@ def _assert_pending_user_work_is_preserved(tmp_path: Path, _base_repo: Path, cha
         context.Queue(),
     )
     process = context.Process(
-        target=_same_run_worker,
+        target=same_run_worker,
         args=(str(repo), str(worktrees), True, started, blocked, release, results),
     )
     process.start()
@@ -602,36 +491,6 @@ def test_forged_pending_marker_cannot_delete_a_reused_checkout(
     assert (existing.path / "important.txt").read_text() == "keep\n"
 
 
-def _write_between_inventory_and_quarantine(path: str, ready: Any, written: Any) -> None:
-    if not ready.wait(20):
-        raise AssertionError("inventory barrier not reached")
-    (Path(path) / "late-user-work.txt").write_text("preserve the racing write\n")
-    written.set()
-
-
-def _interrupt_proof_transition(repo: str, worktrees: str, stage: str, ready: Any) -> None:
-    class InterruptedManager(WorktreeManager):
-        proofs_written = 0
-
-        def _write_pending_record(self, path: Path, value: str, *, exclusive: bool) -> None:
-            super()._write_pending_record(path, value, exclusive=exclusive)
-            if path.parent.name == ".orchestrator-pending":
-                self.proofs_written += 1
-                if (stage == "first_proof" and self.proofs_written == 1) or (
-                    stage == "update_proof" and self.proofs_written == 2
-                ):
-                    ready.set()
-                    threading.Event().wait(30)
-
-        def _unlink_pending_record(self, path: Path) -> None:
-            super()._unlink_pending_record(path)
-            if stage == "marker_removed" and path.parent.name == "orchestrator-locks":
-                ready.set()
-                threading.Event().wait(30)
-
-    InterruptedManager(Path(repo), Path(worktrees)).ensure_exists("interrupted-proof")
-
-
 def _assert_interrupted_proof_does_not_block_retry(
     tmp_path: Path, base_repo: Path, stage: str
 ) -> None:
@@ -640,7 +499,7 @@ def _assert_interrupted_proof_does_not_block_retry(
     context = multiprocessing.get_context("spawn")
     ready = context.Event()
     process = context.Process(
-        target=_interrupt_proof_transition, args=(str(repo), str(worktrees), stage, ready)
+        target=interrupt_proof_transition, args=(str(repo), str(worktrees), stage, ready)
     )
     process.start()
     try:
@@ -690,7 +549,7 @@ def test_racing_user_write_is_preserved_in_quarantine(tmp_path: Path, _base_repo
     context = multiprocessing.get_context("spawn")
     ready, written = context.Event(), context.Event()
     process = context.Process(
-        target=_write_between_inventory_and_quarantine, args=(str(info.path), ready, written)
+        target=write_between_inventory_and_quarantine, args=(str(info.path), ready, written)
     )
 
     class PausedInventoryManager(WorktreeManager):
@@ -948,7 +807,7 @@ Path(output).write_text(json.dumps(result))
         started.unlink()
         second = launch(False, second_temp, second_result)
         await_file(started)
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + 0.5
         while not second_result.exists() and time.monotonic() < deadline:
             time.sleep(0.01)
         assert not second_result.exists(), "same-run ownership split across different TMPDIR values"

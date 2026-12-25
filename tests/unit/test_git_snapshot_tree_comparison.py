@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -15,19 +14,16 @@ from orchestrator.git import (
     verify_snapshot_ref,
     worktree_tree_against_snapshot,
 )
+from tests.git_repositories import git, start_repo
 
 
 def _git(path: Path, *args: str) -> str:
-    return subprocess.run(
-        ["git", *args], cwd=path, check=True, capture_output=True, text=True
-    ).stdout.strip()
+    return git(list(args), cwd=path)
 
 
 @pytest.fixture
 def accepted_tree(tmp_path: Path) -> tuple[Path, str, str]:
-    _git(tmp_path, "init", "-q")
-    _git(tmp_path, "config", "user.name", "Test")
-    _git(tmp_path, "config", "user.email", "test@example.com")
+    start_repo(tmp_path)
     (tmp_path / ".gitignore").write_text(
         "ignored-output.txt\nnoise.log\n.venv/\n.claude/\n.worktree-manifest.json\n"
     )
@@ -151,9 +147,7 @@ def test_untracked_path_limits_fail_closed(accepted_tree: tuple[Path, str, str])
 
 
 def test_sparse_checkout_missing_accepted_file_is_not_a_match(tmp_path: Path) -> None:
-    _git(tmp_path, "init", "-q")
-    _git(tmp_path, "config", "user.name", "Test")
-    _git(tmp_path, "config", "user.email", "test@example.com")
+    start_repo(tmp_path)
     (tmp_path / "README.md").write_text("present\n")
     (tmp_path / "nested").mkdir()
     (tmp_path / "nested" / "source.txt").write_text("must exist\n")
@@ -174,17 +168,13 @@ def test_submodule_source_is_rejected_without_a_verified_tree_contract(
 ) -> None:
     child = tmp_path / "child"
     child.mkdir()
-    _git(child, "init", "-q")
-    _git(child, "config", "user.name", "Test")
-    _git(child, "config", "user.email", "test@example.com")
+    start_repo(child)
     (child / "source.txt").write_text("accepted child\n")
     _git(child, "add", "-A")
     _git(child, "commit", "-qm", "child")
     parent = tmp_path / "parent"
     parent.mkdir()
-    _git(parent, "init", "-q")
-    _git(parent, "config", "user.name", "Test")
-    _git(parent, "config", "user.email", "test@example.com")
+    start_repo(parent)
     _git(parent, "-c", "protocol.file.allow=always", "submodule", "add", str(child), "nested")
     _git(parent, "commit", "-qm", "parent")
     accepted = _git(parent, "rev-parse", "HEAD")

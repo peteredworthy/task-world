@@ -4,8 +4,7 @@
 
 Every test gets its own app and its own database. ``create_app`` is cheap
 because it caches *compiled routes* and grafts them onto each new app (see
-``set_route_cache_enabled``, enabled for the whole suite in
-``tests/conftest.py``) — route compilation dominates the factory and depends
+``_cached_api_routes`` below) — route compilation dominates the factory and depends
 only on the auth config, never on the database. Each app still gets its own
 state, engine, managers and MCP mounts, so apps built from the cache are
 independent; ``tests/integration/test_route_cache_isolation.py`` pins that.
@@ -17,8 +16,8 @@ Prefer function-scoped app fixtures for that reason — a module-scoped one is
 *safe*, but it reintroduces within-file DB sharing, which is what the old
 UUID-naming discipline existed to work around.
 
-``client_with_repo``'s teardown cancels this test's non-terminal runs so a
-leaked background executor task cannot outlive the engine it was using.
+These apps run without their lifespan, so without a signal consumer: nothing can
+advance a run that a test leaves behind, and it needs no cleanup.
 
 The shared base repo (``_base_repo``) is session-scoped and read-only:
 ``git_repo`` copies it with ``shutil.copytree``. Reads from the shared base
@@ -32,7 +31,7 @@ direct or indirect parametrization is introduced under this directory.
 
 from __future__ import annotations
 
-import asyncio
+import os
 import shutil
 import uuid
 from collections.abc import AsyncGenerator
@@ -40,26 +39,17 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from httpx import ASGITransport, AsyncClient
 
-from orchestrator.api.app import create_app
-from orchestrator.config import RoutineSource
-from orchestrator.db import init_db
-from orchestrator.workflow import InMemorySignalTransport
-
-from tests.integration.ordinary_amendment_proof import OrdinaryNativeAmendmentProof
 from tests.integration.git_helpers import _commit_file, _git, _init_repo
-from tests.integration.signal_helpers import DrainFn, make_drain_fn
-from tests.qualification_selection import (
-    frozen_probe_selected,
-    grouped_or_serial,
-    validated_joined_evidence,
-)
 
+# The xdist controller loads this file before it starts any worker, so imports of
+# the orchestrator belong inside the fixtures that use them.
 if TYPE_CHECKING:
-    from orchestrator.graph_runtime import FrozenEvaluationProbeResult, ReliablePlanJoinedCaseRun
+    from httpx import AsyncClient
 
-__all__ = ["_git", "_init_repo", "_commit_file", "_setup_conflict", "DrainFn"]
+    from tests.integration.signal_helpers import DrainFn
+
+__all__ = ["_git", "_init_repo", "_commit_file", "_setup_conflict"]
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "routines"
 
@@ -93,6 +83,22 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 # ---------------------------------------------------------------------------
 
 
+def pytest_itemcollected(item: pytest.Item) -> None:
+    item.add_marker("integration")
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _cached_api_routes() -> None:
+    """Compile the API routes once per worker instead of once per app.
+
+    Set TW_NO_ROUTE_CACHE=1 to compile routes on every call, which tells you
+    in one run whether a failure is caused by the cache.
+    """
+    from orchestrator.api.app import set_route_cache_enabled
+
+    set_route_cache_enabled(os.environ.get("TW_NO_ROUTE_CACHE") != "1")
+
+
 @pytest.fixture(scope="session")
 def _base_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Read-only base git repo, initialised ONCE per xdist worker session.
@@ -119,7 +125,14 @@ async def _shared_app_fixture(
 
     Yields ``(client, drain, repos_dir, worktrees_dir, app)``.
     """
+    from httpx import ASGITransport, AsyncClient
+
+    from orchestrator.api.app import create_app
+    from orchestrator.config import RoutineSource
     from orchestrator.config.global_config import GlobalConfig, PathsConfig
+    from orchestrator.db import init_db
+    from orchestrator.workflow import InMemorySignalTransport
+    from tests.integration.signal_helpers import make_drain_fn
 
     base = tmp_path_factory.mktemp("shared_app")
     repos_dir = base / "repos"
@@ -198,15 +211,9 @@ async def client_with_repo(
     _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     git_repo: Path,
 ) -> AsyncGenerator[tuple[AsyncClient, Path, DrainFn], None]:
-    """Yield ``(client, git_repo, drain)`` and cancel this test's runs on teardown.
-
-    Cleanup is best-effort and scoped to ``git_repo.name`` (unique per test):
-    listing by ``repo_name`` cannot see other tests' runs, so even a crashing
-    cleanup cannot affect anyone else.
-    """
+    """Yield ``(client, git_repo, drain)``."""
     client, drain, _, _, _ = _shared_app_fixture
     yield client, git_repo, drain
-    await cleanup_runs_for_repo(client, git_repo.name)
 
 
 # ---------------------------------------------------------------------------
@@ -257,62 +264,3 @@ async def _setup_conflict(
     assert back_merge_resp.json()["status"] == "conflicts"
 
     return run_id, worktree_path
-
-
-@pytest.fixture(scope="session")
-def ordinary_native_amendment_proof(
-    tmp_path_factory: pytest.TempPathFactory,
-) -> OrdinaryNativeAmendmentProof:
-    """Build once, dispose all runtime resources, then share immutable proof only.
-
-    Both consumers carry the same xdist group so qualification uses one worker.
-    The candidate checkout is deleted and its receipts replayed before sharing.
-    """
-    from tests.integration.test_native_work_result_inspection import (
-        _build_ordinary_native_amendment_proof,
-    )
-
-    root = tmp_path_factory.mktemp("ordinary-native-amendment-proof")
-    proof = asyncio.run(_build_ordinary_native_amendment_proof(root))
-    (root / "completed-native-proof.json").write_text(proof.model_dump_json(indent=2))
-    return proof
-
-
-@pytest.fixture(scope="session")
-def frozen_evaluation_probe_result(
-    tmp_path_factory: pytest.TempPathFactory,
-) -> FrozenEvaluationProbeResult:
-    """Run the complete default frozen probe once for its grouped consumers."""
-    from orchestrator.graph_runtime import run_frozen_evaluation_api_probe
-
-    root = tmp_path_factory.mktemp("frozen-evaluation") / "probe"
-    return asyncio.run(run_frozen_evaluation_api_probe(root))
-
-
-@pytest.fixture(scope="session")
-def decision_v1_joined_run(
-    request: pytest.FixtureRequest,
-    tmp_path_factory: pytest.TempPathFactory,
-) -> ReliablePlanJoinedCaseRun:
-    """Share executed evidence only when the complete default probe is selected."""
-    from orchestrator.graph import canonical_decision_v1_joined_case_manifest
-    from orchestrator.graph_runtime import run_reliable_plan_joined_cases
-
-    if frozen_probe_selected(
-        (item.nodeid for item in request.session.items),
-        grouped_or_serial=grouped_or_serial(request.config),
-    ):
-        probe: FrozenEvaluationProbeResult = request.getfixturevalue(
-            "frozen_evaluation_probe_result"
-        )
-        if probe.joined_run is None:
-            raise AssertionError("frozen evaluation did not retain its joined evidence")
-        joined = probe.joined_run
-    else:
-        joined = asyncio.run(
-            run_reliable_plan_joined_cases(
-                canonical_decision_v1_joined_case_manifest(),
-                root=tmp_path_factory.mktemp("joined-decision-v1"),
-            )
-        )
-    return validated_joined_evidence(joined)

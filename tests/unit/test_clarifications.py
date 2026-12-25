@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -820,6 +821,79 @@ def test_validate_clarification_answers_rejects_invalid_semantics(
 ) -> None:
     with pytest.raises(ClarificationValidationError, match=message):
         validate_clarification_answers([question], answers)
+
+
+_ANSWER_SHAPES = {
+    "one": ClarificationQuestion(
+        id="q", question="?", context="c", options=["A", "B"], allow_other=False
+    ),
+    "one_or_other": ClarificationQuestion(
+        id="q", question="?", context="c", options=["A", "B"], allow_other=True
+    ),
+    "many": ClarificationQuestion(
+        id="q", question="?", context="c", options=["A", "B"], question_type="multi_select"
+    ),
+    "text": ClarificationQuestion(
+        id="q", question="?", context="c", options=[], question_type="free_text"
+    ),
+    "number": ClarificationQuestion(
+        id="q", question="?", context="c", options=[], question_type="number", min=1, max=3
+    ),
+    "optional": ClarificationQuestion(
+        id="q", question="?", context="c", options=["A", "B"], required=False
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("shape", "answer", "error"),
+    [
+        ("one", {"selected_option": "A"}, None),
+        ("one", {"free_text": "mine"}, "selected option"),
+        ("one", {}, "exactly one answer"),
+        ("one", {"selected_option": "A", "free_text": "mine"}, "exactly one answer"),
+        ("one", {"selected_option": "A", "skip_reason": "why"}, "not skipped"),
+        ("one_or_other", {"free_text": "mine"}, None),
+        ("one_or_other", {"free_text": "  "}, "blank"),
+        ("many", {"selected_options": ["B", "A"]}, None),
+        ("many", {"selected_options": []}, "at least one"),
+        ("many", {"selected_options": ["A", "A"]}, "duplicate"),
+        ("many", {"selected_options": ["A", "C"]}, "listed options"),
+        ("many", {"selected_option": "A"}, "selected options"),
+        ("text", {"free_text": "words"}, None),
+        ("text", {"selected_option": "A"}, "free-text"),
+        ("number", {"free_text": "2.5"}, None),
+        ("number", {"free_text": "two"}, "numeric"),
+        ("number", {"free_text": "nan"}, "finite"),
+        ("number", {"free_text": "0"}, "at least 1"),
+        ("number", {"selected_option": "2"}, "numeric"),
+        ("optional", {"skipped": True, "skip_reason": "later"}, None),
+        ("optional", {"skipped": True}, "skip reason"),
+        ("optional", {"skipped": True, "skip_reason": "later", "free_text": "x"}, "cannot also"),
+    ],
+)
+def test_clarification_answer_must_fit_its_question(
+    shape: str, answer: dict[str, Any], error: str | None
+) -> None:
+    given = ClarificationAnswer(
+        question_id="q", answered_by="user", answered_at=datetime.now(timezone.utc), **answer
+    )
+    if error is None:
+        validate_clarification_answers([_ANSWER_SHAPES[shape]], [given])
+        return
+    with pytest.raises(ClarificationValidationError, match=error):
+        validate_clarification_answers([_ANSWER_SHAPES[shape]], [given])
+
+
+def test_clarification_question_is_answered_once() -> None:
+    given = ClarificationAnswer(
+        question_id="q",
+        selected_option="A",
+        answered_by="user",
+        answered_at=datetime.now(timezone.utc),
+    )
+    with pytest.raises(ClarificationValidationError, match="duplicate answer"):
+        validate_clarification_answers([_ANSWER_SHAPES["one"]], [given, given])
 
 
 def test_compress_clarifications_unanswered_question_omitted():

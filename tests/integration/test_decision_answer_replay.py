@@ -33,6 +33,7 @@ from orchestrator.graph_runtime import (
     replay_decision_answer_receipt,
 )
 from orchestrator.runners import SubmissionInvocation, SubmissionRejectionEvidence
+from tests.git_repositories import start_repo
 from tests.integration.test_decision_recovery_crash_matrix import _decision_seed
 
 
@@ -43,9 +44,7 @@ def _git(repo: Path, *args: str) -> None:
 def _source_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "source"
     repo.mkdir(parents=True)
-    _git(repo, "init", "-q")
-    _git(repo, "config", "user.email", "test@example.invalid")
-    _git(repo, "config", "user.name", "Replay Test")
+    start_repo(repo)
     source = repo / "src" / "orchestrator" / "source.py"
     source.parent.mkdir(parents=True)
     source.write_text("VALUE = 1\n", encoding="utf-8")

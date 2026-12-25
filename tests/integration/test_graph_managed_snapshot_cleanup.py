@@ -45,8 +45,6 @@ from orchestrator.graph_runtime import (
     seed_run,
 )
 
-pytestmark = pytest.mark.slow
-
 
 class FixedClock:
     def __init__(self) -> None:
@@ -92,6 +90,7 @@ async def managed_db(
     await engine.dispose()
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_finalization_creates_and_dispatches_exact_managed_cleanup_rows(
     managed_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
@@ -127,6 +126,7 @@ async def test_finalization_creates_and_dispatches_exact_managed_cleanup_rows(
     ]
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_mismatch_restores_before_cleanup_and_includes_recovery_ref(
     managed_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
@@ -159,6 +159,7 @@ async def test_mismatch_restores_before_cleanup_and_includes_recovery_ref(
     assert all(not _ref_exists(fixture.repo, row.payload["snapshot_ref"]) for row in cleanup_rows)
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_terminal_startup_reconciles_owned_recovery_without_agent_retry(
     managed_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
@@ -320,6 +321,7 @@ async def _exercise_terminal_cancellation_reconcile(
     )
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_terminal_cancellation_before_recovery_request_converges_in_one_startup_reconcile(
     managed_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -328,6 +330,7 @@ async def test_terminal_cancellation_before_recovery_request_converges_in_one_st
     await _exercise_terminal_cancellation_reconcile(managed_db, tmp_path, phase="baseline")
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_terminal_cancellation_after_submission_converges_in_one_startup_reconcile(
     managed_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -336,6 +339,7 @@ async def test_terminal_cancellation_after_submission_converges_in_one_startup_r
     await _exercise_terminal_cancellation_reconcile(managed_db, tmp_path, phase="submission")
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_duplicate_delivery_and_crash_after_delete_are_idempotent(
     managed_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
@@ -414,6 +418,7 @@ async def _exercise_changed_owned_ref(
     )
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_changed_owned_ref_wrong_tree_fails_safely_and_remains_retryable(
     managed_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
@@ -421,6 +426,7 @@ async def test_changed_owned_ref_wrong_tree_fails_safely_and_remains_retryable(
     await _exercise_changed_owned_ref(managed_db, tmp_path, mutation="wrong-tree")
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_changed_owned_ref_wrong_commit_fails_safely_and_remains_retryable(
     managed_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
@@ -428,6 +434,7 @@ async def test_changed_owned_ref_wrong_commit_fails_safely_and_remains_retryable
     await _exercise_changed_owned_ref(managed_db, tmp_path, mutation="wrong-commit")
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_changed_owned_ref_same_tree_other_commit_fails_safely_and_remains_retryable(
     managed_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
@@ -435,6 +442,7 @@ async def test_changed_owned_ref_same_tree_other_commit_fails_safely_and_remains
     await _exercise_changed_owned_ref(managed_db, tmp_path, mutation="same-tree-other-commit")
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_wrong_named_ref_is_rejected_without_deleting_owned_ref(
     managed_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
@@ -451,6 +459,7 @@ async def test_wrong_named_ref_is_rejected_without_deleting_owned_ref(
     assert _ref_exists(fixture.repo, str(row.payload["snapshot_ref"]))
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_tampered_managed_cleanup_outbox_intent_is_rejected_before_ref_deletion(
     managed_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
@@ -483,6 +492,7 @@ async def test_tampered_managed_cleanup_outbox_intent_is_rejected_before_ref_del
     assert _ref_exists(fixture.repo, str(foreign.payload["snapshot_ref"]))
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_distinct_refs_to_same_commit_are_deleted_independently(
     managed_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path

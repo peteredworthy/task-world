@@ -27,7 +27,7 @@ def test_grouped_qualification_and_default_must_both_pass(tmp_path: Path) -> Non
     path = tmp_path / "qualification.xml"
     path.write_text(
         f'<testsuite><testcase classname="{module}" name="{name}"/>'
-        f'<testcase classname="{module}" name="{name}@sequential-canonical-qualification">'
+        f'<testcase classname="{module}" name="{name}@two_start_run">'
         "<skipped/></testcase>"
         f'<testcase classname="{module}" name="{name}@unrelated"/></testsuite>'
     )
@@ -42,6 +42,7 @@ def test_observation_requires_exact_pass_and_preserves_partial_gap(tmp_path: Pat
     from scripts.backend_recovery.workspace import digest
 
     key = OBSERVATIONS["D1"].tests[0]
+    spec = OBSERVATIONS["D1"].model_copy(update={"tests": (key,)})
     module, name = key.rsplit(".", 1)
     path = tmp_path / "test.xml"
     for skip in ("<skipped/>", ""):
@@ -50,10 +51,10 @@ def test_observation_requires_exact_pass_and_preserves_partial_gap(tmp_path: Pat
             f"{skip}</testcase></testsuite></testsuites>"
         )
         outcomes = read_suite(path, digest(path.read_bytes()))
-        checks, failure = assess(OBSERVATIONS["D1"], outcomes)
+        checks, failure = assess(spec, outcomes)
         assert checks[0]["observed"] == ("skipped" if skip else "passed")
         assert bool(failure) == bool(skip)
-    assert assess(OBSERVATIONS["D1"], [])[1]
-    partial = OBSERVATIONS["D1"].model_copy(update={"gap": "second ordering unverified"})
+    assert assess(spec, [])[1]
+    partial = spec.model_copy(update={"gap": "second ordering unverified"})
     assert partial.gap
     assert partial.gap in str(assess(partial, outcomes)[1])

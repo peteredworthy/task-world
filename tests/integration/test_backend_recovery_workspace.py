@@ -12,7 +12,7 @@ from scripts.backend_recovery.workspace import (
     seed_repository,
 )
 
-pytestmark = [pytest.mark.graph_qualification, pytest.mark.slow]
+pytestmark = pytest.mark.graph_qualification
 
 
 def _git(target: Path, *args: str) -> str:

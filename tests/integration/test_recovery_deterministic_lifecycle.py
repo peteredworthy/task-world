@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import importlib.util
 from pathlib import Path
 import subprocess
@@ -11,7 +10,7 @@ import sys
 import pytest
 
 
-pytestmark = [pytest.mark.slow, pytest.mark.graph_qualification]
+pytestmark = pytest.mark.graph_qualification
 
 
 _SPEC = importlib.util.spec_from_file_location(
@@ -24,21 +23,13 @@ sys.modules[_SPEC.name] = lifecycle
 _SPEC.loader.exec_module(lifecycle)
 
 
-@pytest.mark.asyncio
-@pytest.mark.timeout(360)
-async def test_one_file_dynamic_lifecycle_reaches_clean_terminal_completion(
-    tmp_path: Path,
+@pytest.mark.timeout(120)
+def test_one_file_dynamic_lifecycle_reaches_clean_terminal_completion(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    process = await asyncio.create_subprocess_exec(
-        sys.executable,
-        str(Path(lifecycle.__file__).resolve()),
-        "--workspace",
-        str(tmp_path),
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    stdout, stderr = await process.communicate()
-    assert process.returncode == 0, (stdout.decode(), stderr.decode())
+    code = lifecycle.main(["--workspace", str(tmp_path)])
+    stdout, stderr = capsys.readouterr()
+    assert code == 0, (stdout, stderr)
     evidence = lifecycle.LifecycleEvidence.model_validate_json(stdout)
 
     assert evidence.status == "passed"

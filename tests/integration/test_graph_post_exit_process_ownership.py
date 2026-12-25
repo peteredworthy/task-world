@@ -48,8 +48,6 @@ from orchestrator.runners import (
 )
 from orchestrator.workflow import GraphRunnerRuntimeObserved
 
-pytestmark = pytest.mark.slow
-
 
 class FixedClock:
     def now(self) -> datetime:
@@ -379,7 +377,6 @@ async def _latest_observation(executor: GraphDispatchExecutor, run_id: str) -> d
 
 
 @pytest.mark.graph_qualification
-@pytest.mark.timeout(180)
 async def test_cli_post_exit_submission_completes_after_process_exits(
     tmp_path: Path,
 ) -> None:
@@ -429,7 +426,6 @@ async def test_cli_post_exit_submission_completes_after_process_exits(
 
 
 @pytest.mark.graph_qualification
-@pytest.mark.timeout(180)
 async def test_cli_repair_turn_completes_and_reports_its_process(
     tmp_path: Path,
 ) -> None:

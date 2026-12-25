@@ -52,6 +52,7 @@ from orchestrator.graph.projection_queries import (
     leases_view,
     node_payload_view,
     output_record_payload_view,
+    output_record_payloads_by_type_view,
     output_record_payloads_view,
     routine_snapshot_dynamic_feature_view,
 )
@@ -998,15 +999,16 @@ def resolve_decision_applicability(
 
     resolved_binding = _resolve_bound_interaction_contract(projection, node_id)
     if resolved_binding is None:
+        snapshots = output_record_payloads_by_type_view(projection, (RoutineSnapshotRecord,))
         claims_decision_v1 = any(
-            isinstance(record, RoutineSnapshotRecord)
-            and record.value.agent_interaction_contract == "decision-v1"
+            record.value.agent_interaction_contract == "decision-v1"
             and edge.to_node_id == node_id
             and edge.to_port == "routine_snapshot"
             and edge.from_node_id == record.producer_node_id
             and edge.from_port == record.port
+            for record in snapshots.values()
+            if isinstance(record, RoutineSnapshotRecord)
             for edge in edges_view(projection).values()
-            for record in output_record_payloads_view(projection).values()
         )
         if not claims_decision_v1:
             return None

@@ -23,6 +23,9 @@ from orchestrator.api import create_app
 from orchestrator.config import GlobalConfig
 from orchestrator.envfiles import EnvFileLifecycle, EnvFileStore
 
+# One secret per test process: compiled API routes are reused only under the same one.
+_JWT_SECRET = secrets.token_urlsafe(32)
+
 
 class _EmbeddedServer(uvicorn.Server):
     @contextmanager
@@ -44,11 +47,10 @@ async def running_graph_app(
     with socket.create_server(("127.0.0.1", 0)) as listener:
         port = listener.getsockname()[1]
         base_url = f"http://127.0.0.1:{port}"
-        secret = secrets.token_urlsafe(32)
         app = create_app(
             db_path=str(workspace / "orchestrator.db"),
             auth_disabled=False,
-            jwt_secret=secret,
+            jwt_secret=_JWT_SECRET,
             global_config=GlobalConfig.model_validate(
                 {
                     "server": {"port": port},
@@ -75,7 +77,7 @@ async def running_graph_app(
                         await task
                         raise RuntimeError("disposable Orchestrator failed during startup")
                     await asyncio.sleep(0.02)
-            operator_token = jwt.encode({"sub": "test-operator"}, secret, algorithm="HS256")
+            operator_token = jwt.encode({"sub": "test-operator"}, _JWT_SECRET, algorithm="HS256")
             async with AsyncClient(
                 base_url=base_url,
                 headers={"Authorization": f"Bearer {operator_token}"},

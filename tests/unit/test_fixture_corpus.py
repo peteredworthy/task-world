@@ -1,5 +1,7 @@
 """Executable coverage checks for graph scenario fixtures."""
 
+from copy import deepcopy
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +30,7 @@ def _fixture_paths() -> list[Path]:
     return sorted(FIXTURE_DIR.glob("*.yaml"))
 
 
+@cache
 def _load_scenarios(path: Path) -> list[dict[str, Any]]:
     raw = yaml.safe_load(path.read_text())
     assert isinstance(raw, list), f"{path.name} must contain a list of scenarios"
@@ -39,7 +42,7 @@ def _load_scenarios(path: Path) -> list[dict[str, Any]]:
 def _all_scenarios() -> list[tuple[Path, dict[str, Any]]]:
     scenarios: list[tuple[Path, dict[str, Any]]] = []
     for path in _fixture_paths():
-        scenarios.extend((path, scenario) for scenario in _load_scenarios(path))
+        scenarios.extend((path, scenario) for scenario in deepcopy(_load_scenarios(path)))
     return scenarios
 
 

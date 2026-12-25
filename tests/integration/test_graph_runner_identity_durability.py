@@ -29,6 +29,7 @@ from orchestrator.graph_runtime import (
 from orchestrator.runners import CodexServerAgent
 from orchestrator.runners.types import ExecutionContext, SubmissionAcknowledgement
 from orchestrator.workflow import GraphRunnerRuntimeObserved
+from tests.forked_python import ForkedPython
 from tests.integration.test_graph_run_driver import (
     AgentFactory,
     FixedClock,
@@ -41,14 +42,14 @@ from tests.integration.test_graph_run_driver import (
     _routine,
 )
 
-pytestmark = [pytest.mark.slow, pytest.mark.graph_qualification]
+pytestmark = [pytest.mark.graph_qualification, pytest.mark.timeout(120)]
 
 _DRIVER = """
 import asyncio, sys
 from pathlib import Path
 from sqlalchemy import event
 from orchestrator.config import AgentRunnerType
-from orchestrator.db import create_engine, create_session_factory
+from orchestrator.db import RetryWithBackoff, create_engine, create_session_factory
 from orchestrator.runners.types import AgentRunnerInfo, RunnerRuntimeObservationCapability, ExecutionResult
 from tests.integration.test_graph_run_driver import FixedClock, GradingAgent, SequentialIds, SubmitAgent, _shared_driver
 
@@ -58,7 +59,7 @@ async def main():
     def timeout(connection, _record):
         cursor = connection.cursor(); cursor.execute('PRAGMA busy_timeout=20'); cursor.close()
     event.listen(engine.sync_engine, 'connect', timeout)
-    sessions = create_session_factory(engine)
+    sessions = create_session_factory(engine, write_retry=RetryWithBackoff(base_delay_ms=1))
     class RealHostRunner(SubmitAgent):
         @property
         def info(self):
@@ -85,7 +86,7 @@ asyncio.run(main())
 """
 
 
-async def _wait_file(path: Path, driver: asyncio.subprocess.Process) -> None:
+async def _wait_file(path: Path, driver: ForkedPython) -> None:
     async with asyncio.timeout(25):
         while not path.exists():
             if driver.returncode is not None:
@@ -114,9 +115,7 @@ async def _assert_unbudgeted_host_process_receipt_survives_sqlite_contention_and
     ready, start, pid_file, returned = (
         tmp_path / name for name in ("ready", "start", "pid", "returned")
     )
-    driver = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-c",
+    driver = ForkedPython(
         _DRIVER,
         str(tmp_path / "graph.db"),
         str(repo),
@@ -125,8 +124,6 @@ async def _assert_unbudgeted_host_process_receipt_survives_sqlite_contention_and
         str(start),
         str(pid_file),
         str(returned),
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
     )
     writer = sessions()
     held = False
@@ -139,9 +136,9 @@ async def _assert_unbudgeted_host_process_receipt_survives_sqlite_contention_and
         await _wait_file(pid_file, driver)
         owned = psutil.Process(int(pid_file.read_text()))
         created = owned.create_time()
-        # Default event-store retries are exhausted after about 5 seconds.
+        # This driver's event-store retries are exhausted after about 0.7 seconds.
         # Metadata delivery must still be pending until the receipt is durable.
-        await asyncio.sleep(7)
+        await asyncio.sleep(1.5)
         assert not returned.exists(), "host PID delivery returned before its durable receipt"
         assert owned.is_running() and owned.create_time() == created
         if release_before_crash:
@@ -237,9 +234,7 @@ async def test_restart_refuses_old_untyped_non_process_claim(tmp_path: Path) -> 
     ready, start, pid_file, returned = (
         tmp_path / name for name in ("ready", "start", "pid", "returned")
     )
-    driver = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-c",
+    driver = ForkedPython(
         _DRIVER,
         str(tmp_path / "graph.db"),
         str(repo),
@@ -248,8 +243,6 @@ async def test_restart_refuses_old_untyped_non_process_claim(tmp_path: Path) -> 
         str(start),
         str(pid_file),
         str(returned),
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
     )
     try:
         await _wait_file(ready, driver)
@@ -327,16 +320,12 @@ async def test_restart_recovers_a_declared_non_process_runner(tmp_path: Path) ->
     run_id = "declared-in-process"
     await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
     ready = tmp_path / "ready"
-    driver = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-c",
+    driver = ForkedPython(
         _NON_PROCESS_DRIVER,
         str(tmp_path / "graph.db"),
         str(repo),
         run_id,
         str(ready),
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
     )
     try:
         await _wait_file(ready, driver)

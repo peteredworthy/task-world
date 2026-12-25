@@ -18,8 +18,6 @@ from orchestrator.git.worktree import WorktreeManager, get_agent_cache_write_pat
 
 from tests.integration.git_helpers import _git
 
-pytestmark = pytest.mark.slow
-
 
 @pytest.fixture
 def git_repo(tmp_path: Path, _base_repo: Path) -> tuple[Path, Path]:
@@ -157,9 +155,7 @@ def test_create_worktree_invalid_base_branch(git_repo: tuple[Path, Path]) -> Non
         manager.create("test-run-5", base_branch="nonexistent")
 
     assert exc_info.value.returncode != 0
-    assert (
-        "nonexistent" in exc_info.value.stderr.lower() or "invalid" in exc_info.value.stderr.lower()
-    )
+    assert not (worktrees / "test-run-5").exists()
 
 
 def test_worktree_isolation(git_repo: tuple[Path, Path]) -> None:

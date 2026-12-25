@@ -1412,8 +1412,11 @@ def run_server_supervisor(config: SupervisorConfig) -> int:
                 collector = subprocess.Popen(
                     (
                         sys.executable,
-                        "-m",
-                        "orchestrator.cli.server_log_collector",
+                        # The collector uses only the standard library. As a
+                        # module of this package it would import the whole CLI.
+                        "-I",
+                        "-S",
+                        str(Path(__file__).with_name("server_log_collector.py")),
                         str(process_log_path),
                         str(ready_write_fd),
                     ),

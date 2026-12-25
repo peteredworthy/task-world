@@ -5,7 +5,6 @@ import hashlib
 import json
 import os
 import signal
-import subprocess
 import sys
 import tomllib
 from datetime import timedelta
@@ -304,7 +303,7 @@ def test_codex_model_is_after_exec_in_public_process_contract(tmp_path: Path) ->
     ]
 
 
-def _execute_factory_agent_in_isolated_process(
+async def _execute_factory_agent(
     tmp_path: Path,
     *,
     command: str,
@@ -317,59 +316,46 @@ def _execute_factory_agent_in_isolated_process(
     marker = tmp_path / "argv.txt"
     executable = tmp_path / command
     executable.write_text(
-        "#!/usr/bin/env python3\n"
-        "import os, pathlib, sys\n"
-        "marker = pathlib.Path(os.environ['ARGV_MARKER'])\n"
-        "marker.write_text('\\n'.join(sys.argv[1:]))\n"
-        "marker.with_suffix('.auth').write_text(str('ORCHESTRATOR_AUTH_TOKEN' in os.environ))\n"
+        "#!/bin/sh\n"
+        'printf \'%s\\n\' "$@" > "$ARGV_MARKER"\n'
+        'echo "${ORCHESTRATOR_AUTH_TOKEN-absent}" > "$ARGV_MARKER.auth"\n'
     )
-    os.chmod(executable, 0o700)
-    environment = {
-        **os.environ,
-        "ARGV_MARKER": str(marker),
-        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
-        "ORCHESTRATOR_AUTH_TOKEN": bearer_env,
-    }
-    program = f"""
-import asyncio
+    executable.chmod(0o700)
+    agent = create_cli_agent(
+        config,
+        environ={
+            **os.environ,
+            "ARGV_MARKER": str(marker),
+            "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+            "ORCHESTRATOR_AUTH_TOKEN": bearer_env,
+        },
+    )
 
-from orchestrator.runners import create_cli_agent
-from orchestrator.runners.types import ExecutionContext
+    async def submit() -> None:
+        return None
 
-
-async def submit() -> None:
-    return None
-
-
-async def main() -> None:
-    agent = create_cli_agent({config!r})
     result = await agent.execute(
         ExecutionContext(
-            run_id='run-1',
-            task_id='task-1',
-            working_dir={str(tmp_path)!r},
-            prompt='Do the thing',
-            requirements=['R1'],
-            graph_mcp_url={graph_mcp_url!r},
-            node_id={node_id!r},
+            run_id="run-1",
+            task_id="task-1",
+            working_dir=str(tmp_path),
+            prompt="Do the thing",
+            requirements=["R1"],
+            graph_mcp_url=graph_mcp_url,
+            node_id=node_id,
         ),
         submit,
         submit,
     )
     assert result.success
-
-
-asyncio.run(main())
-"""
-    subprocess.run([sys.executable, "-c", program], cwd=tmp_path, env=environment, check=True)
     return marker.read_text().splitlines()
 
 
 @pytest.mark.parametrize("max_turns", [200, 12])
-def test_create_cli_agent_factory_passes_claude_turn_limit_to_process(
+async def test_create_cli_agent_factory_passes_claude_turn_limit_to_process(
     tmp_path: Path, max_turns: int
 ) -> None:
-    args = _execute_factory_agent_in_isolated_process(
+    args = await _execute_factory_agent(
         tmp_path,
         command="claude",
         config={"command": "claude", "max_turns": max_turns},
@@ -379,22 +365,22 @@ def test_create_cli_agent_factory_passes_claude_turn_limit_to_process(
 
 
 @pytest.mark.parametrize("saved_default", [False, True])
-def test_create_cli_agent_codex_default_args_put_model_after_exec(
+async def test_create_cli_agent_codex_default_args_put_model_after_exec(
     tmp_path: Path, saved_default: bool
 ) -> None:
     config: dict[str, Any] = {"command": "codex", "model": "gpt-5.2-codex"}
     if saved_default:
         config.update(command=str(tmp_path / "codex"), args=["exec", "--full-auto", "--json"])
-    args = _execute_factory_agent_in_isolated_process(tmp_path, command="codex", config=config)
+    args = await _execute_factory_agent(tmp_path, command="codex", config=config)
 
     assert args == ["exec", "--model", "gpt-5.2-codex", "--sandbox", "workspace-write", "--json"]
 
 
 @pytest.mark.parametrize("bearer_env", ["", "disposable-inherited-token"])
-def test_codex_graph_without_issued_bearer_drops_any_ambient_operator_token(
+async def test_codex_graph_without_issued_bearer_drops_any_ambient_operator_token(
     tmp_path: Path, bearer_env: str
 ) -> None:
-    args = _execute_factory_agent_in_isolated_process(
+    args = await _execute_factory_agent(
         tmp_path,
         command="codex",
         config={"command": str(tmp_path / "codex")},
@@ -404,19 +390,21 @@ def test_codex_graph_without_issued_bearer_drops_any_ambient_operator_token(
     assert args[:4] == ["exec", "--sandbox", "workspace-write", "--json"]
     (settings,) = tomllib.loads(args[-1])["mcp_servers"].values()
     assert "bearer_token_env_var" not in settings
-    assert (tmp_path / "argv.auth").read_text() == "False"
+    assert (tmp_path / "argv.txt.auth").read_text() == "absent\n"
     assert "disposable-inherited-token" not in " ".join(args)
 
 
-def test_codex_worker_without_graph_tools_drops_an_ambient_operator_token(tmp_path: Path) -> None:
-    args = _execute_factory_agent_in_isolated_process(
+async def test_codex_worker_without_graph_tools_drops_an_ambient_operator_token(
+    tmp_path: Path,
+) -> None:
+    args = await _execute_factory_agent(
         tmp_path,
         command="codex",
         config={"command": str(tmp_path / "codex")},
         node_id="worker",
         bearer_env="disposable-inherited-token",
     )
-    assert (tmp_path / "argv.auth").read_text() == "False"
+    assert (tmp_path / "argv.txt.auth").read_text() == "absent\n"
     assert args == ["exec", "--sandbox", "workspace-write", "--json"]
 
 
@@ -426,6 +414,7 @@ async def test_codex_graph_process_binds_only_the_current_execution(tmp_path: Pa
         f"#!{sys.executable}\n"
         "import hashlib, json, os, sys\n"
         "print(json.dumps({'args': sys.argv[1:], 'prompt': sys.stdin.read(), "
+        "'inherited': os.environ.get('PYTEST_CURRENT_TEST'), "
         "'auth_hash': hashlib.sha256(os.environ['ORCHESTRATOR_AUTH_TOKEN'].encode()).hexdigest()}))\n"
     )
     executable.chmod(0o700)
@@ -480,6 +469,7 @@ async def test_codex_graph_process_binds_only_the_current_execution(tmp_path: Pa
         result = await agent.execute(ctx, unexpected_callback, unexpected_callback)
         assert result.success, result.output_lines
         captured = json.loads(result.output_lines[0])
+        assert captured["inherited"] == os.environ["PYTEST_CURRENT_TEST"]
         argv: list[str] = captured["args"]
         assert argv[:5] == [
             "-c",

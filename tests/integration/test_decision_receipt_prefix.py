@@ -5,32 +5,30 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from typing import Literal
 
 import pytest
 
 from orchestrator.artifacts import FilesystemArtifactStore
-from orchestrator.config import FailureDiagnostic
 from orchestrator.db import EventV2Model, create_engine, create_session_factory, init_db
 from orchestrator.graph import FakeClock, SequentialIdGenerator, node_payload_view
 from orchestrator.graph_runtime import (
     DecisionAnswerReceiptArtifact,
-    DecisionAnswerRejectionOutcome,
     GraphController,
     GraphEventStore,
     capture_decision_answer_receipt,
     graph_aggregate_id,
     replay_decision_answer_receipt,
 )
-from orchestrator.runners import SubmissionRejectionEvidence
 from tests.integration.test_decision_answer_replay import _capture, _replay, _request, _source_repo
 from tests.integration.test_decision_recovery_crash_matrix import _decision_seed
 
 
-async def _exercise_late_receipt(
-    tmp_path: Path,
-    status: Literal["accepted", "rejected"],
-) -> None:
+@pytest.mark.graph_qualification
+async def test_late_staged_receipt_preserves_owner_authority(tmp_path: Path) -> None:
+    """The compressed prefix does not depend on the answer's status.
+
+    ``test_decision_answer_replay.py`` replays both statuses after a short prefix.
+    """
     source = _source_repo(tmp_path)
     artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
     engine = create_engine(tmp_path / "authority.db")
@@ -49,9 +47,10 @@ async def _exercise_late_receipt(
             for event in seed
             if event.event_type == "node_created" and event.payload.get("node_id") == "root"
         )
+        # Several read batches of events, and more bytes than a plain prefix may hold.
         titles = [
-            f"Independent context {index}: " + "retained evidence " * 100
-            for index in range(340 - position)
+            f"Independent context {index}: " + "retained evidence " * 450
+            for index in range(100 - position)
         ]
         padding = [
             template.model_copy(
@@ -75,67 +74,37 @@ async def _exercise_late_receipt(
             await session.commit()
         position += len(padding)
         answer = {"decision": {"disposition": "proceed", "implementation_notes": "continue"}}
-        request = (
-            {"outputs": answer}
-            if status == "accepted"
-            else {"outputs": {"decision": {"disposition": "invalid"}}}
-        )
-        outcome = DecisionAnswerRejectionOutcome(
-            phase="answer_validation",
-            submitted_answer_sha256=hashlib.sha256(
-                json.dumps(request, sort_keys=True, separators=(",", ":")).encode()
-            ).hexdigest(),
-            failure_diagnostic=FailureDiagnostic(
-                category="answer_validation",
-                code="answer_validation_failed",
-                message="The submitted answer does not match the bound answer contract.",
-                next_action="correct_answer",
-                correction_allowed=True,
-            ),
-            rejection_category="submission_format_rejected",
-            rejection_evidence=SubmissionRejectionEvidence(
-                category="submission_format_rejected",
-                final_diagnostic="answer_validation: invalid disposition",
-            ),
-        )
+        request = {"outputs": answer}
         public = await capture_decision_answer_receipt(
             artifact_store=artifacts,
             session_factory=sessions,
             run_id=run_id,
             worktree_path=source,
-            status=status,
+            status="accepted",
             answer_family="batch_decision",
             request=request,
-            response="accepted"
-            if status == "accepted"
-            else "answer_validation: invalid disposition",
-            answer=answer if status == "accepted" else None,
+            response="accepted",
+            answer=answer,
             question_context=context,
             request_model=request_model,
             answer_attempt_id="attempt-1",
             delivery_id="a" * 64,
             graph_position=position,
             node_id="planner-plan",
-            rejection_outcome=outcome if status == "rejected" else None,
         )
         owner = template.model_copy(
             update={
                 "event_id": "receipt-owner",
-                "event_type": (
-                    "runner_submission_staged"
-                    if status == "accepted"
-                    else "decision_answer_rejected"
-                ),
+                "event_type": "runner_submission_staged",
                 "position": position + 1,
                 "payload": {
                     "node_id": "planner-plan",
                     "execution_id": "execution-1",
                     "answer_attempt_id": "attempt-1",
                     "delivery_id": "a" * 64,
-                    "answer_sha256": outcome.submitted_answer_sha256,
-                    "failure_diagnostic": outcome.failure_diagnostic.model_copy(
-                        update={"protected_evidence_refs": (f"artifact:{public.content_hash}",)}
-                    ).model_dump(mode="json"),
+                    "answer_sha256": hashlib.sha256(
+                        json.dumps(request, sort_keys=True, separators=(",", ":")).encode()
+                    ).hexdigest(),
                     "decision_answer_receipt_ref": public.artifact_ref.model_dump(mode="json"),
                 },
             }
@@ -174,8 +143,8 @@ async def _exercise_late_receipt(
             clock=FakeClock(),
             id_gen=SequentialIdGenerator(),
         )
-        assert replay.original_status == status
-        assert replay.rejection_phase == ("answer_validation" if status == "rejected" else None)
+        assert replay.original_status == "accepted"
+        assert replay.rejection_phase is None
         projection = await GraphController(
             isolated_sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
         ).read_projection(run_id)
@@ -185,20 +154,6 @@ async def _exercise_late_receipt(
     finally:
         await engine.dispose()
         await isolated.dispose()
-
-
-@pytest.mark.graph_qualification
-async def test_late_staged_receipt_preserves_owner_authority(
-    tmp_path: Path,
-) -> None:
-    await _exercise_late_receipt(tmp_path / "accepted", "accepted")
-
-
-@pytest.mark.graph_qualification
-async def test_late_rejected_receipt_preserves_owner_authority(
-    tmp_path: Path,
-) -> None:
-    await _exercise_late_receipt(tmp_path / "rejected", "rejected")
 
 
 @pytest.mark.graph_qualification

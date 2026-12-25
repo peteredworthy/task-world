@@ -12,10 +12,12 @@ from typing import Any, Literal
 
 import pytest
 from sqlalchemy import event, text
+from sqlalchemy.engine import ExceptionContext
 
 from orchestrator.artifacts import ArtifactStore
 from orchestrator.config import AgentRunnerType
 from orchestrator.db import (
+    RetryWithBackoff,
     create_engine,
     create_session_factory,
     create_wired_event_store_v2,
@@ -53,7 +55,41 @@ from tests.integration.test_graph_run_driver import (
     _shared_driver,
 )
 
-pytestmark = [pytest.mark.slow, pytest.mark.graph_qualification]
+pytestmark = [pytest.mark.graph_qualification, pytest.mark.timeout(120)]
+
+
+class ContendedDatabase:
+    """A database whose waits are short, and which tells how many writes the lock refused."""
+
+    def __init__(self, path: Path) -> None:
+        self.engine = create_engine(path)
+        self.sessions = create_session_factory(
+            self.engine, write_retry=RetryWithBackoff(base_delay_ms=0.5)
+        )
+        self.refused = 0
+        self._changed = asyncio.Event()
+        event.listen(self.engine.sync_engine, "connect", self._shorten_busy_timeout)
+        event.listen(self.engine.sync_engine, "handle_error", self._count_refusal)
+
+    def _shorten_busy_timeout(self, connection: Any, _record: Any) -> None:
+        cursor = connection.cursor()
+        cursor.execute("PRAGMA busy_timeout=20")
+        cursor.close()
+
+    def _count_refusal(self, context: ExceptionContext) -> None:
+        if "database is locked" in str(context.original_exception):
+            self.refused += 1
+            self._changed.set()
+
+    async def refuses(self, writes: int) -> None:
+        async with asyncio.timeout(20):
+            while self.refused < writes:
+                self._changed.clear()
+                await self._changed.wait()
+
+
+# The event store gives up on one write after ten attempts. Its callers must not.
+PAST_ONE_WRITE = 12
 
 
 async def test_expired_staged_worker_recovers_after_sqlite_writer_releases(tmp_path: Path) -> None:
@@ -66,39 +102,12 @@ async def test_expired_staged_worker_recovers_after_sqlite_writer_releases(tmp_p
         check=True,
         capture_output=True,
     )
-    engine = create_engine(tmp_path / "graph.db")
-
-    def short_busy_timeout(dbapi_connection: Any, _connection_record: Any) -> None:
-        cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA busy_timeout=20")
-        cursor.close()
-
-    event.listen(engine.sync_engine, "connect", short_busy_timeout)
+    database = ContendedDatabase(tmp_path / "graph.db")
+    engine, sessions = database.engine, database.sessions
     await init_db(engine)
-    sessions = create_session_factory(engine)
     clock = FixedClock()
     writer = sessions()
     lock_held = asyncio.Event()
-    retries_exhausted = asyncio.Event()
-    error_attempts = 0
-
-    def count_error_writes(
-        _connection: Any,
-        _cursor: Any,
-        statement: str,
-        _parameters: Any,
-        execution_context: Any,
-        _executemany: bool,
-    ) -> None:
-        nonlocal error_attempts
-        if statement.lstrip().upper().startswith("INSERT INTO EVENTS_V2") and any(
-            row.get("event_type") == "agent_error" for row in execution_context.compiled_parameters
-        ):
-            error_attempts += 1
-            if error_attempts >= 10:
-                retries_exhausted.set()
-
-    event.listen(engine.sync_engine, "before_cursor_execute", count_error_writes)
 
     class StagedExpiringWorker(SubmitAgent):
         async def execute(
@@ -146,10 +155,7 @@ async def test_expired_staged_worker_recovers_after_sqlite_writer_releases(tmp_p
     task = asyncio.create_task(driver.run(run_id))
     try:
         await asyncio.wait_for(lock_held.wait(), 15)
-        await asyncio.wait_for(retries_exhausted.wait(), 20)
-        # Keep the writer long enough for both the error event and managed
-        # recovery to exhaust their ordinary bounded SQLite retries.
-        await asyncio.sleep(0.4)
+        await database.refuses(PAST_ONE_WRITE)
         assert not task.done(), "a locked database cannot establish recovery or quiescence"
         assert registry.has_run_owners(run_id)
         locked_events = await _events(sessions, run_id)
@@ -170,7 +176,6 @@ async def test_expired_staged_worker_recovers_after_sqlite_writer_releases(tmp_p
         if not task.done():
             task.cancel()
         await asyncio.gather(task, return_exceptions=True)
-        event.remove(engine.sync_engine, "before_cursor_execute", count_error_writes)
 
     events = await _events(sessions, run_id)
     assert not outcome.completed
@@ -300,28 +305,15 @@ async def test_pre_agent_failure_is_reported_instead_of_misclassified_as_missing
         await engine.dispose()
 
 
-async def test_worktree_lock_cancellation_keeps_ownership_during_sqlite_contention(
+async def test_cancelled_preparation_keeps_recovery_owned_during_sqlite_contention(
     tmp_path: Path,
 ) -> None:
-    await _assert_pre_agent_cancellation_keeps_recovery_owned(tmp_path, "lock")
-
-
-async def test_baseline_capture_cancellation_keeps_ownership_during_sqlite_contention(
-    tmp_path: Path,
-) -> None:
-    await _assert_pre_agent_cancellation_keeps_recovery_owned(tmp_path, "capture")
-
-
-async def test_baseline_cancellation_keeps_recovery_owned_during_sqlite_contention(
-    tmp_path: Path,
-) -> None:
-    await _assert_pre_agent_cancellation_keeps_recovery_owned(tmp_path, "baseline")
-
-
-async def test_pre_agent_cancellation_keeps_recovery_owned_during_sqlite_contention(
-    tmp_path: Path,
-) -> None:
-    await _assert_pre_agent_cancellation_keeps_recovery_owned(tmp_path, "pre_start")
+    # Mostly waiting for SQLite retries, so the independent phases share the wait.
+    async with asyncio.TaskGroup() as phases:
+        for phase in ("lock", "capture", "baseline", "pre_start"):
+            root = tmp_path / phase
+            root.mkdir()
+            phases.create_task(_assert_pre_agent_cancellation_keeps_recovery_owned(root, phase))
 
 
 async def _assert_pre_agent_cancellation_keeps_recovery_owned(
@@ -330,16 +322,9 @@ async def _assert_pre_agent_cancellation_keeps_recovery_owned(
     """A cancelled preparation cannot release its lease before recovery is durable."""
     repo = tmp_path / "repo"
     _init_repo(repo)
-    engine = create_engine(tmp_path / "graph.db")
-
-    def short_busy_timeout(dbapi_connection: Any, _connection_record: Any) -> None:
-        cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA busy_timeout=20")
-        cursor.close()
-
-    event.listen(engine.sync_engine, "connect", short_busy_timeout)
+    database = ContendedDatabase(tmp_path / "graph.db")
+    engine, sessions = database.engine, database.sessions
     await init_db(engine)
-    sessions = create_session_factory(engine)
     writer = sessions()
     writer_held = asyncio.Event()
     capture_started = asyncio.Event()
@@ -533,28 +518,24 @@ async def test_invalid_baseline_gate_recovers_managed_attempt_with_diagnostic(
         await engine.dispose()
 
 
-async def test_repeated_quiescence_keeps_baseline_recovery_owned_during_sqlite_contention(
+async def test_repeated_quiescence_keeps_crash_recovery_owned_during_sqlite_contention(
     tmp_path: Path,
 ) -> None:
-    await _assert_repeated_quiescence_keeps_error_recovery_owned(tmp_path, "baseline")
+    async with asyncio.TaskGroup() as phases:
+        for phase in ("baseline", "runner"):
+            root = tmp_path / phase
+            root.mkdir()
+            phases.create_task(_assert_repeated_quiescence_keeps_error_recovery_owned(root, phase))
 
 
-async def test_repeated_quiescence_keeps_runner_recovery_owned_during_sqlite_contention(
+async def test_repeated_quiescence_keeps_submission_recovery_owned_during_sqlite_contention(
     tmp_path: Path,
 ) -> None:
-    await _assert_repeated_quiescence_keeps_error_recovery_owned(tmp_path, "runner")
-
-
-async def test_repeated_quiescence_keeps_rejected_submission_recovery_owned(tmp_path: Path) -> None:
-    await _assert_repeated_quiescence_keeps_error_recovery_owned(tmp_path, "rejected")
-
-
-async def test_repeated_quiescence_keeps_exhausted_repair_recovery_owned(tmp_path: Path) -> None:
-    await _assert_repeated_quiescence_keeps_error_recovery_owned(tmp_path, "exhausted")
-
-
-async def test_repeated_quiescence_keeps_invalid_contract_recovery_owned(tmp_path: Path) -> None:
-    await _assert_repeated_quiescence_keeps_error_recovery_owned(tmp_path, "invalid")
+    async with asyncio.TaskGroup() as phases:
+        for phase in ("rejected", "exhausted", "invalid"):
+            root = tmp_path / phase
+            root.mkdir()
+            phases.create_task(_assert_repeated_quiescence_keeps_error_recovery_owned(root, phase))
 
 
 async def test_repeated_quiescence_preserves_clean_return_submission_rejection(
@@ -592,38 +573,11 @@ async def _assert_repeated_quiescence_keeps_error_recovery_owned(
             check=True,
             capture_output=True,
         )
-    engine = create_engine(tmp_path / "graph.db")
-
-    def short_busy_timeout(dbapi_connection: Any, _connection_record: Any) -> None:
-        cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA busy_timeout=20")
-        cursor.close()
-
-    event.listen(engine.sync_engine, "connect", short_busy_timeout)
+    database = ContendedDatabase(tmp_path / "graph.db")
+    engine, sessions = database.engine, database.sessions
     await init_db(engine)
-    sessions = create_session_factory(engine)
     writer = sessions()
     writer_held = asyncio.Event()
-    retries_exhausted = asyncio.Event()
-    error_attempts = 0
-
-    def count_error_writes(
-        _connection: Any,
-        _cursor: Any,
-        statement: str,
-        _parameters: Any,
-        execution_context: Any,
-        _executemany: bool,
-    ) -> None:
-        nonlocal error_attempts
-        if statement.lstrip().upper().startswith("INSERT INTO EVENTS_V2") and any(
-            row.get("event_type") == "agent_error" for row in execution_context.compiled_parameters
-        ):
-            error_attempts += 1
-            if error_attempts >= 10:
-                retries_exhausted.set()
-
-    event.listen(engine.sync_engine, "before_cursor_execute", count_error_writes)
 
     class LockAfterBaseline:
         async def wait_if_armed(self, **_kwargs: Any) -> None:
@@ -700,11 +654,7 @@ async def _assert_repeated_quiescence_keeps_error_recovery_owned(
     try:
         try:
             await asyncio.wait_for(writer_held.wait(), 15)
-            if failure_phase != "clean_rejected":
-                await asyncio.wait_for(retries_exhausted.wait(), 20)
-            # Include cancellation after the telemetry writer exhausts its
-            # bounded retry, while the SQLite writer is still held.
-            await asyncio.sleep(0.8)
+            await database.refuses(PAST_ONE_WRITE)
             for _ in range(2):
                 with pytest.raises(ProcessQuiescenceError, match="did not quiesce"):
                     await registry.quiesce_run(run_id)
@@ -764,5 +714,4 @@ async def _assert_repeated_quiescence_keeps_error_recovery_owned(
         if not task.done():
             task.cancel()
         await asyncio.gather(task, return_exceptions=True)
-        event.remove(engine.sync_engine, "before_cursor_execute", count_error_writes)
         await engine.dispose()

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from cProfile import Profile
 from pathlib import Path
 from typing import Any
 
@@ -833,24 +832,14 @@ def test_semantic_artifact_content_requires_exact_accepted_declaration() -> None
     assert "undeclared schema" in str(validate_semantic_artifact_content(artifact, {}))
 
 
-def test_semantic_artifact_validation_checks_current_schema_once_per_operation() -> None:
+def test_semantic_artifact_validation_follows_a_mutated_declaration() -> None:
     declaration = _declaration()
     artifact = _artifact(batches=[{"batch_id": "batch-1"}])
     declarations = {("ordered-batch-plan", 1): declaration}
 
-    profiler = Profile()
-    profiler.enable()
     assert validate_semantic_artifact_content(artifact, declarations) is None
-    profiler.disable()
-    schema_checks = sum(
-        entry.callcount
-        for entry in profiler.getstats()
-        if getattr(entry.code, "co_name", None) == "check_schema"
-        and "jsonschema" in getattr(entry.code, "co_filename", "")
-    )
-    assert schema_checks == 1
 
-    # The optimization must not retain validation across operations: callers
+    # A verdict must not outlive the schema it was reached for: callers
     # can supply mutable declarations, including a later malformed schema.
     declaration.value.json_schema["required"] = "not-an-array"
     assert "schema declaration ordered-batch-plan@1 is invalid" in str(

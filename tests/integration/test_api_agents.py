@@ -1,6 +1,5 @@
 """Integration tests for agents API endpoint."""
 
-import os
 from collections.abc import AsyncGenerator
 from typing import Any, cast
 
@@ -8,11 +7,11 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from orchestrator.api.app import create_app
+from orchestrator.runners.types import AgentRunnerQuota
 
 # All tests share an agents_data fixture that calls detect_all(), which spawns
 # a codex app-server subprocess (15 s select timeout internally per call).
 # Any test may be first in its worker process, so the whole module needs 60 s.
-pytestmark = [pytest.mark.slow, pytest.mark.timeout(60)]
 
 
 # ---------------------------------------------------------------------------
@@ -20,35 +19,27 @@ pytestmark = [pytest.mark.slow, pytest.mark.timeout(60)]
 # ---------------------------------------------------------------------------
 
 
-class _NamedOpenHandsAgent:
-    """Minimal named wrapper that provides deterministic quota via FakeQuotaFetcher.
+class _AgentWithCredit:
+    """A quota reader. ``ToolDetector`` finds it by the name of its runner option.
 
-    ToolDetector matches agents by ``agent.name`` against ``AgentOption.name``,
-    so we expose ``name = "OpenHands (local)"`` to match the local-agent option.
-
-    ``get_quota()`` delegates to a real ``OpenHandsAgent`` (so the
-    ``OPENAI_API_KEY`` guard inside the agent is respected) but supplies a
-    ``FakeQuotaFetcher`` to avoid any network I/O.  The fake returns
-    pre-canned credit-grant data so the test is deterministic.
+    ``tests/unit/agents/test_openhands_quota.py`` covers the real reader.
     """
 
     name = "OpenHands (local)"
 
-    def get_quota(self) -> Any:
-        from orchestrator.runners import OpenHandsAgent
-        from orchestrator.runners import FakeQuotaFetcher
-
-        fetcher = FakeQuotaFetcher({"total_granted": 100.0, "total_used": 20.0})
-        return OpenHandsAgent().get_quota(fetcher=fetcher)
+    def get_quota(self) -> AgentRunnerQuota:
+        return AgentRunnerQuota(
+            balance_usd=80.0, max_balance_usd=100.0, balance_pct=None, label="Credit", breakdown=[]
+        )
 
 
 @pytest.fixture
 async def client_with_quota() -> AsyncGenerator[AsyncClient, None]:
-    """Client backed by a ToolDetector that has a real quota-capable agent registered."""
+    """Client backed by a ToolDetector that has a quota-capable agent registered."""
     from orchestrator.runners import ToolDetector
 
     app = create_app(db_path=":memory:")
-    app.state.tool_detector = ToolDetector(agents=[_NamedOpenHandsAgent()])
+    app.state.tool_detector = ToolDetector(agents=[_AgentWithCredit()])
 
     transport = ASGITransport(app=app)  # type: ignore[arg-type]
     async with AsyncClient(transport=transport, base_url="http://test") as c:
@@ -221,25 +212,11 @@ async def test_non_null_quota_has_required_fields(agents_data: list[dict[str, An
             assert not missing, f"Agent {agent.get('name')!r} quota is missing fields: {missing}"
 
 
-@pytest.mark.skipif(not os.getenv("OPENAI_API_KEY"), reason="OPENAI_API_KEY not set")
 async def test_at_least_one_agent_has_non_null_quota(
     client_with_quota: AsyncClient,
 ) -> None:
-    """At least one agent returns non-null quota when OPENAI_API_KEY is available.
-
-    Uses a client backed by a ToolDetector that has a real OpenHandsAgent
-    registered as the quota provider.  A FakeQuotaFetcher supplies pre-canned
-    credit-grant data so no network I/O is performed, but the real
-    OpenHandsAgent still enforces the ``OPENAI_API_KEY`` guard (returns None
-    when the key is absent — which is why this test is skipped without the key).
-    A non-null result confirms that quota data flows correctly through the
-    GET /api/agents endpoint all the way to the JSON response.
-    """
+    """A registered agent's quota reaches the JSON of GET /api/agent-runners."""
     response = await client_with_quota.get("/api/agent-runners")
     assert response.status_code == 200
-    data: list[dict[str, Any]] = response.json()
-
-    non_null_quotas = [a for a in data if a.get("quota") is not None]
-    assert len(non_null_quotas) >= 1, (
-        "Expected at least one agent with non-null quota when OPENAI_API_KEY is set"
-    )
+    quotas = {agent["name"]: agent.get("quota") for agent in response.json()}
+    assert quotas[_AgentWithCredit.name]["balance_usd"] == 80.0

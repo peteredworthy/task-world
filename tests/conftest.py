@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import gc
 import multiprocessing
 import os
+import subprocess
+import sys
 from pathlib import Path
 from collections.abc import Generator
 from datetime import datetime, timedelta, timezone
@@ -13,20 +16,47 @@ import pytest
 from dotenv import load_dotenv
 
 from tests.qualification_audit import audit_qualification_nodes
-from tests.qualification_selection import qualification_order
+from tests.scheduling import CostRecorder, LongestFirstScheduling, load_costs, work_unit
 
 if TYPE_CHECKING:
+    from xdist.remote import Producer
+
     from orchestrator.workflow import WorkflowEvent
 
 # Load .env before test collection so that skipif conditions
 # (e.g. os.getenv("OPENAI_API_KEY")) see the values.
 load_dotenv()
 
-# Pytest owns host logging. Optional OpenHands SDK imports occur during test
+# Pytest owns host logging. Optional OpenHands SDK imports can occur during test
 # collection, before fixtures can isolate them; its default auto-configuration
 # rewrites existing WARNING loggers (including SQLAlchemy) to INFO. Opt out
 # through the SDK's supported flag to preserve Pytest's root/SQL logging setup.
 os.environ["LOG_AUTO_CONFIG"] = "false"
+# The SDK's LiteLLM otherwise downloads its model price list on import.
+os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
+
+
+def _put_real_git_before_shim() -> None:
+    """Put Apple's developer tools ahead of the ``/usr/bin`` shims that launch them.
+
+    On macOS ``/usr/bin/git`` locates and then executes the real binary, which
+    costs about 11 ms of CPU per process. The suite starts thousands of them.
+    The shims resolve to this same directory, so tool selection is unchanged.
+    xdist workers inherit the result and skip the lookup.
+    """
+    entries = os.environ.get("PATH", "").split(os.pathsep)
+    if sys.platform != "darwin" or "PYTEST_XDIST_WORKER" in os.environ:
+        return
+    found = subprocess.run(["/usr/bin/xcrun", "-f", "git"], capture_output=True, text=True)
+    if found.returncode != 0:
+        return
+    tools = os.path.dirname(found.stdout.strip())
+    position = entries.index("/usr/bin") if "/usr/bin" in entries else len(entries)
+    if tools not in entries:
+        os.environ["PATH"] = os.pathsep.join([*entries[:position], tools, *entries[position:]])
+
+
+_put_real_git_before_shim()
 
 
 def pytest_xdist_auto_num_workers(config: pytest.Config) -> int:
@@ -139,10 +169,21 @@ def _isolate_git(tmp_path_factory: pytest.TempPathFactory) -> Generator[None, No
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
+        "--record-test-costs",
+        action="store_true",
+        default=False,
+        help="Update tests/test_costs.json, which decides the tests that start first",
+    )
+    parser.addoption(
         "--audit-graph-qualification",
         action="store_true",
         default=False,
         help="Require critical graph qualification cases and reject external-model cases",
+    )
+    parser.addoption(
+        "--unit-files-with",
+        metavar="TEXT",
+        help="Of tests/unit, collect only the files that contain TEXT, such as a marker",
     )
     parser.addoption(
         "--run-slow",
@@ -158,20 +199,16 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
+def pytest_xdist_make_scheduler(
+    config: pytest.Config, log: Producer
+) -> LongestFirstScheduling | None:
+    return LongestFirstScheduling(config, log) if config.option.dist == "loadgroup" else None
+
+
 def pytest_configure(config: pytest.Config) -> None:
-    """Let --run-slow/--run-e2e relax the default marker expression."""
-    # Compiling the API routes dominates create_app() and depends only on the
-    # auth config, never on the database. Caching the compiled routes lets each
-    # test build a genuinely fresh app — own state, own database, own MCP mounts
-    # — while paying route compilation once per worker process. Done here rather
-    # than in a fixture so it also covers apps built during collection.
-    #
-    # Set TW_NO_ROUTE_CACHE=1 to compile routes on every call, which tells you
-    # in one run whether a failure is caused by the cache.
-    from orchestrator.api.app import set_route_cache_enabled
-
-    set_route_cache_enabled(os.environ.get("TW_NO_ROUTE_CACHE") != "1")
-
+    """Record test costs, and let --run-slow/--run-e2e relax the default markers."""
+    if config.getoption("--record-test-costs") and not hasattr(config, "workerinput"):
+        config.pluginmanager.register(CostRecorder())
     default_markexpr = "not slow and not e2e"
     if config.option.markexpr != default_markexpr:
         return
@@ -187,7 +224,7 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool:
-    """Avoid importing split-out expensive suites unless explicitly requested."""
+    """Avoid importing split-out expensive suites and unit files that are not wanted."""
     tests_root = Path(str(config.rootpath)).resolve() / "tests"
     try:
         relative = collection_path.resolve().relative_to(tests_root)
@@ -201,7 +238,22 @@ def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool:
         return True
     if suite == "e2e" and not config.getoption("--run-e2e"):
         return True
+    wanted = config.getoption("--unit-files-with")
+    if wanted and suite == "unit" and collection_path.match("test_*.py"):
+        return wanted not in collection_path.read_text()
     return False
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_collection() -> Generator[None, object, object]:
+    """Spend less on garbage collection: what collecting tests builds stays alive."""
+    gc.disable()
+    try:
+        return (yield)
+    finally:
+        gc.freeze()
+        gc.set_threshold(20_000, 20, 100)
+        gc.enable()
 
 
 @pytest.hookimpl(hookwrapper=True, tryfirst=True)
@@ -211,33 +263,48 @@ def pytest_collection_modifyitems(
     skip_slow = pytest.mark.skip(reason="needs --run-slow to run")
     skip_e2e = pytest.mark.skip(reason="needs --run-e2e to run")
     for item in items:
-        if item.path.name.startswith("test_graph_fr") and item.path.name.endswith("_acceptance.py"):
+        if (
+            item.path.name.startswith("test_graph_fr")
+            and item.path.name.endswith("_acceptance.py")
+            and "graph_qualification" not in item.keywords
+        ):
             item.add_marker(pytest.mark.slow)
         if "slow" in item.keywords and not config.getoption("--run-slow"):
             item.add_marker(skip_slow)
         if "e2e" in item.keywords and not config.getoption("--run-e2e"):
             item.add_marker(skip_e2e)
     yield
-    # The grouped qualification consumers share the frozen probe's completed
-    # evidence. Its own timeout, rather than another consumer's shorter test
-    # timeout, must govern that expensive session fixture regardless of CLI
-    # path ordering. Python's stable sort preserves all other test order.
-    items.sort(key=lambda item: qualification_order(item.nodeid))
+    if hasattr(config, "workerinput"):
+        # The scheduler hands out work in collection order.
+        costs = load_costs()
+        items.sort(key=lambda item: -costs.get(work_unit(item.nodeid, costs), 0))
 
 
+@pytest.hookimpl(tryfirst=True)
 def pytest_collection_finish(session: pytest.Session) -> None:
     if not session.config.getoption("--audit-graph-qualification"):
         return
-    selected = session.items
+    # Workers see "@group" after the node ID of a grouped test.
+    selected = {
+        item.nodeid.partition("@")[0]: item
+        for item in session.items
+        if item.get_closest_marker("graph_qualification")
+    }
     errors = audit_qualification_nodes(
-        [item.nodeid for item in selected],
+        selected,
         external_model_node_ids={
-            item.nodeid for item in selected if item.get_closest_marker("external_model")
+            node_id
+            for node_id, item in selected.items()
+            if item.get_closest_marker("external_model")
         },
-        skipped_node_ids={item.nodeid for item in selected if item.get_closest_marker("skip")},
+        skipped_node_ids={
+            node_id for node_id, item in selected.items() if item.get_closest_marker("skip")
+        },
     )
     if errors:
-        raise pytest.UsageError("\n".join(errors))
+        # A failed collection report also reaches the controller of an xdist run.
+        report = pytest.CollectReport("graph qualification audit", "failed", "\n".join(errors), [])
+        session.config.hook.pytest_collectreport(report=report)
 
 
 class FakeClock:

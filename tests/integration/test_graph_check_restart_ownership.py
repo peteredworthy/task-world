@@ -31,6 +31,7 @@ from orchestrator.graph_runtime import (
     recover,
     reconcile_runtime,
 )
+from tests.forked_python import ForkedPython
 from tests.integration.test_graph_check_process_ownership import _append_check_graph, _repository
 from tests.integration.test_graph_gate_restart_ownership import (
     _ExactProcess,
@@ -248,9 +249,7 @@ async def _exercise_check_workspace(
 
     await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
     await _append_check_graph(sessions, run_id, captured, command)
-    previous = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-c",
+    previous = ForkedPython(
         _EXECUTE_CHECK,
         str(database),
         str(repo),

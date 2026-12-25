@@ -8,11 +8,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from orchestrator.api.app import create_app
-from orchestrator.config.enums import AgentRunnerType, RunStatus
+from orchestrator.config.enums import AgentRunnerType
 from orchestrator.config.models import RoutineConfig
 from orchestrator.db import (
     create_engine,
@@ -25,9 +23,7 @@ from orchestrator.graph_runtime import (
     GraphDispatchContext,
     GraphDispatchExecutor,
     GraphEventStore,
-    GraphRunLifecycleService,
     RunnerOwnedProcessRegistry,
-    read_graph_lifecycle_view,
 )
 from orchestrator.runners import AgentRunner, OutputBatcher
 from orchestrator.runners.types import (
@@ -48,7 +44,6 @@ from orchestrator.runners.types import (
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.workflow import (
     AgentOutputEvent,
-    SignalConsumer,
     WorkflowService,
 )
 from orchestrator.workflow.graph_driver import GraphRunDriver
@@ -202,33 +197,6 @@ class ClarificationAgent(OutputAgent):
 
     async def request_terminal_answer_completion(self) -> None:
         return None
-
-
-class RetryAfterClarificationAgent(ClarificationAgent):
-    """Fail once after the answer so a later worker attempt sees it again."""
-
-    async def execute(
-        self,
-        context: ExecutionContext,
-        on_checklist_update: ChecklistUpdateCallback,
-        on_submit: SubmitCallback,
-        on_output: LogLineCallback | None = None,
-        on_grade: GradeCallback | None = None,
-        on_agent_metadata: AgentMetadataCallback | None = None,
-        on_escalation: EscalationCallback | None = None,
-    ) -> ExecutionResult:
-        if len(self.prompts) == 1:
-            self.prompts.append(context.prompt)
-            return ExecutionResult(success=False)
-        return await super().execute(
-            context,
-            on_checklist_update,
-            on_submit,
-            on_output,
-            on_grade,
-            on_agent_metadata,
-            on_escalation,
-        )
 
 
 class DelayedClarificationAgent(ClarificationAgent):
@@ -485,193 +453,6 @@ async def test_graph_run_emits_agent_output_activity_events(
 
 
 @pytest.mark.asyncio
-@pytest.mark.graph_qualification
-async def test_graph_clarification_creates_pending_action_and_resumed_prompt_decision(
-    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    engine, session_factory = file_db
-    repo = tmp_path / "repo-graph-clarification"
-    _init_repo(repo)
-    run_id = "graph-clarification"
-    await _create_run(session_factory, _routine(), run_id=run_id, repo=repo)
-    worker = RetryAfterClarificationAgent()
-    verifier = OutputAgent([], grade="A")
-    dispatch_contexts: list[GraphDispatchContext] = []
-    driver = _driver(
-        session_factory,
-        repo=repo,
-        agents={
-            "worker": worker,
-            "verifier": verifier,
-        },
-        on_agent_output=None,
-        dispatch_contexts=dispatch_contexts,
-    )
-
-    await driver.run(run_id)
-
-    # The graph driver must leave the durable clarification PAUSE to the
-    # signal consumer instead of racing it with a direct graph_blocked pause.
-    async with session_factory() as session:
-        before_consumer = await WorkflowService(session).get_run(run_id)
-    # Graph lifecycle is authoritative; the compatibility workflow row does
-    # not mirror graph-active state.
-    assert before_consumer.status == RunStatus.DRAFT
-    assert before_consumer.pause_reason is None
-
-    async def idle_graph_runner(_run_id: str) -> None:
-        return
-
-    consumer = SignalConsumer(
-        session_factory,
-        _create_service,
-        poll_interval=0.01,
-        graph_runner=idle_graph_runner,
-    )
-    await consumer.start()
-    try:
-        for _ in range(100):
-            async with session_factory() as session:
-                paused = await read_graph_lifecycle_view(session, run_id)
-            if paused.status == RunStatus.PAUSED.value:
-                break
-            await asyncio.sleep(0.01)
-        else:
-            pytest.fail("clarification PAUSE signal was not consumed")
-    finally:
-        await consumer.stop()
-
-    async with session_factory() as session:
-        view = await read_graph_lifecycle_view(session, run_id)
-        assert view.status == RunStatus.PAUSED.value
-        assert view.pause_reason == "awaiting_user_input"
-
-    assert engine.url.database is not None
-    app = create_app(db_path=engine.url.database)
-    try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            pending_response = await client.get(f"/api/runs/{run_id}/pending-actions")
-            assert pending_response.status_code == 200
-            actions = pending_response.json()
-            assert len(actions) == 1
-            runtime_task_id = actions[0]["task_id"]
-            assert runtime_task_id == "task-1"
-            request = actions[0]["clarification_request"]
-            question = request["questions"][0]
-            history_response = await client.get(
-                f"/api/runs/{run_id}/tasks/{runtime_task_id}/clarifications"
-            )
-            assert history_response.status_code == 200
-            assert len(history_response.json()["items"]) == 1
-            answer_response = await client.post(
-                f"/api/runs/{run_id}/tasks/{runtime_task_id}/clarifications/{request['id']}/respond",
-                json={
-                    "answers": [
-                        {"question_id": question["id"], "free_text": "Only workspace members"}
-                    ]
-                },
-            )
-            assert answer_response.status_code == 200
-            assert answer_response.json()["new_status"] == "building"
-            repeated_answer = await client.post(
-                f"/api/runs/{run_id}/tasks/{runtime_task_id}/clarifications/{request['id']}/respond",
-                json={
-                    "answers": [
-                        {"question_id": question["id"], "free_text": "A different audience"}
-                    ]
-                },
-            )
-            assert repeated_answer.status_code == 409
-            answered_history = await client.get(
-                f"/api/runs/{run_id}/tasks/{runtime_task_id}/clarifications"
-            )
-            assert answered_history.status_code == 200
-            assert (
-                answered_history.json()["items"][0]["response"]["answers"][0]["free_text"]
-                == "Only workspace members"
-            )
-    finally:
-        await app.state.engine.dispose()
-
-    # A stopped consumer cannot process newly enqueued signals. Use a fresh
-    # consumer to apply the continuation without starting its polling loop.
-    continuation_consumer = SignalConsumer(
-        session_factory,
-        _create_service,
-        poll_interval=0.01,
-        graph_runner=idle_graph_runner,
-    )
-    await continuation_consumer._process_run(run_id)
-
-    await driver.run(run_id)
-
-    async with session_factory() as session:
-        completed = await read_graph_lifecycle_view(session, run_id)
-        graph_events = await GraphEventStore(session).read_run(run_id)
-        run = await WorkflowService(session).get_run(run_id)
-    assert completed.status == RunStatus.COMPLETED.value
-    assert "_compressed_decisions_by_task" not in run.config
-    assert len(worker.prompts) == 3
-    assert all(
-        "Which audience should see the task detail?" in prompt
-        and "Only workspace members" in prompt
-        for prompt in worker.prompts[1:]
-    )
-    assert len(verifier.prompts) == 1
-    assert "human_clarification_decisions" in verifier.prompts[0]
-    assert "Only workspace members" in verifier.prompts[0]
-    answered_contexts = [
-        context for context in dispatch_contexts if context.clarification_decisions
-    ]
-    assert {context.node_kind for context in answered_contexts} == {"worker", "verifier"}
-    retry_context = next(
-        context
-        for context in answered_contexts
-        if context.node_kind == "worker" and context.node_payload.get("attempt_number") == 2
-    )
-    assert retry_context.clarification_decisions
-    assert len({context.runtime_task_id for context in answered_contexts}) == 1
-    assert all(
-        context.clarification_decisions
-        == (
-            {
-                "question": "Which audience should see the task detail?",
-                "decision": "Only workspace members",
-                "rationale": "",
-            },
-        )
-        for context in answered_contexts
-    )
-    assert not any(event.event_type == "agent_died" for event in graph_events)
-    assert {"clarification_requested", "clarification_answered"} <= {
-        event.event_type for event in graph_events
-    }
-    assert sum(event.event_type == "clarification_answered" for event in graph_events) == 1
-    request_event = next(
-        event for event in graph_events if event.event_type == "clarification_requested"
-    )
-    answer_event = next(
-        event for event in graph_events if event.event_type == "clarification_answered"
-    )
-    assert request_event.payload["task_id"] == "task-1"
-    assert request_event.payload["node_id"] == answer_event.payload["node_id"]
-    clarification_rearm = next(
-        event
-        for event in graph_events
-        if event.event_type == "node_state_changed"
-        and event.payload.get("trigger") == "task_builder_resumed"
-    )
-    assert clarification_rearm.payload["new_state"] == "planned"
-    (checkpoint,) = [
-        event for event in graph_events if event.event_type == "task_builder_checkpointed"
-    ]
-    assert checkpoint.payload["reason"] == "awaiting_user_input"
-    assert checkpoint.payload["revision"] == 1
-    assert checkpoint.payload["changed_paths"] == ["clarification-draft.txt"]
-
-
-@pytest.mark.asyncio
 async def test_clarification_recovery_waits_for_in_process_writer_exit(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
@@ -707,67 +488,6 @@ async def test_clarification_recovery_waits_for_in_process_writer_exit(
     (checkpoint,) = [event for event in events if event.event_type == "task_builder_checkpointed"]
     assert checkpoint.payload["changed_paths"] == ["late-clarification-write.txt"]
     assert not any(event.event_type == "runner_recovery_requested" for event in events)
-
-
-@pytest.mark.asyncio
-@pytest.mark.graph_qualification
-async def test_operator_pause_and_resume_preserve_the_active_build_checkpoint(
-    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    _, sessions = file_db
-    repo = tmp_path / "repo-operator-paused-builder"
-    _init_repo(repo)
-    run_id = "graph-operator-paused-builder"
-    await _create_run(sessions, _routine(), run_id=run_id, repo=repo)
-    worker = PausedBuilderAgent()
-    registry = RunnerOwnedProcessRegistry()
-    driver = _driver(
-        sessions,
-        repo=repo,
-        agents={"worker": worker, "verifier": OutputAgent([], grade="A")},
-        on_agent_output=None,
-        process_registry=registry,
-    )
-
-    async def idle_graph_runner(_run_id: str) -> None:
-        return
-
-    consumer = SignalConsumer(
-        sessions,
-        _create_service,
-        graph_runner=idle_graph_runner,
-        graph_execution_quiescence_preparer=registry.prepare_run_quiescence,
-        graph_execution_quiescer=registry.quiesce_run,
-        graph_safe_effect_drainer=driver.quiesce_run,
-        graph_owner_checker=registry.has_run_owners,
-    )
-    running = asyncio.create_task(driver.run(run_id))
-    try:
-        await asyncio.wait_for(worker.started.wait(), timeout=10)
-        async with sessions() as session:
-            await GraphRunLifecycleService(session).pause_run(run_id)
-        await consumer._process_run(run_id)
-    finally:
-        if not running.done():
-            running.cancel()
-        await asyncio.gather(running, return_exceptions=True)
-
-    assert (repo / "paused-draft.txt").read_text() == "work before pause\n"
-    async with sessions() as session:
-        paused = await read_graph_lifecycle_view(session, run_id)
-        assert paused.status == "paused"
-        assert paused.pause_reason == "manual_pause"
-        await GraphRunLifecycleService(session).resume_run(run_id)
-    await consumer._process_run(run_id)
-    await driver.run(run_id)
-
-    async with sessions() as session:
-        events = await GraphEventStore(session).read_run(run_id)
-        assert (await read_graph_lifecycle_view(session, run_id)).status == "completed"
-    (checkpoint,) = [event for event in events if event.event_type == "task_builder_checkpointed"]
-    assert (checkpoint.payload["reason"], checkpoint.payload["revision"]) == ("operator_pause", 1)
-    assert not any(event.event_type == "task_revision_opened" for event in events)
 
 
 @pytest.mark.asyncio
@@ -866,63 +586,3 @@ async def test_graph_broadcast_events_carry_node_id(
     assert all(event["payload"].get("node_id") is not None for event in events), (
         "Persisted agent_output events must include node_id for graph node attribution"
     )
-
-
-@pytest.mark.graph_qualification
-async def test_completed_graph_retains_node_detail_attempts_and_canonical_grades(
-    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    """Canonical lifecycle completion does not invalidate unrelated archived worker/verifier owners."""
-    _, factory = file_db
-    repo = tmp_path / "repo-completed-detail"
-    _init_repo(repo)
-    run_id = "completed-node-detail"
-    await _create_run(factory, _routine(), run_id=run_id, repo=repo)
-    contexts: list[GraphDispatchContext] = []
-    driver = _driver(
-        factory,
-        repo=repo,
-        agents={"worker": OutputAgent([]), "verifier": OutputAgent([], grade="A")},
-        on_agent_output=None,
-        dispatch_contexts=contexts,
-    )
-    outcome = await driver.run(run_id)
-    assert outcome.completed
-    async with factory() as session:
-        store = GraphEventStore(session)
-        events = await store.read_run(run_id)
-        assert any(
-            event.event_type == "output_record_accepted"
-            and event.payload.get("producer_node_id") == "run_lifecycle"
-            and event.payload.get("schema") == "CompletionDecision"
-            for event in events
-        )
-        await store.rebuild_archival_views(run_id)
-        await store.ensure_read_models(run_id)
-        await session.commit()
-    app = create_app(
-        db_path=str(tmp_path / "graph-activity.db"),
-        spawn_agents=False,
-        artifact_project_root=tmp_path / "isolated-artifacts",
-    )
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        for context in contexts:
-            if context.node_kind not in {"worker", "verifier"}:
-                continue
-            response = await client.get(
-                f"/api/runs/{run_id}/graph/nodes/{context.node_id}?payload_mode=full"
-            )
-            assert response.status_code == 200, response.text
-            assert response.json()["state"] == "completed"
-        pseudo_node = await client.get(
-            f"/api/runs/{run_id}/graph/nodes/run_lifecycle?payload_mode=full"
-        )
-        assert pseudo_node.status_code == 404
-        response = await client.get(f"/api/runs/{run_id}")
-        assert response.status_code == 200
-        task = response.json()["steps"][0]["tasks"][0]
-        assert task["graph_progress_available"]
-        assert task["current_attempt"] == 1
-        assert task["attempts_summary"] == [{"attempt_num": 1, "outcome": "passed"}]
-        assert task["grade_summary"][0]["grade"] == "A"

@@ -634,6 +634,7 @@ class GraphController:
                     # above proves it is still authoritative. Reuse it instead
                     # of decoding the same immutable checkpoint a second time.
                     authoritative_projection=projection,
+                    head_position=head_position,
                 )
                 outbox_items = await append_outbox_rows(session, stored_events, self._clock)
                 if self._command_commit_observer is not None:

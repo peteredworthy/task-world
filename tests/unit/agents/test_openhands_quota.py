@@ -9,16 +9,22 @@ from __future__ import annotations
 
 from typing import Any
 
-from orchestrator.runners import OpenHandsAgent
-from orchestrator.runners import FakeQuotaFetcher
+import pytest
+
+from orchestrator import runners
+from orchestrator.runners import FakeQuotaFetcher, OpenHandsQuotaAgent
 from orchestrator.runners.types import AgentQuota
+
+# Reading an OpenHands name from runners loads the SDK, which takes over a second.
+# Do it while a test runs, not on import, and keep those tests on one worker.
+pytestmark = pytest.mark.xdist_group("openhands-sdk")
 
 _API_KEY = "sk-test-openhands-quota"  # pragma: allowlist secret
 
 
-def _make_agent(api_key: str = _API_KEY) -> OpenHandsAgent:
+def _make_agent(api_key: str = _API_KEY) -> runners.OpenHandsAgent:
     """Construct a minimal OpenHandsAgent with an explicit api_key."""
-    return OpenHandsAgent(api_key=api_key)
+    return runners.OpenHandsAgent(api_key=api_key)
 
 
 # ---------------------------------------------------------------------------
@@ -45,6 +51,15 @@ def test_valid_response_returns_correct_quota() -> None:
     assert result.balance_pct is None
 
 
+def test_the_reader_that_needs_no_sdk_reports_the_same_quota_under_the_same_name() -> None:
+    """The server lists runners with this reader, matched to the runner by its name."""
+    fetcher = FakeQuotaFetcher(response={"total_granted": 100.0, "total_used": 25.0})
+    reader = OpenHandsQuotaAgent(api_key=_API_KEY)
+
+    assert reader.name == runners.OpenHandsAgent.name
+    assert reader.get_quota(fetcher=fetcher) == _make_agent().get_quota(fetcher=fetcher)
+
+
 def test_missing_api_key_returns_none_without_calling_fetcher() -> None:
     """When the API key is absent, get_quota() returns None and the fetcher is not called."""
 
@@ -56,12 +71,8 @@ def test_missing_api_key_returns_none_without_calling_fetcher() -> None:
             self.call_count += 1
             return {"total_granted": 100.0, "total_used": 0.0}
 
-    agent = _make_agent()
-    # Simulate a missing key by clearing _api_key after construction.
-    agent._api_key = ""  # pyright: ignore[reportPrivateUsage]
-
     fetcher = _CountingFetcher()
-    result = agent.get_quota(fetcher=fetcher)
+    result = OpenHandsQuotaAgent(api_key="").get_quota(fetcher=fetcher)
 
     assert result is None
     assert fetcher.call_count == 0

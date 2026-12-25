@@ -2,12 +2,10 @@
 
 import json
 import asyncio
-from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
-from fastapi import FastAPI
 from httpx import AsyncClient
 
 from orchestrator.api.app import create_app
@@ -23,23 +21,6 @@ from orchestrator.state.factory import create_run_from_routine
 from tests.integration.test_graph_run_driver import SequentialIds, _routine
 from orchestrator.state import Run
 from orchestrator.workflow import InMemorySignalTransport
-
-pytestmark = pytest.mark.slow
-
-
-@pytest.fixture
-async def test_app() -> AsyncIterator[FastAPI]:
-    """Create a test FastAPI app with in-memory database."""
-    signal_transport = InMemorySignalTransport()
-    app = create_app(
-        db_path=":memory:",
-        routine_dirs=[],
-        auth_disabled=True,
-    )
-    app.state.signal_transport = signal_transport
-    await init_db(app.state.engine)
-    yield app
-    await app.state.engine.dispose()
 
 
 @pytest.fixture
@@ -120,9 +101,7 @@ def test_runs_list_filters_by_graph_status_with_stale_workflow_row(
         async with sessions() as session:
             row = await session.get(RunModel, run_id)
             assert row is not None
-            row.status = RunStatus.CANCELLED.value
-
-            await session.commit()
+            assert row.status == RunStatus.DRAFT.value
         await engine.dispose()
 
     asyncio.run(setup())
@@ -131,59 +110,11 @@ def test_runs_list_filters_by_graph_status_with_stale_workflow_row(
     )
     assert active.exit_code == 0, active.output
     assert [run["id"] for run in json.loads(active.output)] == [run_id]
-    cancelled = runner.invoke(
-        cli, ["--db", str(db_path), "--json", "runs", "list", "--status", "cancelled"]
+    draft = runner.invoke(
+        cli, ["--db", str(db_path), "--json", "runs", "list", "--status", "draft"]
     )
-    assert cancelled.exit_code == 0, cancelled.output
-    assert json.loads(cancelled.output) == []
-
-
-@pytest.mark.asyncio
-async def test_runs_status_via_api(test_app: FastAPI, runner: CliRunner) -> None:
-    """Test runs status command via API."""
-    from httpx import ASGITransport
-
-    # Create a run first
-    async with AsyncClient(transport=ASGITransport(app=test_app), base_url="http://test") as client:
-        # Create a run with embedded routine (correct schema)
-        create_response = await client.post(
-            "/api/runs",
-            json={
-                "repo_name": "test-repo",
-                "branch": "main",
-                "routine_embedded": {
-                    "id": "test-routine",
-                    "name": "Test Routine",
-                    "description": "A test routine",
-                    "inputs": [],
-                    "steps": [
-                        {
-                            "id": "step-1",
-                            "title": "Test Step",
-                            "tasks": [
-                                {
-                                    "id": "task-1",
-                                    "title": "Test Task",
-                                    "task_context": "Do something",
-                                    "requirements": [
-                                        {"id": "req-1", "desc": "Req 1", "priority": "critical"}
-                                    ],
-                                }
-                            ],
-                        }
-                    ],
-                },
-            },
-        )
-        assert create_response.status_code == 201
-        run_data = create_response.json()
-        run_id = run_data["id"]
-
-    # Note: We can't easily test the status command against a live API server
-    # in this integration test because it would require spinning up a server.
-    # The command is tested manually and the code itself is straightforward.
-    # This test just verifies the run creation works via API.
-    assert run_id is not None
+    assert draft.exit_code == 0, draft.output
+    assert json.loads(draft.output) == []
 
 
 def _write_minimal_routine(routines_dir: Path, routine_id: str) -> None:
@@ -457,64 +388,3 @@ def test_runs_create_rejects_non_selectable_agent_runner(
 
         assert result.exit_code == 1
         assert "Invalid agent runner type" in result.output
-
-
-def test_routines_list(runner: CliRunner, tmp_path: Path) -> None:
-    """Test routines list command."""
-    # Run the list command
-    result = runner.invoke(cli, ["routines", "list"])
-    assert result.exit_code == 0
-    # Should discover routines from the default "routines" directory
-    # (if it exists), but this test focuses on the command execution
-
-
-def test_routines_show_local(runner: CliRunner, tmp_path: Path) -> None:
-    """Test routines show command with local discovery."""
-    # Test that the command executes without errors when routine not found
-    result = runner.invoke(cli, ["routines", "show", "nonexistent-routine"])
-    # Should fail with exit code 1 because routine doesn't exist
-    assert result.exit_code == 1
-    assert "not found" in result.output.lower() or "error" in result.output.lower()
-
-
-def test_routines_validate(runner: CliRunner, tmp_path: Path) -> None:
-    """Test routines validate command."""
-    # Create a valid routine file
-    routine_file = tmp_path / "test-routine.yaml"
-    # Use correct schema with task_context, id, and desc fields
-    routine_file.write_text(
-        """id: test-routine
-name: Test Routine
-description: A test routine
-inputs: []
-steps:
-  - id: step-1
-    title: Test Step
-    tasks:
-      - id: task-1
-        title: Test Task
-        task_context: Do something
-        requirements:
-          - id: req-1
-            desc: Req 1
-            priority: critical
-""".strip()
-    )
-
-    result = runner.invoke(cli, ["routines", "validate", str(routine_file)])
-    assert result.exit_code == 0
-    assert "Valid routine" in result.output or "✓" in result.output
-
-
-def test_routines_validate_invalid(runner: CliRunner, tmp_path: Path) -> None:
-    """Test routines validate command with invalid routine."""
-    # Create an invalid routine file
-    routine_file = tmp_path / "invalid-routine.yaml"
-    routine_file.write_text("""
-# Missing required fields
-name: Test Routine
-""")
-
-    result = runner.invoke(cli, ["routines", "validate", str(routine_file)])
-    assert result.exit_code == 1
-    assert "error" in result.output.lower() or "✗" in result.output

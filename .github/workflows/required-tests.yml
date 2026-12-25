@@ -20,8 +20,7 @@ jobs:
           - name: default
             checks: true
             command: uv run pytest && make test-ui
-          # Serial deterministic graph cases (timing assertions need no
-          # concurrent workers).
+          # Deterministic graph cases, including the slow and e2e ones.
           - name: graph-qualification
             checks: false
             command: make test-graph-qualification

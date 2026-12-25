@@ -1,4 +1,5 @@
 import pytest
+from fastapi import FastAPI
 from pathlib import Path
 from httpx import AsyncClient, ASGITransport
 from orchestrator.graph import task_region_id
@@ -17,8 +18,9 @@ from tests.integration.test_graph_api import (
 
 
 async def _assert_current_callback_retry_metadata(
-    tmp_path: Path, old_attempt: int, current_attempt: int, late_candidate_kind: str | None = None
+    tmp_path: Path, old_attempt: int, current_attempt: int, *late_candidate_kinds: str
 ) -> None:
+    """The current verifier's report owns the task, also after each late old candidate."""
     root = tmp_path
     await init_db(create_engine(str(root / "test.db")))
     app = create_app(
@@ -28,7 +30,6 @@ async def _assert_current_callback_retry_metadata(
         artifact_project_root=root,
         routine_dirs=[],
     )
-    results = []
     for case in ["needs_revision"]:
         run = "matrix-" + case
         await _save_manual_graph_run(app, run)
@@ -344,99 +345,57 @@ async def _assert_current_callback_retry_metadata(
         assert any((e.event_type == "verification_failed" for e in callback.events)), [
             e.model_dump(mode="json") for e in callback.events
         ]
-        if late_candidate_kind is not None:
-            async with app.state.session_factory() as s:
-                store = GraphEventStore(s)
-                await store.rebuild_read_models(run)
-                await store.rebuild_archival_views(run)
-                await s.commit()
-            async with AsyncClient(
-                transport=ASGITransport(app=app), base_url="http://test"
-            ) as control_client:
-                before = (await control_client.get(f"/api/runs/{run}")).json()["steps"][0]["tasks"][
-                    0
-                ]
-                assert before["grade_summary"][0]["grade"] == "C"
-            async with app.state.session_factory() as s:
-                store = GraphEventStore(s)
-                await store.append_events(
-                    run,
-                    await store.current_position(run),
-                    [
-                        _event(
-                            "output_record_accepted",
-                            {
-                                "record_id": "late-old-candidate",
-                                "record_kind": "output",
-                                "record_type": late_candidate_kind,
-                                "producer_node_id": "old-exhausted",
-                                "port": "candidate"
-                                if late_candidate_kind == "candidate"
-                                else "reader_output",
-                                "schema": "ImplementationCandidate"
-                                if late_candidate_kind == "candidate"
-                                else "FanOutInputs",
-                                "candidate_id": "late-old-candidate",
-                                "task_region_id": region,
-                                "attempt_number": 1,
-                                "value": {"summary": "old producing incarnation, later receipt"},
-                            },
-                        )
-                    ],
-                )
-                await s.commit()
-        async with app.state.session_factory() as s:
-            store = GraphEventStore(s)
-            await store.rebuild_read_models(run)
-            await store.rebuild_archival_views(run)
-            await s.commit()
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            response = await client.get("/api/runs/" + run)
-            details = {}
-            for node_id in ["z-old-verifier", "verifier"]:
-                node_response = await client.get(
-                    "/api/runs/" + run + "/graph/nodes/" + node_id + "?payload_mode=full"
-                )
-                details[node_id] = {
-                    "status": node_response.status_code,
-                    "body": node_response.json(),
+            await _assert_current_report_owns_the_task(app, client, run, "no late candidate")
+            for kind in late_candidate_kinds:
+                late = {
+                    "record_id": f"late-old-{kind}",
+                    "record_kind": "output",
+                    "record_type": kind,
+                    "producer_node_id": "old-exhausted",
+                    "port": "candidate" if kind == "candidate" else "reader_output",
+                    "schema": "ImplementationCandidate" if kind == "candidate" else "FanOutInputs",
+                    "candidate_id": f"late-old-{kind}",
+                    "task_region_id": region,
+                    "attempt_number": 1,
+                    "value": {"summary": "old producing incarnation, later receipt"},
                 }
-            async with app.state.session_factory() as s:
-                store = GraphEventStore(s)
-                await store.rebuild_read_models(run)
-                await store.rebuild_archival_views(run)
-                await s.commit()
-            replay = await client.get("/api/runs/" + run)
-            equal = response.json()["steps"] == replay.json()["steps"]
-            results.append(
-                {
-                    "case": case,
-                    "status": response.status_code,
-                    "body": response.json(),
-                    "replay": replay.json(),
-                    "replay_equal": equal,
-                    "full_nodes": details,
-                    "callback_events": [e.model_dump(mode="json") for e in callback.events],
-                    "produced_events": [e.model_dump(mode="json") for e in produced.events],
-                }
-            )
-    for r in results:
-        t = r["body"]["steps"][0]["tasks"][0]
-        assert r["status"] == 200 and r["replay_equal"], t
-        assert (t["current_attempt"], t["max_attempts"]) == (2, 5)
-        assert t["grade_summary"][0]["grade"] == "C"
-        assert (
-            next((a for a in t["attempts_summary"] if a["attempt_num"] == 2))["outcome"] == "failed"
-        )
-        assert "old-report" in str(r["full_nodes"]["z-old-verifier"])
-        assert "report" in str(r["full_nodes"]["verifier"])
+                async with app.state.session_factory() as s:
+                    store = GraphEventStore(s)
+                    position = await store.current_position(run)
+                    await store.append_events(
+                        run, position, [_event("output_record_accepted", late)]
+                    )
+                    await s.commit()
+                await _assert_current_report_owns_the_task(app, client, run, f"late {kind}")
+
+
+async def _assert_current_report_owns_the_task(
+    app: FastAPI, client: AsyncClient, run: str, after: str
+) -> None:
+    """Read the task from rebuilt read models."""
+    async with app.state.session_factory() as s:
+        store = GraphEventStore(s)
+        await store.rebuild_read_models(run)
+        await store.rebuild_archival_views(run)
+        await s.commit()
+    response = await client.get("/api/runs/" + run)
+    assert response.status_code == 200, after
+    task = response.json()["steps"][0]["tasks"][0]
+    assert (task["current_attempt"], task["max_attempts"]) == (2, 5), (after, task)
+    assert task["grade_summary"][0]["grade"] == "C", (after, task)
+    attempt = next(a for a in task["attempts_summary"] if a["attempt_num"] == 2)
+    assert attempt["outcome"] == "failed", (after, task)
+    for node_id, report in (("z-old-verifier", "old-report"), ("verifier", "report")):
+        node = await client.get(f"/api/runs/{run}/graph/nodes/{node_id}?payload_mode=full")
+        assert report in node.text, (after, node_id)
 
 
 @pytest.mark.graph_qualification
-async def test_current_callback_retry_metadata_ignores_old_candidate_counter(
+async def test_current_report_owns_the_task_against_old_counters_and_late_candidates(
     tmp_path: Path,
 ) -> None:
-    await _assert_current_callback_retry_metadata(tmp_path, 3, 2)
+    await _assert_current_callback_retry_metadata(tmp_path, 3, 2, "fan_out_inputs", "candidate")
 
 
 @pytest.mark.graph_qualification
@@ -731,22 +690,6 @@ async def test_real_joined_fanout_callback_late_candidate_preserves_current_exha
     await _assert_generic_candidate_callback_preserves_later_worker(
         tmp_path, "fan_out_inputs", "FanOutJoinedInputs"
     )
-
-
-@pytest.mark.graph_qualification
-async def test_late_generic_old_candidate_cannot_replace_current_verification_owner(
-    tmp_path: Path,
-) -> None:
-    await _assert_current_callback_retry_metadata(
-        tmp_path, 3, 2, late_candidate_kind="fan_out_inputs"
-    )
-
-
-@pytest.mark.graph_qualification
-async def test_late_old_implementation_candidate_cannot_replace_current_verification_owner(
-    tmp_path: Path,
-) -> None:
-    await _assert_current_callback_retry_metadata(tmp_path, 3, 2, late_candidate_kind="candidate")
 
 
 @pytest.mark.graph_qualification

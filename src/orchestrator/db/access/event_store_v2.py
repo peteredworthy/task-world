@@ -254,7 +254,10 @@ def create_wired_event_store_v2(
     include_outbox: bool = True,
     journal_max_bytes: int = 64 * 1024 * 1024,
 ) -> SqliteEventStore:
-    """Create a SqliteEventStore with outbox and projection listeners attached."""
+    """Create a SqliteEventStore with outbox and projection listeners attached.
+
+    It retries refused writes as the session's factory was told to.
+    """
     from orchestrator.db.access.jsonl_outbox import (
         JsonlOutboxObserver,
         resolve_default_journal_path_from_session,
@@ -264,7 +267,7 @@ def create_wired_event_store_v2(
         RunStateProjector,
     )
 
-    store = SqliteEventStore(session)
+    store = SqliteEventStore(session, session.info.get(RetryWithBackoff))
     journal_path = resolve_default_journal_path_from_session(session)
     if include_outbox and journal_path is not None:
         store.add_listener(JsonlOutboxObserver(journal_path, max_bytes=journal_max_bytes))

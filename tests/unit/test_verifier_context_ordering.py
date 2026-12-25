@@ -11,11 +11,7 @@ from typing import Any
 
 import pytest
 
-from orchestrator.graph import (
-    build_projection,
-    candidate_inspection_digest,
-    resolve_decision_context,
-)
+from orchestrator.graph import candidate_inspection_digest
 from tests.unit.test_candidate_inspection_validation import _payload
 from tests.unit.test_verification_evidence_context import _audit_events
 
@@ -23,7 +19,17 @@ from tests.unit.test_verification_evidence_context import _audit_events
 pytestmark = pytest.mark.graph_qualification
 
 
-def _inspection_audit_context() -> dict[str, Any]:
+# Imports only the graph kernel: each hash seed needs a new interpreter.
+_RESOLVE_CONTEXT = """
+import json, sys
+from orchestrator.graph import EventEnvelope, build_projection, resolve_decision_context
+events = [EventEnvelope.model_validate(event) for event in json.load(sys.stdin)]
+context = resolve_decision_context(build_projection(events), "planner-plan")
+print(json.dumps(context.protected_question_context(), sort_keys=True))
+"""
+
+
+def _inspection_audit_events() -> list[dict[str, Any]]:
     events = []
     for event in _audit_events():
         payload = deepcopy(event.payload)
@@ -40,17 +46,17 @@ def _inspection_audit_context() -> dict[str, Any]:
                 "candidate_inspection": facts,
                 "candidate_inspection_sha256": candidate_inspection_digest(facts),
             }
-        events.append(event.model_copy(update={"payload": payload}))
-    return resolve_decision_context(
-        build_projection(events), "planner-plan"
-    ).protected_question_context()
+        events.append(event.model_copy(update={"payload": payload}).model_dump(mode="json"))
+    return events
 
 
 def test_frozen_audit_context_matches_across_fresh_hash_seed_processes() -> None:
+    events = json.dumps(_inspection_audit_events())
     contexts = []
     for seed in ("0", "1", "2", "3"):
         result = subprocess.run(
-            [sys.executable, "-m", "tests.unit.test_verifier_context_ordering"],
+            [sys.executable, "-c", _RESOLVE_CONTEXT],
+            input=events,
             env={**os.environ, "PYTHONHASHSEED": seed},
             check=True,
             capture_output=True,
@@ -64,7 +70,3 @@ def test_frozen_audit_context_matches_across_fresh_hash_seed_processes() -> None
     assert all(context == contexts[0] for context in contexts[1:]), (
         "All frozen context fields must survive fresh-process hash randomization."
     )
-
-
-if __name__ == "__main__":
-    print(json.dumps(_inspection_audit_context(), sort_keys=True))

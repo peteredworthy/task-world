@@ -6,6 +6,7 @@ import sys
 import pytest
 
 from orchestrator.config import ProgramCommand, RoutineSource
+from orchestrator.db import ReliablePlanQualificationRepository
 from tests.integration.git_helpers import _commit_file
 from tests.integration.test_backend_program import install_program
 from tests.integration.test_graph_sequential_product_path import _make_joined_harness
@@ -47,12 +48,16 @@ async def test_stale_wrong_version_and_incapable_launch_never_consume_a_grant(
         assert valid.status_code == 201, valid.text
         assert valid.json()["source_sha"] == source
         authorized = {**launch, "reliable_plan_qualification_reference": valid.json()["reference"]}
-        old = await h.client.post(endpoint, json={"interaction_contract": "legacy"})
-        assert old.status_code == 201, old.text
+        # A grant the server issued for the earlier contract, as its store holds it.
+        legacy = "rpq_" + "legacy" * 6
+        async with h.app.state.session_factory() as session:
+            facts = {"qualification": {"interaction_contract": "legacy"}}
+            await ReliablePlanQualificationRepository(session).issue(legacy, facts)
+            await session.commit()
         for _ in range(2):
             invalid = await h.client.post(
                 "/api/runs",
-                json={**launch, "reliable_plan_qualification_reference": old.json()["reference"]},
+                json={**launch, "reliable_plan_qualification_reference": legacy},
             )
             assert invalid.status_code == 422 and "grant differs" in invalid.text
         incapable = await h.client.post(
@@ -74,6 +79,13 @@ async def test_stale_wrong_version_and_incapable_launch_never_consume_a_grant(
             "config",
             "acceptance_command_timeout_seconds",
         ]
+        for change in (
+            {"merge_strategy": "merge"},
+            {"config": {"_program_commands": {}}},
+            {"config": {"acceptance_command_timeout_seconds": 120}},
+        ):
+            altered = await h.client.post("/api/runs", json={**authorized, **change})
+            assert altered.status_code == 422, altered.text
         settings.program_commands = {"acceptance": ProgramCommand(argv=[sys.executable, "-V"])}
         changed = await h.client.post("/api/runs", json=authorized)
         assert changed.status_code == 422 and "grant differs" in changed.text

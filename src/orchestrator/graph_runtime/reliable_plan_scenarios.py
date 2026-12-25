@@ -64,6 +64,9 @@ class ReliablePlanScenarioAssertionError(AssertionError):
 ScenarioExecutor = Callable[
     [ReliablePlanScenarioDefinition], Awaitable[ReliablePlanScenarioObservation]
 ]
+JoinedCaseExecutor = Callable[
+    [Path, tuple[JoinedCaseId, ...]], Awaitable[dict[JoinedCaseId, JoinedDriverEvidence]]
+]
 
 
 @dataclass(frozen=True)
@@ -243,17 +246,20 @@ class ReliablePlanProductPathRunner:
             await probe.close()
 
     async def run_joined_cases(
-        self, manifest: ReliablePlanJoinedCaseManifest
+        self,
+        manifest: ReliablePlanJoinedCaseManifest,
+        *,
+        execute: JoinedCaseExecutor | None = None,
     ) -> ReliablePlanJoinedCaseRun:
         """Run the fixed joined correction/failure set on the real graph driver.
 
-        Each case owns its Git fixture, database and runtime, so cases run in
-        separate processes; their observations are validated in manifest order.
+        Each case owns its Git fixture, database and runtime, so by default cases
+        run in separate processes; their observations are validated in manifest order.
         """
         executed: tuple[JoinedCaseId, ...] = tuple(
             case.case_id for case in manifest.cases if case.case_id != "compatibility"
         )
-        observed_by_case = await _run_joined_cases_in_processes(self._root, executed)
+        observed_by_case = await (execute or run_joined_cases_in_processes)(self._root, executed)
         observations: list[ReliablePlanJoinedCaseObservation] = []
         for case in manifest.cases:
             if case.case_id == "compatibility":
@@ -1749,7 +1755,7 @@ def _run_joined_case_in_process(root: Path, case_id: JoinedCaseId) -> JoinedDriv
     return asyncio.run(run_joined_driver_case(root, case_id))
 
 
-async def _run_joined_cases_in_processes(
+async def run_joined_cases_in_processes(
     root: Path, case_ids: tuple[JoinedCaseId, ...]
 ) -> dict[JoinedCaseId, JoinedDriverEvidence]:
     """Run independent joined cases in parallel worker processes."""
@@ -1781,9 +1787,10 @@ async def run_reliable_plan_joined_cases(
     manifest: ReliablePlanJoinedCaseManifest,
     *,
     root: Path,
+    execute: JoinedCaseExecutor | None = None,
 ) -> ReliablePlanJoinedCaseRun:
     """Run Slice 6C's joined correction and failure cases deterministically."""
-    return await ReliablePlanProductPathRunner(root).run_joined_cases(manifest)
+    return await ReliablePlanProductPathRunner(root).run_joined_cases(manifest, execute=execute)
 
 
 def _joined_compatibility_observation(

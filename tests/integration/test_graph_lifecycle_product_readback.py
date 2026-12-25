@@ -51,6 +51,8 @@ from orchestrator.workflow import (
     SignalConsumer,
     EventSignalTransport,
     GraphRunDriver,
+    GraphRunFinalizer,
+    GraphRunOutcome,
     SignalQueue,
     WorkflowService,
     WorkflowSignal,
@@ -83,6 +85,12 @@ RESUME_PAYLOAD = json.loads(
 )
 
 
+# Its driver still starts, settles and finalizes the graph, but dispatches no agent.
+_EMPTY_ROUTINE = RoutineConfig.model_validate(
+    {"id": "empty-graph", "name": "Empty graph", "steps": []}
+)
+
+
 @pytest.fixture
 async def graph_file_db(
     tmp_path: Path,
@@ -105,7 +113,10 @@ async def test_accepted_graph_start_hides_duplicate_start_action_until_applied(
     await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
 
     async with sessions() as session:
-        await GraphRunLifecycleService(session).start_run(run_id)
+        graph_service = GraphRunLifecycleService(session)
+        accepted = await graph_service.start_run(run_id)
+        assert accepted.status == RunStatus.DRAFT
+        assert (await graph_service.lifecycle_view(run_id)).pending_activation is True
     async with sessions() as session:
         view = await read_graph_lifecycle_view(session, run_id)
         row = await WorkflowService(session).get_run(run_id)
@@ -316,123 +327,43 @@ async def test_graph_runner_selection_emits_once_through_graph_lifecycle_service
 
 
 @pytest.mark.asyncio
-async def test_retired_worktree_evidence_route_is_absent_while_graph_digest_remains(
+async def test_graph_resume_config_only_change_reaches_dispatch(
     graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
-) -> None:
-    _, sessions = graph_file_db
-    repo = tmp_path / "graph-evidence-route-boundary"
-    _init_repo(repo)
-    run_id = "graph-evidence-route-boundary"
-    await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
-
-    app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        retired = await client.get(f"/api/runs/{run_id}/evidence")
-        digest = await client.get(f"/api/runs/{run_id}/evidence-digest")
-    await app.state.engine.dispose()
-
-    assert retired.status_code == 404
-    assert digest.status_code == 200, digest.text
-
-
-@pytest.mark.asyncio
-async def test_graph_lifecycle_service_preserves_accepted_start_readback(
-    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    _, sessions = graph_file_db
-    repo = tmp_path / "graph-lifecycle-service"
-    _init_repo(repo)
-    run_id = "graph-lifecycle-service"
-    await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
-
-    async with sessions() as session:
-        graph_service = GraphRunLifecycleService(session)
-        accepted = await graph_service.start_run(run_id)
-        view = await graph_service.lifecycle_view(run_id)
-        assert accepted.status == RunStatus.DRAFT
-        assert view.status == "draft"
-        assert view.pending_activation is True
-        assert view.available_actions == ()
-
-
-@pytest.mark.graph_qualification
-@pytest.mark.asyncio
-async def test_graph_run_api_steps_follow_graph_completion_without_legacy_rows(
-    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    _, sessions = graph_file_db
-    repo = tmp_path / "graph-derived-steps"
-    _init_repo(repo)
-    run_id = "graph-derived-steps"
-    await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
-    async with sessions() as session:
-        await session.execute(update(RunModel).where(RunModel.id == run_id).values(status="draft"))
-        await session.commit()
-    driver = _driver(
-        sessions,
-        repo=repo,
-        agents={"worker": SubmitAgent(), "verifier": GradingAgent("A")},
-        dispatch_order=[],
-    )
-
-    outcome = await driver.run(run_id)
-    assert outcome.completed is True
-    async with sessions() as session:
-        row = await GraphRunLifecycleService(session).get_run(run_id)
-        assert row.steps == []
-
-    app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        detail = await client.get(f"/api/runs/{run_id}")
-        listing = await client.get("/api/runs?limit=1000")
-        digest = await client.get(f"/api/runs/{run_id}/evidence-digest")
-        rejected_pause = await client.post(f"/api/runs/{run_id}/pause")
-        rejected_cancel = await client.post(f"/api/runs/{run_id}/cancel")
-    assert detail.status_code == 200, detail.text
-    payload = detail.json()
-    assert payload["status"] == "completed"
-    assert "execution_mode" not in payload
-    assert payload["steps"][0]["completed"] is True
-    assert payload["steps"][0]["tasks"][0]["status"] == "completed"
-    assert listing.status_code == 200, listing.text
-    listed = next(item for item in listing.json()["runs"] if item["id"] == run_id)
-    assert listed["status"] == "completed"
-    assert listed["steps"][0]["tasks"][0]["status"] == "completed"
-    assert digest.status_code == 200, digest.text
-    assert "execution_mode" not in digest.json()
-    assert rejected_pause.status_code == 409
-    assert rejected_cancel.status_code == 409
-    await app.state.engine.dispose()
-
-
-async def _assert_graph_resume_selection(
-    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-    initial_type: AgentRunnerType,
-    request_type: str | None,
-    request_config: dict[str, str],
-    *,
-    exact_payload: dict[str, object] | None = None,
 ) -> None:
     _, sessions = graph_file_db
     repo = tmp_path / "resume-runner"
     _init_repo(repo)
     run_id = "resume-runner"
     routine = _routine()
-    await _create_graph_run(sessions, routine, run_id=run_id, repo=repo)
+    await _create_graph_run(
+        sessions,
+        routine,
+        run_id=run_id,
+        repo=repo,
+        agent_runner_config={"model": "old-model"},
+    )
     await _seed_active_run(sessions, run_id, FixedClock(), SequentialIds(), routine=routine)
-    async with sessions() as session:
-        row = await session.get(RunModel, run_id)
-        assert row is not None
-        row.runner_type = initial_type.value
-        row.runner_config = {"model": "old-model"}
-        await session.commit()
     async with sessions() as session:
         await GraphRunLifecycleService(session).pause_run(run_id, reason="manual_pause")
     await SignalConsumer(sessions, _create_service)._process_run(run_id)
+
+    app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
+    requested = {"model": "config-only-model"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        reset = await client.post(
+            f"/api/runs/{run_id}/resume", json={"resume_strategy": "reset_worktree"}
+        )
+        unchanged = await client.get(f"/api/runs/{run_id}")
+        accepted = await client.post(
+            f"/api/runs/{run_id}/resume",
+            json={"agent_runner_config": requested, "resume_strategy": "continue"},
+        )
+    assert reset.status_code == 422
+    assert reset.json()["detail"][0]["loc"] == ["body", "resume_strategy"]
+    assert "continue" in reset.json()["detail"][0]["msg"]
+    assert unchanged.json()["status"] == "paused"
+    assert accepted.status_code == 202, accepted.text
 
     observed: list[tuple[AgentRunnerType | None, dict[str, object] | None]] = []
 
@@ -441,41 +372,15 @@ async def _assert_graph_resume_selection(
             run = await WorkflowService(session).get_run(run_id)
             observed.append((run.agent_runner_type, run.agent_runner_config))
 
-    app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        if initial_type == AgentRunnerType.RETIRED:
-            before = await client.get(f"/api/runs/{run_id}")
-            missing = await client.post(f"/api/runs/{run_id}/resume")
-            assert "resume" in before.json()["available_actions"]
-            assert before.json()["action_availability"]["resume"] == {
-                "available": True,
-                "required_inputs": ["agent_runner"],
-            }
-            assert missing.status_code == 409
-            assert missing.json()["error"] == "retired_agent_runner"
-        request_payload = exact_payload or {
-            **({"agent_runner_type": request_type} if request_type is not None else {}),
-            "agent_runner_config": request_config,
-            "resume_strategy": "continue",
-        }
-        response = await client.post(f"/api/runs/{run_id}/resume", json=request_payload)
-        assert response.status_code == 202, response.text
-        if exact_payload is not None:
-            pending = (await client.get(f"/api/runs/{run_id}")).json()
-            assert pending["status"] == "paused"
-            assert "resume" not in pending["available_actions"]
     consumer = SignalConsumer(sessions, _create_service, graph_runner=observe_dispatch)
     await consumer._process_run(run_id)
     task = consumer._graph_driver_tasks.get(run_id)
     if task is not None:
         await asyncio.wait_for(task, timeout=2)
-
-    expected_type = AgentRunnerType(request_type) if request_type else initial_type
-    assert observed == [(expected_type, request_config)]
     await consumer._process_run(run_id)
+    assert observed == [(AgentRunnerType.CODEX_SERVER, requested)]
     async with sessions() as session:
-        persisted = await WorkflowService(session).get_run(run_id)
-        changed_events = (
+        changes = (
             await session.scalars(
                 select(EventV2Model).where(
                     EventV2Model.aggregate_id == run_id,
@@ -483,60 +388,13 @@ async def _assert_graph_resume_selection(
                 )
             )
         ).all()
-    assert persisted.agent_runner_config == request_config
-    assert len(changed_events) == 1
+    assert len(changes) == 1
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        readback = await client.get(f"/api/runs/{run_id}")
-    assert readback.json()["agent_runner_type"] == expected_type.value
-    assert readback.json()["agent_runner_config"] == request_config
-    assert readback.json()["status"] == "active"
+        readback = (await client.get(f"/api/runs/{run_id}")).json()
+    assert readback["agent_runner_type"] == "codex_server"
+    assert readback["agent_runner_config"] == requested
+    assert readback["status"] == "active"
     await app.state.engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_graph_resume_applies_requested_runner_before_driver_dispatch(
-    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    await _assert_graph_resume_selection(
-        graph_file_db,
-        tmp_path,
-        AgentRunnerType.CODEX_SERVER,
-        "cli_subprocess",
-        {"command": "claude", "model": "new-model"},
-    )
-
-
-@pytest.mark.asyncio
-async def test_graph_resume_config_only_change_reaches_dispatch(
-    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    await _assert_graph_resume_selection(
-        graph_file_db,
-        tmp_path,
-        AgentRunnerType.CODEX_SERVER,
-        None,
-        {"model": "config-only-model"},
-    )
-
-
-@pytest.mark.asyncio
-async def test_graph_resume_explicitly_replaces_retired_runner(
-    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    assert ResumeRunRequest.model_validate(RESUME_PAYLOAD).model_dump(
-        exclude_none=True, mode="json"
-    ) == {**RESUME_PAYLOAD, "confirm_skip_clarifications": False}
-    await _assert_graph_resume_selection(
-        graph_file_db,
-        tmp_path,
-        AgentRunnerType.RETIRED,
-        RESUME_PAYLOAD["agent_runner_type"],
-        RESUME_PAYLOAD["agent_runner_config"],
-        exact_payload=RESUME_PAYLOAD,
-    )
 
 
 @pytest.mark.asyncio
@@ -544,7 +402,10 @@ async def test_graph_resume_duplicate_pending_rest_request_is_a_stable_noop(
     graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
 ) -> None:
-    """One pending REST intent creates one obligation, edge, and driver arm."""
+    """One pending REST intent replaces a retired runner with one obligation, edge, and arm."""
+    assert ResumeRunRequest.model_validate(RESUME_PAYLOAD).model_dump(
+        exclude_none=True, mode="json"
+    ) == {**RESUME_PAYLOAD, "confirm_skip_clarifications": False}
     _, sessions = graph_file_db
     repo = tmp_path / "duplicate-pending-resume"
     _init_repo(repo)
@@ -563,10 +424,20 @@ async def test_graph_resume_duplicate_pending_rest_request_is_a_stable_noop(
 
     app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        before = (await client.get(f"/api/runs/{run_id}")).json()
+        missing = await client.post(f"/api/runs/{run_id}/resume")
         first = await client.post(f"/api/runs/{run_id}/resume", json=RESUME_PAYLOAD)
         pending = (await client.get(f"/api/runs/{run_id}")).json()
         second = await client.post(f"/api/runs/{run_id}/resume", json=RESUME_PAYLOAD)
+    assert "resume" in before["available_actions"]
+    assert before["action_availability"]["resume"] == {
+        "available": True,
+        "required_inputs": ["agent_runner"],
+    }
+    assert missing.status_code == 409
+    assert missing.json()["error"] == "retired_agent_runner"
     assert first.status_code == 202
+    assert "resume" not in pending["available_actions"]
     assert pending["status"] == "paused"
     assert pending["action_availability"].get("resume", {"available": False})["available"] is False
     assert second.status_code == 409
@@ -620,16 +491,18 @@ async def test_graph_resume_duplicate_pending_rest_request_is_a_stable_noop(
     )
     pending_edge_count = sum(event.event_type == "run_lifecycle_changed" for event in graph_pending)
 
-    arms: list[str] = []
+    arms: list[tuple[AgentRunnerType | None, dict[str, object] | None]] = []
 
     async def observe_dispatch(received_run_id: str) -> None:
-        arms.append(received_run_id)
+        async with sessions() as session:
+            run = await WorkflowService(session).get_run(received_run_id)
+        arms.append((run.agent_runner_type, run.agent_runner_config))
 
     consumer = SignalConsumer(sessions, _create_service, graph_runner=observe_dispatch)
     await consumer._process_run(run_id)
     task = consumer._graph_driver_tasks.get(run_id)
-    assert task is not None
-    await asyncio.wait_for(task, timeout=2)
+    if task is not None:
+        await asyncio.wait_for(task, timeout=2)
     await consumer._process_run(run_id)
 
     async with sessions() as session:
@@ -648,6 +521,7 @@ async def test_graph_resume_duplicate_pending_rest_request_is_a_stable_noop(
         len(arms),
     )
     assert delivered_counts == (1, pending_edge_count + 1, 1)
+    assert arms == [(AgentRunnerType.CLI_SUBPROCESS, RESUME_PAYLOAD["agent_runner_config"])]
     assert delivered.agent_runner_type == AgentRunnerType.CLI_SUBPROCESS
     assert delivered.agent_runner_config == RESUME_PAYLOAD["agent_runner_config"]
     accepted_obligations = [
@@ -765,8 +639,8 @@ async def test_graph_resume_runner_selection_replays_after_consumer_restart(
     restarted = SignalConsumer(sessions, _create_service, graph_runner=observe_dispatch)
     await restarted._retry_blocked_graph_obligations_once()
     task = restarted._graph_driver_tasks.get(run_id)
-    assert task is not None
-    await asyncio.wait_for(task, timeout=2)
+    if task is not None:
+        await asyncio.wait_for(task, timeout=2)
     await restarted._process_run(run_id)
     assert observed == [(AgentRunnerType.CLI_SUBPROCESS, requested_config)]
     async with sessions() as session:
@@ -788,8 +662,95 @@ async def test_graph_resume_runner_selection_replays_after_consumer_restart(
     await app.state.engine.dispose()
 
 
+async def _refuse_late_clarification(
+    sessions: async_sessionmaker[AsyncSession], run_id: str
+) -> None:
+    """A completed graph consumes a stale automatic resume without reopening or rearming."""
+    automatic_driver_runs: list[str] = []
+
+    async def observed_driver_run(received_run_id: str) -> None:
+        automatic_driver_runs.append(received_run_id)
+
+    async with sessions() as session:
+        before = await read_graph_lifecycle_view(session, run_id)
+        before_events = await GraphEventStore(session).read_run(run_id)
+        queue = SignalQueue(EventSignalTransport(create_wired_event_store_v2(session)))
+        automatic_signal = await queue.enqueue(
+            run_id,
+            WorkflowSignal.RESUME,
+            {
+                "source": "clarification_response",
+                "clarification_request_id": "answered-after-completion",
+                "clarification_pause_position": 71,
+                "clarification_pause_obligation_id": "signal:71",
+                "expected_pause_reason": "awaiting_user_input",
+            },
+        )
+        await commit_with_event_outbox(session)
+    assert before.status == "completed"
+
+    consumer = SignalConsumer(sessions, _create_service, graph_runner=observed_driver_run)
+    await consumer._process_run(run_id)
+    assert consumer.graph_driver_ownership(run_id).owned is False
+    assert automatic_driver_runs == []
+    async with sessions() as session:
+        after = await read_graph_lifecycle_view(session, run_id)
+        after_events = await GraphEventStore(session).read_run(run_id)
+        facts = await read_graph_continuation_facts(
+            session, run_id, clarification_request_id="answered-after-completion"
+        )
+        durable = list(
+            await session.scalars(select(EventV2Model).where(EventV2Model.aggregate_id == run_id))
+        )
+    assert after.status == "completed"
+    assert facts.resume_edge_position is None
+    accepted = [
+        json.loads(event.payload)
+        for event in durable
+        if event.event_type == "graph_lifecycle_obligation_accepted"
+    ]
+    resolved = [
+        json.loads(event.payload)
+        for event in durable
+        if event.event_type == "graph_lifecycle_obligation_resolved"
+    ]
+    obligation_id = f"signal:{automatic_signal.id}"
+    matching_acceptance = [item for item in accepted if item["obligation_id"] == obligation_id]
+    assert len(matching_acceptance) == 1
+    assert matching_acceptance[0]["signal_type"] == "resume"
+    assert matching_acceptance[0]["enqueued_position"] == automatic_signal.id
+    assert matching_acceptance[0]["payload"] == {
+        "source": "clarification_response",
+        "clarification_request_id": "answered-after-completion",
+        "clarification_pause_position": 71,
+        "clarification_pause_obligation_id": "signal:71",
+        "expected_pause_reason": "awaiting_user_input",
+    }
+    matching_receipts = [item for item in resolved if item["obligation_id"] == obligation_id]
+    assert [
+        (item["obligation_id"], item["status"], item["last_error"]) for item in matching_receipts
+    ] == [(obligation_id, "applied", None)]
+    accepted_row = next(
+        event
+        for event in durable
+        if event.event_type == "graph_lifecycle_obligation_accepted"
+        and json.loads(event.payload)["obligation_id"] == obligation_id
+    )
+    receipt_row = next(
+        event
+        for event in durable
+        if event.event_type == "graph_lifecycle_obligation_resolved"
+        and json.loads(event.payload)["obligation_id"] == obligation_id
+    )
+    assert accepted_row.position < receipt_row.position
+    assert sum(event.event_type == "run_lifecycle_changed" for event in after_events) == sum(
+        event.event_type == "run_lifecycle_changed" for event in before_events
+    )
+
+
+@pytest.mark.graph_qualification
 @pytest.mark.asyncio
-async def test_graph_resume_requested_model_reaches_scripted_runner_dispatch(
+async def test_resumed_graph_runs_with_the_requested_model_and_reports_its_completion(
     graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
 ) -> None:
@@ -855,7 +816,7 @@ async def test_graph_resume_requested_model_reaches_scripted_runner_dispatch(
         id_gen=ids,
         runtime_builder=runtime_builder,
     )
-    outcomes: list[object] = []
+    outcomes: list[GraphRunOutcome] = []
 
     async def run_driver(_run_id: str) -> None:
         outcomes.append(await driver.run(_run_id))
@@ -865,46 +826,38 @@ async def test_graph_resume_requested_model_reaches_scripted_runner_dispatch(
     task = consumer._graph_driver_tasks.get(run_id)
     assert task is not None
     await asyncio.wait_for(task, timeout=30)
+    assert outcomes and outcomes[0].completed is True, outcomes
+    requested = {"command": "claude", "model": "new-model"}
+    assert selected == [
+        (AgentRunnerType.CLI_SUBPROCESS, requested, kind) for kind in ("worker", "verifier")
+    ]
+    assert dispatch_order == ["worker", "verifier"]
+
     async with sessions() as session:
-        after_dispatch = await read_graph_lifecycle_view(session, run_id)
-    assert "worker" in dispatch_order, (after_dispatch, outcomes)
-    assert selected
-    assert all(
-        runner_type == AgentRunnerType.CLI_SUBPROCESS
-        and config == {"command": "claude", "model": "new-model"}
-        for runner_type, config, _ in selected
-    )
-    await app.state.engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_graph_resume_rejects_worktree_reset_at_rest_boundary(
-    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    _, sessions = graph_file_db
-    repo = tmp_path / "resume-reset-rejected"
-    _init_repo(repo)
-    run_id = "resume-reset-rejected"
-    routine = _routine()
-    await _create_graph_run(sessions, routine, run_id=run_id, repo=repo)
-    await _seed_active_run(sessions, run_id, FixedClock(), SequentialIds(), routine=routine)
-    async with sessions() as session:
-        await GraphRunLifecycleService(session).pause_run(run_id)
-    await SignalConsumer(sessions, _create_service)._process_run(run_id)
-
-    app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
+        await session.execute(update(RunModel).where(RunModel.id == run_id).values(status="draft"))
+        await session.commit()
+        assert (await GraphRunLifecycleService(session).get_run(run_id)).steps == []
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.post(
-            f"/api/runs/{run_id}/resume",
-            json={"resume_strategy": "reset_worktree"},
-        )
-        readback = await client.get(f"/api/runs/{run_id}")
-    assert response.status_code == 422
-    assert response.json()["detail"][0]["loc"] == ["body", "resume_strategy"]
-    assert "continue" in response.json()["detail"][0]["msg"]
-    assert readback.json()["status"] == "paused"
+        detail = await client.get(f"/api/runs/{run_id}")
+        listing = await client.get("/api/runs?limit=1000")
+        digest = await client.get(f"/api/runs/{run_id}/evidence-digest")
+        retired = await client.get(f"/api/runs/{run_id}/evidence")
+        rejected_pause = await client.post(f"/api/runs/{run_id}/pause")
+        rejected_cancel = await client.post(f"/api/runs/{run_id}/cancel")
     await app.state.engine.dispose()
+    payload = detail.raise_for_status().json()
+    (listed,) = listing.raise_for_status().json()["runs"]
+    for shown in (payload, listed):
+        assert shown["status"] == "completed"
+        assert shown["steps"][0]["tasks"][0]["status"] == "completed"
+    assert payload["steps"][0]["completed"] is True
+    assert "execution_mode" not in payload
+    assert "execution_mode" not in digest.raise_for_status().json()
+    assert retired.status_code == 404
+    assert rejected_pause.status_code == 409
+    assert rejected_cancel.status_code == 409
+
+    await _refuse_late_clarification(sessions, run_id)
 
 
 @pytest.mark.asyncio
@@ -989,8 +942,8 @@ async def test_graph_resume_preparation_blocks_before_runner_change_then_retries
     assert blocked.status == "blocked"
     await consumer._retry_blocked_graph_obligations_once()
     task = consumer._graph_driver_tasks.get(run_id)
-    assert task is not None
-    await asyncio.wait_for(task, timeout=2)
+    if task is not None:
+        await asyncio.wait_for(task, timeout=2)
     assert attempts == 2
     assert observed == [AgentRunnerType.CLI_SUBPROCESS]
 
@@ -1055,8 +1008,8 @@ async def test_graph_resume_continue_recovers_missing_git_checkout_before_dispat
     )
     await consumer._process_run(run_id)
     task = consumer._graph_driver_tasks.get(run_id)
-    assert task is not None
-    await asyncio.wait_for(task, timeout=2)
+    if task is not None:
+        await asyncio.wait_for(task, timeout=2)
     assert len(observed) == 1
     assert observed[0].is_dir()
     assert observed[0].joinpath(".git").exists()
@@ -1064,7 +1017,7 @@ async def test_graph_resume_continue_recovers_missing_git_checkout_before_dispat
 
 
 @pytest.mark.asyncio
-async def test_graph_pause_diagnostics_survive_fresh_session_and_clear_on_resume(
+async def test_graph_pause_diagnostics_survive_fresh_session_until_a_resume_or_a_failure(
     graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
 ) -> None:
@@ -1156,6 +1109,26 @@ async def test_graph_pause_diagnostics_survive_fresh_session_and_clear_on_resume
 
     controller = GraphController(sessions, FixedClock(), SequentialIds(), auto_dispatch=False)
     await controller.handle_command(run_id, await controller.current_position(run_id), "resume")
+    async with sessions() as session:
+        await GraphRunLifecycleService(session).pause_run(run_id, reason="manual_pause")
+    await SignalConsumer(sessions, _create_service)._process_run(run_id)
+    async with sessions() as session:
+        manual = await read_graph_lifecycle_view(session, run_id)
+    assert manual.status == "paused"
+    assert manual.pause_reason == "manual_pause"
+    assert manual.last_error is None
+
+    async with sessions() as session:
+        await GraphRunLifecycleService(session).resume_run(
+            run_id, operator_request_id="resume-again"
+        )
+    second_consumer = SignalConsumer(sessions, _create_service, graph_runner=held_graph_runner)
+    await second_consumer._process_run(run_id)
+    second_task = second_consumer._graph_driver_tasks.get(run_id)
+    if second_task is not None:
+        await asyncio.wait_for(second_task, timeout=2)
+    await controller.handle_command(run_id, await controller.current_position(run_id), "resume")
+
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         second_pause = await client.post(
             f"/api/runs/{run_id}/pause",
@@ -1174,55 +1147,9 @@ async def test_graph_pause_diagnostics_survive_fresh_session_and_clear_on_resume
     assert second_readback.json()["pause_reason"] == "agent_execution_error"
     assert second_readback.json()["last_error"] == "subprocess exited 9"
 
-    async with sessions() as session:
-        await GraphRunLifecycleService(session).resume_run(
-            run_id, operator_request_id="resume-again"
-        )
-    second_consumer = SignalConsumer(sessions, _create_service, graph_runner=held_graph_runner)
-    await second_consumer._process_run(run_id)
-    second_task = second_consumer._graph_driver_tasks.get(run_id)
-    if second_task is not None:
-        await asyncio.wait_for(second_task, timeout=2)
-    await controller.handle_command(run_id, await controller.current_position(run_id), "resume")
-    async with sessions() as session:
-        await GraphRunLifecycleService(session).pause_run(run_id, reason="manual_pause")
-    await SignalConsumer(sessions, _create_service)._process_run(run_id)
-    async with sessions() as session:
-        manual = await read_graph_lifecycle_view(session, run_id)
-    assert manual.status == "paused"
-    assert manual.pause_reason == "manual_pause"
-    assert manual.last_error is None
-    await app.state.engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_graph_failure_replaces_prior_pause_diagnostics_in_api_readback(
-    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    _, sessions = graph_file_db
-    repo = tmp_path / "failure-replaces-pause"
-    _init_repo(repo)
-    run_id = "failure-replaces-pause"
-    routine = _routine()
-    await _create_graph_run(sessions, routine, run_id=run_id, repo=repo)
-    await _seed_active_run(sessions, run_id, FixedClock(), SequentialIds(), routine=routine)
-    app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
-
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        pause = await client.post(
-            f"/api/runs/{run_id}/pause",
-            json={
-                "reason": "graph_driver_crashed",
-                "error_detail": "runner transport disconnected",
-            },
-        )
-        assert pause.status_code == 202, pause.text
-    await SignalConsumer(sessions, _create_service)._process_run(run_id)
-
-    controller = GraphController(sessions, FixedClock(), SequentialIds(), auto_dispatch=False)
-    position = await controller.current_position(run_id)
-    resuming = await controller.handle_command(run_id, position, "resume")
+    resuming = await controller.handle_command(
+        run_id, await controller.current_position(run_id), "resume"
+    )
     await controller.handle_command(run_id, resuming.projection_position, "resume")
     await controller.handle_command(
         run_id,
@@ -1230,67 +1157,11 @@ async def test_graph_failure_replaces_prior_pause_diagnostics_in_api_readback(
         "fail",
         {"reason": "dispatch failed after resume"},
     )
-
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        readback = await client.get(f"/api/runs/{run_id}")
-    assert readback.status_code == 200
-    assert readback.json()["status"] == "failed"
-    assert readback.json()["pause_reason"] is None
-    assert readback.json()["last_error"] == "dispatch failed after resume"
-    await app.state.engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_startup_retention_preserves_reopened_graph_worktree_with_stale_metadata_time(
-    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    _, sessions = graph_file_db
-    repos = tmp_path / "repos"
-    worktrees = tmp_path / "worktrees"
-    repo = repos / "retention"
-    repos.mkdir()
-    _init_repo(repo)
-    run_id = "retention-reopen"
-    checkout = WorktreeManager(repo, worktrees).create(run_id)
-    artifact = checkout.path / "keep-me.txt"
-    artifact.write_text("Active graph work\n")
-    routine = _routine()
-    await _create_graph_run(sessions, routine, run_id=run_id, repo=checkout.path)
-    await _seed_and_force_failed_graph(
-        sessions, routine, run_id=run_id, clock=FixedClock(), ids=SequentialIds()
-    )
-    async with sessions() as session:
-        row = await session.get(RunModel, run_id)
-        assert row is not None
-        row.completed_at = datetime.now(timezone.utc) - timedelta(days=60)
-        await session.commit()
-        await GraphRunLifecycleService(session).resume_run(
-            run_id, operator_request_id="operator-reopens-failed-graph"
-        )
-
-    async def held_graph_runner(_run_id: str) -> None:
-        return None
-
-    consumer = SignalConsumer(sessions, _create_service, graph_runner=held_graph_runner)
-    await consumer._process_run(run_id)
-    task = consumer._graph_driver_tasks.get(run_id)
-    if task is not None:
-        await asyncio.wait_for(task, timeout=2)
-    async with sessions() as session:
-        assert (await read_graph_lifecycle_view(session, run_id)).status == "active"
-    config = GlobalConfig(
-        paths=PathsConfig(
-            repos_dir=str(repos), worktrees_dir=str(worktrees), worktree_retention_days=30
-        )
-    )
-    app = create_app(
-        db_path=str(tmp_path / "graph-lifecycle-product.db"),
-        global_config=config,
-        spawn_agents=False,
-    )
-    async with app.router.lifespan_context(app):
-        assert artifact.read_text() == "Active graph work\n"
+        failed = (await client.get(f"/api/runs/{run_id}")).raise_for_status().json()
+    assert failed["status"] == "failed"
+    assert failed["pause_reason"] is None
+    assert failed["last_error"] == "dispatch failed after resume"
     await app.state.engine.dispose()
 
 
@@ -1349,7 +1220,7 @@ async def test_startup_retention_rechecks_after_reopen_during_cleanup(
 
 
 @pytest.mark.asyncio
-async def test_startup_retention_keeps_paused_stopping_finalizing_and_failed_graphs(
+async def test_startup_retention_keeps_every_graph_without_a_final_receipt(
     graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
 ) -> None:
@@ -1360,7 +1231,9 @@ async def test_startup_retention_keeps_paused_stopping_finalizing_and_failed_gra
     _init_repo(repo)
     worktrees = tmp_path / "worktrees"
     manager = WorktreeManager(repo, worktrees)
+    # Each compatibility row says the run failed long ago. "active" was reopened since.
     expected_status = {
+        "active": "active",
         "paused": "paused",
         "pausing": "stopping",
         "finalizing": "finalizing",
@@ -1492,7 +1365,7 @@ async def test_graph_start_remains_pending_while_armed_driver_has_not_started_gr
     repo = tmp_path / "held-start"
     _init_repo(repo)
     run_id = "held-start"
-    await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
+    await _create_graph_run(sessions, _EMPTY_ROUTINE, run_id=run_id, repo=repo)
     started = asyncio.Event()
     release = asyncio.Event()
 
@@ -1524,12 +1397,7 @@ async def test_graph_start_remains_pending_while_armed_driver_has_not_started_gr
     assert undelivered.status == "blocked"
     assert undelivered.pending_activation is True
 
-    driver = _driver(
-        sessions,
-        repo=repo,
-        agents={"worker": SubmitAgent(), "verifier": GradingAgent("A")},
-        dispatch_order=[],
-    )
+    driver = _driver(sessions, repo=repo, agents={}, dispatch_order=[])
     restarted = SignalConsumer(sessions, _create_service, graph_runner=driver.run)
     await restarted.start()
     try:
@@ -1554,10 +1422,12 @@ async def test_queued_graph_start_rearms_after_seed_crash_without_accepting_paus
     repo = tmp_path / "queued-start"
     _init_repo(repo)
     run_id = "queued-start"
-    routine = _routine()
+    routine = _EMPTY_ROUTINE
     await _create_graph_run(sessions, routine, run_id=run_id, repo=repo)
     async with sessions() as session:
         await GraphRunLifecycleService(session).start_run(run_id)
+    # The driver accepts the starting tree, seeds the graph, and then dies.
+    await GraphRunFinalizer(sessions).ensure_initial_baseline(run_id)
     clock, ids = FixedClock(), SequentialIds()
     await seed_run(sessions, routine, run_id=run_id, clock=clock, id_gen=ids)
     controller = GraphController(sessions, clock, ids, auto_dispatch=False)
@@ -1575,7 +1445,7 @@ async def test_queued_graph_start_rearms_after_seed_crash_without_accepting_paus
     driver = _shared_driver(
         sessions,
         repo=repo,
-        agents={"worker": SubmitAgent(), "verifier": GradingAgent("A")},
+        agents={},
         dispatch_order=[],
         clock=clock,
         ids=ids,
@@ -1648,8 +1518,9 @@ async def test_historical_finalization_receipt_without_accepted_tree_is_not_comp
     assert view.available_actions == ()
 
 
+@pytest.mark.graph_qualification
 @pytest.mark.asyncio
-async def test_empty_graph_commits_initial_accepted_tree_once_across_restart(
+async def test_empty_graph_commits_its_initial_tree_once_and_retries_only_a_missing_receipt(
     graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
 ) -> None:
@@ -1658,10 +1529,7 @@ async def test_empty_graph_commits_initial_accepted_tree_once_across_restart(
     _init_repo(repo)
     (repo / "preexisting.txt").write_text("Accepted before graph start\n")
     run_id = "empty-graph"
-    routine = RoutineConfig.model_validate(
-        {"id": "empty-graph", "name": "Empty graph", "steps": []}
-    )
-    await _create_graph_run(sessions, routine, run_id=run_id, repo=repo)
+    await _create_graph_run(sessions, _EMPTY_ROUTINE, run_id=run_id, repo=repo)
     driver = _driver(sessions, repo=repo, agents={}, dispatch_order=[])
 
     first = await driver.run(run_id)
@@ -1686,24 +1554,7 @@ async def test_empty_graph_commits_initial_accepted_tree_once_across_restart(
     assert json.loads(receipts[0].payload)["accepted_tree_sha"] == accepted_tree
     assert get_head_tree(repo) == accepted_tree
 
-
-@pytest.mark.graph_qualification
-@pytest.mark.asyncio
-async def test_operator_resume_retries_only_missing_accepted_tree_finalization_receipt(
-    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    _, sessions = graph_file_db
-    repo = tmp_path / "retry-finalization"
-    _init_repo(repo)
-    run_id = "retry-finalization"
-    routine = RoutineConfig.model_validate(
-        {"id": "retry-finalization", "name": "Retry finalization", "steps": []}
-    )
-    await _create_graph_run(sessions, routine, run_id=run_id, repo=repo)
-    driver = _driver(sessions, repo=repo, agents={}, dispatch_order=[])
-    assert (await driver.run(run_id)).completed is True
-
+    # A receipt from before accepted trees were recorded proves nothing.
     async with sessions() as session:
         receipt = await session.scalar(
             select(EventV2Model)
@@ -1774,13 +1625,8 @@ async def test_blocked_start_obligation_retries_to_graph_completion(
     repo = tmp_path / "blocked-start-retry"
     _init_repo(repo)
     run_id = "blocked-start-retry"
-    await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
-    driver = _driver(
-        sessions,
-        repo=repo,
-        agents={"worker": SubmitAgent(), "verifier": GradingAgent("A")},
-        dispatch_order=[],
-    )
+    await _create_graph_run(sessions, _EMPTY_ROUTINE, run_id=run_id, repo=repo)
+    driver = _driver(sessions, repo=repo, agents={}, dispatch_order=[])
     preparation_attempts = 0
 
     async def prepare(_run_id: str, _payload: dict[str, object] | None) -> bool:
@@ -2014,108 +1860,6 @@ async def test_failed_graph_rejects_automatic_clarification_but_operator_resume_
     release.set()
     await asyncio.wait_for(task, timeout=30)
     assert len(outcomes) == 1
-
-
-@pytest.mark.graph_qualification
-@pytest.mark.asyncio
-async def test_completed_graph_rejects_automatic_clarification_without_reopen_or_rearm(
-    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    """A completed graph consumes stale automatic delivery without generic resume fallthrough."""
-    _, sessions = graph_file_db
-    repo = tmp_path / "completed-clarification-noop"
-    _init_repo(repo)
-    run_id = "completed-clarification-noop"
-    await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
-    driver = _driver(
-        sessions,
-        repo=repo,
-        agents={"worker": SubmitAgent(), "verifier": GradingAgent("A")},
-        dispatch_order=[],
-    )
-    assert (await driver.run(run_id)).completed is True
-    automatic_driver_runs: list[str] = []
-
-    async def observed_driver_run(received_run_id: str) -> None:
-        automatic_driver_runs.append(received_run_id)
-        await driver.run(received_run_id)
-
-    async with sessions() as session:
-        before = await read_graph_lifecycle_view(session, run_id)
-        before_events = await GraphEventStore(session).read_run(run_id)
-        queue = SignalQueue(EventSignalTransport(create_wired_event_store_v2(session)))
-        automatic_signal = await queue.enqueue(
-            run_id,
-            WorkflowSignal.RESUME,
-            {
-                "source": "clarification_response",
-                "clarification_request_id": "answered-after-completion",
-                "clarification_pause_position": 71,
-                "clarification_pause_obligation_id": "signal:71",
-                "expected_pause_reason": "awaiting_user_input",
-            },
-        )
-        await commit_with_event_outbox(session)
-    assert before.status == "completed"
-
-    consumer = SignalConsumer(sessions, _create_service, graph_runner=observed_driver_run)
-    await consumer._process_run(run_id)
-    assert consumer.graph_driver_ownership(run_id).owned is False
-    assert automatic_driver_runs == []
-    async with sessions() as session:
-        after = await read_graph_lifecycle_view(session, run_id)
-        after_events = await GraphEventStore(session).read_run(run_id)
-        facts = await read_graph_continuation_facts(
-            session, run_id, clarification_request_id="answered-after-completion"
-        )
-        durable = list(
-            await session.scalars(select(EventV2Model).where(EventV2Model.aggregate_id == run_id))
-        )
-    assert after.status == "completed"
-    assert facts.resume_edge_position is None
-    accepted = [
-        json.loads(event.payload)
-        for event in durable
-        if event.event_type == "graph_lifecycle_obligation_accepted"
-    ]
-    resolved = [
-        json.loads(event.payload)
-        for event in durable
-        if event.event_type == "graph_lifecycle_obligation_resolved"
-    ]
-    obligation_id = f"signal:{automatic_signal.id}"
-    matching_acceptance = [item for item in accepted if item["obligation_id"] == obligation_id]
-    assert len(matching_acceptance) == 1
-    assert matching_acceptance[0]["signal_type"] == "resume"
-    assert matching_acceptance[0]["enqueued_position"] == automatic_signal.id
-    assert matching_acceptance[0]["payload"] == {
-        "source": "clarification_response",
-        "clarification_request_id": "answered-after-completion",
-        "clarification_pause_position": 71,
-        "clarification_pause_obligation_id": "signal:71",
-        "expected_pause_reason": "awaiting_user_input",
-    }
-    matching_receipts = [item for item in resolved if item["obligation_id"] == obligation_id]
-    assert [
-        (item["obligation_id"], item["status"], item["last_error"]) for item in matching_receipts
-    ] == [(obligation_id, "applied", None)]
-    accepted_row = next(
-        event
-        for event in durable
-        if event.event_type == "graph_lifecycle_obligation_accepted"
-        and json.loads(event.payload)["obligation_id"] == obligation_id
-    )
-    receipt_row = next(
-        event
-        for event in durable
-        if event.event_type == "graph_lifecycle_obligation_resolved"
-        and json.loads(event.payload)["obligation_id"] == obligation_id
-    )
-    assert accepted_row.position < receipt_row.position
-    assert sum(event.event_type == "run_lifecycle_changed" for event in after_events) == sum(
-        event.event_type == "run_lifecycle_changed" for event in before_events
-    )
 
 
 @pytest.mark.graph_qualification

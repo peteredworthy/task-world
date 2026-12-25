@@ -4,7 +4,7 @@
 
 | Counterexample | Before | After |
 |---|---|---|
-| [Local review](../../../tests/integration/test_delivery_task_acceptance.py) | A valid first module exhausted three attempts because the second module was missing. | The reviewer rejected a missing local test even though the command exited zero. With that test added, the first module passed. The feature stayed open. |
+| [Local review](../../../tests/unit/test_program_delivery.py) | A valid first module exhausted three attempts because the second module was missing. | The reviewer rejected a missing local test even though the command exited zero. With that test added, the first module passed. The feature stayed open. |
 | [Negative audit](../../../tests/integration/test_delivery_review_repair.py) | A missing output left no work. Resume returned to the same pause. | One correction received the finding. The earlier task stayed closed. A new audit passed on the changed tree. Exhausting the decision limit exposed the finding and withheld the commit. |
 | Stale audit sources | Completion could accept a current verdict with obsolete source IDs while result readback refused it. | The same substitution now blocks both. |
 | [Concurrent check and audit](../../../tests/integration/test_delivery_integration.py) | The command could trigger repair. The independent verdict alone could not. | Both arrival orders produced one correction for either a passing or failing command paired with a failed review. A dispatched question stayed unchanged. |

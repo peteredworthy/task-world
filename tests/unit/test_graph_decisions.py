@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from functools import cache
 import json
 from typing import Any, cast
 
@@ -178,8 +179,13 @@ def _worker_routine(*, interaction: str | None = None) -> RoutineConfig:
 
 
 def _compile(routine: RoutineConfig):
+    return deepcopy(_compiled(routine.model_dump_json()))
+
+
+@cache
+def _compiled(routine_json: str):
     return compile_routine(
-        routine,
+        RoutineConfig.model_validate_json(routine_json),
         FakeClock(),
         SequentialIdGenerator(),
         run_id="decision-run",
@@ -2722,6 +2728,13 @@ def _revision_events(
     extra_failed_check: bool = False,
     requirement_size: int | None = None,
 ) -> list[Any]:
+    return deepcopy(_built_revision_events(check_status, extra_failed_check, requirement_size))
+
+
+@cache
+def _built_revision_events(
+    check_status: str, extra_failed_check: bool, requirement_size: int | None
+) -> list[Any]:
     statuses = (check_status, "failed") if extra_failed_check else (check_status,)
     events = _verification_events(
         candidate_id="candidate-core-1", priority="expected", receipt_statuses=statuses
@@ -3626,6 +3639,31 @@ def test_decision_stage_is_effect_free_finalization_atomic_and_recovery_terminal
         item.event_type in {"graph_patch_accepted", "output_record_accepted", "node_state_changed"}
         for item in stage_events
     )
+    for requirement_id, node_id, expected in (
+        ("REQ-1", "requirement-1", "command_rejected"),
+        ("REQ-UNRELATED", "unrelated-requirement-node", "runner_submission_staged"),
+    ):
+        after_revision = _apply_decision_boundary(
+            projection,
+            "stage_runner_submission",
+            stage_payload,
+            position=stage_position + 1,
+            events=[
+                graph_event(
+                    "requirement_revision_recorded",
+                    {
+                        "run_id": "run-1",
+                        "requirement_id": requirement_id,
+                        "version_id": "revised",
+                        "node_id": node_id,
+                    },
+                    position=stage_position + 1,
+                )
+            ],
+        )
+        assert after_revision[0].event_type == expected, after_revision
+        if expected == "command_rejected":
+            assert "read authority changed" in str(after_revision[0].payload["reason"])
     staged = _reduce_planned_events(projection, stage_events, stage_position)
     assert (
         _apply_decision_boundary(

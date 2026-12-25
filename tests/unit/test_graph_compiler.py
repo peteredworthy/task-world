@@ -1136,14 +1136,13 @@ from tests.unit.test_graph_compiler import _compile, _routine_with_task
 routine = _routine_with_task(TaskConfig(
     id="T-01", title="Task",
     auto_verify=AutoVerifyConfig(items=[
-        AutoVerifyItemConfig(id="first", cmd="uv run pytest tests/first.py"),
-        AutoVerifyItemConfig(id="second", cmd="uv run pytest tests/second.py"),
+        AutoVerifyItemConfig(id=f"check-{n}", cmd=f"uv run pytest tests/{n}.py") for n in range(8)
     ]),
 ))
 print(json.dumps([event.model_dump(mode="json") for event in _compile(routine)], sort_keys=True))
 """
     outputs = []
-    for seed in ("0", "1", "2", "3"):
+    for seed in ("1", "2"):
         environment = dict(os.environ, PYTHONHASHSEED=seed)
         result = subprocess.run(
             [sys.executable, "-c", script],

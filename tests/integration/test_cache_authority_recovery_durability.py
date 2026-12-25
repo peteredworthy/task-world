@@ -45,8 +45,6 @@ from orchestrator.graph_runtime import (
 )
 
 
-pytestmark = pytest.mark.slow
-
 OID = "a" * 40
 FINGERPRINT = "sha256:" + "b" * 64
 CHANGED_FINGERPRINT = "sha256:" + "c" * 64
@@ -691,35 +689,12 @@ def test_graph_api_enumeration_has_no_arbitrary_managed_boundary_ingress() -> No
     graph_routes = [
         route for route in app.routes if isinstance(route, APIRoute) and "/graph" in route.path
     ]
-    paths = sorted(route.path for route in graph_routes)
-    assert set(paths) == {
-        "/api/runs/{run_id}/graph",
-        "/api/runs/{run_id}/graph/crash-barrier",
-        "/api/runs/{run_id}/graph/decisions",
-        "/api/runs/{run_id}/graph/events",
-        "/api/runs/{run_id}/graph/file-state",
-        "/api/runs/{run_id}/graph/final-blockers",
-        "/api/runs/{run_id}/graph/gate-cleanup",
-        "/api/runs/{run_id}/graph/health",
-        "/api/runs/{run_id}/graph/nodes/{node_id}",
-        "/api/runs/{run_id}/graph/patch",
-        "/api/runs/{run_id}/graph/patches",
-        "/api/runs/{run_id}/graph/regions",
-        "/api/runs/{run_id}/graph/runtime-health",
-        "/api/runs/{run_id}/graph/runtime-health/resolve-validation-environment-blockage",
-        "/api/runs/{run_id}/graph/scheduler",
-        "/api/runs/{run_id}/graph/topology",
-        # The operator's task-unit gate: one fixed `resolve_task_unit` command
-        # whose body (action, budget_extension, guidance, reason) carries no
-        # runner-boundary or capability fields.
-        "/api/runs/{run_id}/graph/units/{unit_id}/resolution",
+    changing_paths = {
+        route.path for route in graph_routes if set(route.methods or ()) - {"GET", "HEAD"}
     }
-    post_paths = {
-        route.path
-        for route in graph_routes
-        if route.methods is not None and "POST" in route.methods
-    }
-    assert post_paths == {
+    # `resolution` is the operator's task-unit gate: one fixed command whose body
+    # carries no runner-boundary or capability fields.
+    assert changing_paths == {
         "/api/runs/{run_id}/graph/decisions",
         "/api/runs/{run_id}/graph/patch",
         "/api/runs/{run_id}/graph/runtime-health/resolve-validation-environment-blockage",

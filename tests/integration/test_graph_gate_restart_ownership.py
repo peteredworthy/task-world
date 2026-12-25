@@ -34,6 +34,7 @@ from orchestrator.graph_runtime.gate_ownership import (
 )
 from orchestrator.graph_runtime.submission_gate import capture_submission_gate_baseline
 from orchestrator.workflow import GraphSubmissionGateAudited, SignalConsumer
+from tests.forked_python import ForkedPython
 from tests.integration.test_graph_run_driver import (
     AgentFactory,
     FixedClock,
@@ -48,7 +49,7 @@ from tests.integration.test_graph_run_driver import (
     _shared_driver,
 )
 
-pytestmark = [pytest.mark.slow, pytest.mark.graph_qualification]
+pytestmark = pytest.mark.graph_qualification
 
 
 async def test_live_gate_recovery_error_does_not_expose_command() -> None:
@@ -154,7 +155,7 @@ asyncio.run(main())
 """
 
 
-async def _wait_for_file(path: Path, process: asyncio.subprocess.Process) -> None:
+async def _wait_for_file(path: Path, process: ForkedPython) -> None:
     async with asyncio.timeout(30):
         while not path.is_file() or not path.read_text().strip():
             if process.returncode is not None:
@@ -203,7 +204,7 @@ async def _wait_for_group_exit(process_group: int) -> None:
 
 
 async def _release_interrupted_gate(
-    child: asyncio.subprocess.Process,
+    child: asyncio.subprocess.Process | ForkedPython,
     release: Path,
     gate: _ExactProcess | None,
     supervisor: _ExactProcess | None,
@@ -214,7 +215,7 @@ async def _release_interrupted_gate(
     release.touch()
     if child.returncode is None:
         try:
-            child.kill()  # This is our unreaped, directly owned subprocess.
+            child.kill()  # This is our own child, not yet reaped.
         except ProcessLookupError:
             pass
     await child.wait()
@@ -358,15 +359,11 @@ async def _assert_restart_fences_gate(
     sessions = create_session_factory(engine)
     run_id = f"interrupted-{interrupted_phase}-gate"
     await _create_graph_run(sessions, _routine(), run_id=run_id, repo=worktree)
-    child = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-c",
+    child = ForkedPython(
         _DRIVER_PROCESS,
         str(database),
         str(worktree),
         run_id,
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
     )
     gate_process: _ExactProcess | None = None
     supervisor: _ExactProcess | None = None
@@ -618,16 +615,12 @@ async def _assert_missing_gate_receipt_policy(
     sessions = create_session_factory(engine)
     run_id = "missing-gate-receipt"
     await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
-    child = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-c",
+    child = ForkedPython(
         _PRE_GATE_CRASH_PROCESS,
         str(database),
         str(repo),
         run_id,
         "missing-runner-receipt" if missing_runner_receipt else "pre-stage",
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
     )
     try:
         assert await asyncio.wait_for(child.wait(), timeout=15) == 0

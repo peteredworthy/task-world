@@ -674,7 +674,10 @@ async def test_reused_gate_dependencies_run_isolated_python_against_exact_snapsh
         "assert pathlib.Path(orchestrator.__file__).resolve().is_relative_to(pathlib.Path.cwd().resolve()); "
         "assert orchestrator.VERSION == 'snapshot'"
     )
-    command = f"uv run python -I -c {shlex.quote(probe)} && uv run pytest -o addopts= -q test_gate_probe.py"
+    command = (
+        f"uv run python -I -c {shlex.quote(probe)} && "
+        "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run pytest -o addopts= -q test_gate_probe.py"
+    )
     report = await enforce_submission_quality_gate(
         run_id="reuse-run",
         node_id="reuse-node",

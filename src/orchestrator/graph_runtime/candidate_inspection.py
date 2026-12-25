@@ -12,7 +12,13 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
-from orchestrator.git import PreparedSnapshot, SnapshotResult, WorktreeError, verify_snapshot_ref
+from orchestrator.git import (
+    PreparedSnapshot,
+    SnapshotResult,
+    WorktreeError,
+    git_command,
+    verify_snapshot_ref,
+)
 from orchestrator.graph import (
     CandidateInspection,
     CandidateInspectionEntry,
@@ -117,8 +123,8 @@ def _blob_sha256(worktree: str | Path, oid: str, size: int) -> str:
     try:
         with tempfile.TemporaryFile() as stream:
             subprocess.run(
-                [executable, "cat-file", "blob", oid],
-                cwd=worktree,
+                git_command(worktree, "cat-file", "blob", oid, executable=executable),
+                close_fds=False,
                 env=snapshot_git_environment(),
                 stdout=stream,
                 stderr=subprocess.PIPE,
@@ -162,18 +168,26 @@ def capture_candidate_inspection(
     observed: list[CandidateInspectionEntry] = []
     remaining = MAX_INSPECTION_TOTAL_BYTES
     encoded_remaining = MAX_INSPECTION_ENCODED_BYTES
-    actual_tree = (
-        _git(worktree_path, ["rev-parse", "--verify", prepared.commit_sha + "^{tree}"])
-        .strip()
-        .decode("ascii")
+    inspected = eligible[:MAX_INSPECTION_PATHS]
+    # Listed through the commit, whose tree is compared with the prepared one below.
+    listed = _list_tree_paths(worktree_path, prepared.commit_sha, [item.path for item in inspected])
+    objects = _read_objects(
+        worktree_path,
+        [
+            prepared.commit_sha + "^{tree}",
+            *(
+                oid
+                for _mode, object_type, oid, size in listed.values()
+                if object_type == "blob" and int(size) <= MAX_INSPECTION_BLOB_BYTES
+            ),
+        ],
     )
+    actual_tree, _tree_content = objects[prepared.commit_sha + "^{tree}"]
     if actual_tree != prepared.tree_sha:
         raise WorktreeError("candidate inspection prepared tree does not match its commit")
-    for entry in eligible[:MAX_INSPECTION_PATHS]:
-        raw = _git(
-            worktree_path, ["ls-tree", "-z", prepared.tree_sha, "--", ":(literal)" + entry.path]
-        ).rstrip(b"\0")
-        if not raw:
+    for entry in inspected:
+        found = listed.get(entry.path)
+        if found is None:
             observed.append(
                 CandidateInspectionEntry(
                     path=entry.path,
@@ -182,10 +196,7 @@ def capture_candidate_inspection(
                 )
             )
             continue
-        header, _, actual_path = raw.partition(b"\t")
-        if actual_path.decode("utf-8", errors="surrogateescape") != entry.path:
-            raise WorktreeError("candidate inspection returned a different literal path")
-        mode, object_type, oid = header.decode("ascii").split(" ")
+        mode, object_type, oid, size_text = found
         file_type = (
             "symlink" if mode == "120000" else "file" if object_type == "blob" else "submodule"
         )
@@ -200,7 +211,7 @@ def capture_candidate_inspection(
                 )
             )
             continue
-        size = int(_git(worktree_path, ["cat-file", "-s", oid]).strip())
+        size = int(size_text)
         if size > MAX_INSPECTION_BLOB_BYTES or size > remaining:
             observed.append(
                 CandidateInspectionEntry(
@@ -214,7 +225,7 @@ def capture_candidate_inspection(
                 )
             )
             continue
-        content = _git(worktree_path, ["cat-file", "blob", oid])
+        _blob_oid, content = objects[oid]
         try:
             text = content.decode("utf-8", errors="strict")
         except UnicodeDecodeError:
@@ -270,15 +281,58 @@ def capture_candidate_inspection(
     )
 
 
-def _git(worktree_path: str | Path, args: list[str]) -> bytes:
+def _list_tree_paths(
+    worktree_path: str | Path, commit_sha: str, paths: list[str]
+) -> dict[str, tuple[str, str, str, str]]:
+    """Map each listed path to its mode, type, object ID and blob size (`-` for a tree)."""
+    if not paths:
+        return {}
+    # `-r -t` lists a requested directory even beside a requested path inside it.
+    listing = _git(
+        worktree_path,
+        ["ls-tree", "-r", "-t", "-l", "-z", commit_sha, "--", *(":(literal)" + p for p in paths)],
+    )
+    listed: dict[str, tuple[str, str, str, str]] = {}
+    for record in listing.split(b"\0"):
+        header, separator, path = record.partition(b"\t")
+        if separator:
+            mode, object_type, oid, size = header.decode("ascii").split()
+            if object_type == "blob" and not size.isdigit():
+                raise WorktreeError("candidate inspection could not read immutable Git objects")
+            listed[path.decode("utf-8", errors="surrogateescape")] = (mode, object_type, oid, size)
+    return listed
+
+
+def _read_objects(worktree_path: str | Path, names: list[str]) -> dict[str, tuple[str, bytes]]:
+    """Read the object ID and content of every name in one Git process."""
+    output = _git(
+        worktree_path,
+        ["cat-file", "--batch"],
+        stdin="".join(f"{name}\n" for name in names).encode("ascii"),
+    )
+    objects: dict[str, tuple[str, bytes]] = {}
+    position = 0
+    for name in names:
+        header_end = output.find(b"\n", position)
+        header = output[position:header_end].split(b" ")
+        if header_end < 0 or len(header) != 3:
+            raise WorktreeError("candidate inspection could not read immutable Git objects")
+        content_end = header_end + 1 + int(header[2])
+        objects[name] = (header[0].decode("ascii"), output[header_end + 1 : content_end])
+        position = content_end + 1
+    return objects
+
+
+def _git(worktree_path: str | Path, args: list[str], *, stdin: bytes | None = None) -> bytes:
     executable = shutil.which("git")
     if executable is None:
         raise WorktreeError("Git executable is unavailable for candidate inspection")
     environment = {**snapshot_git_environment(), "GIT_TERMINAL_PROMPT": "0"}
     try:
         result = subprocess.run(
-            [executable, *args],
-            cwd=worktree_path,
+            git_command(worktree_path, *args, executable=executable),
+            close_fds=False,
+            input=stdin,
             env=environment,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

@@ -12,16 +12,20 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
+from orchestrator.runners.runtime.quota import HttpQuotaFetcher, QuotaFetcher
 from orchestrator.runners.types import (
+    AgentQuota,
     ChecklistUpdateCallback,
     CompleteRecoveryCallback,
     ExecutionContext,
     ExecutionMetrics,
     ExecutionResult,
     GradeCallback,
+    QuotaBucket,
     SubmitCallback,
     SubmitCallbackResult,
 )
@@ -48,6 +52,54 @@ def build_openhands_execution_result(
         output_lines=output_lines or [],
         gen_ai_response_finish_reasons=[],
     )
+
+
+class OpenHandsQuotaAgent:
+    """Quota reader for the local OpenHands agent, usable without loading its SDK.
+
+    The ``name`` must match the ``AgentOption.name`` emitted by
+    ``ToolDetector._detect_openhands_local()``.
+    """
+
+    name = "OpenHands (local)"
+
+    def __init__(self, api_key: str | None = None) -> None:
+        self._api_key = os.environ.get("OPENAI_API_KEY", "") if api_key is None else api_key
+
+    def get_quota(self, fetcher: QuotaFetcher | None = None) -> AgentQuota | None:
+        """Fetch the OpenAI credit balance for the configured API key.
+
+        Uses the injected fetcher if provided; otherwise constructs an
+        HttpQuotaFetcher.  All exceptions are swallowed and result in None.
+        The api_key is never logged at any log level.
+
+        Returns:
+            AgentQuota with balance_usd, max_balance_usd, and label when the
+            key is present and the fetch succeeds; None otherwise.
+        """
+        api_key = self._api_key
+        if not api_key:
+            return None
+        try:
+            quota_fetcher: QuotaFetcher = fetcher if fetcher is not None else HttpQuotaFetcher()
+            data = quota_fetcher.fetch_openai_credits(api_key)
+            total_granted: float = data["total_granted"]
+            total_used: float = data["total_used"]
+            balance_usd = total_granted - total_used
+            return AgentQuota(
+                balance_usd=balance_usd,
+                max_balance_usd=total_granted,
+                balance_pct=None,
+                label="OpenAI credit balance",
+                breakdown=[
+                    QuotaBucket(
+                        label="OpenAI credits",
+                        remaining_usd=round(balance_usd, 2),
+                    )
+                ],
+            )
+        except Exception:
+            return None
 
 
 # ---------------------------------------------------------------------------

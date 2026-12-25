@@ -9,10 +9,11 @@ No helper here commits. JSONL bootstrap restores every obligation and receipt.
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import exists, func, select
+from sqlalchemy import Select, String, bindparam, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.db import EventV2Model, create_wired_event_store_v2
@@ -230,6 +231,12 @@ async def latest_graph_lifecycle_blocked_error(
     signal_types: frozenset[str] | None = None,
 ) -> str | None:
     """Read the latest still-blocked obligation without replaying its event stream."""
+    return await session.scalar(_blocked_obligation_statement(signal_types), {"run_id": run_id})
+
+
+@lru_cache(maxsize=8)
+def _blocked_obligation_statement(signal_types: frozenset[str] | None) -> Select[Any]:
+    run_id = bindparam("run_id", type_=String())
     accepted = EventV2Model.__table__.alias("accepted_lifecycle")
     blocked = EventV2Model.__table__.alias("blocked_lifecycle")
     later = EventV2Model.__table__.alias("later_lifecycle_receipt")
@@ -273,7 +280,7 @@ async def latest_graph_lifecycle_blocked_error(
             .scalar_subquery()
         )
         query = query.where(accepted.c.position == newest_matching_acceptance)
-    return await session.scalar(query)
+    return query
 
 
 async def has_pending_graph_stop(session: AsyncSession, run_id: str) -> bool:
@@ -489,6 +496,16 @@ async def read_graph_continuation_facts(
 async def _has_pending_graph_signals(
     session: AsyncSession, run_id: str, signal_types: frozenset[str]
 ) -> bool:
+    for statement in _pending_signal_statements(signal_types):
+        if await session.scalar(statement, {"run_id": run_id}) is not None:
+            return True
+    return False
+
+
+@lru_cache(maxsize=8)
+def _pending_signal_statements(signal_types: frozenset[str]) -> tuple[Select[Any], Select[Any]]:
+    """Find an accepted obligation without its receipt, and a signal not yet processed."""
+    run_id = bindparam("run_id", type_=String())
     accepted = EventV2Model.__table__.alias("accepted_stop")
     applied = EventV2Model.__table__.alias("applied_stop")
     accepted_id = func.json_extract(accepted.c.payload, "$.obligation_id")
@@ -501,7 +518,7 @@ async def _has_pending_graph_signals(
             func.json_extract(applied.c.payload, "$.status") == "applied",
         )
     )
-    pending_accepted_stop = await session.scalar(
+    pending_accepted_stop = (
         select(accepted.c.position)
         .where(
             accepted.c.aggregate_id == run_id,
@@ -511,8 +528,6 @@ async def _has_pending_graph_signals(
         )
         .limit(1)
     )
-    if pending_accepted_stop is not None:
-        return True
     processed_positions = (
         select(func.json_extract(EventV2Model.payload, "$.enqueued_position"))
         .where(
@@ -521,7 +536,7 @@ async def _has_pending_graph_signals(
         )
         .scalar_subquery()
     )
-    pending_signal = await session.scalar(
+    pending_signal = (
         select(EventV2Model.position)
         .where(
             EventV2Model.aggregate_id == run_id,
@@ -531,4 +546,4 @@ async def _has_pending_graph_signals(
         )
         .limit(1)
     )
-    return pending_signal is not None
+    return pending_accepted_stop, pending_signal

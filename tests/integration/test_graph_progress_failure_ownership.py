@@ -1,11 +1,12 @@
 """Current work owns action-state failure readback; history remains inspectable."""
 
 from pathlib import Path
+from fastapi import FastAPI
 import pytest
 from httpx import AsyncClient, ASGITransport
 from orchestrator.graph import task_region_id
 from orchestrator.api import create_app
-from orchestrator.db import create_engine, init_db, RunModel
+from orchestrator.db import init_db, RunModel
 from orchestrator.graph_runtime import GraphEventStore, GraphController
 from tests.integration.test_graph_api import (
     FakeClock,
@@ -17,25 +18,23 @@ from tests.integration.test_graph_api import (
 )
 
 
+async def _rebuild(app: FastAPI, run: str) -> None:
+    async with app.state.session_factory() as s:
+        store = GraphEventStore(s)
+        await store.rebuild_read_models(run)
+        await store.rebuild_archival_views(run)
+        await s.commit()
+
+
 async def _assert_current_execution_owns_failure(
-    tmp_path: Path,
+    app: FastAPI,
     case: str,
     current_exhaustion: bool,
     old_report: str | None = None,
-    old_node: str = "z-old-verifier",
     late_output_kind: str | None = None,
-) -> None:
-    root = tmp_path
-    engine = create_engine(str(root / "test.db"))
-    await init_db(engine)
-    app = create_app(
-        db_path=str(root / "test.db"),
-        auth_disabled=True,
-        spawn_agents=False,
-        artifact_project_root=root,
-        routine_dirs=[],
-    )
-    run = "failure-owner-" + case + str(current_exhaustion)
+) -> str:
+    old_node = "z-old-verifier"
+    run = f"failure-owner-{case}-{current_exhaustion}-{old_report}-{late_output_kind}"
     await _save_manual_graph_run(app, run)
     async with app.state.session_factory() as metadata_session:
         row = await metadata_session.get(RunModel, run)
@@ -460,22 +459,10 @@ async def _assert_current_execution_owns_failure(
             ],
         )
         await s.commit()
-    async with app.state.session_factory() as s:
-        store = GraphEventStore(s)
-        await store.rebuild_read_models(run)
-        await store.rebuild_archival_views(run)
-        await s.commit()
+    await _rebuild(app, run)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get("/api/runs/" + run)
-        async with app.state.session_factory() as s:
-            store = GraphEventStore(s)
-            await store.rebuild_read_models(run)
-            await store.rebuild_archival_views(run)
-            await s.commit()
-        replay = await client.get("/api/runs/" + run)
-        equal = response.json()["steps"] == replay.json()["steps"]
-        assert response.status_code == 200
-        assert equal
+        assert response.status_code == 200, (run, response.text)
         task = response.json()["steps"][0]["tasks"][0]
         assert task["graph_progress_available"] is True
         assert task["graph_state"] == ("in_progress" if case == "active" else case)
@@ -503,60 +490,35 @@ async def _assert_current_execution_owns_failure(
         if case == "needs_revision":
             assert task["attempts_summary"][1]["outcome"] == "failed"
             assert task["graph_blockers"] or current_exhaustion
-    await engine.dispose()
+    return run
 
 
 @pytest.mark.graph_qualification
-async def test_current_execution_owns_needs_revision_replacement(tmp_path: Path) -> None:
-    await _assert_current_execution_owns_failure(tmp_path, "needs_revision", False)
-
-
-@pytest.mark.graph_qualification
-async def test_current_execution_owns_needs_revision_exhausted(tmp_path: Path) -> None:
-    await _assert_current_execution_owns_failure(tmp_path, "needs_revision", True)
-
-
-@pytest.mark.graph_qualification
-async def test_current_execution_owns_blocked_environment_replacement(tmp_path: Path) -> None:
-    await _assert_current_execution_owns_failure(tmp_path, "blocked_environment", False)
-
-
-@pytest.mark.graph_qualification
-async def test_current_execution_owns_blocked_environment_exhausted(tmp_path: Path) -> None:
-    await _assert_current_execution_owns_failure(tmp_path, "blocked_environment", True)
-
-
-@pytest.mark.graph_qualification
-async def test_current_execution_owns_blocked_invalid_test_replacement(tmp_path: Path) -> None:
-    await _assert_current_execution_owns_failure(tmp_path, "blocked_invalid_test", False)
-
-
-@pytest.mark.graph_qualification
-async def test_current_execution_owns_blocked_invalid_test_exhausted(tmp_path: Path) -> None:
-    await _assert_current_execution_owns_failure(tmp_path, "blocked_invalid_test", True)
-
-
-@pytest.mark.graph_qualification
-async def test_current_execution_owns_active_replacement(tmp_path: Path) -> None:
-    await _assert_current_execution_owns_failure(tmp_path, "active", False)
-
-
-@pytest.mark.graph_qualification
-async def test_current_candidate_report_owns_grade_outcome_and_blockers(tmp_path: Path) -> None:
-    await _assert_current_execution_owns_failure(
-        tmp_path, "needs_revision", False, "passed", "z-old-verifier"
+async def test_current_execution_owns_the_failure_shown_for_its_task(tmp_path: Path) -> None:
+    """History stays inspectable, but only current work explains the task's state."""
+    app = create_app(
+        db_path=str(tmp_path / "test.db"),
+        auth_disabled=True,
+        spawn_agents=False,
+        artifact_project_root=tmp_path,
+        routine_dirs=[],
     )
-
-
-@pytest.mark.graph_qualification
-async def test_late_generic_candidate_output_cannot_hide_current_exhaustion(tmp_path: Path) -> None:
-    await _assert_current_execution_owns_failure(
-        tmp_path, "needs_revision", True, late_output_kind="fan_out_inputs"
-    )
-
-
-@pytest.mark.graph_qualification
-async def test_late_analysis_evidence_cannot_hide_current_exhaustion(tmp_path: Path) -> None:
-    await _assert_current_execution_owns_failure(
-        tmp_path, "needs_revision", True, late_output_kind="analysis_summary"
-    )
+    await init_db(app.state.engine)
+    try:
+        for case in ("needs_revision", "blocked_environment", "blocked_invalid_test"):
+            for exhausted in (False, True):
+                await _assert_current_execution_owns_failure(app, case, exhausted)
+        await _assert_current_execution_owns_failure(app, "active", False)
+        # Obsolete reports, and late output from the old execution.
+        for report in ("passed", "failed"):
+            await _assert_current_execution_owns_failure(app, "needs_revision", False, report)
+        for late in ("fan_out_inputs", "analysis_summary"):
+            run = await _assert_current_execution_owns_failure(
+                app, "needs_revision", True, late_output_kind=late
+            )
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            first = (await client.get(f"/api/runs/{run}")).json()["steps"]
+            await _rebuild(app, run)
+            assert (await client.get(f"/api/runs/{run}")).json()["steps"] == first
+    finally:
+        await app.state.engine.dispose()
