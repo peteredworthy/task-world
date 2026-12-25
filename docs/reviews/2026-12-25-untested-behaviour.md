@@ -47,10 +47,6 @@ API, driver, Git and database.
 
 ## 4. Product faults found and not fixed
 
-- **Merge back** (`src/orchestrator/git/ops/branch_ops.py`): with `dirty_action="stash"` and only
-  untracked files, it can apply an older, unrelated stash. A squash conflict leaves conflict
-  markers in the main checkout, and with "stash" also leaves the user's changes in the stash. The
-  list of dirty files can lose the first letter of a name.
 - **Resume** (`src/orchestrator/workflow/graph_driver.py`): if the driver refuses a run that is
   resuming, for example because its runner is not supported, the reason is dropped. The run stays
   `resuming` with nothing working on it, and the liveness check only looks at `active` runs.

@@ -214,7 +214,8 @@ async def test_only_the_accepted_tree_can_be_squash_merged(
     app_and_client: tuple[AsyncClient, Path, Any, DrainFn],
 ) -> None:
     """Uncommitted and committed late writes each block an accepted graph tree. Once they
-    are gone it merges, as one commit, and the branch reports that merge."""
+    are gone it merges, as one commit, and the branch reports that merge. An edit in the
+    main checkout is named in the refusal, and kept when the caller asks to stash it."""
     client, repo, app, _ = app_and_client
     run_data = await create_active_empty_graph_run(app, client, repo)
     run_id = run_data["id"]
@@ -229,8 +230,10 @@ async def test_only_the_accepted_tree_can_be_squash_merged(
         assert response.status_code == 200
         return response.json()["merge_disposition"]
 
-    async def squash() -> Response:
-        return await client.post(f"/api/runs/{run_id}/merge-back", json={"strategy": "squash"})
+    async def squash(**options: str) -> Response:
+        return await client.post(
+            f"/api/runs/{run_id}/merge-back", json={"strategy": "squash", **options}
+        )
 
     assert (await disposition())["status"] == "ready"
 
@@ -247,8 +250,15 @@ async def test_only_the_accepted_tree_can_be_squash_merged(
     assert (await squash()).status_code == 409
     _git(["reset", "--hard", "HEAD~1"], cwd=worktree_path)
 
-    merged = await squash()
+    (repo / "README.md").write_text("edited in the main checkout\n")
+    refused = await squash()
+    assert refused.status_code == 409
+    assert refused.json()["dirty_files"] == ["README.md"]
+
+    merged = await squash(dirty_action="stash")
     assert merged.status_code == 200, merged.text
+    assert (repo / "README.md").read_text() == "edited in the main checkout\n"
+    assert _git(["stash", "list"], cwd=repo) == ""
     assert merged.json()["strategy"] == "squash"
     assert merged.json()["merge_commit"] is not None
     merged_disposition = await disposition()
