@@ -316,12 +316,31 @@ class GraphRunLifecycleService:
         view = await self.lifecycle_view(run_id)
         if "pause" not in view.available_actions:
             raise InvalidTransitionError(view.status, "paused")
+        await self._enqueue_pause(run_id, reason, error_detail)
+        return run
+
+    async def pause_undriven_run(
+        self, run_id: str, *, reason: str, error_detail: str | None = None
+    ) -> bool:
+        """Pause a run that its driver refused, lost or cannot take further.
+
+        Unlike an operator's pause this also applies while the run is still
+        ``resuming``, which would otherwise keep a refused run there with no
+        driver and no reason. A stop that is already pending keeps its own
+        reason. Returns whether a pause was requested.
+        """
+        view = await self.lifecycle_view(run_id)
+        if view.pending_stop or view.run_state not in {"active", "resuming"}:
+            return False
+        await self._enqueue_pause(run_id, reason, error_detail)
+        return True
+
+    async def _enqueue_pause(self, run_id: str, reason: str, error_detail: str | None) -> None:
         payload: dict[str, Any] = {"reason": reason}
         if error_detail:
             payload["error_detail"] = error_detail
         await self._signals.enqueue(run_id, WorkflowSignal.PAUSE, payload)
         await commit_with_event_outbox(self._session)
-        return run
 
     async def cancel_run(self, run_id: str, reason: str | None = None) -> Run:
         run = await self.get_run(run_id)
