@@ -48,6 +48,7 @@ from orchestrator.graph_runtime import (
 from orchestrator.graph_runtime.controller import rebuild_projection
 from orchestrator.graph_runtime.outbox import append_outbox_rows
 from orchestrator.graph_runtime.store import graph_aggregate_id
+from orchestrator.runners import seed_default_agents
 
 
 class FixedClock:
@@ -1409,6 +1410,10 @@ async def test_compromised_file_state_binding_is_refused_before_cleanup_complete
     async with session_factory() as session:
         async with session.begin():
             await GraphEventStore(session).append_events(run_id, 0, events)
+            # Production graph creation seeds the factory Agents. Without them
+            # dispatch fails on the missing builder binding before it reaches
+            # the file-state boundary under test.
+            await seed_default_agents(session)
 
     clock = FixedClock()
     controller = GraphController(session_factory, clock=clock, id_gen=SequentialIds())

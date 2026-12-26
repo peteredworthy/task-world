@@ -7,6 +7,7 @@ from time import perf_counter
 
 import pytest
 from sqlalchemy import func, inspect, select, text
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from orchestrator.config import (
     CodingProgram,
@@ -18,6 +19,7 @@ from orchestrator.db import (
     GraphNodeDetailSummaryCheckpointModel,
     GraphNodeDetailSummaryModel,
     GraphOutboxModel,
+    UnsupportedPersistenceFormatError,
     create_engine,
     create_session_factory,
     init_db,
@@ -416,12 +418,7 @@ async def test_seed_run_persists_demo_graph_and_rebuilds_matching_projection(
         await engine.dispose()
 
 
-@pytest.mark.asyncio
-async def test_seed_run_uses_v2_node_detail_owner_without_mutating_legacy_tables(
-    tmp_path: Path,
-) -> None:
-    """A pre-semantic-contract database remains readable after current init/seed."""
-    engine = create_engine(tmp_path / "pre-bd92-node-detail.db")
+async def _create_pre_semantic_node_detail_tables(engine: AsyncEngine) -> None:
     async with engine.begin() as conn:
         await conn.execute(
             text(
@@ -432,18 +429,6 @@ async def test_seed_run_uses_v2_node_detail_owner_without_mutating_legacy_tables
                 "file_state_records JSON NOT NULL, leases JSON NOT NULL, active_lease JSON, "
                 "callback_history JSON NOT NULL, events JSON NOT NULL, prompt_summary JSON, "
                 "PRIMARY KEY (run_id, node_id))"
-            )
-        )
-        await conn.execute(
-            text(
-                "CREATE INDEX idx_graph_node_detail_summaries_run "
-                "ON graph_node_detail_summaries (run_id)"
-            )
-        )
-        await conn.execute(
-            text(
-                "CREATE INDEX idx_graph_node_detail_summaries_run_position "
-                "ON graph_node_detail_summaries (run_id, position)"
             )
         )
         await conn.execute(
@@ -470,33 +455,61 @@ async def test_seed_run_uses_v2_node_detail_owner_without_mutating_legacy_tables
             )
         )
 
+
+@pytest.mark.asyncio
+async def test_pre_semantic_node_detail_database_is_refused_without_mutation(
+    tmp_path: Path,
+) -> None:
+    """Graph-only format 1 refuses an unmarked pre-semantic database untouched."""
+    engine = create_engine(tmp_path / "pre-bd92-node-detail.db")
+    try:
+        await _create_pre_semantic_node_detail_tables(engine)
+
+        with pytest.raises(UnsupportedPersistenceFormatError, match="format 0"):
+            await init_db(engine)
+
+        async with engine.connect() as conn:
+            tables = set(await conn.run_sync(lambda sync: inspect(sync).get_table_names()))
+            legacy_summary = (
+                await conn.execute(
+                    text(
+                        "SELECT position, prompt_summary FROM graph_node_detail_summaries "
+                        "WHERE run_id = 'legacy-run' AND node_id = 'legacy-node'"
+                    )
+                )
+            ).one()
+            legacy_checkpoint = (
+                await conn.execute(
+                    text(
+                        "SELECT position FROM graph_node_detail_summary_checkpoints "
+                        "WHERE run_id = 'legacy-run'"
+                    )
+                )
+            ).scalar_one()
+            user_version = (await conn.execute(text("PRAGMA user_version"))).scalar_one()
+
+        assert tables == {
+            "graph_node_detail_summaries",
+            "graph_node_detail_summary_checkpoints",
+        }
+        assert tuple(legacy_summary) == (17, '{"sentinel": true}')
+        assert legacy_checkpoint == 17
+        assert user_version == 0
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_seed_run_writes_semantic_node_detail_summaries(tmp_path: Path) -> None:
+    """Current seeding owns the v2 node-detail summaries and their checkpoint."""
+    engine = create_engine(tmp_path / "node-detail.db")
     await init_db(engine)
     session_factory = create_session_factory(engine)
     try:
-        async with engine.begin() as conn:
+        async with engine.connect() as conn:
             schema = await conn.run_sync(
                 lambda sync_conn: {
                     "tables": set(inspect(sync_conn).get_table_names()),
-                    "legacy_columns": {
-                        column["name"]
-                        for column in inspect(sync_conn).get_columns("graph_node_detail_summaries")
-                    },
-                    "legacy_indexes": {
-                        index["name"]
-                        for index in inspect(sync_conn).get_indexes("graph_node_detail_summaries")
-                    },
-                    "legacy_checkpoint_columns": {
-                        column["name"]
-                        for column in inspect(sync_conn).get_columns(
-                            "graph_node_detail_summary_checkpoints"
-                        )
-                    },
-                    "legacy_checkpoint_indexes": {
-                        index["name"]
-                        for index in inspect(sync_conn).get_indexes(
-                            "graph_node_detail_summary_checkpoints"
-                        )
-                    },
                     "v2_columns": {
                         column["name"]
                         for column in inspect(sync_conn).get_columns(
@@ -511,53 +524,17 @@ async def test_seed_run_uses_v2_node_detail_owner_without_mutating_legacy_tables
                     },
                 }
             )
-            legacy_summary = (
-                await conn.execute(
-                    text(
-                        "SELECT position, prompt_summary "
-                        "FROM graph_node_detail_summaries "
-                        "WHERE run_id = 'legacy-run' AND node_id = 'legacy-node'"
-                    )
-                )
-            ).one()
-            legacy_checkpoint = (
-                await conn.execute(
-                    text(
-                        "SELECT position FROM graph_node_detail_summary_checkpoints "
-                        "WHERE run_id = 'legacy-run'"
-                    )
-                )
-            ).scalar_one()
-
         assert {
-            "graph_node_detail_summaries",
-            "graph_node_detail_summary_checkpoints",
             "graph_node_detail_summaries_v2",
             "graph_node_detail_summary_checkpoints_v2",
         } <= schema["tables"]
-        assert schema["legacy_columns"] == {
-            "run_id",
-            "node_id",
-            "position",
-            "kind",
-            "role",
-            "state",
-            "task_region_id",
-            "input_ports",
-            "output_records",
-            "file_state_records",
-            "leases",
-            "active_lease",
-            "callback_history",
-            "events",
-            "prompt_summary",
-        }
-        assert schema["legacy_indexes"] == {
-            "idx_graph_node_detail_summaries_run",
-            "idx_graph_node_detail_summaries_run_position",
-        }
-        assert schema["legacy_checkpoint_columns"] == {"run_id", "position"}
-        assert schema["legacy_checkpoint_indexes"] == set()
+        assert (
+            not {
+                "graph_node_detail_summaries",
+                "graph_node_detail_summary_checkpoints",
+            }
+            & schema["tables"]
+        )
         assert {
             "semantic_contract",
             "readiness_reason",
@@ -568,10 +545,8 @@ async def test_seed_run_uses_v2_node_detail_owner_without_mutating_legacy_tables
             "idx_graph_node_detail_summaries_v2_run",
             "idx_graph_node_detail_summaries_v2_run_position",
         }
-        assert legacy_summary == (17, '{"sentinel": true}')
-        assert legacy_checkpoint == 17
 
-        run_id = "current-seed-on-legacy-db"
+        run_id = "current-seed"
         result = await seed_run(
             session_factory,
             load_routine_from_path(Path("routines/demo-task.yaml")),
@@ -602,24 +577,6 @@ async def test_seed_run_uses_v2_node_detail_owner_without_mutating_legacy_tables
         assert task_row.usage_summary == {}
         assert checkpoint is not None
         assert checkpoint.position == len(stored_events)
-
-        async with engine.begin() as conn:
-            assert (
-                await conn.execute(
-                    text(
-                        "SELECT COUNT(*) FROM graph_node_detail_summaries "
-                        "WHERE run_id = 'legacy-run' AND node_id = 'legacy-node'"
-                    )
-                )
-            ).scalar_one() == 1
-            assert (
-                await conn.execute(
-                    text(
-                        "SELECT COUNT(*) FROM graph_node_detail_summary_checkpoints "
-                        "WHERE run_id = 'legacy-run' AND position = 17"
-                    )
-                )
-            ).scalar_one() == 1
     finally:
         await engine.dispose()
 
@@ -1088,12 +1045,14 @@ async def _schedule_ack_and_complete_next(
             _check_result_record(node_id, candidate_id, task_region_id, attempt_number)
         ]
     elif new_state == "completed" and kind == "verifier":
-        requirement_prefix = f"requirement-{task_region_id.lower().replace('/', '-')}-"
+        # Task region ids are opaque; follow the verifier's bound requirement.
+        records = output_record_payloads_view(projection)
         requirement_id = next(
             record.value.id
-            for record in output_record_payloads_view(projection).values()
-            if record.record_type == "requirement_record"
-            and record.producer_node_id.startswith(requirement_prefix)
+            for binding in input_bindings_view(projection).get(node_id, {}).values()
+            for record_id in binding.record_ids
+            if (record := records.get(record_id)) is not None
+            and record.record_type == "requirement_record"
         )
         output_records = [
             _verification_record(node_id, candidate_id, task_region_id, requirement_id)

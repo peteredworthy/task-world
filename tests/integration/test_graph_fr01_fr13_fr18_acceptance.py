@@ -707,7 +707,7 @@ async def test_fr13_partial_region_blockers_and_invalid_patch_in_blocked_state(
                         "kind": "worker",
                         "role": "builder",
                         "state": "planned",
-                        "task_region_id": task_region_id("s-01", "t-02"),
+                        "task_region_id": "injected-region",
                     },
                 }
             ],
@@ -729,11 +729,8 @@ async def test_fr13_partial_region_blockers_and_invalid_patch_in_blocked_state(
         if e["event_type"] in {"command_rejected", "graph_patch_rejected"}
         and e["payload"].get("patch_id") == "patch-invalid-actor-blocked"
     ]
-    if rejection_events:
-        assert any("fixer" in str(e["payload"].get("reason", "")) for e in rejection_events), (
-            f"expected fixer-role rejection, got reasons: "
-            f"{[e['payload'].get('reason') for e in rejection_events]}"
-        )
+    reasons = [str(e["payload"].get("reason", "")) for e in rejection_events]
+    assert any("fixer" in reason for reason in reasons), reasons
 
     # Injected node must NOT appear in graph state
     graph_after = await _get_json(client, f"/api/runs/{run_id}/graph")

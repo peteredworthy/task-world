@@ -1359,6 +1359,8 @@ class _JoinedHarness:
                 },
                 "reliable_plan_qualification_reference": qualification_reference,
                 "config": {
+                    "task_units": getattr(self.factory, "scenario", None)
+                    not in {"correction", "environment_blockage"},
                     "feature_spec_path": "docs/dynamic-smoke.md",
                     "feature_spec_content": feature_spec_content,
                     "acceptance_command": acceptance_command,
@@ -2755,24 +2757,12 @@ async def test_server_restart_recovers_before_redispatch_without_duplicate_recor
         assert harness.process_registry.run_owner_count(run_id) == 1
 
         await harness.consumer.stop()
-        await harness.consumer._process_run(run_id)
+        # Shutdown quiesces the runner and enqueues a recoverable pause. A
+        # stopped consumer leaves that signal for the next server's consumer.
         response = await harness.client.get(f"/api/runs/{run_id}")
-        assert response.json()["status"] == "paused"
-        assert response.json()["pause_reason"] == "server_shutdown"
+        assert response.json()["status"] == "stopping"
         assert harness.factory.cancelled.is_set()
         assert harness.process_registry.run_owner_count(run_id) == 0
-
-        shutdown_events = await harness.events(run_id)
-        recovery_completed = next(
-            event.position
-            for event in shutdown_events
-            if event.event_type == "runner_recovery_completed"
-            and event.payload.get("node_id") == "worker-batch-1"
-        )
-        assert not any(
-            event.event_type == "lease_granted" and event.position > recovery_completed
-            for event in shutdown_events
-        )
 
         new_registry = RunnerOwnedProcessRegistry()
 
@@ -2823,6 +2813,24 @@ async def test_server_restart_recovers_before_redispatch_without_duplicate_recor
             workflow_preparer=harness.app.state.graph_worktree_preparer.prepare,
             poll_interval=100.0,
         )
+        await restarted_consumer._process_run(run_id)
+        response = await harness.client.get(f"/api/runs/{run_id}")
+        assert response.json()["status"] == "paused"
+        assert response.json()["pause_reason"] == "server_shutdown"
+        assert new_registry.run_owner_count(run_id) == 0
+
+        shutdown_events = await harness.events(run_id)
+        recovery_completed = next(
+            event.position
+            for event in shutdown_events
+            if event.event_type == "runner_recovery_completed"
+            and event.payload.get("node_id") == "worker-batch-1"
+        )
+        assert not any(
+            event.event_type == "lease_granted" and event.position > recovery_completed
+            for event in shutdown_events
+        )
+
         resumed = await harness.client.post(f"/api/runs/{run_id}/resume", json={})
         assert resumed.status_code == 202, resumed.text
         await restarted_consumer._process_run(run_id)

@@ -11,7 +11,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 from collections import Counter
-from collections.abc import Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
 import hashlib
 import json
@@ -318,6 +318,108 @@ class _SuccessorTransport:
         self.closed = True
 
 
+class _PreDecisionSetupRunner(lifecycle._ScriptedRunner):
+    """Script the setup phases that lead to the pre-decision successor packet.
+
+    The shared lifecycle smoke scripts only the decision-v1 contract. This
+    probe reproduces the failed Stage 3 successor phase of a routine without an
+    interaction contract, so it owns the scripted initial plan, discovery and
+    plan-verification answers. The lifecycle runner still supplies the exact
+    execution-close bookkeeping.
+    """
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: Any,
+        on_submit: SubmitCallback,
+        on_output: Any = None,
+        on_grade: Any = None,
+        on_agent_metadata: Any = None,
+        on_escalation: Any = None,
+    ) -> ExecutionResult:
+        del on_checklist_update, on_output, on_agent_metadata, on_escalation
+        dispatch = self._dispatch
+        if dispatch.node_kind == "planner" and context.node_id == "planner-s-01":
+            await self._initial_plan(context, on_submit)
+        elif (
+            dispatch.node_kind == "worker"
+            and dispatch.node_payload.get("semantic_stage") == "discovery"
+        ):
+            await cast(Callable[[dict[str, Any]], Awaitable[Any]], on_submit)(
+                {"outputs": {"semantic_artifact": self._discovery_artifact()}}
+            )
+        elif dispatch.node_kind == "verifier":
+            if on_grade is None:
+                raise SuccessorProbeFailure("plan verifier did not receive a grade callback")
+            for requirement in context.requirements:
+                requirement_id = requirement.partition(":")[0]
+                await on_grade(requirement_id, "A", "The bound discovery plan is exact.")
+            await cast(Callable[[], Awaitable[Any]], on_submit)()
+        else:
+            raise SuccessorProbeFailure(f"unexpected scripted setup phase {dispatch.node_id}")
+        if dispatch.execution_id not in self._close_requested or self._close_request_id is None:
+            raise SuccessorProbeFailure(
+                "staged setup submission did not receive its exact execution close request"
+            )
+        return ExecutionResult(
+            success=True,
+            completion_cause="terminal_answer_completed",
+            completion_close_request_id=self._close_request_id,
+        )
+
+    async def _initial_plan(self, context: ExecutionContext, on_submit: SubmitCallback) -> None:
+        if context.graph_patch_callback is None:
+            raise SuccessorProbeFailure("initial planner dispatch has no graph patch callback")
+        feedback = await context.graph_patch_callback(
+            {
+                "patch_id": "stage3-initial-plan",
+                "base_graph_position": self._dispatch.graph_position,
+                "macro_invocations": [
+                    {
+                        "macro": "construct_reliable_plan_region",
+                        "args": {
+                            "operation_key": "stage3-discovery",
+                            "scope": "SMOKE_SPEC.md",
+                            "objective": "Discover one exact smoke batch.",
+                            "requirement_ids": ["dynamic_feature_acceptance"],
+                            "dependencies": [],
+                            "acceptance": ["the independent Stage 3 oracle passes"],
+                            "checks": [
+                                {
+                                    "name": "stage3 exact-file oracle",
+                                    "command_definition": {
+                                        "id": "stage3-exact-file-oracle",
+                                        "cmd": str(self._factory.oracle),
+                                    },
+                                }
+                            ],
+                            "rubric": ["Only stage3-smoke.txt changes and its bytes are exact."],
+                        },
+                    }
+                ],
+            }
+        )
+        if "accepted" not in feedback.lower():
+            raise SuccessorProbeFailure(feedback)
+        await cast(Callable[[], Awaitable[Any]], on_submit)()
+
+    def _discovery_artifact(self) -> dict[str, Any]:
+        return {
+            "summary": "One exact Stage 3 smoke batch.",
+            "batches": [
+                {
+                    "batch_id": "stage3-smoke",
+                    "objective": "Create the exact smoke file.",
+                    "scope": ["stage3-smoke.txt"],
+                    "requirement_ids": ["dynamic_feature_acceptance"],
+                    "acceptance": ["the independent oracle passes"],
+                    "checks": [str(self._factory.oracle)],
+                }
+            ],
+        }
+
+
 class _HybridFactory(lifecycle.ScriptedLifecycleFactory):
     def __init__(
         self,
@@ -407,6 +509,20 @@ class _HybridFactory(lifecycle.ScriptedLifecycleFactory):
             graph_mcp_available=graph_mcp_available,
         )
 
+    def _build_runner(
+        self,
+        agent_runner_type: AgentRunnerType,
+        agent_runner_config: dict[str, Any],
+        *,
+        run_id: str,
+        phase: str,
+    ) -> AgentRunner:
+        del agent_runner_config, run_id, phase
+        context = self._building_context
+        if agent_runner_type != AgentRunnerType.CODEX_SERVER or context is None:
+            raise SuccessorProbeFailure("scripted setup factory lost its dispatch context")
+        return cast(AgentRunner, _PreDecisionSetupRunner(self, context))
+
     def create_runner(self, context: GraphDispatchContext) -> AgentRunner:
         if context.node_payload.get("semantic_stage") != "successor_planning":
             return _ScriptedTerminalCloseAdapter(super().create_runner(context))
@@ -440,9 +556,8 @@ class _HybridFactory(lifecycle.ScriptedLifecycleFactory):
 class _ScriptedTerminalCloseAdapter:
     """Make setup runners witness the exact staged close used by this probe.
 
-    The shared lifecycle runner predates managed staged-answer completion and
-    intentionally remains untouched by this probe. This adapter only upgrades
-    its successful setup submissions: the underlying scripted execute call has
+    The pre-decision setup runner predates managed staged-answer completion.
+    This adapter only upgrades its successful setup submissions: the underlying scripted execute call has
     returned, the exact close request was delivered to that runner, and the
     submit callback returned the durable staged acknowledgement.
     """

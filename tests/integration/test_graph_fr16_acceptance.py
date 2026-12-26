@@ -610,13 +610,13 @@ async def test_fr16_terminal_exhausted_recovery_callback_readbacks(
     recovery_events = [
         event for event in events if event["event_type"] == "runner_recovery_requested"
     ]
-    assert len(recovery_events) == 2
+    assert len(recovery_events) == 3
     assert all(event["payload"]["reason"] == "runner_died" for event in recovery_events)
     assert all(
         event["payload"]["error_detail"] == "fr16 terminal failure" for event in recovery_events
     )
-    assert all(event["payload"]["max_attempts"] == 2 for event in recovery_events)
-    assert event_types.count("runtime_retry_scheduled") == 1
-    assert event_types.count("lease_granted") == 2
+    assert all(event["payload"]["max_attempts"] == 3 for event in recovery_events)
+    assert event_types.count("runtime_retry_scheduled") == 2
+    assert event_types.count("lease_granted") == 3
     assert scheduler["leases"] == {"active": [], "suspended": []}
     assert blockers["blockers"]

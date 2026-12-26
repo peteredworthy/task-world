@@ -505,7 +505,7 @@ async def test_final_gate_completion_decision_and_region_readbacks(
     assert gate["kind"] == "final_gate"
     assert gate["role"] == "final_gate"
     assert gate["state"] == "completed"
-    assert gate["task_region_id"] == task_region_id("s-01", "t-01")
+    assert gate["task_region_id"] is None
     final_edge = next(
         edge for edge in topology["edges"] if edge["edge_id"] == "edge-fr14-check-final-gate"
     )

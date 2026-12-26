@@ -349,7 +349,13 @@ class FrozenEvaluationBench:
         if not isinstance(run_id, str) or not run_id:
             raise ValueError("frozen worktree manifest has no run identity")
         factory = self._build_factory(run_id, fixture)
-        controller = GraphController(self.sessions, self._clock, self._ids, auto_dispatch=False)
+        controller = GraphController(
+            self.sessions,
+            self._clock,
+            self._ids,
+            auto_dispatch=False,
+            journal_max_bytes=self.global_config.journal.max_bytes,
+        )
         executor = GraphDispatchExecutor(
             self.sessions,
             controller,

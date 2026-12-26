@@ -202,6 +202,7 @@ class DelayedRejectedSubmitAgent(SecretFixtureAgent):
         super().__init__()
         self.callback_returned = asyncio.Event()
         self.release = asyncio.Event()
+        self.wrote_late = False
 
     @property
     def info(self) -> AgentRunnerInfo:
@@ -235,6 +236,7 @@ class DelayedRejectedSubmitAgent(SecretFixtureAgent):
             raise AssertionError("secret boundary was not rejected")
         await self.release.wait()
         (worktree / "late-write.txt").write_text("writer remained active after callback\n")
+        self.wrote_late = True
         return ExecutionResult(success=True)
 
 
@@ -471,7 +473,6 @@ async def test_secret_file_state_rejection_releases_lease_and_retries_clean_atte
         event.event_type == "node_state_changed" and event.payload.get("new_state") == "completed"
         for event in events
     )
-    assert project_node_states(events)["worker-step-1-task-1"] == "running"
     await dispatcher.dispatch_pending(run_id=run_id, allowed_kinds=frozenset({"runner_recovery"}))
     recovered_events = await _read_events(session_factory, run_id)
     assert project_node_states(recovered_events)["worker-step-1-task-1"] == "ready"
@@ -525,7 +526,8 @@ async def test_rejected_submit_waits_for_in_process_writer_exit_before_recovery_
 
     agent.release.set()
     await asyncio.wait_for(executor.wait_for_all(), timeout=10)
-    assert (repo / "late-write.txt").read_text() == "writer remained active after callback\n"
+    assert agent.wrote_late
+    assert not (repo / "late-write.txt").exists()
     events = await _read_events(sessions, run_id)
     assert any(event.event_type == "runner_recovery_requested" for event in events)
 

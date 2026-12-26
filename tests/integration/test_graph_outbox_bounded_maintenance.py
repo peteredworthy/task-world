@@ -18,13 +18,16 @@ from orchestrator.db import (
     create_session_factory,
     init_db,
 )
+from orchestrator.graph import Actor, ActorKind, EventEnvelope
 from orchestrator.graph_runtime import (
     OUTBOX_MAINTENANCE_BATCH_LIMIT,
+    GraphEventStore,
     OutboxDeliveryDeferred,
     OutboxDispatcher,
     OutboxItem,
     recover,
 )
+from tests.unit.graph_test_utils import canonical_event_payload
 
 pytestmark = pytest.mark.slow
 
@@ -304,6 +307,9 @@ async def test_recovery_requeues_all_failed_cleanups_but_reports_and_dispatches_
 ) -> None:
     _, sessions = outbox_db
     cap = OUTBOX_MAINTENANCE_BATCH_LIMIT
+    # Recovery reads the run's graph history; outbox rows without one are
+    # orphaned evidence and make the read model unavailable.
+    await _seed_active_run_history(sessions, run_id="recovery-convergence")
     await _seed_rows(
         sessions,
         run_id="recovery-convergence",
@@ -339,6 +345,29 @@ async def test_recovery_requeues_all_failed_cleanups_but_reports_and_dispatches_
     assert len(third.redispatched) == 13
     assert await _status_count(sessions, "recovery-convergence", "pending") == 0
     assert len(executor.event_ids) == cap + 13
+
+
+async def _seed_active_run_history(
+    sessions: async_sessionmaker[AsyncSession],
+    *,
+    run_id: str,
+) -> None:
+    event = EventEnvelope(
+        event_id=f"{run_id}-run-active",
+        run_id=run_id,
+        position=-1,
+        event_type="run_lifecycle_changed",
+        schema_version=1,
+        actor=Actor(kind=ActorKind.CONTROLLER),
+        causation_id="test",
+        timestamp=FixedClock().now(),
+        payload=canonical_event_payload(
+            "run_lifecycle_changed", {"from_state": "queued", "to_state": "active"}
+        ),
+    )
+    async with sessions() as session:
+        async with session.begin():
+            await GraphEventStore(session).append_events(run_id, 0, [event])
 
 
 async def _seed_rows(

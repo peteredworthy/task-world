@@ -17,7 +17,7 @@ pytestmark = pytest.mark.slow
 
 
 _JOURNAL_AND_CLEANUP_TESTS = (
-    "tests/unit/test_signal_consumer.py::test_retired_signal_processed_marker_is_exported_to_jsonl",
+    "tests/unit/test_signal_consumer.py::test_orphaned_signal_processed_marker_is_exported_to_jsonl",
     "tests/integration/test_jsonl_rotation_recovery.py::"
     "test_graph_events_reach_the_committed_jsonl_journal",
     "tests/integration/test_jsonl_rotation_recovery.py::"

@@ -27,9 +27,34 @@ _ROOT = Path(__file__).parents[2]
 _GRAPH_INIT = _ROOT / "src/orchestrator/graph/__init__.py"
 
 
-def _declared_graph_api() -> set[str]:
+def _is_type_checking_guard(node: ast.stmt) -> bool:
+    return (
+        isinstance(node, ast.If)
+        and isinstance(node.test, ast.Name)
+        and node.test.id == "TYPE_CHECKING"
+        and not node.orelse
+    )
+
+
+def _lazy_graph_api() -> set[str]:
+    """Names declared only for type checkers and served by module ``__getattr__``."""
     names: set[str] = set()
     for node in ast.parse(_GRAPH_INIT.read_text()).body:
+        if not isinstance(node, ast.If) or not _is_type_checking_guard(node):
+            continue
+        for statement in node.body:
+            assert isinstance(statement, ast.ImportFrom), ast.dump(statement)
+            names.update(alias.asname or alias.name for alias in statement.names)
+    return names
+
+
+def _declared_graph_api() -> set[str]:
+    names: set[str] = set(_lazy_graph_api())
+    for node in ast.parse(_GRAPH_INIT.read_text()).body:
+        if isinstance(node, ast.ImportFrom) and node.module == "typing":
+            # Typing helpers such as TYPE_CHECKING support the module itself;
+            # they are not part of the graph API.
+            continue
         if isinstance(node, ast.ImportFrom):
             names.update(alias.asname or alias.name for alias in node.names)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -92,6 +117,16 @@ def test_graph_public_exports_are_exact_and_cover_application_consumers() -> Non
     assert _declared_graph_api() == set(graph.__all__)
     assert _public_graph_consumers() <= _declared_graph_api()
     assert len(graph.__all__) == len(set(graph.__all__))
+    assert all(hasattr(graph, name) for name in graph.__all__)
+
+
+def test_type_checking_only_exports_resolve_lazily_at_runtime() -> None:
+    graph = import_module("orchestrator.graph")
+    scenario = import_module("orchestrator.graph.scenario")
+
+    assert _lazy_graph_api() == {"run_scenario"}
+    assert "TYPE_CHECKING" not in graph.__all__
+    assert graph.run_scenario is scenario.run_scenario
 
 
 def test_graph_public_consumer_inventory_excludes_test_only_imports() -> None:

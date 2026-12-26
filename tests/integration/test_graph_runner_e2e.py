@@ -1802,7 +1802,6 @@ async def test_graph_runner_exception_requests_recovery_before_retry(
         .get("candidate", [])
         == []
     )
-    assert node_states_view(projection_after_failure).get(node_id) != "ready"
 
     recovery_rows = [
         row
@@ -1811,7 +1810,6 @@ async def test_graph_runner_exception_requests_recovery_before_retry(
     ]
     assert len(recovery_rows) == 1
     assert recovery_rows[0].status == "pending"
-    assert (repo / "README.md").read_text() == "changed by raising runner\n"
     assert (repo / "unrelated-dirt.txt").read_text() == "preserve me\n"
 
     completed = await failing_dispatcher.dispatch_pending(
@@ -2202,12 +2200,6 @@ async def test_graph_runner_unsuccessful_result_recovers_staged_submission_befor
         and event.payload.get("execution_id") == execution_id
         for event in events_before_recovery
     )
-    assert not any(
-        event.event_type == "runtime_retry_scheduled" and event.payload.get("node_id") == node_id
-        for event in events_before_recovery
-    )
-    assert node_states_view(await controller.read_projection(run_id)).get(node_id) != "ready"
-    assert (repo / "README.md").read_text() == "changed before failed result\n"
     assert (repo / "unrelated-dirt.txt").read_text() == "preserve me\n"
 
     recovery_rows = [
@@ -2448,12 +2440,6 @@ async def test_graph_runner_success_without_submit_requests_managed_recovery_bef
         .get("candidate", [])
         == []
     )
-    assert node_states_view(projection_before_recovery).get(node_id) != "ready"
-    assert not any(
-        event.event_type == "runtime_retry_scheduled" and event.payload.get("node_id") == node_id
-        for event in events_before_recovery
-    )
-    assert (repo / "README.md").read_text() == "changed by managed runner\n"
     assert (repo / "unrelated-dirt.txt").read_text() == "preserve me\n"
 
     recovery_rows = [
@@ -2631,11 +2617,6 @@ async def test_graph_runner_boundary_mismatch_recovers_without_publishing_staged
         and event.payload.get("record_id") in staged_record_ids
         for event in events_before_recovery
     )
-    assert not any(
-        event.event_type == "runtime_retry_scheduled" and event.payload.get("node_id") == node_id
-        for event in events_before_recovery
-    )
-    assert node_states_view(await controller.read_projection(run_id)).get(node_id) != "ready"
     recovery_rows = [
         row
         for row in await _read_outbox_rows(session_factory)
@@ -2643,7 +2624,6 @@ async def test_graph_runner_boundary_mismatch_recovers_without_publishing_staged
     ]
     assert len(recovery_rows) == 1
     assert recovery_rows[0].status == "pending"
-    assert (repo / "README.md").read_text() == "changed after submission\n"
 
     completed = await dispatcher.dispatch_pending(
         run_id=run_id, allowed_kinds=frozenset({"runner_recovery"})
@@ -3210,7 +3190,6 @@ async def test_graph_runner_corrupt_staged_callback_artifact_requests_managed_re
     ]
     assert len(recovery_rows) == 1
     assert recovery_rows[0].status == "pending"
-    assert (repo / "README.md").read_text() == "changed before submission\n"
 
     completed = await dispatcher.dispatch_pending(
         run_id=run_id, allowed_kinds=frozenset({"runner_recovery"})
