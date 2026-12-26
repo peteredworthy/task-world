@@ -28,6 +28,9 @@ venv/
 tmp/*
 !tmp/.gitkeep
 
+# Local media, benchmark results and other generated files
+/output/
+
 # IDE
 .idea/
 .vscode/
