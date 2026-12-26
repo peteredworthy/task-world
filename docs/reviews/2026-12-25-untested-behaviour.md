@@ -47,10 +47,6 @@ API, driver, Git and database.
 
 ## 4. Product faults found and not fixed
 
-- **Merge back** (`src/orchestrator/git/ops/branch_ops.py`): with `dirty_action="stash"` and only
-  untracked files, it can apply an older, unrelated stash. A squash conflict leaves conflict
-  markers in the main checkout, and with "stash" also leaves the user's changes in the stash. The
-  list of dirty files can lose the first letter of a name.
 - **Verifier verdicts** (`verifier_verdicts_view`): with two verifiers on one candidate, the
   verdict returned depends on Python's hash seed.
 - **Quota reset time** (`parse_reset_time`): "resets 12am" becomes a time that has already passed.

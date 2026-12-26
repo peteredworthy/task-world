@@ -1,6 +1,7 @@
 """Branch operations: status, back-merge, merge-back."""
 
 import subprocess
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -10,6 +11,7 @@ from orchestrator.git.errors import (
     BranchSafetyError,
     DirtyWorkingTreeError,
     GitCommandError,
+    GitError,
     MergeConflictError,
 )
 
@@ -360,9 +362,77 @@ def _get_dirty_files(repo_path: Path) -> list[str]:
             check=True,
         )
         # Each line starts with a 2-char status code + space + filename
-        return [line[3:] for line in result.stdout.strip().split("\n") if line.strip()]
+        # The code itself may start with a space, so the output must not be stripped.
+        return [line[3:] for line in result.stdout.split("\n") if line]
     except subprocess.CalledProcessError:
         return []
+
+
+def _stash_tracked_changes(repo_path: Path) -> str | None:
+    """Stash tracked changes and return the stash commit, or None if there were none.
+
+    ``git stash push`` succeeds without stashing anything when only untracked files are
+    dirty, and other worktrees share the stash list, so the newest entry is not
+    necessarily ours. A unique message identifies it.
+    """
+    message = f"merge-back auto-stash {uuid.uuid4().hex}"
+    _run_git(["stash", "push", "-m", message], cwd=repo_path)
+    entries = _run_git(["stash", "list", "--format=%H %gs"], cwd=repo_path).stdout.splitlines()
+    return next((entry.split(" ", 1)[0] for entry in entries if entry.endswith(message)), None)
+
+
+def _restore_stash(repo_path: Path, stash: str, *, restore_index: bool) -> None:
+    """Apply the given stash commit, then drop its entry from the stash list."""
+    options = ["--index"] if restore_index else []
+    _run_git(["stash", "apply", *options, stash], cwd=repo_path)
+    entries = _run_git(["stash", "list", "--format=%H"], cwd=repo_path).stdout.split()
+    if stash in entries:
+        _run_git(["stash", "drop", f"stash@{{{entries.index(stash)}}}"], cwd=repo_path)
+
+
+def _commit_all_changes(repo_path: Path, message: str) -> str:
+    """Commit everything and return the tree of the previous index.
+
+    If the commit is refused, for example by a hook, the index is put back first.
+    """
+    index_tree = _run_git(["write-tree"], cwd=repo_path).stdout.strip()
+    try:
+        _run_git(["add", "-A"], cwd=repo_path)
+        _run_git(["commit", "-m", message], cwd=repo_path)
+    except GitCommandError:
+        _run_git(["read-tree", index_tree], cwd=repo_path)
+        raise
+    return index_tree
+
+
+def _undo_merge_back(
+    repo_path: Path,
+    *,
+    branch: str,
+    commit: str,
+    stash: str | None,
+    committed_index: str | None,
+) -> None:
+    """Return the main checkout to where it was before a merge-back that failed.
+
+    Args:
+        repo_path: Path to the main git repository
+        branch: The branch that was checked out, empty for a detached HEAD
+        commit: The commit that was checked out, including the user's changes if they
+            were committed
+        stash: The stash commit that holds the user's changes, if they were stashed
+        committed_index: The index tree from before the user's changes were committed,
+            if they were
+    """
+    # A squash merge has no MERGE_HEAD, so `git merge --abort` would refuse. This also
+    # discards staged changes: the user's own must already be stashed or committed.
+    _run_git(["reset", "--merge"], cwd=repo_path)
+    _run_git(["switch", branch] if branch else ["switch", "--detach", commit], cwd=repo_path)
+    if committed_index is not None:
+        _run_git(["reset", "--soft", "HEAD~1"], cwd=repo_path)
+        _run_git(["read-tree", committed_index], cwd=repo_path)
+    if stash is not None:
+        _restore_stash(repo_path, stash, restore_index=True)
 
 
 def merge_back(
@@ -375,7 +445,8 @@ def merge_back(
 ) -> str:
     """Merge run branch back into source branch.
 
-    This is run in the main repo directory.
+    This is run in the main repo directory. If the merge is refused or conflicts, the
+    checked-out branch, the index, the files and the stash list are put back as they were.
 
     Args:
         main_repo_path: Path to the main git repository
@@ -384,7 +455,8 @@ def merge_back(
         strategy: "squash" or "merge"
         worktree_path: If provided, sync the branch ref to the worktree HEAD first
         dirty_action: How to handle dirty working tree. None = raise error,
-            "stash" = stash changes, "commit" = auto-commit WIP.
+            "stash" = stash tracked changes and leave untracked files in place,
+            "commit" = auto-commit WIP.
 
     Returns:
         The resulting commit SHA
@@ -403,65 +475,50 @@ def merge_back(
     if worktree_path and worktree_path.exists():
         sync_branch_to_worktree(main_repo_path, run_branch, worktree_path)
 
+    branch = _run_git(["branch", "--show-current"], cwd=main_repo_path).stdout.strip()
+
     # Check for dirty working tree before checkout
     dirty_files = _get_dirty_files(main_repo_path)
-    stashed = False
+    stash: str | None = None
+    committed_index: str | None = None
     if dirty_files:
         if dirty_action is None:
-            # Detect current branch for the error
-            current = subprocess.run(
-                ["git", "rev-parse", "--abbrev-ref", "HEAD"],
-                cwd=main_repo_path,
-                capture_output=True,
-                text=True,
-            )
-            current_branch = current.stdout.strip() if current.returncode == 0 else "unknown"
-            raise DirtyWorkingTreeError(current_branch, dirty_files)
+            raise DirtyWorkingTreeError(branch or "HEAD", dirty_files)
         elif dirty_action == "stash":
-            _run_git(["stash", "push", "-m", "merge-back auto-stash"], cwd=main_repo_path)
-            stashed = True
+            stash = _stash_tracked_changes(main_repo_path)
         elif dirty_action == "commit":
-            _run_git(["add", "-A"], cwd=main_repo_path)
-            _run_git(
-                ["commit", "-m", "WIP: auto-commit before merge-back"],
-                cwd=main_repo_path,
+            committed_index = _commit_all_changes(
+                main_repo_path, "WIP: auto-commit before merge-back"
             )
+    commit = _run_git(["rev-parse", "HEAD"], cwd=main_repo_path).stdout.strip()
 
-    # Checkout the source branch
     try:
         _run_git(["checkout", source_branch], cwd=main_repo_path)
-    except GitCommandError:
-        if stashed:
-            _run_git(["stash", "pop"], cwd=main_repo_path)
+        try:
+            if strategy == "squash":
+                _run_git(["merge", "--squash", run_branch], cwd=main_repo_path)
+                # Squash merge requires an explicit commit
+                _run_git(
+                    ["commit", "-m", f"Squash merge from {run_branch}"],
+                    cwd=main_repo_path,
+                )
+            else:
+                _run_git(["merge", "--no-ff", run_branch, "--no-edit"], cwd=main_repo_path)
+        except GitCommandError as e:
+            conflicting = _get_conflict_files(main_repo_path)
+            raise MergeConflictError(run_branch, source_branch, conflicting) from e
+    except GitError:
+        _undo_merge_back(
+            main_repo_path,
+            branch=branch,
+            commit=commit,
+            stash=stash,
+            committed_index=committed_index,
+        )
         raise
 
-    try:
-        if strategy == "squash":
-            _run_git(["merge", "--squash", run_branch], cwd=main_repo_path)
-            # Squash merge requires an explicit commit
-            _run_git(
-                ["commit", "-m", f"Squash merge from {run_branch}"],
-                cwd=main_repo_path,
-            )
-        else:
-            _run_git(["merge", "--no-ff", run_branch, "--no-edit"], cwd=main_repo_path)
-    except GitCommandError:
-        # Check for conflicts
-        conflicting = _get_conflict_files(main_repo_path)
-        # Abort the merge
-        subprocess.run(
-            ["git", "merge", "--abort"],
-            cwd=main_repo_path,
-            capture_output=True,
-            text=True,
-        )
-        if stashed:
-            _run_git(["stash", "pop"], cwd=main_repo_path)
-        raise MergeConflictError(run_branch, source_branch, conflicting)
-
-    # Pop stash after successful merge
-    if stashed:
-        _run_git(["stash", "pop"], cwd=main_repo_path)
+    if stash is not None:
+        _restore_stash(main_repo_path, stash, restore_index=False)
 
     # Return the commit SHA
     result = _run_git(["rev-parse", "HEAD"], cwd=main_repo_path)

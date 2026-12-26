@@ -2,6 +2,7 @@
 
 import shutil
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -10,6 +11,7 @@ from orchestrator.git.errors import (
     BranchNotFoundError,
     BranchSafetyError,
     DirtyWorkingTreeError,
+    GitError,
     MergeConflictError,
 )
 
@@ -42,6 +44,41 @@ def repo_with_run_branch(git_repo: Path) -> tuple[Path, str, str]:
     _git(["checkout", source_branch], cwd=git_repo)
 
     return git_repo, run_branch, source_branch
+
+
+def _checkout_state(repo: Path) -> dict[str, Any]:
+    """Everything a person would notice if a merge did not clean up after itself."""
+    git_dir = repo / ".git"
+    return {
+        "branch": _git(["rev-parse", "--abbrev-ref", "HEAD"], cwd=repo),
+        "commit": _git(["rev-parse", "HEAD"], cwd=repo),
+        "branches": _git(["for-each-ref", "refs/heads"], cwd=repo),
+        "index": _git(["ls-files", "--stage"], cwd=repo),
+        "stashes": _git(["stash", "list", "--format=%H %gs"], cwd=repo),
+        "files": {
+            str(path.relative_to(repo)): path.read_text()
+            for path in sorted(repo.rglob("*"))
+            if path.is_file() and git_dir not in path.parents
+        },
+        "unfinished merge": [
+            name for name in ("MERGE_HEAD", "MERGE_MSG", "SQUASH_MSG") if (git_dir / name).exists()
+        ],
+    }
+
+
+def _stash_an_unrelated_edit(repo: Path) -> None:
+    """Leave the kind of old stash that merge-back must never touch."""
+    (repo / "README.md").write_text("old unrelated edit\n")
+    _git(["stash", "push", "-m", "someone's older stash"], cwd=repo)
+
+
+def _edit_without_committing(repo: Path) -> None:
+    """One file staged and then edited again, one only staged, one untracked."""
+    (repo / "README.md").write_text("staged edit\n")
+    (repo / "added.txt").write_text("added\n")
+    _git(["add", "README.md", "added.txt"], cwd=repo)
+    (repo / "README.md").write_text("staged edit\nand a later one\n")
+    (repo / "notes.txt").write_text("mine\n")
 
 
 class TestGetBranchStatus:
@@ -254,13 +291,14 @@ class TestMergeBack:
         before = _git(["rev-parse", "main"], cwd=git_repo)
 
         (git_repo / "notes.txt").write_text("mine")
+        (git_repo / "README.md").write_text("edited\n")
+        dirty = _checkout_state(git_repo)
         with pytest.raises(DirtyWorkingTreeError) as refused:
             merge_back(git_repo, run_branch, "main")
-        assert (refused.value.branch, refused.value.dirty_files) == ("main", ["notes.txt"])
-        assert _git(["rev-parse", "main"], cwd=git_repo) == before
-        assert (git_repo / "notes.txt").read_text() == "mine"
+        assert refused.value.branch == "main"
+        assert refused.value.dirty_files == ["README.md", "notes.txt"]
+        assert _checkout_state(git_repo) == dirty
 
-        (git_repo / "README.md").write_text("edited\n")
         merged = merge_back(git_repo, run_branch, "main", dirty_action="stash")
         assert (git_repo / "README.md").read_text() == "edited\n"
         assert (git_repo / "notes.txt").read_text() == "mine"
@@ -276,6 +314,110 @@ class TestMergeBack:
         assert _git(["show", f"{merged}:README.md"], cwd=git_repo) == "edited"
         assert _git(["show", f"{merged}:notes.txt"], cwd=git_repo) == "mine"
         assert _git(["show", f"{merged}:more.py"], cwd=git_repo) == "# more"
+
+    @pytest.mark.parametrize("has_older_stash", [True, False])
+    def test_stashing_only_untracked_files_leaves_other_stashes_alone(
+        self, git_repo: Path, has_older_stash: bool
+    ) -> None:
+        """Git has nothing to stash here, so there is nothing to restore either."""
+        run_branch = "orchestrator/run-test"
+        _git(["checkout", "-b", run_branch], cwd=git_repo)
+        _commit_file(git_repo, "feature.py", "# feature", "Add feature")
+        _git(["checkout", "main"], cwd=git_repo)
+        if has_older_stash:
+            _stash_an_unrelated_edit(git_repo)
+        (git_repo / "notes.txt").write_text("mine\n")
+        before = _checkout_state(git_repo)
+
+        merged = merge_back(git_repo, run_branch, "main", dirty_action="stash")
+
+        after = _checkout_state(git_repo)
+        assert _git(["rev-parse", "main"], cwd=git_repo) == merged
+        assert after["stashes"] == before["stashes"]
+        assert after["files"] == {**before["files"], "feature.py": "# feature"}
+        assert _git(["status", "--porcelain"], cwd=git_repo) == "?? notes.txt"
+
+    @pytest.mark.parametrize(
+        ("strategy", "dirty_action", "checked_out"),
+        [
+            ("squash", None, "main"),
+            ("squash", "stash", "main"),
+            ("squash", "commit", "topic"),
+            ("merge", "stash", "topic"),
+            ("merge", "commit", "main"),
+            ("squash", "stash", "detached"),
+            ("squash", "commit", "detached"),
+        ],
+    )
+    def test_conflict_leaves_the_main_checkout_as_it_was(
+        self, git_repo: Path, strategy: str, dirty_action: str | None, checked_out: str
+    ) -> None:
+        run_branch = "orchestrator/run-test"
+        _commit_file(git_repo, "shared.py", "x = 0\n", "Add shared")
+        _git(["branch", "topic"], cwd=git_repo)
+        _git(["checkout", "-b", run_branch], cwd=git_repo)
+        _commit_file(git_repo, "feature.py", "# feature", "Add feature")
+        _commit_file(git_repo, "shared.py", "x = 'run'\n", "Run: shared")
+        _git(["checkout", "main"], cwd=git_repo)
+        _commit_file(git_repo, "shared.py", "x = 'main'\n", "Main: shared")
+        _git(["checkout", "main~1" if checked_out == "detached" else checked_out], cwd=git_repo)
+        _stash_an_unrelated_edit(git_repo)
+        if dirty_action is not None:
+            _edit_without_committing(git_repo)
+        before = _checkout_state(git_repo)
+
+        with pytest.raises(MergeConflictError) as conflict:
+            merge_back(git_repo, run_branch, "main", strategy=strategy, dirty_action=dirty_action)
+
+        assert conflict.value.conflicting_files == ["shared.py"]
+        assert _checkout_state(git_repo) == before
+
+    @pytest.mark.parametrize("dirty_action", ["stash", "commit"])
+    def test_a_commit_refused_by_a_hook_leaves_the_main_checkout_as_it_was(
+        self, git_repo: Path, dirty_action: str
+    ) -> None:
+        run_branch = "orchestrator/run-test"
+        _git(["checkout", "-b", run_branch], cwd=git_repo)
+        _commit_file(git_repo, "feature.py", "# feature", "Add feature")
+        _git(["checkout", "main"], cwd=git_repo)
+        _stash_an_unrelated_edit(git_repo)
+        _edit_without_committing(git_repo)
+        hook = git_repo / ".git" / "hooks" / "pre-commit"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        before = _checkout_state(git_repo)
+
+        with pytest.raises(GitError):
+            merge_back(git_repo, run_branch, "main", dirty_action=dirty_action)
+
+        assert _checkout_state(git_repo) == before
+
+    def test_an_untracked_file_in_the_way_is_kept_and_the_merge_refused(
+        self, git_repo: Path
+    ) -> None:
+        """Whether Git meets the file while merging or already while changing branch."""
+        run_branch = "orchestrator/run-test"
+        _git(["branch", "topic"], cwd=git_repo)
+        _git(["checkout", "-b", run_branch], cwd=git_repo)
+        _commit_file(git_repo, "feature.py", "# feature", "Add feature")
+        _git(["checkout", "main"], cwd=git_repo)
+        _stash_an_unrelated_edit(git_repo)
+        (git_repo / "feature.py").write_text("mine\n")
+        before = _checkout_state(git_repo)
+        with pytest.raises(GitError):
+            merge_back(git_repo, run_branch, "main", dirty_action="stash")
+        assert _checkout_state(git_repo) == before
+
+        (git_repo / "feature.py").unlink()
+        _commit_file(git_repo, "hotfix.py", "# hotfix", "Add hotfix")
+        _git(["checkout", "topic"], cwd=git_repo)
+        _edit_without_committing(git_repo)
+        (git_repo / "hotfix.py").write_text("mine\n")
+        before = _checkout_state(git_repo)
+        with pytest.raises(GitError):
+            merge_back(git_repo, run_branch, "main", dirty_action="stash")
+        assert _checkout_state(git_repo) == before
 
 
 class TestMergeChildIntoParent:
