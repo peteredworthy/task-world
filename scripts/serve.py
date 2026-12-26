@@ -8,6 +8,7 @@ or:
 
 import faulthandler
 import json
+import logging
 import os
 import sys
 from datetime import UTC, datetime
@@ -117,12 +118,16 @@ if _git_path.is_file():
 # Load .env file from project root (for OPENAI_API_KEY, etc.)
 load_dotenv(_ROOT / ".env")
 
-# Prevent openhands SDK from adding a duplicate RichHandler to the root logger.
-# openhands' setup_logging() checks isinstance(h, logging.StreamHandler) to detect
-# existing handlers, but RichHandler inherits from logging.Handler (not StreamHandler),
-# so the check always returns False and a second RichHandler gets added on top of the
-# one FastMCP already installed via logging.basicConfig(). This disables that auto-config
-# since our server already has logging configured.
+# Application loggers (``orchestrator.*``) report INFO lifecycle and recovery
+# evidence, including the supervisor's "Server lifespan ready" marker. This
+# entry point owns the root handler. It used to be installed implicitly by the
+# app-level FastMCP server's ``basicConfig``; since that transport was removed,
+# FastMCP is built only per graph execution, after startup. ``basicConfig`` is a
+# no-op once a handler exists, so those later instances keep this configuration.
+logging.basicConfig(level=logging.INFO, format="%(levelname)-9s %(name)s: %(message)s")
+
+# Prevent openhands SDK from configuring the root logger a second time. This
+# entry point has already configured logging.
 os.environ.setdefault("LOG_AUTO_CONFIG", "false")
 
 # Add src to path

@@ -311,8 +311,10 @@ def _resolve_repo_step_files(
             if isinstance(inner, dict):
                 ext_data = cast(dict[str, Any], inner)
 
+        # As in the file loader: a parent id wins, otherwise the file's own id stands.
         merged = dict(ext_data)
-        merged["id"] = step_id
+        if "id" in step:
+            merged["id"] = step_id
         resolved.append(merged)
 
     return resolved

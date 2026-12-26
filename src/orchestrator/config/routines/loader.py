@@ -23,7 +23,8 @@ def _resolve_step_files(
     """Resolve any steps that reference external YAML files.
 
     For each step with a 'file' field, loads the referenced YAML and merges
-    it with the step (preserving the step's 'id').
+    it with the step. The step's 'id' wins when given; otherwise the
+    referenced file's 'id' is used.
 
     Args:
         steps: List of step dicts from the routine YAML
@@ -88,9 +89,12 @@ def _resolve_step_files(
             if isinstance(inner, dict):
                 ext_data = cast(dict[str, Any], inner)
 
-        # Merge: external file provides full step definition; parent id takes precedence
+        # Merge: external file provides full step definition; a parent id takes
+        # precedence. Without one, the file's own id stands, and a step with
+        # neither fails validation instead of receiving a placeholder id.
         merged: dict[str, Any] = dict(ext_data)
-        merged["id"] = step_id  # parent id always wins
+        if "id" in step:
+            merged["id"] = step_id
 
         resolved.append(merged)
 

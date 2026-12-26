@@ -216,6 +216,27 @@ class TestDiscoverRoutinesInRepo:
         assert len(step.tasks) == 1
         assert step.tasks[0].id == "T-01"
 
+    def test_step_files_without_a_parent_id_keep_their_own(self, repo_with_routines: Path) -> None:
+        """A routine may list several step files and leave the ids to them."""
+        steps_dir = repo_with_routines / "routines" / "own-ids" / "steps"
+        steps_dir.mkdir(parents=True)
+        (steps_dir.parent / "routine.yaml").write_text(
+            "id: own-ids\nname: Own ids\nsteps:\n"
+            "  - file: steps/one.yaml\n  - file: steps/two.yaml\n"
+        )
+        for name, step_id in (("one", "S-01"), ("two", "S-02")):
+            (steps_dir / f"{name}.yaml").write_text(
+                f"id: {step_id}\ntitle: Step {name}\ntasks:\n"
+                "  - id: T-01\n    title: Task\n    task_context: Do the task\n"
+                "    requirements:\n      - id: R-01\n        desc: Do it\n"
+            )
+        _git(["add", "."], cwd=repo_with_routines)
+        _git(["commit", "-m", "Add routine with step ids in files"], cwd=repo_with_routines)
+
+        routines = discover_routines_in_repo(repo_with_routines, "main")
+
+        assert [[step.id for step in r.config.steps] for r in routines] == [["S-01", "S-02"]]
+
     def test_discover_mixed_routines(self, repo_with_routines: Path) -> None:
         """Discovers both flat and directory-based routines."""
         _add_flat_routine(repo_with_routines, "flat-one", "Flat One")

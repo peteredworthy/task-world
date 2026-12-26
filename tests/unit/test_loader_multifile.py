@@ -81,6 +81,39 @@ def test_file_reference_parent_id_wins(tmp_path: Path) -> None:
     assert routine.steps[0].id == "outer-id"
 
 
+def test_file_reference_without_parent_id_uses_file_ids(tmp_path: Path) -> None:
+    """Steps referenced without a parent id keep each external file's own id."""
+    _write_step_file(tmp_path, "step_one.yaml", "id: S-01\n" + _STEP_BODY)
+    _write_step_file(tmp_path, "step_two.yaml", "id: S-02\n" + _STEP_BODY)
+
+    routine_file = _write_routine_yaml(
+        tmp_path,
+        "  - file: step_one.yaml\n  - file: step_two.yaml\n",
+    )
+
+    routine = load_routine_from_path(routine_file)
+    assert [step.id for step in routine.steps] == ["S-01", "S-02"]
+
+
+def test_file_reference_accepts_a_numeric_parent_id(tmp_path: Path) -> None:
+    """An unquoted number beside a file reference is read as text."""
+    _write_step_file(tmp_path, "step_one.yaml", _STEP_BODY)
+
+    routine_file = _write_routine_yaml(tmp_path, "  - id: 1\n    file: step_one.yaml\n")
+
+    assert load_routine_from_path(routine_file).steps[0].id == "1"
+
+
+def test_file_reference_without_any_id_is_rejected(tmp_path: Path) -> None:
+    """A referenced step with no id anywhere fails instead of getting a placeholder."""
+    _write_step_file(tmp_path, "anonymous.yaml", _STEP_BODY)
+
+    routine_file = _write_routine_yaml(tmp_path, "  - file: anonymous.yaml\n")
+
+    with pytest.raises(RoutineValidationError, match="id"):
+        load_routine_from_path(routine_file)
+
+
 def test_file_reference_with_step_wrapper(tmp_path: Path) -> None:
     """External files wrapped in a top-level 'step:' key are unwrapped."""
     step_content = "step:\n  title: Wrapped Step\n  " + _MINIMAL_TASK.replace("\n", "\n  ")

@@ -8,7 +8,12 @@ from time import perf_counter
 import pytest
 from sqlalchemy import func, inspect, select, text
 
-from orchestrator.config import RoutineConfig, load_routine_from_path
+from orchestrator.config import (
+    CodingProgram,
+    ProgramCommand,
+    RoutineConfig,
+    load_routine_from_path,
+)
 from orchestrator.db import (
     GraphNodeDetailSummaryCheckpointModel,
     GraphNodeDetailSummaryModel,
@@ -61,9 +66,13 @@ def test_routine_corpus_loads_and_compiles_cleanly() -> None:
             FakeClock(),
             SequentialIdGenerator(),
             run_id=f"corpus-{routine.id}",
+            run_config=_approved_run_config(routine),
         )
         projection = _project(events)
 
+        assert len(node_kinds_view(projection)) >= 3, routine_path
+        if routine.graph is not None:
+            continue  # A program declares nodes, not steps and tasks.
         assert _count_nodes(projection, "worker") == _task_count(routine), routine_path
         assert _count_nodes(projection, "verifier") == _verifier_count(routine), routine_path
         assert _count_nodes(projection, "check") == _check_count(routine), routine_path
@@ -954,6 +963,24 @@ def _project(events: list[EventEnvelope]) -> GraphProjection:
     for event in events:
         projection = reduce_event(projection, event)
     return projection
+
+
+def _approved_run_config(routine: RoutineConfig) -> dict[str, object]:
+    """What a launch supplies: defaults, a specification and approved commands."""
+    program = routine.graph
+    if program is None:
+        return {}
+    if isinstance(program, CodingProgram):
+        names = {*program.checks, *(check for work in program.work for check in work.checks)}
+        names |= {program.integration_command} if program.integration_command else set()
+    else:
+        names = {node.binding for node in program.nodes.values() if node.binding}
+    approved = {name: ProgramCommand(argv=["/usr/bin/true"]) for name in names}
+    return {
+        **{key: rule.default for key, rule in program.parameters.items()},
+        "feature_spec_content": "Deliver one file.",
+        "_program_commands": program.bind_commands(approved),
+    }
 
 
 def _task_count(routine: RoutineConfig) -> int:
