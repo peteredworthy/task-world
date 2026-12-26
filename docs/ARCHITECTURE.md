@@ -652,7 +652,10 @@ pages. Its retry budget is derived from semantic graph progress and canonical
 async task alive cannot reset the budget. An owned driver with a staged,
 unwitnessed execution past its durable staging deadline, an expired active
 execution lease, or a canonically observed missing runner process is quiesced
-and re-armed; exhaustion enqueues an ordinary pause signal. Runner liveness is
+and re-armed; exhaustion enqueues an ordinary pause signal. The scan also covers
+`resuming` runs once their resume signal is settled, but there it only replaces a
+missing driver: recovery before activation belongs to the driver that owns it.
+Runner liveness is
 deliberately simple: a runner is alive exactly while its `execute()` call runs
 in this server process, and its lease is heartbeated for that time. Adapters
 wait for the processes they start, so work after a process exits (submitting,
@@ -770,7 +773,11 @@ commits a neutral `AgentChangedEvent` before accepting the graph resume command
 or arming its driver. Redelivery compares the persisted selection and does not
 repeat an identical change. Graph resume supports `continue`; the REST boundary
 rejects `reset_worktree` for graph runs because destructive preparation has no
-graph replay receipt. A
+graph replay receipt.
+A driver that refuses, crashes on or cannot recover a run asks for the pause with
+`GraphRunLifecycleService.pause_undriven_run`. Unlike the operator's pause it also
+applies while the run is `resuming`, so a refused resume ends `paused` with its
+reason and can be resumed again once the cause is fixed. A
 graph pause records its reason and optional error detail in the canonical
 pause transition. Public pause diagnostics come from the latest applied graph
 pause and clear on resume or replacement by a later pause; metadata row

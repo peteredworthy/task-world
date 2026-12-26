@@ -233,7 +233,7 @@ async def apply_graph_pause_after_quiescence(
             raise RuntimeError(f"graph pause for {run_id} has no active graph to pause: {state}")
         if state in {"paused", "completed", "failed", "cancelled"}:
             return
-        if state not in {"active", "pausing"}:
+        if state not in {"active", "resuming", "pausing"}:
             raise RuntimeError(f"graph pause for {run_id} has unsupported state: {state}")
         position = await controller.current_position(run_id)
         try:
@@ -524,13 +524,13 @@ class GraphRunDriver:
     async def run(self, run_id: str) -> GraphRunOutcome:
         run = await self._get_run(run_id)
         if run.agent_runner_type == AgentRunnerType.RETIRED:
+            message = "Graph execution requires an active runner; unsupported runner 'retired'."
+            await self._apply_pause(run_id, "graph_runner_unsupported", message)
             return GraphRunOutcome(
                 run_id=run_id,
                 run_state=None,
                 completed=False,
-                blocked_reason=(
-                    "Graph execution requires an active runner; unsupported runner 'retired'."
-                ),
+                blocked_reason=message,
             )
         initial_graph_state = await self._read_run_state(run_id)
         resume_graph_after_recovery = initial_graph_state == "resuming"
@@ -995,51 +995,25 @@ class GraphRunDriver:
         """Drain only recovery/snapshot effects after exact runner cancellation."""
         await self.reconcile_semantic_workspaces(run_id)
         run = await self._get_run(run_id)
-        if not run.worktree_path or run.agent_runner_type is None:
-            raise ValueError("graph lifecycle quiescence requires a worktree and runner")
         try:
+            if not run.worktree_path or run.agent_runner_type is None:
+                raise ProcessQuiescenceError(
+                    "graph lifecycle quiescence requires a worktree and runner"
+                )
             artifact_store = await self._artifact_stores.for_run(run)
-        except ArtifactRootResolutionError:
-            # A historical run can outlive its repository. The signal consumer
+        except (ArtifactRootResolutionError, ProcessQuiescenceError) as exc:
+            # A historical run can outlive its repository, and a run can be
+            # refused because it has no worktree or runner. The signal consumer
             # has already fenced admission and quiesced process ownership. If
             # no graph lease or outbox effect remains, there is nothing for an
             # artifact-backed executor to drain before applying the pause.
-            async with self._session_factory() as session:
-                projection, _, _ = await GraphEventStore(session).load_projection_with_tail(
-                    run_id, persist_checkpoint=False
-                )
-                active_leases = any(
-                    lease.state == "active" for lease in leases_view(projection).values()
-                )
-                attempts = execution_attempts_view(projection)
-                unsettled_attempts = any(
-                    attempt.state not in {"recovered", "finalized"} for attempt in attempts.values()
-                )
-                cancelled_without_attempt = any(
-                    lease.state == "revoked"
-                    and node_states_view(projection).get(lease.node_id or "") == "cancelled"
-                    and lease.execution_id not in attempts
-                    for lease in leases_view(projection).values()
-                )
-                unresolved_effect = await session.scalar(
-                    select(GraphOutboxModel.outbox_id)
-                    .where(
-                        GraphOutboxModel.run_id == run_id,
-                        GraphOutboxModel.status != "completed",
-                    )
-                    .limit(1)
-                )
-            if (
-                active_leases
-                or unsettled_attempts
-                or cancelled_without_attempt
-                or unresolved_effect is not None
-            ):
+            if await self._has_unsettled_runtime_effects(run_id):
                 raise
             logger.warning(
-                "GraphRunDriver: run %s has no project root; quiescence has no "
-                "active leases or unresolved effects",
+                "GraphRunDriver: run %s cannot build an executor (%s); quiescence has "
+                "no active leases or unresolved effects",
                 run_id,
+                exc,
             )
             return
         runtime_kwargs: dict[str, Any] = {
@@ -1078,6 +1052,35 @@ class GraphRunDriver:
             if not completed:
                 return
         raise RuntimeError(f"graph lifecycle quiescence did not converge for run {run_id}")
+
+    async def _has_unsettled_runtime_effects(self, run_id: str) -> bool:
+        """Whether a lease, attempt or outbox effect still needs an executor to settle it."""
+        async with self._session_factory() as session:
+            projection, _, _ = await GraphEventStore(session).load_projection_with_tail(
+                run_id, persist_checkpoint=False
+            )
+            unresolved_effect = await session.scalar(
+                select(GraphOutboxModel.outbox_id)
+                .where(
+                    GraphOutboxModel.run_id == run_id,
+                    GraphOutboxModel.status != "completed",
+                )
+                .limit(1)
+            )
+        leases = leases_view(projection).values()
+        attempts = execution_attempts_view(projection)
+        return (
+            unresolved_effect is not None
+            or any(lease.state == "active" for lease in leases)
+            or any(attempt.state not in {"recovered", "finalized"} for attempt in attempts.values())
+            # Cancelled before its runner recorded an attempt.
+            or any(
+                lease.state == "revoked"
+                and node_states_view(projection).get(lease.node_id or "") == "cancelled"
+                and lease.execution_id not in attempts
+                for lease in leases
+            )
+        )
 
     async def _handle_command_at_head(
         self,
@@ -1507,22 +1510,13 @@ class GraphRunDriver:
         error_detail: str | None = None,
     ) -> None:
         async with self._session_factory() as session:
-            service = GraphRunLifecycleService(session)
-            view = await service.lifecycle_view(run_id)
-            if "pause" in view.available_actions:
-                await service.pause_run(run_id, reason=reason, error_detail=error_detail)
+            await GraphRunLifecycleService(session).pause_undriven_run(
+                run_id, reason=reason, error_detail=error_detail
+            )
 
     async def _record_writer_quiescence_failure(self, run_id: str, detail: str) -> None:
         """Leave failed restart fencing visible as a durable stop intent."""
-        async with self._session_factory() as session:
-            service = GraphRunLifecycleService(session)
-            view = await service.lifecycle_view(run_id)
-            if "pause" in view.available_actions:
-                await service.pause_run(
-                    run_id,
-                    reason="graph_writer_not_quiescent",
-                    error_detail=detail,
-                )
+        await self._apply_pause(run_id, "graph_writer_not_quiescent", detail)
 
     async def _has_pending_clarification_lifecycle(self, run_id: str) -> bool:
         async with self._session_factory() as session:

@@ -45,6 +45,14 @@
     - run_lifecycle_changed: {command_type: resume, from_state: resuming, to_state: active, trigger: resume_command_accepted}
   then_projection: {run_state: active}
 
+- name: run_resuming_to_pausing
+  given_events:
+    - run_lifecycle_changed: {command_type: resume, from_state: paused, to_state: resuming, trigger: resume_command_accepted}
+  when_command: {pause: {}}
+  then_events:
+    - run_lifecycle_changed: {command_type: pause, from_state: resuming, to_state: pausing, trigger: pause_command_accepted}
+  then_projection: {run_state: pausing}
+
 - name: run_active_to_cancelling
   given_events:
     - run_lifecycle_changed: {command_type: start, from_state: queued, to_state: active, trigger: start_command_accepted}

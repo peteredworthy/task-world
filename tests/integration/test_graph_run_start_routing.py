@@ -19,10 +19,10 @@ from orchestrator.graph import Actor, ActorKind, EventEnvelope, FakeClock
 from orchestrator.graph_runtime import (
     GraphEventStore,
     GraphRunLifecycleService,
+    GraphRunLifecycleView,
     read_graph_lifecycle_view,
 )
 from orchestrator.graph import project_graph_projection_snapshot
-from orchestrator.state import Run
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.workflow import SignalConsumer, WorkflowService
 from orchestrator.workflow.graph_driver import apply_graph_pause_after_quiescence
@@ -346,27 +346,28 @@ async def _exercise_graph_crash_pause_retry(tmp_path: Path, failure_stage: str) 
         seen_sessions.append(session)
         if failure_stage == "construction" and service_attempts == 1:
             raise RuntimeError("transient construction failure")
-        if failure_stage == "get":
+        if failure_stage == "read":
 
-            class FailFirstGetService(GraphRunLifecycleService):
-                async def get_run(self, received_run_id: str) -> Run:
+            class FailFirstReadService(GraphRunLifecycleService):
+                async def lifecycle_view(self, received_run_id: str) -> GraphRunLifecycleView:
                     if service_attempts == 1:
-                        raise RuntimeError("transient get failure")
-                    return await super().get_run(received_run_id)
+                        raise RuntimeError("transient read failure")
+                    return await super().lifecycle_view(received_run_id)
 
-            return FailFirstGetService(session)
+            return FailFirstReadService(session)
         if failure_stage == "pause":
 
             class FailFirstPauseService(GraphRunLifecycleService):
-                async def pause_run(
+                async def pause_undriven_run(
                     self,
                     received_run_id: str,
-                    reason: str = "manual_pause",
+                    *,
+                    reason: str,
                     error_detail: str | None = None,
-                ) -> Run:
+                ) -> bool:
                     if service_attempts == 1:
                         raise RuntimeError("transient pause enqueue failure")
-                    return await super().pause_run(
+                    return await super().pause_undriven_run(
                         received_run_id, reason=reason, error_detail=error_detail
                     )
 
@@ -438,10 +439,10 @@ async def test_graph_crash_pause_retries_transient_service_construction_with_fre
 
 
 @pytest.mark.asyncio
-async def test_graph_crash_pause_retries_transient_graph_service_get(
+async def test_graph_crash_pause_retries_transient_lifecycle_read(
     tmp_path: Path,
 ) -> None:
-    await _exercise_graph_crash_pause_retry(tmp_path, "get")
+    await _exercise_graph_crash_pause_retry(tmp_path, "read")
 
 
 @pytest.mark.asyncio

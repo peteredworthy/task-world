@@ -6,6 +6,7 @@
 | §10.1 | pausing -> paused | run_lifecycle.yaml::run_pausing_to_paused |
 | §10.1 | paused -> resuming | run_lifecycle.yaml::run_paused_to_resuming |
 | §10.1 | resuming -> active | run_lifecycle.yaml::run_resuming_to_active |
+| §10.1 | resuming -> pausing (refused resume) | run_lifecycle.yaml::run_resuming_to_pausing |
 | §10.1 | active/paused -> cancelling | run_lifecycle.yaml::run_active_to_cancelling |
 | §10.1 | cancelling -> cancelled | run_lifecycle.yaml::run_cancelling_to_cancelled |
 | §10.1 | active -> completed | run_lifecycle.yaml::run_active_to_completed |

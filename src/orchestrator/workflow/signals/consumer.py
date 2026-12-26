@@ -435,7 +435,7 @@ class SignalConsumer:
                     break
 
     async def reconcile_graph_liveness_once(self) -> GraphLivenessReconciliation:
-        """Reconcile canonical-active graphs against driver ownership.
+        """Reconcile active and resuming graphs against driver ownership.
 
         A graph driver is responsible for converting expired leases and staged
         submissions into durable recovery outcomes when it is re-entered.  This
@@ -443,6 +443,9 @@ class SignalConsumer:
         driver that repeatedly disappears without recording any lifecycle
         disposition is stopped through the ordinary signal queue, keeping the
         HTTP/executor boundary single-writer invariant intact.
+
+        A resuming run counts only once its resume signal is settled: until
+        then the signal path still owns delivery and arms the driver itself.
         """
         from orchestrator.db import GraphLivenessRecord, RunRepository
         from orchestrator.graph_runtime import GraphReadModelUnavailable, read_graph_lifecycle_view
@@ -463,11 +466,17 @@ class SignalConsumer:
             records[-1].id if len(records) == self._graph_reconcile_batch_size else None
         )
         graph_runs: list[GraphLivenessRecord] = []
+        resuming: set[str] = set()
         async with self._session_factory() as session:
             for record in records:
                 view = await read_graph_lifecycle_view(session, record.id)
-                if view.run_state == "active" and view.status == "active":
+                if view.status != "active":
+                    continue
+                if view.run_state == "active":
                     graph_runs.append(record)
+                elif view.run_state == "resuming" and not view.pending_activation:
+                    graph_runs.append(record)
+                    resuming.add(record.id)
         already_owned = 0
         rearmed: list[str] = []
         pause_enqueued: list[str] = []
@@ -502,6 +511,10 @@ class SignalConsumer:
                 )
                 continue
 
+            if record.id in resuming:
+                # Leftover attempts and leases belong to the recovery its driver
+                # runs before activation. Only a missing driver is a fault here.
+                runtime_stall = None
             if self._stop_event.is_set():
                 break
             attempts = 0 if progress_changed else observation.no_progress_attempts
@@ -559,8 +572,9 @@ class SignalConsumer:
                     )
                     rearmed.append(record.id)
                     logger.warning(
-                        "SignalConsumer: graph liveness re-armed ACTIVE run %s "
+                        "SignalConsumer: graph liveness re-armed %s run %s "
                         "without an owned driver (attempt %d/%d)",
+                        "RESUMING" if record.id in resuming else "ACTIVE",
                         record.id,
                         attempts,
                         self._graph_reconcile_max_attempts,
@@ -569,8 +583,9 @@ class SignalConsumer:
                     failed.append(record.id)
                 continue
 
+            state = "resuming" if record.id in resuming else "active"
             error_detail = (
-                "Graph run remained active without an owned driver after "
+                f"Graph run remained {state} without an owned driver after "
                 f"{attempts} bounded reconciliation attempts; the last driver "
                 "ended without a durable lifecycle disposition."
             )
@@ -579,11 +594,13 @@ class SignalConsumer:
                     service = await self._create_graph_lifecycle_service(session)
                     if self._stop_event.is_set():
                         break
-                    await service.pause_run(
+                    if not await service.pause_undriven_run(
                         record.id,
                         reason="graph_driver_liveness_exhausted",
                         error_detail=error_detail,
-                    )
+                    ):
+                        # Another stop or transition landed after the scan.
+                        continue
                 pause_enqueued.append(record.id)
                 await self._set_graph_reconcile_action(
                     observation,
@@ -1965,7 +1982,7 @@ class SignalConsumer:
                 await commit_with_event_outbox(session)
 
     async def _pause_crashed_graph_run(self, run_id: str, *, error_detail: str) -> None:
-        """Best-effort durable pause of an ACTIVE/STOPPING escaped graph run.
+        """Best-effort durable pause of an ACTIVE/RESUMING escaped graph run.
 
         Each retry constructs both a fresh session and a fresh service.  That
         matters for setup failures caused by a poisoned transaction or stale
@@ -1976,13 +1993,8 @@ class SignalConsumer:
         for attempt in range(1, _GRAPH_CRASH_PAUSE_ATTEMPTS + 1):
             try:
                 async with self._session_factory() as session:
-                    from orchestrator.graph_runtime import read_graph_lifecycle_view
-
-                    view = await read_graph_lifecycle_view(session, run_id)
-                    if "pause" not in view.available_actions:
-                        return
                     service = await self._create_graph_lifecycle_service(session)
-                    await service.pause_run(
+                    await service.pause_undriven_run(
                         run_id,
                         reason="graph_driver_crashed",
                         error_detail=error_detail,

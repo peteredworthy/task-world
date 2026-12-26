@@ -40,7 +40,9 @@ from orchestrator.graph.projection_queries import (
 RUN_LIFECYCLE_TRANSITIONS: dict[str, dict[str, str]] = {
     "accept_run": {"draft": "queued"},
     "start": {"queued": "active"},
-    "pause": {"active": "pausing", "pausing": "paused"},
+    # resuming -> pausing settles a resume that its driver refused. Operators are
+    # not offered it: the public actions are empty while a run is resuming.
+    "pause": {"active": "pausing", "resuming": "pausing", "pausing": "paused"},
     # failed -> resuming is the operator reopen edge: it is only legal for a
     # human/operator actor (enforced in _apply_lifecycle_command), so a driver
     # or agent cannot silently un-fail a run. Added after the W2/W4

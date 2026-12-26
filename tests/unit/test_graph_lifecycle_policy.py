@@ -9,6 +9,7 @@ def test_graph_lifecycle_policy_edges_and_prerequisites() -> None:
         ("draft", "accept_run", None, "queued"),
         ("queued", "start", None, "active"),
         ("active", "pause", None, "pausing"),
+        ("resuming", "pause", None, "pausing"),
         ("pausing", "pause", None, "paused"),
         ("paused", "resume", None, "resuming"),
         ("resuming", "resume", None, "active"),
