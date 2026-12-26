@@ -14,11 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from orchestrator.config import GraphExecutionBudget
 from orchestrator.db import EventV2Model, RunModel
 from orchestrator.graph import GraphProjection, execution_attempts_view, leases_view
-from orchestrator.graph_runtime.process_ownership import (
-    RunnerProcessIdentity,
-    RunnerProcessState,
-    observe_runner_process,
-)
+from orchestrator.graph_runtime.process_observation import observe_reported_runner_process
+from orchestrator.graph_runtime.process_ownership import RunnerProcessIdentity, RunnerProcessState
 from orchestrator.workflow import GraphRunnerRuntimeObserved
 
 
@@ -137,7 +134,7 @@ async def inspect_execution_resource_settlement(
         for identity in sorted(
             roots | settled_roots, key=lambda value: (value.pid, value.create_time)
         ):
-            state = await asyncio.to_thread(observe_runner_process, identity)
+            state = await asyncio.to_thread(observe_reported_runner_process, identity)
             if state is not RunnerProcessState.GONE:
                 violations.append(
                     f"reported root is {state.value}, not confirmed gone for {execution_id}"

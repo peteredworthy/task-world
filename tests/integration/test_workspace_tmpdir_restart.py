@@ -211,11 +211,12 @@ async def _exercise_owned_workspace_recovery(
     checkouts: list[Path] = []
     try:
         async with asyncio.timeout(45):
-            while not (tmp_path / "semantic-ready").exists():
+            ready = tmp_path / "semantic-ready"
+            while not ready.exists() or not ready.read_text():
                 if owner.returncode is not None:
                     raise AssertionError(owner.output())
                 await asyncio.sleep(0.02)
-        semantic_checkout = Path((tmp_path / "semantic-ready").read_text())
+        semantic_checkout = Path(ready.read_text())
         checkouts.append(semantic_checkout)
         owner.kill()
         await owner.wait()

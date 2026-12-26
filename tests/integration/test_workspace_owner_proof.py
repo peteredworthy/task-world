@@ -39,11 +39,12 @@ async def _refuse_foreign_workspace(tmp_path: Path, *, kind: str, other_owner: b
     checkouts: list[Path] = []
     try:
         async with asyncio.timeout(45):
-            while not (tmp_path / "semantic-ready").exists():
+            ready = tmp_path / "semantic-ready"
+            while not ready.exists() or not ready.read_text():
                 if owner.returncode is not None:
                     raise AssertionError(owner.output())
                 await asyncio.sleep(0.02)
-        semantic = Path((tmp_path / "semantic-ready").read_text())
+        semantic = Path(ready.read_text())
         checkouts.append(semantic)
         owner.kill()
         await owner.wait()

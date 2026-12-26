@@ -26,12 +26,12 @@ from orchestrator.db import GraphConflictResolutionJobModel, RunModel
 from orchestrator.git import get_conflict_blocks, get_conflict_files
 from orchestrator.graph_runtime.errors import ProcessQuiescenceError
 from orchestrator.graph_runtime.lifecycle_view import read_graph_lifecycle_view
+from orchestrator.graph_runtime.process_observation import stop_reported_runner_process
 from orchestrator.graph_runtime.process_ownership import (
     ExecutionCancellation,
     RunnerProcessIdentity,
     RunnerOwnedProcessRegistry,
     read_runner_process_identity,
-    stop_exact_runner_process,
 )
 from orchestrator.runners import AgentRunner, ExecutionContext, create_agent_runner
 from orchestrator.workflow import WorktreeMutationCoordinator
@@ -190,7 +190,7 @@ class GraphConflictResolutionJobs:
                 )
                 if identity is not None:
                     try:
-                        await stop_exact_runner_process(identity)
+                        await stop_reported_runner_process(identity)
                     except ProcessQuiescenceError as exc:
                         row.status = "recovery_needed"
                         row.error = f"{exc}; the worktree remains reserved"
