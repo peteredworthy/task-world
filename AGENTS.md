@@ -13,6 +13,7 @@ Design documentation lives in `docs/intent/`. Implementation follows the phased 
 - Each run executes in its own git worktree under `worktrees/run-<run-id>/`.
 - The selected runner (OpenHands local/Docker, Claude or Codex via CLI subprocess, or Codex Server) operates inside that run worktree, not the main checkout. External REST/MCP clients can interact with runs but are not selectable backends.
 - Routine-declared orchestrator MCP access is scoped per task. Runners should use the scoped MCP config generated from `available_tools` instead of exposing the full `/mcp/sse` tool set by default.
+- [Static browser checks](scripts/browser/README.md) use a per-session Playwright MCP server. Only servers explicitly marked `include_verifier: true` are shared with verification. The verifier gets a fresh instance in its own checkout.
 - Artifacts created by agents are written inside the run worktree first (for example `worktrees/run-<run-id>/docs/<feature>/...`).
 - Auto-verify and verification steps run against the run worktree path.
 - Graph worktree commits use `workflow/worktree_mutations.py` for process-external checkout ownership. Keep Git work off the API event loop and drain cancelled operations before releasing ownership; do not replace this with shared API/executor memory locks.
@@ -257,7 +258,12 @@ database deletion/recreation.
 
 ## Non-Negotiable Design Constraints
 
-**No mocking in tests.** Never use `patch`, `MagicMock`, or monkeypatching. Use real objects with dependency injection -- real git repos, real SQLite (in-memory), real files.
+**No mocking tools in tests.** Never use `unittest.mock`, `MagicMock`, `AsyncMock`,
+`patch`, pytest's `monkeypatch` or `mocker`, Vitest/Jest mocks and spies, Sinon,
+or equivalent tools. Inject real dependencies such as temporary Git repositories,
+in-memory SQLite and real files. For controlled responses, inject a small explicit
+implementation of the collaborator's interface. Exercise the actual component
+whose behavior the test claims to prove.
 
 **No global state.** All dependencies injected explicitly. Time is a dependency (inject clocks for testing).
 
@@ -353,6 +359,31 @@ Three strict levels:
 | E2E | Full running system | <60s per test |
 
 Integration tests requiring credentials use `@pytest.mark.skipif(not os.getenv("OPENAI_API_KEY"), reason="No OPENAI_API_KEY")`. OpenHands tests also require a running server.
+
+### Choose tests by risk
+
+Start with the user decision or outcome that could go wrong. Plan how to
+observe it. Once the implementation exists, follow the actual calls and choose
+the smallest combination of checks that exercises the risk.
+
+- For each new or changed function, cover multiple input/output pairs through
+  its public behavior. Read the code to find branches, cutoffs and interactions.
+  Choose inputs just below, at and above each meaningful boundary. Derive
+  expectations independently from the contract or a worked example.
+- Where a rule holds across many inputs, test that invariant. Include equivalent
+  representations, round trips or operations that should leave state unchanged.
+  Use deterministic generated cases when they add useful coverage.
+- For workflows, cover the happy path and each defined failure. Check the
+  returned result, observable state and required recovery or absence of side effects.
+- Use unit tests for individual rules, integration tests where real components
+  exchange or transform values, and end-to-end journeys for critical user outcomes.
+  Exercise private helpers through their callers. Keep assertions valid across
+  implementations that meet the same contract.
+
+The `no-python-mocks` and `no-js-mocks` pre-commit hooks check staged source
+files, including helpers. Existing JavaScript and TypeScript calls are compared
+with the same file in HEAD so unrelated edits can proceed. Replace legacy mocks
+when revising those tests. The prohibition also covers tools the hooks cannot identify.
 
 ### Behavioral proof before acceptance
 

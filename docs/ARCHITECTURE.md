@@ -451,6 +451,7 @@ task-world/
 │   └── plan-runner/           # Plan runner documentation
 ├── scripts/                   # Development scripts
 │   ├── backend_recovery/      # Disposable control, release observations and independent workspace grader
+│   ├── browser/               # Scoped static preview, browser checks and model-free preflight
 │   ├── serve.py               # Server entry point
 │   ├── restore_from_journal.py # Restore empty DBs from JSONL via events_v2
 │   └── seed_db.py             # Obsolete; create seed data through CLI/API lifecycle
@@ -614,6 +615,14 @@ check blocks staging even when its failure also occurred at baseline. The
 verifier can use the host check receipt for the candidate snapshot it receives.
 This command covers the host tests declared by the repository. The repository
 instructions still specify any additional builder-owned checks.
+
+For static pages, [the browser helper](../scripts/browser/README.md) runs
+Playwright in a separate stdio MCP process in each assigned checkout. Codex
+Server supplies the named servers in `thread/start` under `config.mcp_servers`.
+A task or step can set `include_verifier: true` on one server to give its
+verifier an independent instance. Other builder servers stay private. The
+host command replays saved interactions against the submitted tree. A
+successful preview alone does not satisfy a declared host check.
 
 Submission gates and disposable semantic runner checkouts record physical
 ownership before Git prepares their workspaces. Python processes can reuse
@@ -1536,6 +1545,7 @@ Both Codex Server agent variants (`codex_server.py` and `codex_server_remote.py`
 | Data models | `src/orchestrator/state/models.py`, `config/models.py` |
 | Database schema | `src/orchestrator/db/models.py` |
 | Agent implementations | `src/orchestrator/runners/agents/*/` |
+| Static browser checks | [`scripts/browser/`](../scripts/browser/README.md) |
 | Frontend entry | `ui/src/App.tsx`, `ui/src/pages/*.tsx` |
 | Test examples | `tests/unit/*.py`, `tests/integration/*.py` |
 | Review API routes | `src/orchestrator/api/routers/review.py` |

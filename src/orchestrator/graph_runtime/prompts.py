@@ -92,6 +92,21 @@ _PASSING_GRADES = frozenset({"a", "pass", "passed", "ok", "yes"})
 _PREVIOUS_REVIEW_HEADING = "Previous review packet:"
 _FINAL_AUDIT_HANDOFF_HEADING = "Accepted predecessor handoffs:"
 
+_PLAN_TEST_GUIDANCE = (
+    "Identify the user outcomes at risk and how to observe success and failure. "
+    "Defer function-level cases until the implementation exists."
+)
+_BEHAVIOR_TEST_GUIDANCE = (
+    "Trace the user outcome through the implemented path. Test observable behavior through "
+    "public interfaces. Check invariants where they apply, including equivalent inputs. "
+    "For each new or changed function, cover multiple input/output pairs. Inspect branches "
+    "to choose values just below, at and above boundaries. Derive expected results "
+    "independently from the requirements. For workflows, exercise success and each defined "
+    "failure, including resulting state. Combine unit, integration and end-to-end checks "
+    "according to risk. Never use MagicMock, patch, monkeypatch, spies or equivalent mocking "
+    "tools. Inject real dependencies or explicit test implementations."
+)
+
 RECORD_DISPLAY_RULE = (
     "display_mirrors restores named fields from SOURCE into OWNER for OWNER_from_SOURCE; "
     "restore record_from_value first. Correction: flatten identity/value/envelope first."
@@ -1224,6 +1239,14 @@ def _render_node_prompt(context: GraphDispatchContext) -> _RenderedPrompt:
     if context.node_kind == "oversight" and context.node_role == "escalation_planner":
         return _escalation_prompt(context)
     if context.node_kind == "verifier":
+        test_review = (
+            []
+            if node.get("semantic_stage") == "plan_verification"
+            else [
+                "For implementation review, check what the tests actually observed against "
+                "the assigned requirements. " + _BEHAVIOR_TEST_GUIDANCE
+            ]
+        )
         applicability = resolve_decision_applicability(context.graph_projection, context.node_id)
         if applicability is not None and applicability.family == "verification_decision":
             verification = resolve_verification_decision_context(
@@ -1287,6 +1310,7 @@ def _render_node_prompt(context: GraphDispatchContext) -> _RenderedPrompt:
                     *revision_lines,
                     *handoff_lines,
                     "",
+                    *test_review,
                     "Return exactly one finding for every obligation through submit(outputs={decision: ...}).",
                     "Use only the supplied obligation and evidence aliases; the runtime derives outcome, candidate identity, and report provenance.",
                 ]
@@ -1329,6 +1353,7 @@ def _render_node_prompt(context: GraphDispatchContext) -> _RenderedPrompt:
                     "Perform an independent review using only the exact bound candidate/artifact "
                     "and requirement evidence in the packet.",
                     *host_validation_note,
+                    *test_review,
                     "For implementation findings, cite the requirement and the code path, test "
                     "body, or command result you examined. Follow active callers before concluding "
                     "a helper is in use. Search test contents for the asserted behavior. When a "
@@ -1775,6 +1800,14 @@ def _worker_like_prompt(context: GraphDispatchContext) -> _RenderedPrompt:
 
     if context.node_kind == "worker":
         applicability = resolve_decision_applicability(context.graph_projection, context.node_id)
+        if applicability is not None and applicability.family == "implementation_plan":
+            required_lines.append(_PLAN_TEST_GUIDANCE)
+        elif (
+            node.get("access_mode") != "read_only"
+            and node.get("effect_contract") != "read_only_semantic"
+            and not node.get("semantic_schema_id")
+        ):
+            required_lines.append("When testing code changes in scope\n" + _BEHAVIOR_TEST_GUIDANCE)
         if applicability is not None and applicability.family == "work_result":
             protected = resolve_decision_context(
                 context.graph_projection, context.node_id

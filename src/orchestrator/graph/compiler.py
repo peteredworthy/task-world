@@ -1295,6 +1295,11 @@ class _Compiler:
 
         verifier_id = f"verifier-{stem}"
         template = task.verifier.submission_template.model_dump(mode="json")
+        verifier_servers = [
+            server.model_dump(mode="json")
+            for server in (task.mcp_servers or step.mcp_servers or [])
+            if server.include_verifier
+        ]
         if self._program:
             template["minimum_grades"] = {
                 r.id: minimum_grade(r.priority.value) for r in task.requirements
@@ -1310,6 +1315,7 @@ class _Compiler:
                 "attempt_number": 1,
                 "base_snapshot_selection": "candidate_under_test",
                 "execution_id": f"exec-{verifier_id}-1",
+                **({"mcp_servers": verifier_servers} if verifier_servers else {}),
                 "max_attempts": self._node_crash_budget(task),
                 "verifier_agent": resolve_agent_id(
                     "verifier",

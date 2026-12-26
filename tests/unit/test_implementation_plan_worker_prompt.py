@@ -63,6 +63,8 @@ def test_actual_worker_prompt_keeps_check_policy_when_optional_evidence_is_trunc
         context.graph_projection, context.node_id
     ).protected_question_context()
     prompt = render_graph_node_prompt(context)
+    assert "user outcomes" in prompt
+    assert "input/output pairs" not in prompt
     assert len(prompt) <= MAX_GRAPH_PROMPT_CHARS
     assert '"truncated": true' in prompt
     contract = _work_contract(prompt)

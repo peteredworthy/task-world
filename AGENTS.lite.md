@@ -46,7 +46,7 @@ Agent CRUD: `GET/POST /api/agents`, `GET/PUT/DELETE /api/agents/{id}`, `POST /ap
 
 ## Design Constraints (non-negotiable)
 
-- No mocks. Real DI: real git repos, real SQLite in-memory, real files.
+- Never use mocking tools (`MagicMock`, `patch`, `monkeypatch`, `mocker`, Vitest/Jest mocks, spies or equivalents). Inject real dependencies or explicit test implementations. Pre-commit checks staged Python and new JS/TS uses.
 - No global state. Inject all deps including time.
 - Fresh context per phase. Builder/verifier never share LLM context.
 - Pure functions for logic. Separate from I/O.
@@ -83,6 +83,14 @@ Every failing check is your responsibility. Fix it.
 **NEVER `--no-verify`.** NEVER `# noqa`/`# type: ignore` to silence errors you introduced. NEVER delete failing tests.
 
 ## Testing
+
+Start with the user outcome at risk. Once the code exists, trace the path and
+cover each new or changed function with multiple input/output pairs through
+public behavior. Inspect branches to choose values below, at and above each
+boundary. Derive expected results independently from the requirements.
+Test invariants and equivalent inputs where applicable. For workflows cover
+success, each defined failure and resulting state. Use unit tests for rules,
+real integrations for interactions and end-to-end journeys for critical outcomes.
 
 Run tests with foreground Bash (never background Tasks). Suite completes in <60s.
 

@@ -286,6 +286,35 @@ def test_planner_step_mcp_servers_are_compiled_into_planner_node() -> None:
     assert server["url"] == "http://localhost:9000/mcp"
 
 
+def test_verifier_receives_only_explicitly_shared_task_mcp_servers() -> None:
+    task = TaskConfig.model_validate(
+        {
+            "id": "T-01",
+            "title": "Build",
+            "mcp_servers": [
+                {"name": "write", "command": "worker-tool"},
+                {
+                    "name": "preview",
+                    "command": "node",
+                    "args": ["browser.mjs"],
+                    "cwd": "worktree",
+                    "include_verifier": True,
+                },
+            ],
+            "verifier": {"rubric": [{"id": "R1", "text": "Check"}]},
+        }
+    )
+    events = _compile(_routine_with_task(task))
+    worker = _node_event(events, "worker-s-01-t-01").payload["mcp_servers"]
+    assert [server["name"] for server in worker] == ["write", "preview"]
+    verifier = _node_event(events, "verifier-s-01-t-01").payload
+    assert verifier["mcp_servers"] == [worker[1]]
+    assert verifier["authority"]["resource_claims"] == [
+        {"mode": "read", "scope": "repo", "paths": ["."]}
+    ]
+    _project(events)
+
+
 def test_step_verifier_agent_is_inherited_by_compiled_verifier() -> None:
     routine = RoutineConfig(
         id="step-verifier",

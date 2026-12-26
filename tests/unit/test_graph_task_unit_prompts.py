@@ -135,6 +135,28 @@ def test_reopened_worker_delivers_the_revision_candidate() -> None:
     )
 
 
+@pytest.mark.graph_qualification
+def test_builder_and_verifier_share_behavioral_test_expectations_on_retry() -> None:
+    run = _run()
+    for attempt in range(2):
+        assert run.tick() == [S1_WORKER]
+        builder = render_graph_node_prompt(_context(run, S1_WORKER))
+        _deliver(run, S1_WORKER)
+        assert run.tick() == [S1_CHECK, S1_VERIFIER]
+        verifier = render_graph_node_prompt(_context(run, S1_VERIFIER))
+        for prompt in (builder, verifier):
+            assert "invariants" in prompt
+            assert "input/output pairs" in prompt
+            assert "below, at and above" in prompt
+            assert "defined failure" in prompt
+            assert "MagicMock" in prompt
+        assert "independently" in builder
+        assert "observed" in verifier
+        if attempt == 0:
+            _deliver(run, S1_CHECK)
+            _deliver(run, S1_VERIFIER, "fail")
+
+
 def test_first_attempt_prompts_carry_no_revision() -> None:
     run = _run()
     assert run.tick() == [S1_WORKER]

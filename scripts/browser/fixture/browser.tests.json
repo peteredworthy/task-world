@@ -1,0 +1,11 @@
+[
+  {
+    "name": "Playwright can interact with the page",
+    "width": 390,
+    "height": 844,
+    "steps": [
+      {"fill": "#input", "value": "123"},
+      {"expect": "#result", "contains": "Read 123"}
+    ]
+  }
+]

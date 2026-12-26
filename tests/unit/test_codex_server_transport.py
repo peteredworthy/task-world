@@ -1752,14 +1752,15 @@ async def test_execute_passes_worktree_cwd_to_stdio_mcp_server() -> None:
 
     thread_starts = [m for m in transport.sent if m.get("method") == "thread/start"]
     params = thread_starts[0].get("params", {})
-    assert params["mcpServers"] == [
-        {
-            "name": "codesight",
+    assert "mcpServers" not in params
+    assert params["config"]["mcp_servers"] == {
+        "codesight": {
             "command": "npx",
             "args": ["-y", "codesight", "--mcp"],
             "cwd": "/tmp/transport-test",
+            "tool_timeout_sec": 30,
         }
-    ]
+    }
 
 
 async def test_execute_routes_update_checklist_tool_call() -> None:

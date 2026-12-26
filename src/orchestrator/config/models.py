@@ -514,6 +514,8 @@ class MCPServerConfig(BaseModel):
     auth_token_env: str | None = None
     cwd: Literal["worktree"] | None = None
     timeout_seconds: int = 30
+    # Verifiers have independent sessions and no access to builder tools by default.
+    include_verifier: bool = Field(default=False, strict=True)
 
     @model_validator(mode="after")
     def _validate_transport(self) -> "MCPServerConfig":

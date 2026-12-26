@@ -994,11 +994,15 @@ class CodexServerAgent:
                 ),
             )
             if scoped_mcp_servers:
-                mcp_configs: list[dict[str, Any]] = []
+                # thread/start silently ignores a top-level mcpServers field.
+                # Codex reads its named MCP table from per-thread config.
+                mcp_configs: dict[str, dict[str, Any]] = {}
                 for mcp in scoped_mcp_servers:
-                    mcp_entry: dict[str, Any] = {"name": mcp.name}
+                    mcp_entry: dict[str, Any] = {"tool_timeout_sec": mcp.timeout_seconds}
                     if mcp.url:
                         mcp_entry["url"] = mcp.url
+                        if mcp.auth_token_env:
+                            mcp_entry["bearer_token_env_var"] = mcp.auth_token_env
                     elif mcp.command:
                         mcp_entry["command"] = mcp.command
                         if mcp.args:
@@ -1006,10 +1010,10 @@ class CodexServerAgent:
                         resolved_cwd = resolve_mcp_server_cwd(mcp, context.working_dir)
                         if resolved_cwd:
                             mcp_entry["cwd"] = resolved_cwd
-                    if mcp.env:
-                        mcp_entry["env"] = mcp.env
-                    mcp_configs.append(mcp_entry)
-                thread_params["mcpServers"] = mcp_configs
+                        if mcp.env:
+                            mcp_entry["env"] = mcp.env
+                    mcp_configs[mcp.name] = mcp_entry
+                thread_params["config"] = {"mcp_servers": mcp_configs}
 
             thread_resp = await _send_and_wait("thread/start", thread_params)
             if "error" in thread_resp:

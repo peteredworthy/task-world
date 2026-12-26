@@ -15,6 +15,18 @@ repos:
 
   - repo: local
     hooks:
+      - id: no-python-mocks
+        name: Reject Python mocking tools
+        entry: uv run python scripts/check_no_mocks.py
+        language: system
+        files: '\.pyi?$'
+        fail_fast: true
+      - id: no-js-mocks
+        name: Reject new JavaScript and TypeScript mocks
+        entry: node ui/scripts/check-no-mocks.mjs
+        language: system
+        files: '\.[cm]?[jt]sx?$'
+        fail_fast: true
       - id: pyright
         name: pyright
         entry: uv run pyright

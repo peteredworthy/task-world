@@ -35,6 +35,7 @@ def test_required_normative_spec_survives_optional_snapshot_omission(stage: str)
         _verifier_context(_events(stage, content, optional_size=100_000))
     )
     packet, _ = json.JSONDecoder().raw_decode(prompt.split("Verification decision packet:\n", 1)[1])
+    assert "input/output pairs" in prompt and "MagicMock" in prompt
     task = packet["bound_evidence"]["feature_specification"]
     assert task["availability"] == "available"
     assert task["path"] == "FROZEN_TASK.md" and task["content"] == content
