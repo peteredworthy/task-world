@@ -16,6 +16,10 @@ from pydantic import (
     StrictFloat,
     StrictInt,
     StrictStr,
+    ValidationError,
+    ValidationInfo,
+    ValidatorFunctionWrapHandler,
+    WrapValidator,
     model_validator,
     field_validator,
 )
@@ -83,33 +87,58 @@ def _freeze_canonical_record_value(value: object) -> object:
     return value
 
 
-def _thaw_canonical_model(
-    model: BaseModel,
-) -> tuple[list[tuple[BaseModel, str, object]], object]:
-    changes: list[tuple[BaseModel, str, object]] = []
-
-    def thaw(value: object) -> object:
-        if isinstance(value, BaseModel):
-            for field_name in type(value).model_fields:
-                if hasattr(value, field_name):
-                    current = getattr(value, field_name)
-                    changes.append((value, field_name, current))
-                    object.__setattr__(value, field_name, thaw(current))
-            return value
-        if isinstance(value, FrozenMap):
-            return {key: thaw(item) for key, item in value.object_items()}
-        if isinstance(value, dict):
-            return {key: thaw(item) for key, item in cast(dict[object, object], value).items()}
-        if isinstance(value, tuple):
-            return [thaw(item) for item in cast(tuple[object, ...], value)]
+def _detach(value: object) -> object:
+    """Copy a validated value, turning frozen containers back into JSON ones."""
+    value_type = type(value)
+    if value_type is str or value is None:
         return value
+    if value_type is FrozenMap or value_type is dict:
+        items = cast(dict[object, object], value).items()
+        return {key: _detach(item) for key, item in items}
+    if value_type is tuple or value_type is list:
+        return [_detach(item) for item in cast(list[object], value)]
+    if isinstance(value, BaseModel):
+        return detached_copy(value)
+    return value
 
-    return changes, thaw(model)
+
+def _detached_fields(value: BaseModel) -> dict[str, object]:
+    return {name: _detach(item) for name, item in value.__dict__.items() if name[:2] != "__"}
 
 
-def _restore_canonical_model(changes: list[tuple[BaseModel, str, object]]) -> None:
-    for model, field_name, value in reversed(changes):
-        object.__setattr__(model, field_name, value)
+def detached_copy[M: BaseModel](value: M, *, unset: tuple[str, ...] = ()) -> M:
+    """Return a caller-owned copy of a frozen record with JSON containers.
+
+    This equals dumping the record and validating the result again. The record
+    was validated on entry and cannot have changed, so a second check on every
+    read proves nothing. Fields named in ``unset`` return to their ``None`` default.
+    """
+    return _from_validated_fields(
+        type(value),
+        {**_detached_fields(value), **dict.fromkeys(unset)},
+        value.__pydantic_fields_set__.difference(unset),
+        cast(dict[str, Any] | None, _detach(value.__pydantic_extra__)),
+    )
+
+
+def detached_view[M: BaseModel](value: BaseModel, model: type[M], **unset: object) -> M:
+    """Return a projected value as the public ``model`` with the same fields.
+
+    ``unset`` supplies the defaults of fields that only ``model`` has.
+    """
+    fields = _detached_fields(value)
+    return _from_validated_fields(model, {**fields, **unset}, set(fields), None)
+
+
+def _from_validated_fields[M: BaseModel](
+    model: type[M], fields: dict[str, object], fields_set: set[str], extra: dict[str, Any] | None
+) -> M:
+    copy = model.__new__(model)
+    object.__setattr__(copy, "__dict__", fields)
+    object.__setattr__(copy, "__pydantic_fields_set__", fields_set)
+    object.__setattr__(copy, "__pydantic_extra__", extra)
+    object.__setattr__(copy, "__pydantic_private__", None)
+    return copy
 
 
 class GraphBaseModel(BaseModel):
@@ -137,11 +166,7 @@ class StrictNestedModel(GraphBaseModel):
     def model_dump(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         if not self.__dict__.get("__canonical_record_frozen__", False):
             return super().model_dump(*args, **kwargs)
-        changes, _ = _thaw_canonical_model(self)
-        try:
-            return super().model_dump(*args, **kwargs)
-        finally:
-            _restore_canonical_model(changes)
+        return detached_copy(self).model_dump(*args, **kwargs)
 
 
 CommandDefinitionProjection: TypeAlias = dict[str, Any]
@@ -172,11 +197,7 @@ class TypedRecordBase(GraphBaseModel):
 
     def model_dump(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         """Serialize owned immutable values through the canonical JSON shape."""
-        changes, _ = _thaw_canonical_model(self)
-        try:
-            return super().model_dump(*args, **kwargs)
-        finally:
-            _restore_canonical_model(changes)
+        return super(TypedRecordBase, detached_copy(self)).model_dump(*args, **kwargs)
 
 
 def freeze_canonical_record(record: TypedRecordBase) -> TypedRecordBase:
@@ -3561,8 +3582,37 @@ OUTPUT_RECORD_MODELS_BY_TYPE: MappingProxyType[str, type[GraphBaseModel]] = Mapp
 )
 
 
+def _validate_by_record_type(
+    value: object, handler: ValidatorFunctionWrapHandler, info: ValidationInfo
+) -> object:
+    """Validate against the one record model that admits this ``record_type``.
+
+    Every model accepts only its own types, so the union can have no other match.
+    Trying all members costs a full validation each. The union still reports the
+    error when a payload has no known type or fails its own model.
+    """
+    if type(value) is dict:
+        record_type = cast(dict[object, object], value).get("record_type")
+        model = (
+            OUTPUT_RECORD_MODELS_BY_TYPE.get(record_type) if isinstance(record_type, str) else None
+        )
+        if model is not None:
+            try:
+                return model.model_validate(value, context=info.context)
+            except ValidationError:
+                pass
+    return handler(value)
+
+
+ValidatedOutputRecordPayload: TypeAlias = Annotated[
+    AcceptedOutputRecordPayload, WrapValidator(_validate_by_record_type)
+]
+
+
 class OutputRecordAcceptedPayload(RootModel[AcceptedOutputRecordPayload]):
     """Flat, canonical output-record acceptance event payload."""
+
+    _by_record_type = field_validator("root", mode="wrap")(_validate_by_record_type)
 
     def model_dump(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         return self.root.model_dump(*args, **kwargs)

@@ -147,3 +147,29 @@ routine:
     assert found[0].source == RoutineSource.LOCAL
     assert found[1].config.id == "project-only"
     assert found[1].source == RoutineSource.PROJECT
+
+
+def test_directory_routines_bring_their_scaffolding_and_win_over_flat_files(
+    tmp_path: Path,
+) -> None:
+    def write(path: str, content: str) -> Path:
+        file = tmp_path / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(content)
+        return file
+
+    write("flat.yaml", VALID_ROUTINE_YAML)
+    directory = write("project/routine.yaml", VALID_ROUTINE_YAML)
+    write("project/routine.yml", SHARED_ROUTINE_YAML)
+    write("project/scaffolding/README.md", "Start here\n")
+    short = write("shared/routine.yml", SHARED_ROUTINE_YAML)
+    write("broken.yml", "routine: [")
+    write("broken/routine.yaml", "routine: [")
+    write("notes/README.md", "No routine here\n")
+
+    found = discover_routines([(tmp_path, RoutineSource.LOCAL)])
+
+    assert [(item.config.id, item.path, item.scaffolding_path) for item in found] == [
+        ("proj-routine", directory, str(tmp_path / "project/scaffolding")),
+        ("shared-routine", short, None),
+    ]

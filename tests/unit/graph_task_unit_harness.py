@@ -10,8 +10,10 @@ docs/plans/2026-11-29-task-revision-loop.md after every command.
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import cache
 from typing import Any, Literal
 
 from orchestrator.config import RoutineConfig
@@ -50,10 +52,14 @@ _FINGERPRINT = "sha256:" + "f" * 64
 
 
 def changed_path_entries(prefix: str, count: int) -> list[dict[str, str]]:
-    """`count` new files under `prefix`, as a runner boundary manifest lists them."""
+    """`count` new files under `prefix`, as a runner boundary manifest lists them.
+
+    Paths are long: the inline limits count bytes, so few entries pass them.
+    """
+    directory = "/".join([prefix, *(["d" * 100] * 9)])
     return [
         {
-            "path": f"{prefix}/file-{index:04d}.txt",
+            "path": f"{directory}/file-{index:04d}.txt",
             "kind": "untracked",
             "status": "added",
             "fingerprint": _FINGERPRINT,
@@ -144,6 +150,23 @@ class UnitRun:
             check(self, result)
         return result
 
+    def fork(self) -> UnitRun:
+        """Continue this run independently of every other continuation.
+
+        Events and projections are never changed in place, so forks share them.
+        """
+        return replace(
+            self,
+            clock=copy.copy(self.clock),
+            ids=copy.copy(self.ids),
+            events=list(self.events),
+            leases={node_id: dict(lease) for node_id, lease in self.leases.items()},
+            after_command=[
+                check.fork() if isinstance(check, UnitInvariantOracle) else check
+                for check in self.after_command
+            ],
+        )
+
     # -- driving -----------------------------------------------------------------
 
     def tick(self, *, base_snapshot_id: str | None = None) -> list[str]:
@@ -185,7 +208,7 @@ class UnitRun:
         `incomplete_message` delivers a worker's unfinished work as an
         incomplete candidate, as the runtime does after a clean exit without
         a submit. `changed_paths` gives a worker's file state that many new
-        files; a few hundred is past the inline envelope limit (defect 3).
+        files; 30 is past the inline envelope limit (defect 3).
         """
         lease = self.leases.pop(node_id)
         self._snapshot_counter += 1
@@ -202,6 +225,60 @@ class UnitRun:
         )
         return self.command("submit_callback", payload)
 
+    def _record_baseline(self, execution: dict[str, Any], lease: dict[str, Any]) -> CommandResult:
+        snapshot_id = str(lease["base_snapshot_id"])
+        cache_authority = str(lease["cache_authority_hash"])
+        return self.command(
+            "record_runner_baseline",
+            {
+                **execution,
+                "baseline_snapshot_id": snapshot_id,
+                "baseline_snapshot_ref": f"refs/orchestrator/snapshots/{snapshot_id}",
+                "baseline_commit_sha": _TREE,
+                "baseline_tree_sha": _TREE,
+                "entries": [],
+                "boundary_hash": boundary_manifest_hash(_TREE, [], [], cache_authority),
+                "cache_authority_hash": cache_authority,
+                "cache_roots": [],
+            },
+        )
+
+    def checkpoint(
+        self, node_id: str, *, changed_paths: int = 0, reason: str = "clean_exit"
+    ) -> CommandResult:
+        """End a leased builder without a submission, saving `changed_paths` new files.
+
+        An `operator_pause` reaches the builder while the run is pausing.
+        """
+        lease = self.leases.pop(node_id)
+        execution = {
+            "execution_id": str(lease["execution_id"]),
+            "node_id": node_id,
+            "lease_id": str(lease["lease_id"]),
+            "lease_generation": int(lease["generation"]),
+        }
+        self._record_baseline(execution, lease)
+        if reason == "operator_pause":
+            self.command("pause", {})
+        cache_authority = str(lease["cache_authority_hash"])
+        entries = changed_path_entries(f"saved-{execution['execution_id']}", changed_paths)
+        snapshot_id = f"snapshot-checkpoint-{execution['execution_id']}"
+        return self.command(
+            "checkpoint_task_builder",
+            {
+                **execution,
+                "final_snapshot_id": snapshot_id,
+                "final_snapshot_ref": f"refs/orchestrator/snapshots/{snapshot_id}",
+                "final_commit_sha": _TREE,
+                "final_tree_sha": _TREE,
+                "boundary_hash": boundary_manifest_hash(_TREE, entries, [], cache_authority),
+                "boundary_entries": entries,
+                "cache_authority_hash": cache_authority,
+                "reason": reason,
+                "report": "half done, out of turns.",
+            },
+        )
+
     def crash(self, node_id: str, *, changed_paths: int = 0) -> list[CommandResult]:
         """Kill a leased node's runner after it changed `changed_paths` files.
 
@@ -216,24 +293,8 @@ class UnitRun:
             "lease_id": str(lease["lease_id"]),
             "lease_generation": int(lease["generation"]),
         }
-        baseline_snapshot_id = str(lease["base_snapshot_id"])
         cache_authority = str(lease["cache_authority_hash"])
-        results = [
-            self.command(
-                "record_runner_baseline",
-                {
-                    **execution,
-                    "baseline_snapshot_id": baseline_snapshot_id,
-                    "baseline_snapshot_ref": f"refs/orchestrator/snapshots/{baseline_snapshot_id}",
-                    "baseline_commit_sha": _TREE,
-                    "baseline_tree_sha": _TREE,
-                    "entries": [],
-                    "boundary_hash": boundary_manifest_hash(_TREE, [], [], cache_authority),
-                    "cache_authority_hash": cache_authority,
-                    "cache_roots": [],
-                },
-            )
-        ]
+        results = [self._record_baseline(execution, lease)]
         final_entries = changed_path_entries(f"crash-{execution['execution_id']}", changed_paths)
         requested = self.command(
             "request_runner_recovery",
@@ -294,6 +355,37 @@ class UnitRun:
 
     def states(self) -> dict[str, str]:
         return node_states_view(self.projection)
+
+
+@cache
+def _started(
+    steps: int,
+    revision_budget: int,
+    rubric: bool,
+    checks: tuple[str, ...],
+    task_units: bool,
+    oracle: bool,
+) -> UnitRun:
+    routine = unit_routine(
+        steps=steps, revision_budget=revision_budget, rubric=rubric, checks=checks
+    )
+    run = UnitRun(routine, task_units=task_units)
+    if oracle:
+        run.after_command.append(UnitInvariantOracle())
+    return run.start()
+
+
+def started_run(
+    *,
+    steps: int = 2,
+    revision_budget: int = 3,
+    rubric: bool = True,
+    checks: tuple[str, ...] = ("lint",),
+    task_units: bool = True,
+    oracle: bool = False,
+) -> UnitRun:
+    """A started `unit_routine` run. Each distinct routine is seeded once and forked."""
+    return _started(steps, revision_budget, rubric, checks, task_units, oracle).fork()
 
 
 def member_delivery_payload(
@@ -574,6 +666,14 @@ class UnitInvariantOracle:
     expected_worker_base: dict[str, str] = field(default_factory=dict)
     previous: dict[str, Any] = field(default_factory=dict)
 
+    def fork(self) -> UnitInvariantOracle:
+        return UnitInvariantOracle(
+            completed_members=set(self.completed_members),
+            candidates_by_unit={unit: list(seen) for unit, seen in self.candidates_by_unit.items()},
+            expected_worker_base=dict(self.expected_worker_base),
+            previous=dict(self.previous),
+        )
+
     def __call__(self, run: UnitRun, result: CommandResult) -> None:
         units = run.units()
         snapshot = project_graph_projection_snapshot(run.events, projection=run.projection)
@@ -588,7 +688,6 @@ class UnitInvariantOracle:
             for unit_id, facts in units.items()
             for node_id in facts.unit.member_node_ids
         }
-        evaluator_records = self._evaluator_record_ids(run, units)
         opened: dict[str, int] = {}
         for event in result.events:
             payload = event.payload
@@ -666,9 +765,10 @@ class UnitInvariantOracle:
                     f"I7: {payload.get('node_id')} created inside unit region {region}"
                 )
                 # I3: no recovery planner is created for a unit's evaluations.
-                assert payload.get("recovery_of_record_id") not in evaluator_records, (
-                    f"I3: recovery planner {payload.get('node_id')} created for a unit record"
-                )
+                recovered = payload.get("recovery_of_record_id")
+                assert recovered is None or recovered not in self._evaluator_record_ids(
+                    run, units
+                ), f"I3: recovery planner {payload.get('node_id')} created for a unit record"
 
         for unit_id, facts in units.items():
             unit = facts.unit
@@ -732,7 +832,9 @@ class UnitInvariantOracle:
         # I3 as the driver sees it: no open unit is left delivered and undecided.
         assert not snapshot.undecided_units, f"I3: undecided units {snapshot.undecided_units}"
 
-        if units:
+        # Edges, kinds, roles and regions change only when something is created.
+        grew = any(event.event_type in {"node_created", "edge_created"} for event in result.events)
+        if units and (grew or not self.previous):
             self._check_topology(run, units)
         self.previous = dict(units)
 
@@ -753,15 +855,21 @@ class UnitInvariantOracle:
         kinds = node_kinds_view(run.projection)
         roles = node_roles_view(run.projection)
         members = {node_id for facts in units.values() for node_id in facts.unit.member_node_ids}
-        for edge in edges_view(run.projection).values():
-            target = node_payload_view(run.projection, edge.to_node_id) or {}
-            is_final = (
-                target.get("kind") == "final_gate"
-                or target.get("semantic_stage") in {"final_acceptance", "final_audit", "final_gate"}
-                or (target.get("kind") == "check" and target.get("role") == "invariant_gate")
-            )
+        edges = edges_view(run.projection).values()
+        targets = {
+            node_id: node_payload_view(run.projection, node_id) or {}
+            for node_id in {edge.to_node_id for edge in edges}
+        }
+        final_nodes = {
+            node_id
+            for node_id, target in targets.items()
+            if target.get("kind") == "final_gate"
+            or target.get("semantic_stage") in {"final_acceptance", "final_audit", "final_gate"}
+            or (target.get("kind") == "check" and target.get("role") == "invariant_gate")
+        }
+        for edge in edges:
             is_step_order = edge.dependency_type == "state_dependency"
-            if not is_step_order and not is_final:
+            if not is_step_order and edge.to_node_id not in final_nodes:
                 continue
             self._check_dependency_sources(
                 edge,

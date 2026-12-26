@@ -5,6 +5,7 @@ from __future__ import annotations
 from hashlib import sha256
 from json import dumps
 from math import isfinite
+import re
 from typing import Any, cast
 
 MAX_CALLBACK_DEPTH = 100
@@ -42,10 +43,14 @@ def sanitize_runner_error_detail(value: str | None) -> str | None:
     return normalized[:MAX_RUNNER_ERROR_DETAIL_CHARS]
 
 
+_LOWERCASE_HEX = re.compile(r"[0-9a-f]+")
+_NON_CANONICAL_PATH_TEXT = re.compile(r"[\x00-\x1f\\]|//")
+
+
 def validate_repo_relative_path(value: str) -> str:
     if not value or value in {".", ".."} or value.startswith("/") or value.endswith("/"):
         raise BoundaryValidationError("path must be a non-empty normalized repo-relative path")
-    if "\\" in value or "//" in value or any(ord(char) < 32 for char in value):
+    if _NON_CANONICAL_PATH_TEXT.search(value):
         raise BoundaryValidationError(
             "path contains a non-canonical separator or control character"
         )
@@ -58,13 +63,13 @@ def validate_sha256(value: str) -> str:
     if len(value) != 71 or not value.startswith("sha256:"):
         raise BoundaryValidationError("value must be sha256:<64 lowercase hex>")
     digest = value.removeprefix("sha256:")
-    if any(char not in "0123456789abcdef" for char in digest):
+    if not _LOWERCASE_HEX.fullmatch(digest):
         raise BoundaryValidationError("value must be sha256:<64 lowercase hex>")
     return value
 
 
 def validate_git_oid(value: str) -> str:
-    if len(value) not in {40, 64} or any(char not in "0123456789abcdef" for char in value):
+    if len(value) not in {40, 64} or not _LOWERCASE_HEX.fullmatch(value):
         raise BoundaryValidationError(
             "Git object ID must be a 40- or 64-character lowercase hex OID"
         )

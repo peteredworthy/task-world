@@ -5,6 +5,8 @@ import json
 import os
 import signal
 import sys
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import quote
@@ -12,6 +14,7 @@ from urllib.parse import quote
 import click
 import httpx
 import websockets
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.config import (
     AgentRunnerType,
@@ -28,6 +31,18 @@ from orchestrator.graph_runtime import GraphRunLifecycleService, read_graph_life
 from orchestrator.workflow.service import WorkflowService
 
 from orchestrator.cli.approve import approve_command
+
+
+@asynccontextmanager
+async def _open_session(db_path: str) -> AsyncGenerator[AsyncSession, None]:
+    """Open the database and close it on every exit, or its WAL files stay behind."""
+    engine = create_engine(db_path)
+    try:
+        await init_db(engine)
+        async with create_session_factory(engine)() as session:
+            yield session
+    finally:
+        await engine.dispose()
 
 
 @click.group()
@@ -51,11 +66,7 @@ def list_runs(ctx: click.Context, repo: str | None, status: str | None) -> None:
         db_path = ctx.obj["db"]
         as_json = ctx.obj["json"]
 
-        engine = create_engine(db_path)
-        await init_db(engine)
-        session_factory = create_session_factory(engine)
-
-        async with session_factory() as session:
+        async with _open_session(db_path) as session:
             repository = RunRepository(session)
 
             if status and status not in {value.value for value in RunStatus} | {
@@ -77,8 +88,6 @@ def list_runs(ctx: click.Context, repo: str | None, status: str | None) -> None:
             }
             if status:
                 runs_list = [run for run in runs_list if run_statuses[run.id] == status]
-
-        await engine.dispose()
 
         if as_json:
             # Serialize to JSON
@@ -252,11 +261,7 @@ def create_run(
             key, value = kv.split("=", 1)
             agent_cfg[key] = value
 
-        engine = create_engine(db_path)
-        await init_db(engine)
-        session_factory = create_session_factory(engine)
-
-        async with session_factory() as session:
+        async with _open_session(db_path) as session:
             # Discover routines
             routine_dirs = [
                 (Path("routines"), RoutineSource.LOCAL),
@@ -315,8 +320,6 @@ def create_run(
             service = WorkflowService(session)
             run = await service.create_run(run)
 
-        await engine.dispose()
-
         if as_json:
             result = {
                 "id": run.id,
@@ -355,11 +358,7 @@ def start_run(ctx: click.Context, run_id: str, url: str | None) -> None:
         db_path = ctx.obj["db"]
         as_json = ctx.obj["json"]
 
-        engine = create_engine(db_path)
-        await init_db(engine)
-        session_factory = create_session_factory(engine)
-
-        async with session_factory() as session:
+        async with _open_session(db_path) as session:
             try:
                 run = await GraphRunLifecycleService(session).start_run(run_id)
                 await session.commit()
@@ -368,8 +367,6 @@ def start_run(ctx: click.Context, run_id: str, url: str | None) -> None:
             except Exception as e:
                 click.echo(f"Error: {e}", err=True)
                 sys.exit(1)
-
-        await engine.dispose()
 
         if as_json:
             result = {

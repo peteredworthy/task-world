@@ -23,7 +23,6 @@ from orchestrator.db import SqliteEventStore
 from tests.run_metadata_fixtures import persist_run_fixture
 from collections.abc import AsyncGenerator
 
-from tests.integration.conftest import cleanup_runs_for_repo
 from tests.integration.signal_helpers import DrainFn
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "routines"
@@ -42,10 +41,9 @@ async def client_and_drain(
     _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     repo_name: str,
 ) -> AsyncGenerator[tuple[AsyncClient, DrainFn], None]:
-    """Shared module-scoped client + drain. Cancels this test's runs on teardown."""
+    """This test's client and drain."""
     client, drain, _, _, _ = _shared_app_fixture
     yield client, drain
-    await cleanup_runs_for_repo(client, repo_name)
 
 
 @pytest.fixture
@@ -946,5 +944,3 @@ async def test_create_run_produces_run_created_event_in_events_v2(
     assert payload["repo_name"] == repo_name
     assert "run_snapshot" not in payload
     assert "execution_mode" not in payload
-
-    await cleanup_runs_for_repo(client, repo_name)

@@ -6,14 +6,18 @@ session, never a GraphEventStore, and never repair read models or commit.
 
 from __future__ import annotations
 
+from functools import lru_cache
 import json
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import (
+    JSON,
     ColumnElement,
     LargeBinary,
+    String,
     and_,
+    bindparam,
     case,
     cast as sql_cast,
     exists,
@@ -22,6 +26,7 @@ from sqlalchemy import (
     or_,
     select,
     true,
+    type_coerce,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -91,6 +96,123 @@ class GraphHistoryIntegrity(BaseModel, frozen=True):
     summary_position: int
 
 
+@lru_cache(maxsize=16)
+def _history_statement(
+    *,
+    owner_model: Any = None,
+    include_finalization_receipt: bool = False,
+    guard_owner_until_complete: bool = False,
+    owner_as_stored: bool = False,
+) -> Any:
+    """Build bounded scalar integrity facts without decoding history or caches.
+
+    Every command runs this statement and only the bound ``run_id`` and
+    ``aggregate_id`` differ, so each shape is assembled once.
+    """
+    run_id = bindparam("run_id", type_=String)
+    aggregate_id = bindparam("aggregate_id", type_=String)
+    authority = (
+        select(
+            func.count().label("event_count"),
+            func.coalesce(func.min(EventV2Model.version), 0).label("first_position"),
+            func.coalesce(func.max(EventV2Model.version), 0).label("position"),
+        )
+        .where(EventV2Model.aggregate_id == aggregate_id)
+        .subquery()
+    )
+    summaries = (
+        select(
+            func.count().label("summary_count"),
+            func.coalesce(func.max(GraphEventSummaryModel.position), 0).label("summary_position"),
+        )
+        .where(GraphEventSummaryModel.run_id == run_id)
+        .subquery()
+    )
+    position = authority.c.position
+    evidence: list[ColumnElement[bool]] = [
+        exists(select(1).where(model.run_id == run_id, column > position).correlate(authority))
+        for model, column in (
+            (GraphEventSummaryModel, GraphEventSummaryModel.position),
+            (GraphArtifactReferenceModel, GraphArtifactReferenceModel.position),
+            (GraphNodeDetailSummaryModel, GraphNodeDetailSummaryModel.position),
+            (GraphNodeDetailCollectionFactModel, GraphNodeDetailCollectionFactModel.position),
+            (GraphProjectionCheckpointModel, GraphProjectionCheckpointModel.position),
+            (GraphProjectionSnapshotModel, GraphProjectionSnapshotModel.position),
+            (GraphArchivalViewCheckpointModel, GraphArchivalViewCheckpointModel.position),
+            (
+                GraphArchivalViewCheckpointModel,
+                GraphArchivalViewCheckpointModel.target_position,
+            ),
+            (
+                GraphNodeDetailSummaryCheckpointModel,
+                GraphNodeDetailSummaryCheckpointModel.position,
+            ),
+            (GraphRuntimeSupervisionModel, GraphRuntimeSupervisionModel.observed_position),
+        )
+    ]
+    evidence.extend(
+        and_(position == 0, exists(select(1).where(model.run_id == run_id).correlate(authority)))
+        for model in (
+            GraphOutboxModel,
+            GraphTopologyViewEntryModel,
+            GraphFinalBlockerViewEntryModel,
+            GraphRegionViewEntryModel,
+        )
+    )
+    if include_finalization_receipt:
+        evidence.append(
+            and_(
+                position == 0,
+                exists(
+                    select(1).where(
+                        EventV2Model.aggregate_id == run_id,
+                        EventV2Model.event_type == "run_worktree_commit_completed",
+                        func.json_extract(EventV2Model.payload, "$.commit_type")
+                        == "graph_run_finalization",
+                        func.json_extract(EventV2Model.payload, "$.accepted_tree_sha").is_not(None),
+                    )
+                ),
+            )
+        )
+    complete = and_(
+        authority.c.event_count == position,
+        or_(authority.c.event_count == 0, authority.c.first_position == 1),
+        not_(or_(*evidence)),
+    )
+    statement = select(
+        authority.c.event_count,
+        position,
+        complete.label("complete"),
+        summaries.c.summary_count,
+        summaries.c.summary_position,
+    ).select_from(authority.join(summaries, true()))
+    if owner_model is not None:
+        owner_match = owner_model.run_id == run_id
+        if guard_owner_until_complete:
+            # An invalid JSON owner must not be materialized before its
+            # authority proof has passed. For an empty head, the first
+            # query is only preliminary: the second query also checks for
+            # an orphaned finalization receipt.
+            owner_match = and_(owner_match, complete)
+            if not include_finalization_receipt:
+                owner_match = and_(owner_match, position > 0)
+        if owner_as_stored:
+            return statement.add_columns(
+                *(
+                    type_coerce(column, String).label(column.key)
+                    if isinstance(column.type, JSON)
+                    else column
+                    for column in owner_model.__table__.columns
+                )
+            ).outerjoin(owner_model, owner_match)
+        statement = (
+            statement.add_columns(owner_model)
+            .outerjoin(owner_model, owner_match)
+            .execution_options(populate_existing=True)
+        )
+    return statement
+
+
 class GraphHealthEvidenceReader:
     """Read bounded health and evidence facts through an injected session."""
 
@@ -112,15 +234,7 @@ class GraphHealthEvidenceReader:
         """
         if detail_limit < 1:
             raise ValueError("detail_limit must be positive")
-        integrity = await self.read_history_integrity(run_id)
-        event_count, event_position = integrity.event_count, integrity.position
-        summary_count, summary_position = integrity.summary_count, integrity.summary_position
-        summaries_complete = (
-            integrity.complete
-            and event_count == summary_count
-            and event_position == summary_position
-            and not await self._has_over_budget_summary_candidate_id(run_id)
-        )
+        event_position, summaries_complete, run_state = await self.read_bounded_run_state(run_id)
         if not summaries_complete:
             return BoundedGraphHealth(
                 event_count=event_position,
@@ -140,7 +254,7 @@ class GraphHealthEvidenceReader:
                 verifier_results_total=None,
                 verifier_results_truncated=False,
             )
-        if event_count == 0:
+        if event_position == 0:
             return BoundedGraphHealth(
                 event_count=0,
                 summaries_complete=True,
@@ -159,7 +273,6 @@ class GraphHealthEvidenceReader:
                 verifier_results_total=0,
                 verifier_results_truncated=False,
             )
-        run_state = await self._bounded_health_run_state(run_id)
         failed_nodes, failed_nodes_total = await self._bounded_health_failed_nodes(
             run_id, detail_limit
         )
@@ -183,6 +296,18 @@ class GraphHealthEvidenceReader:
             verifier_results_total=verifiers[3],
             verifier_results_truncated=verifiers[3] > detail_limit,
         )
+
+    async def read_bounded_run_state(self, run_id: str) -> tuple[int, bool, str | None]:
+        """Read a run's position, whether its summaries are complete, and then its state."""
+        integrity = await self.read_history_integrity(run_id)
+        summaries_complete = (
+            integrity.complete
+            and integrity.event_count == integrity.summary_count
+            and integrity.position == integrity.summary_position
+            and not await self._has_over_budget_summary_candidate_id(run_id)
+        )
+        run_state = await self._bounded_health_run_state(run_id) if summaries_complete else None
+        return integrity.position, summaries_complete, run_state
 
     async def read_history_integrity(self, run_id: str) -> GraphHistoryIntegrity:
         """Read authority, retained positions and summary parity in one SQL snapshot."""
@@ -217,6 +342,16 @@ class GraphHealthEvidenceReader:
         self._require_complete(run_id, integrity, owner=owner)
         return integrity.position, row
 
+    async def read_current_owner_as_stored(
+        self, run_id: str, model: Any, *, owner: str
+    ) -> tuple[int, dict[str, Any] | None]:
+        """Read a guarded owner like ``read_current_owner``, with JSON left as text."""
+        integrity, columns = await self._read_history_state(
+            run_id, owner_model=model, guard_owner_until_complete=True, owner_as_stored=True
+        )
+        self._require_complete(run_id, integrity, owner=owner)
+        return integrity.position, columns if columns["run_id"] is not None else None
+
     @staticmethod
     def _require_complete(run_id: str, integrity: GraphHistoryIntegrity, *, owner: str) -> None:
         if not integrity.complete:
@@ -230,14 +365,16 @@ class GraphHealthEvidenceReader:
         *,
         owner_model: Any = None,
         guard_owner_until_complete: bool = False,
+        owner_as_stored: bool = False,
     ) -> tuple[GraphHistoryIntegrity, Any]:
         row = (
             await self._session.execute(
-                self._history_statement(
-                    run_id,
+                _history_statement(
                     owner_model=owner_model,
                     guard_owner_until_complete=guard_owner_until_complete,
-                )
+                    owner_as_stored=owner_as_stored,
+                ),
+                {"run_id": run_id, "aggregate_id": graph_aggregate_id(run_id)},
             )
         ).one()
         if int(row.position) == 0:
@@ -246,12 +383,13 @@ class GraphHealthEvidenceReader:
             # mistaken for erased authority while checking that receipt.
             row = (
                 await self._session.execute(
-                    self._history_statement(
-                        run_id,
+                    _history_statement(
                         owner_model=owner_model,
                         include_finalization_receipt=True,
                         guard_owner_until_complete=guard_owner_until_complete,
-                    )
+                        owner_as_stored=owner_as_stored,
+                    ),
+                    {"run_id": run_id, "aggregate_id": graph_aggregate_id(run_id)},
                 )
             ).one()
         integrity = GraphHistoryIntegrity(
@@ -261,114 +399,10 @@ class GraphHealthEvidenceReader:
             summary_count=int(row.summary_count),
             summary_position=int(row.summary_position),
         )
+        if owner_as_stored:
+            columns = owner_model.__table__.columns.keys()
+            return integrity, dict(zip(columns, row[-len(columns) :], strict=True))
         return integrity, row[-1] if owner_model is not None else None
-
-    def _history_statement(
-        self,
-        run_id: str,
-        *,
-        owner_model: Any = None,
-        include_finalization_receipt: bool = False,
-        guard_owner_until_complete: bool = False,
-    ) -> Any:
-        """Build bounded scalar integrity facts without decoding history or caches."""
-        authority = (
-            select(
-                func.count().label("event_count"),
-                func.coalesce(func.min(EventV2Model.version), 0).label("first_position"),
-                func.coalesce(func.max(EventV2Model.version), 0).label("position"),
-            )
-            .where(EventV2Model.aggregate_id == graph_aggregate_id(run_id))
-            .subquery()
-        )
-        summaries = (
-            select(
-                func.count().label("summary_count"),
-                func.coalesce(func.max(GraphEventSummaryModel.position), 0).label(
-                    "summary_position"
-                ),
-            )
-            .where(GraphEventSummaryModel.run_id == run_id)
-            .subquery()
-        )
-        position = authority.c.position
-        evidence: list[ColumnElement[bool]] = [
-            exists(select(1).where(model.run_id == run_id, column > position).correlate(authority))
-            for model, column in (
-                (GraphEventSummaryModel, GraphEventSummaryModel.position),
-                (GraphArtifactReferenceModel, GraphArtifactReferenceModel.position),
-                (GraphNodeDetailSummaryModel, GraphNodeDetailSummaryModel.position),
-                (GraphNodeDetailCollectionFactModel, GraphNodeDetailCollectionFactModel.position),
-                (GraphProjectionCheckpointModel, GraphProjectionCheckpointModel.position),
-                (GraphProjectionSnapshotModel, GraphProjectionSnapshotModel.position),
-                (GraphArchivalViewCheckpointModel, GraphArchivalViewCheckpointModel.position),
-                (
-                    GraphArchivalViewCheckpointModel,
-                    GraphArchivalViewCheckpointModel.target_position,
-                ),
-                (
-                    GraphNodeDetailSummaryCheckpointModel,
-                    GraphNodeDetailSummaryCheckpointModel.position,
-                ),
-                (GraphRuntimeSupervisionModel, GraphRuntimeSupervisionModel.observed_position),
-            )
-        ]
-        evidence.extend(
-            and_(
-                position == 0, exists(select(1).where(model.run_id == run_id).correlate(authority))
-            )
-            for model in (
-                GraphOutboxModel,
-                GraphTopologyViewEntryModel,
-                GraphFinalBlockerViewEntryModel,
-                GraphRegionViewEntryModel,
-            )
-        )
-        if include_finalization_receipt:
-            evidence.append(
-                and_(
-                    position == 0,
-                    exists(
-                        select(1).where(
-                            EventV2Model.aggregate_id == run_id,
-                            EventV2Model.event_type == "run_worktree_commit_completed",
-                            func.json_extract(EventV2Model.payload, "$.commit_type")
-                            == "graph_run_finalization",
-                            func.json_extract(EventV2Model.payload, "$.accepted_tree_sha").is_not(
-                                None
-                            ),
-                        )
-                    ),
-                )
-            )
-        complete = and_(
-            authority.c.event_count == position,
-            or_(authority.c.event_count == 0, authority.c.first_position == 1),
-            not_(or_(*evidence)),
-        )
-        statement = select(
-            authority.c.event_count,
-            position,
-            complete.label("complete"),
-            summaries.c.summary_count,
-            summaries.c.summary_position,
-        ).select_from(authority.join(summaries, true()))
-        if owner_model is not None:
-            owner_match = owner_model.run_id == run_id
-            if guard_owner_until_complete:
-                # An invalid JSON owner must not be materialized before its
-                # authority proof has passed. For an empty head, the first
-                # query is only preliminary: the second query also checks for
-                # an orphaned finalization receipt.
-                owner_match = and_(owner_match, complete)
-                if not include_finalization_receipt:
-                    owner_match = and_(owner_match, position > 0)
-            statement = (
-                statement.add_columns(owner_model)
-                .outerjoin(owner_model, owner_match)
-                .execution_options(populate_existing=True)
-            )
-        return statement
 
     async def _has_over_budget_summary_candidate_id(self, run_id: str) -> bool:
         """Reject legacy compact rows that can leak an unbounded candidate ID."""

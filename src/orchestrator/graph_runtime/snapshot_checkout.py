@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import selectors
 import stat
 import subprocess
@@ -12,6 +13,8 @@ from collections.abc import Callable
 from pathlib import Path
 from time import perf_counter
 from typing import Any
+
+from orchestrator.git import git_command
 
 MAX_TREE_LISTING_BYTES = 128 * 1024 * 1024
 MAX_TREE_LISTING_ITEMS = 1_000_000
@@ -22,25 +25,21 @@ class SnapshotCheckoutError(ValueError):
     """A prepared checkout cannot be verified against its accepted snapshot."""
 
 
-def verify_snapshot_checkout(
+def verify_checkout_tree(
     checkout: Path,
+    tree_sha: str,
     *,
-    expected_commit_sha: str,
-    expected_tree_sha: str,
     deadline: float | None = None,
     allowed_generated_roots: tuple[str, ...] = (),
 ) -> None:
-    """Compare ordinary files and tracked raw bytes/modes to accepted objects.
+    """Compare ordinary files and tracked raw bytes/modes to the accepted tree.
 
-    The temporary index detects ordinary untracked files without invoking clean
-    filters. This point-in-time check does not pin ignored paths, caches, later
-    writes, or detached subprocesses. Checkout transformations that change raw
-    tracked bytes, including smudge filters and CRLF conversion, are rejected.
+    The caller has already tied the tree to its accepted commit. A temporary
+    index detects ordinary untracked files without invoking clean filters. This
+    point-in-time check does not pin ignored paths, caches, later writes, or
+    detached subprocesses. Checkout transformations that change raw tracked
+    bytes, including smudge filters and CRLF conversion, are rejected.
     """
-    if len(expected_commit_sha) not in (40, 64) or any(
-        char not in "0123456789abcdef" for char in expected_commit_sha
-    ):
-        raise SnapshotCheckoutError("accepted snapshot commit identity is invalid")
     deadline = deadline if deadline is not None else perf_counter() + 30.0
     environment = snapshot_git_environment()
     excluded_roots: list[str] = []
@@ -49,73 +48,110 @@ def verify_snapshot_checkout(
         if not parts or Path(root).is_absolute() or any(part in {".", ".."} for part in parts):
             raise SnapshotCheckoutError("invalid generated-output exclusion")
         excluded_roots.append(f":(top,exclude,literal){root}")
+    list_ordinary_files = (
+        "ls-files",
+        "--others",
+        "--exclude-standard",
+        "-z",
+        "--",
+        ":(top)**",
+        *excluded_roots,
+    )
+    tree_entries: list[bytes] = []
+    ordinary_files: set[bytes] = set()
     try:
-        identity = subprocess.run(
-            snapshot_git_command(
-                "rev-parse", "--verify", f"{expected_commit_sha}^{{commit}}^{{tree}}"
-            ),
-            cwd=checkout,
-            capture_output=True,
-            text=True,
-            env=environment,
-            timeout=_remaining(deadline),
-            check=False,
+        read_snapshot_git_records(
+            checkout,
+            ("ls-tree", "-r", "-z", "--full-tree", tree_sha),
+            environment,
+            deadline,
+            max_bytes=MAX_TREE_LISTING_BYTES,
+            max_items=MAX_TREE_LISTING_ITEMS,
+            consume=tree_entries.append,
         )
-        if identity.returncode or identity.stdout.strip() != expected_tree_sha:
-            raise SnapshotCheckoutError("prepared checkout has an invalid accepted snapshot tree")
         with tempfile.TemporaryDirectory(prefix="orchestrator-check-index-") as temporary:
             indexed_environment = {
                 **environment,
                 "GIT_INDEX_FILE": str(Path(temporary) / "index"),
             }
-            result = subprocess.run(
-                snapshot_git_command("read-tree", expected_commit_sha),
-                cwd=checkout,
-                capture_output=True,
-                env=indexed_environment,
-                timeout=_remaining(deadline),
-                check=False,
-            )
-            if result.returncode:
-                raise SnapshotCheckoutError("could not read the accepted snapshot tree")
-
-            def reject_untracked(_entry: bytes) -> None:
-                raise SnapshotCheckoutError("prepared checkout contains an untracked source file")
-
+            # An index that does not exist is empty, so every ordinary file is
+            # listed, tracked or not.
             read_snapshot_git_records(
                 checkout,
-                (
-                    "ls-files",
-                    "--others",
-                    "--exclude-standard",
-                    "-z",
-                    "--",
-                    ":(top)**",
-                    *excluded_roots,
-                ),
+                list_ordinary_files,
                 indexed_environment,
-                deadline,
-                max_bytes=MAX_UNTRACKED_LISTING_BYTES,
-                max_items=MAX_TREE_LISTING_ITEMS,
-                consume=reject_untracked,
-            )
-        directory_fd = os.open(checkout, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            read_snapshot_git_records(
-                checkout,
-                ("ls-tree", "-r", "-z", "--full-tree", expected_commit_sha),
-                environment,
                 deadline,
                 max_bytes=MAX_TREE_LISTING_BYTES,
                 max_items=MAX_TREE_LISTING_ITEMS,
-                consume=lambda entry: _verify_tree_entry(
-                    directory_fd, entry, len(expected_commit_sha), deadline
-                ),
+                consume=ordinary_files.add,
             )
+            ordinary_files.difference_update(entry.partition(b"\t")[2] for entry in tree_entries)
+            if ordinary_files:
+                # Git may still match a remaining name to a tracked path, for
+                # example without regard to case. Let it decide with an index.
+                _reject_untracked_files(
+                    checkout, tree_sha, list_ordinary_files, indexed_environment, deadline
+                )
+        directory_fd = os.open(checkout, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            for entry in tree_entries:
+                _verify_tree_entry(directory_fd, entry, len(tree_sha), deadline)
         finally:
             os.close(directory_fd)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise SnapshotCheckoutError(f"could not verify prepared checkout: {exc}") from exc
+
+
+def _reject_untracked_files(
+    checkout: Path,
+    tree_sha: str,
+    list_untracked: tuple[str, ...],
+    indexed_environment: dict[str, str],
+    deadline: float,
+) -> None:
+    result = subprocess.run(
+        snapshot_git_command(checkout, "read-tree", tree_sha),
+        close_fds=False,
+        capture_output=True,
+        env=indexed_environment,
+        timeout=_remaining(deadline),
+        check=False,
+    )
+    if result.returncode:
+        raise SnapshotCheckoutError("could not read the accepted snapshot tree")
+
+    def reject_untracked(_entry: bytes) -> None:
+        raise SnapshotCheckoutError("prepared checkout contains an untracked source file")
+
+    read_snapshot_git_records(
+        checkout,
+        list_untracked,
+        indexed_environment,
+        deadline,
+        max_bytes=MAX_UNTRACKED_LISTING_BYTES,
+        max_items=MAX_TREE_LISTING_ITEMS,
+        consume=reject_untracked,
+    )
+
+
+def resolve_snapshot_objects(
+    checkout: str | Path, *names: str, timeout: float = 30.0
+) -> tuple[str | None, ...]:
+    """Resolve names to object IDs in one Git process; an unknown name gives None."""
+    result = subprocess.run(
+        snapshot_git_command(checkout, "cat-file", "--batch-check=%(objectname)"),
+        close_fds=False,
+        input="".join(f"{name}\n" for name in names),
+        capture_output=True,
+        text=True,
+        env=snapshot_git_environment(),
+        timeout=timeout,
+        check=False,
+    )
+    lines = result.stdout.splitlines()
+    if result.returncode or len(lines) != len(names):
+        return (None,) * len(names)
+    return tuple(line if re.fullmatch(r"[0-9a-f]+", line) else None for line in lines)
 
 
 def snapshot_git_environment() -> dict[str, str]:
@@ -130,9 +166,10 @@ def snapshot_git_environment() -> dict[str, str]:
     return environment
 
 
-def snapshot_git_command(*args: str) -> list[str]:
-    return [
-        "git",
+def snapshot_git_command(checkout: str | Path, *args: str) -> list[str]:
+    """Return an argv for ``subprocess`` with ``close_fds=False``; see ``git_command``."""
+    return git_command(
+        checkout,
         "-c",
         f"core.hooksPath={os.devnull}",
         "-c",
@@ -144,7 +181,7 @@ def snapshot_git_command(*args: str) -> list[str]:
         "-c",
         "core.splitIndex=false",
         *args,
-    ]
+    )
 
 
 def read_snapshot_git_records(
@@ -160,8 +197,8 @@ def read_snapshot_git_records(
     """Stream bounded NUL-delimited output under one deadline."""
     with tempfile.TemporaryFile() as stderr:
         process = subprocess.Popen(
-            snapshot_git_command(*args),
-            cwd=checkout,
+            snapshot_git_command(checkout, *args),
+            close_fds=False,
             stdout=subprocess.PIPE,
             stderr=stderr,
             env=environment,

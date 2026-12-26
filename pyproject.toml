@@ -81,12 +81,16 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "module"
 testpaths = ["tests"]
 pythonpath = ["src"]
-addopts = "-n auto --dist loadfile --timeout=30 -m 'not slow and not e2e'"
+# These plugins slow the start of every worker and no test needs them. Property
+# tests work without Hypothesis's; add `-p hypothesispytest` for its options.
+addopts = """-p no:libtmux -p no:pytest-testmon -p no:hypothesispytest \
+-n auto --dist loadgroup --no-loadscope-reorder --timeout=30 -m 'not slow and not e2e'"""
 timeout = 30
 markers = [
     "slow: opt-in stress, acceptance, performance, external-tool, or repository-wide analyses",
     "e2e: end-to-end tests that run the orchestrator through real process or network boundaries",
-    "graph_qualification: deterministic graph cases run serially by make test-graph-qualification (make test and CI)",
+    "integration: every test in tests/integration, marked by its conftest",
+    "graph_qualification: deterministic graph cases required by make test-graph-qualification (make test and CI)",
     "external_model: test invokes a paid or credentialed external model transport",
 ]
 filterwarnings = [

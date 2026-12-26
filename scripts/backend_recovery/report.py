@@ -112,10 +112,10 @@ def _write(path: Path, report: Report) -> None:
     temporary.replace(path)
 
 
-def begin_report(directory: Path) -> Path:
+def begin_report(directory: Path, *, current: Identity | None = None) -> Path:
     directory.mkdir(exist_ok=True, parents=True)
     report = directory / "report.json"
-    current = identity()
+    current = current or identity()
     report.touch(exist_ok=False)
     _write(report, Report(cases={key: Case(**current.model_dump()) for key in CASES}))
     return report
@@ -139,10 +139,11 @@ def record_result(
     mode: Mode,
     evidence: dict[str, Any],
     failure: str | None = None,
+    current: Identity | None = None,
 ) -> Path:
     """Keep every original artifact. A subsequent attempt may supersede the report pointer."""
     data = _load(report)
-    current = identity()
+    current = current or identity()
     if case not in CASES or data.cases[case].revision != current.revision:
         raise ProofError(f"{case}: unknown case or stale report")
     receipt = {
@@ -210,10 +211,10 @@ def _require_delivery(evidence: dict[str, Any]) -> None:
         raise ProofError("missing or invalid delivery receipt") from exc
 
 
-def _require_trial(attempt: dict[str, Any], mode: Mode) -> None:
+def _require_trial(attempt: dict[str, Any], mode: Mode, current: Identity) -> None:
     if attempt.get("mode") != mode:
         raise ProofError(f"required {mode} attempt")
-    if attempt.get("identity") != identity().model_dump():
+    if attempt.get("identity") != current.model_dump():
         raise ProofError("stale feature trial")
     transport = attempt["transport"]
     if transport["mode"] != mode or transport["scripted"] is not (mode == "scripted"):
@@ -291,7 +292,7 @@ def _require_trial(attempt: dict[str, Any], mode: Mode) -> None:
         raise ProofError("audit did not cite every accepted review and check")
 
 
-def _require_case(case: str, mode: Mode, facts: dict[str, Any]) -> None:
+def _require_case(case: str, mode: Mode, facts: dict[str, Any], current: Identity) -> None:
     if case == "T0":
         baseline = facts["baseline"]
         tests = baseline["protected"]
@@ -313,18 +314,18 @@ def _require_case(case: str, mode: Mode, facts: dict[str, Any]) -> None:
     elif case == "E1":
         if mode != "scripted":
             raise ProofError("expected scripted trial receipt")
-        _require_trial(facts, "scripted")
+        _require_trial(facts, "scripted", current)
     elif case == "E2":
         _require_delivery(facts)
         if mode not in {"scripted", "real"}:
             raise ProofError("expected delivery trial receipt")
-        _require_trial(facts, mode)
+        _require_trial(facts, mode, current)
     elif case == "E3":
         attempts = facts["attempts"][-3:]
         if mode != "real" or len(attempts) != 3:
             raise ProofError("need three consecutive real deliveries")
         for attempt in attempts:
-            _require_trial(attempt, "real")
+            _require_trial(attempt, "real", current)
         turns = [t for a in attempts for t in a["transport"]["turn_ids"]]
         if (
             len({a["run_id"] for a in attempts}) != 3
@@ -382,9 +383,9 @@ def _require_case(case: str, mode: Mode, facts: dict[str, Any]) -> None:
                 raise ProofError("missing or mismatched observation")
 
 
-def verify_result(report: Path, case: str) -> None:
+def verify_result(report: Path, case: str, *, current: Identity | None = None) -> None:
     rows = _load(report).cases
-    current = identity()
+    current = current or identity()
     evidence = _verify(report, rows[case], case, current)
     if case in PROOFS:
         _require_proof_links(case, evidence, rows)
@@ -431,7 +432,7 @@ def _verify(report: Path, row: Case, case: str, current: Identity) -> dict[str, 
             **row.model_dump(exclude={"evidence_path", "evidence_sha256"}),
         }:
             raise ProofError(f"{case}: result disagrees with artifact")
-        _require_case(case, row.mode, evidence)
+        _require_case(case, row.mode, evidence, current)
         return evidence
     except (OSError, KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError) as exc:
         raise ProofError(f"{case}: missing or invalid receipt") from exc

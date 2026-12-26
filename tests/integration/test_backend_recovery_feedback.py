@@ -3,29 +3,27 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from orchestrator.graph import build_projection, leases_view
+from orchestrator.graph import EventEnvelope, leases_view
 from orchestrator.runners import ExecutionContext, ExecutionResult
-from tests.integration import test_graph_sequential_product_path as sequential
-from tests.integration.test_graph_decision_unit_product_path import (
-    _SingleFindingFactory,
-    _OUTPUT,
-    _REASON,
+from tests.integration.git_helpers import _init_repo
+from tests.integration.graph_resumed_run import ResumedRun, capture_snapshot, resumed_run
+from tests.integration.test_graph_sequential_product_path import _RecordingFactory, _ScriptedAgent
+from tests.unit.decision_plan_harness import DecisionRun, planned_batch
+from tests.unit.graph_task_unit_harness import (
+    UnitRun,
+    member_delivery_payload,
+    rejections,
+    unit_routine,
 )
-from tests.integration.test_graph_sequential_product_path import (
-    _RecordingFactory,
-    _ScriptedAgent,
-    _make_joined_harness,
-)
-from tests.unit.graph_task_unit_harness import unit_routine
 
-canonical_qualification = sequential.canonical_qualification
-pytestmark = [pytest.mark.graph_qualification, pytest.mark.slow, pytest.mark.timeout(180)]
+pytestmark = pytest.mark.graph_qualification
+
+_REASON = "Probe A17 found the missing core contribution."
 
 
 class _ReportReview(_RecordingFactory):
@@ -33,55 +31,27 @@ class _ReportReview(_RecordingFactory):
         return _ScriptedAgent(self.perform, self.execution_contexts)
 
     async def perform(self, context: ExecutionContext, submit: Any, grade: Any) -> ExecutionResult:
+        assert context.node_kind == "worker", "the oversized review must not start"
         path = Path(context.working_dir) / "result.txt"
-        if context.node_kind == "worker":
-            if path.exists():
-                assert _REASON in context.prompt
-            path.write_text("correct" if path.exists() else "draft")
-        else:
-            if path.read_text() == "draft":
-                await grade("REQ-1", "F", _REASON)
-            else:
-                assert _REASON in context.prompt
-                await grade("REQ-1", "A", "The repair was accepted.")
+        assert path.read_text() == "draft"
+        path.write_text("correct")
         await submit()
         return ExecutionResult(success=True)
 
 
-def _starts(events: list[Any], factory: _RecordingFactory, run_id: str, status: str) -> None:
-    physical = [ctx.execution_id for ctx in factory.execution_contexts]
-    reservations = [
-        e.payload["execution_id"] for e in events if e.event_type == "runner_baseline_recorded"
-    ]
-    assert physical == reservations
-    assert physical == [ctx.execution_id for ctx in factory.contexts]
-    assert not any(
-        lease.state == "active" for lease in leases_view(build_projection(events)).values()
-    )
-    print(
-        json.dumps(
-            dict(
-                id=run_id,
-                status=status,
-                starts=len(physical),
-                events=len(events),
-                executions=physical,
-            )
-        )
-    )
-
-
-def _refused(events: list[Any], node: str, reason: str) -> None:
-    (revision,) = [e for e in events if e.event_type == "task_revision_opened"]
-    after = [e for e in events if e.position > revision.position]
+async def _assert_refused_before_start(
+    resumed: ResumedRun, seeded: int, node: str, reason: str
+) -> list[EventEnvelope]:
+    """The node's one dispatch ended the run without a charged start."""
+    events = (await resumed.events())[seeded:]
     (request,) = [
         e.payload
-        for e in after
+        for e in events
         if e.event_type == "agent_dispatch_requested" and e.payload["node_id"] == node
     ]
     (failure,) = [
         e.payload
-        for e in after
+        for e in events
         if e.event_type == "output_record_accepted"
         and e.payload.get("record_type") == "failure_record"
     ]
@@ -96,105 +66,86 @@ def _refused(events: list[Any], node: str, reason: str) -> None:
             e.event_type == "runner_baseline_recorded"
             or e.payload.get("trigger") == "runtime_start_acknowledged"
         )
-        for e in after
+        for e in events
     )
-    print(json.dumps(dict(refused=node, execution=request["execution_id"], cause=reason)))
+    assert not any(
+        lease.state == "active" for lease in leases_view(await resumed.projection()).values()
+    )
+    public = await resumed.lifecycle()
+    assert public.status == "paused"
+    assert reason in (public.last_error or "")
+    return events
 
 
 async def test_report_feedback_reaches_worker_then_refuses_oversized_review_before_start(
     tmp_path: Path,
 ) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _init_repo(repo)
+    capture_snapshot(repo, "run-baseline")
+    routine = unit_routine(steps=1, checks=())
+    routine.steps[0].tasks[0].requirements[0].desc = "r" * 16_000
+    run = UnitRun(routine).start()
+    worker, verifier = "worker-s-01-t-01", "verifier-s-01-t-01"
+    (repo / "result.txt").write_text("draft")
+    draft = capture_snapshot(repo, "draft")
+    for node_id in (worker, verifier):
+        assert run.tick(base_snapshot_id="run-baseline") == [node_id]
+        payload = member_delivery_payload(
+            run.projection,
+            node_id,
+            run.leases.pop(node_id),
+            verdict="fail" if node_id == verifier else "pass",
+            sequence=1,
+            observed_graph_position=len(run.events) - 1,
+        )
+        records = payload["payload"]["output_records"]
+        if node_id == worker:
+            records[1]["snapshot_id"] = draft.id
+            records[1]["git"] = {
+                "ref": draft.ref,
+                "commit_sha": draft.commit_sha,
+                "tree_sha": draft.tree_sha,
+            }
+        else:
+            records[0]["value"]["grades"][0]["reason"] = _REASON
+        assert not rejections(run.command("submit_callback", payload))
+
     factory = _ReportReview()
-    h = await _make_joined_harness(tmp_path, None, scenario="report", factory_override=factory)
-    try:
-        routine = unit_routine(steps=1, checks=())
-        routine.steps[0].tasks[0].requirements[0].desc = "r" * 16_000
-        created = await h.client.post(
-            "/api/runs",
-            json={
-                "routine_embedded": routine.model_dump(mode="json", by_alias=True),
-                "repo_name": "project",
-                "branch": "main",
-                "agent_runner_type": "codex_server",
-                "agent_runner_config": {"model": "gpt-5.6-luna"},
-                "config": {"task_units": True, "graph_execution_budget": {"max_runner_starts": 10}},
-            },
+    async with resumed_run(run, tmp_path, repo, factory) as resumed:
+        assert not (await resumed.drive()).completed
+        events = await _assert_refused_before_start(
+            resumed, len(run.events), verifier, "required verifier revision"
         )
-        assert created.status_code == 201, created.text
-        rid = created.json()["id"]
-        path = f"/api/runs/{rid}"
-        started = await h.client.post(path + "/start")
-        assert started.status_code == 202, started.text
-        await h.drain_start(rid)
-        await h.wait_driver(rid)
-        await h.consumer._process_run(rid)
-        events = await h.events(rid)
-        run = (await h.client.get(path)).raise_for_status().json()
-        _starts(events, factory, rid, run["status"])
-        contexts = factory.execution_contexts
-        assert len(contexts) == 3, run["last_error"]
-        assert _REASON in contexts[2].prompt
-        assert "r" * 16_000 in contexts[2].prompt
-        (receipt,) = [
-            e.payload["prompt_summary"]
-            for e in events
-            if e.payload.get("trigger") == "runtime_start_acknowledged"
-            and e.payload["prompt_summary"]["lease"]["execution_id"] == contexts[2].execution_id
-        ]
-        assert (
-            receipt["runner_prompt_sha256"]
-            == hashlib.sha256(contexts[2].prompt.encode()).hexdigest()
-        )
-        assert receipt["revision_feedback"]["omitted_findings"] == 0
-        assert receipt["revision_feedback"]["omitted_grades"] == 0
-        assert run["status"] == "paused"
-        assert "required verifier revision" in run["last_error"]
-        _refused(events, "verifier-s-01-t-01", "required verifier revision")
-    finally:
-        await h.close()
+    (context,) = factory.execution_contexts
+    assert _REASON in context.prompt
+    assert "r" * 16_000 in context.prompt
+    (receipt,) = [
+        e.payload["prompt_summary"]
+        for e in events
+        if e.payload.get("trigger") == "runtime_start_acknowledged"
+    ]
+    assert receipt["lease"]["execution_id"] == context.execution_id
+    assert receipt["runner_prompt_sha256"] == hashlib.sha256(context.prompt.encode()).hexdigest()
+    assert receipt["revision_feedback"]["omitted_findings"] == 0
+    assert receipt["revision_feedback"]["omitted_grades"] == 0
 
 
-class _LongFinding(_SingleFindingFactory):
-    @staticmethod
-    def review_core(prompt: str) -> dict[str, Any]:
-        answer = _SingleFindingFactory.review_core(prompt)
-        for finding in answer["decision"]["findings"]:
-            if finding["grade"] == "F":
-                finding["reason"] = _REASON.ljust(12000, "r")
-        return answer
+async def test_oversized_typed_finding_refuses_worker_before_start(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _init_repo(repo)
+    run = DecisionRun(baseline=capture_snapshot(repo, "run-baseline")).start().plan(planned_batch())
+    run.release_batch()
+    worker = run.node("effectful_batch", "worker")
+    (repo / "result.txt").write_text("draft")
+    run.work(worker, candidate=capture_snapshot(repo, "draft"))
+    run.check(run.node("effectful_batch", "check"))
+    run.verify(run.node("effectful_batch", "verifier"), "F", _REASON.ljust(12000, "r"))
 
-
-@pytest.mark.xdist_group("sequential-canonical-qualification")
-async def test_oversized_typed_finding_refuses_worker_before_start(
-    tmp_path: Path, canonical_qualification: Any
-) -> None:
-    factory = _LongFinding("unit_revision")
-    h = await _make_joined_harness(
-        tmp_path,
-        canonical_qualification,
-        scenario="decision-unit_revision",
-        factory_override=factory,
-    )
-    try:
-        rid = await h.create_and_start(
-            acceptance_command=f"grep -qx 'decision-smoke: core' {_OUTPUT}"
-        )
-        await h.drain_start(rid)
-        await h.wait_driver(rid)
-        await h.consumer._process_run(rid)
-        events = await h.events(rid)
-        run = (await h.client.get(f"/api/runs/{rid}")).raise_for_status().json()
-        _starts(events, factory, rid, run["status"])
-        assert run["status"] == "paused"
-        assert "revision findings" in run["last_error"]
-        (worker,) = [
-            ctx
-            for ctx in factory.contexts
-            if ctx.node_kind == "worker" and ctx.node_payload.get("declared_batch_id") == "core"
-        ]
-        assert any(
-            _REASON in str(e.payload) for e in events if e.event_type == "output_record_accepted"
-        )
-        _refused(events, worker.node_id, "revision findings")
-    finally:
-        await h.close()
+    factory = _RecordingFactory()
+    async with resumed_run(run, tmp_path, repo, factory) as resumed:
+        assert not (await resumed.drive()).completed
+        await _assert_refused_before_start(resumed, len(run.events), worker, "revision findings")
+    assert factory.execution_contexts == []

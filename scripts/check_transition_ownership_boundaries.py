@@ -17,6 +17,10 @@ from typing import Literal
 
 
 PRODUCTION_ROOT = "src/orchestrator/"
+# The files whose functions the two caller-owned rules below inspect.
+CALLER_RULE_PATHS = frozenset(
+    {"src/orchestrator/api/routers/runs.py", "src/orchestrator/runners/runtime/monitor.py"}
+)
 EVENT_NAMES = frozenset(
     {
         "RunStatusChanged",
@@ -1754,7 +1758,7 @@ def check_transition_ownership_boundaries(
         tree = ast.parse(path.read_text(), filename=str(path))
         for function in (
             node
-            for node in ast.walk(tree)
+            for node in (ast.walk(tree) if relative in CALLER_RULE_PATHS else ())
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
         ):
             if (

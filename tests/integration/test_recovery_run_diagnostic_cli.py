@@ -1,13 +1,24 @@
-"""Subprocess tests for the read-only recovery diagnostic CLI."""
+"""The read-only recovery diagnostic CLI against a real HTTP server."""
 
+import importlib.util
+import io
 import json
 import subprocess
 import sys
 import threading
+from contextlib import redirect_stderr, redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 
 RUN_ID = "d20ff4dd-9cd1-4f29-9df1-d344a0582907"
+
+_SPEC = importlib.util.spec_from_file_location(
+    "run_diagnostic_cli", Path("examples/recovery/run_diagnostic.py")
+)
+assert _SPEC and _SPEC.loader
+diagnostic = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(diagnostic)
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -33,25 +44,17 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 def _run(responses: dict[str, object], run_id: str = RUN_ID) -> subprocess.CompletedProcess[str]:
+    """Call the command's own entry point. The last test starts it as a process."""
     _Handler.responses = responses
     _Handler.paths = []
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     try:
-        return subprocess.run(
-            [
-                sys.executable,
-                "examples/recovery/run_diagnostic.py",
-                run_id,
-                "--base-url",
-                f"http://127.0.0.1:{server.server_port}",
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=10,
-        )
+        arguments = [run_id, "--base-url", f"http://127.0.0.1:{server.server_port}"]
+        with redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()) as stderr:
+            code = diagnostic.main(arguments)
+        return subprocess.CompletedProcess(arguments, code, stdout.getvalue(), stderr.getvalue())
     finally:
         server.shutdown()
         thread.join()

@@ -9,6 +9,7 @@ import json
 import os
 import re
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Protocol, TextIO, cast
 
@@ -194,6 +195,12 @@ class JsonlOutboxObserver:
         self._file_operations = file_operations or SystemJournalFileOperations()
 
     async def __call__(self, events: list[StoredEvent]) -> None:
+        segment_reader = self._segment_reader
+        if segment_reader is _read_positions:
+            # A commit asks only about its own events. Decoding every record of
+            # the active segment for each one would cost more with every commit.
+            wanted = frozenset(event.position for event in events)
+            segment_reader = partial(_read_positions, wanted=wanted)
         async with self._lock:
             self._written = await asyncio.to_thread(
                 _write_events_under_lock,
@@ -201,7 +208,7 @@ class JsonlOutboxObserver:
                 self._max_bytes,
                 events,
                 self._rotation_operations,
-                self._segment_reader,
+                segment_reader,
                 self._file_operations,
             )
 
@@ -665,11 +672,16 @@ def _fsync_directory(path: Path) -> None:
         os.close(descriptor)
 
 
-def _read_positions(path: Path) -> set[int]:
+def _read_positions(path: Path, wanted: frozenset[int] | None = None) -> set[int]:
+    """Every position recorded in a segment, or at least the ``wanted`` ones in it."""
     positions: set[int] = set()
+    numbers = r"-?\d" if wanted is None else rf"(?:{'|'.join(map(str, wanted))})\b"
+    candidate = re.compile(rf'"position"\s*:\s*{numbers}')
     try:
         with open(path) as f:
             for line in f:
+                if not candidate.search(line):
+                    continue
                 try:
                     raw_record = json.loads(line)
                 except json.JSONDecodeError:

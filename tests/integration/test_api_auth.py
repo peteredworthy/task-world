@@ -14,7 +14,7 @@ from orchestrator.db import init_db
 @pytest.fixture
 async def client_no_auth() -> AsyncGenerator[AsyncClient, None]:
     """Client with auth disabled (default)."""
-    app = create_app(db_path=":memory:")
+    app = create_app(db_path=":memory:", routine_dirs=[])
     await init_db(app.state.engine)
     transport = ASGITransport(app=app)  # type: ignore[arg-type]
     async with AsyncClient(transport=transport, base_url="http://test") as c:
@@ -40,6 +40,7 @@ async def client_auth(auth_config: AuthConfig) -> AsyncGenerator[AsyncClient, No
         db_path=":memory:",
         auth_disabled=False,
         jwt_secret=auth_config.jwt_secret,
+        routine_dirs=[],
     )
     await init_db(app.state.engine)
     transport = ASGITransport(app=app)  # type: ignore[arg-type]
@@ -171,7 +172,7 @@ async def test_lmstudio_bridge_admits_local_runners_without_a_token(
 
 async def test_lmstudio_bridge_refuses_clients_on_other_hosts() -> None:
     """Even served without auth, as scripts/serve.py serves it."""
-    app = create_app(db_path=":memory:")
+    app = create_app(db_path=":memory:", routine_dirs=[])
     await init_db(app.state.engine)
     transport = ASGITransport(app=app, client=("203.0.113.7", 40000))  # type: ignore[arg-type]
     async with AsyncClient(transport=transport, base_url="http://test") as client:

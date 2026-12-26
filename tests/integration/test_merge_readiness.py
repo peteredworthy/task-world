@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 
 from orchestrator.graph import Actor, ActorKind, EventEnvelope, FakeClock
 from orchestrator.graph_runtime import GraphEventStore
@@ -44,15 +44,9 @@ async def app_and_client(
     _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     git_repo: Path,
 ) -> AsyncGenerator[tuple[AsyncClient, Path, Any, DrainFn], None]:
-    """Adapter: (client, git_repo, app, drain) shape this module expects.
-
-    Cleans up by cancelling this test's runs (matched by unique repo_name).
-    """
-    from tests.integration.conftest import cleanup_runs_for_repo
-
+    """Adapter: (client, git_repo, app, drain) shape this module expects."""
     client, drain, _, _, app = _shared_app_fixture
     yield client, git_repo, app, drain
-    await cleanup_runs_for_repo(client, git_repo.name)
 
 
 # ---------------------------------------------------------------------------
@@ -60,11 +54,11 @@ async def app_and_client(
 # ---------------------------------------------------------------------------
 
 
-async def test_merge_readiness_all_pass_and_rejects_non_completed(
+async def test_merge_readiness_passes_until_an_agent_holds_a_lease(
     app_and_client: tuple[AsyncClient, Path, Any, DrainFn],
 ) -> None:
-    """All gates pass in a clean state, but merge-back still returns 409
-    while the run is not COMPLETED."""
+    """All gates pass in a clean state, though merge-back still returns 409 while the
+    run is not COMPLETED. An agent's lease fails its gate until it is released."""
     client, repo, app, _ = app_and_client
     run_data = await create_paused_graph_run(app, client, repo)
     run_id = run_data["id"]
@@ -101,15 +95,7 @@ async def test_merge_readiness_all_pass_and_rejects_non_completed(
     assert resp.status_code == 409
     assert "COMPLETED" in resp.json()["detail"]
 
-
-async def test_merge_readiness_tracks_graph_agent_lease(
-    app_and_client: tuple[AsyncClient, Path, Any, DrainFn],
-) -> None:
-    """An active graph lease blocks merge readiness even without a legacy executor job."""
-    client, repo, app, _ = app_and_client
-    run_data = await create_paused_graph_run(app, client, repo)
-    run_id = run_data["id"]
-
+    # An active graph lease blocks readiness without a legacy executor job
     async def append_lease_event(event_type: str) -> None:
         async with app.state.session_factory() as session:
             store = GraphEventStore(session)
@@ -224,15 +210,17 @@ async def test_branch_status_reports_each_truthful_merge_disposition(
     assert "accepted" in late_write["reason"]
 
 
-async def test_graph_merge_disposition_ready_dirty_and_merged(
+async def test_only_the_accepted_tree_can_be_squash_merged(
     app_and_client: tuple[AsyncClient, Path, Any, DrainFn],
 ) -> None:
-    """An accepted graph tree can be merged after its dirty state is repaired."""
+    """Uncommitted and committed late writes each block an accepted graph tree. Once they
+    are gone it merges, as one commit, and the branch reports that merge."""
     client, repo, app, _ = app_and_client
     run_data = await create_active_empty_graph_run(app, client, repo)
     run_id = run_data["id"]
     worktree_path = Path(run_data["worktree_path"])
     _commit_file(worktree_path, "ready.py", "ready = True\n", "Create mergeable run change")
+    _commit_file(worktree_path, "second.py", "second = True\n", "Add a second commit")
     await complete_graph_run(app, client, run_id)
     await finalize_graph_run(app, client, run_id, worktree_path)
 
@@ -241,88 +229,38 @@ async def test_graph_merge_disposition_ready_dirty_and_merged(
         assert response.status_code == 200
         return response.json()["merge_disposition"]
 
-    ready = await disposition()
-    assert ready["status"] == "ready"
+    async def squash() -> Response:
+        return await client.post(f"/api/runs/{run_id}/merge-back", json={"strategy": "squash"})
+
+    assert (await disposition())["status"] == "ready"
 
     dirty_path = worktree_path / "ready.py"
     dirty_path.write_text("ready = False\n")
-    dirty = await disposition()
-    assert dirty["status"] == "dirty"
-
+    assert (await disposition())["status"] == "dirty"
     dirty_path.write_text("ready = True\n")
     assert (await disposition())["status"] == "ready"
 
-    merged = await client.post(f"/api/runs/{run_id}/merge-back", json={"strategy": "squash"})
-    assert merged.status_code == 200
+    _commit_file(worktree_path, "late.py", "answer = 2\n", "Late write")
+    changed = await disposition()
+    assert changed["status"] == "blocked"
+    assert "accepted" in changed["reason"]
+    assert (await squash()).status_code == 409
+    _git(["reset", "--hard", "HEAD~1"], cwd=worktree_path)
+
+    merged = await squash()
+    assert merged.status_code == 200, merged.text
+    assert merged.json()["strategy"] == "squash"
+    assert merged.json()["merge_commit"] is not None
     merged_disposition = await disposition()
     assert merged_disposition["status"] == "merged"
     assert merged_disposition["merge_commit"] == merged.json()["merge_commit"]
-
-
-async def test_committed_late_write_cannot_be_merge_ready(
-    app_and_client: tuple[AsyncClient, Path, Any, DrainFn],
-) -> None:
-    """A clean branch must still match its accepted finalization tree."""
-    client, repo, app, _ = app_and_client
-    run_data = await create_active_empty_graph_run(app, client, repo)
-    run_id = run_data["id"]
-    worktree_path = Path(run_data["worktree_path"])
-    _commit_file(worktree_path, "accepted.py", "answer = 1\n", "Accepted content")
-    await complete_graph_run(app, client, run_id)
-    await finalize_graph_run(app, client, run_id, worktree_path)
-
-    ready = (await client.get(f"/api/runs/{run_id}/branch-status")).json()["merge_disposition"]
-    assert ready["status"] == "ready"
-
-    _commit_file(worktree_path, "late.py", "answer = 2\n", "Late write")
-    changed = (await client.get(f"/api/runs/{run_id}/branch-status")).json()["merge_disposition"]
-    assert changed["status"] == "blocked"
-    assert "accepted" in changed["reason"]
-    rejected = await client.post(f"/api/runs/{run_id}/merge-back", json={"strategy": "squash"})
-    assert rejected.status_code == 409
+    # The source branch has only its initial commit and the squash commit.
+    assert len(_git(["log", "--oneline"], cwd=repo).splitlines()) == 2
 
 
 # ---------------------------------------------------------------------------
 # Merge strategy tests
 # ---------------------------------------------------------------------------
-
-
-async def test_merge_back_with_strategy_squash(
-    app_and_client: tuple[AsyncClient, Path, Any, DrainFn],
-) -> None:
-    """Squash merge creates a single commit on source branch (squashes run history)."""
-    client, repo, app, _ = app_and_client
-    run_data = await create_active_empty_graph_run(app, client, repo)
-    run_id = run_data["id"]
-    worktree_path = Path(run_data["worktree_path"])
-
-    # Make multiple commits on the run branch
-    _commit_file(worktree_path, "file_a.py", "a = 1\n", "Add file_a.py")
-    _commit_file(worktree_path, "file_b.py", "b = 2\n", "Add file_b.py")
-    _commit_file(worktree_path, "file_c.py", "c = 3\n", "Add file_c.py")
-
-    await complete_graph_run(app, client, run_id)
-    await finalize_graph_run(app, client, run_id, worktree_path)
-
-    resp = await client.post(
-        f"/api/runs/{run_id}/merge-back",
-        json={"strategy": "squash"},
-    )
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["strategy"] == "squash"
-    assert data["merge_commit"] is not None
-
-    disposition = (await client.get(f"/api/runs/{run_id}/branch-status")).json()[
-        "merge_disposition"
-    ]
-    assert disposition["status"] == "merged"
-    assert disposition["merge_commit"] == data["merge_commit"]
-
-    # Squash: source branch should have only initial + 1 squash commit
-    log = _git(["log", "--oneline"], cwd=repo)
-    lines = [ln for ln in log.strip().split("\n") if ln]
-    assert len(lines) == 2  # initial commit + squash commit
 
 
 async def test_merge_back_with_strategy_merge(

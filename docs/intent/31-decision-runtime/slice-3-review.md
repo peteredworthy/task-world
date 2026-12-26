@@ -46,7 +46,8 @@ the joined failed-plan test stops after checking that no successor dispatches.
 The revised harness also schedules the generated gap and checks its exact
 failed-report binding. Resolving that node remains blocked.
 
-Reproduce from this worktree:
+Reproduced at the time with a script that has since been removed
+(`tests/unit/test_decision_initial_plan_repair.py` covers its scenario):
 
 ```text
 PYTHONPATH=. UV_CACHE_DIR=/tmp/orchestrator-recovery-uv uv run --no-sync python \

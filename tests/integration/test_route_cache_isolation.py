@@ -2,7 +2,7 @@
 
 ``create_app`` caches compiled API routes and grafts them onto each new app
 (see ``set_route_cache_enabled``, enabled for the suite in
-``tests/conftest.py``). Compiled dependency topology and response fields are
+``tests/integration/conftest.py``). Compiled dependency topology and response fields are
 reused, while route handlers bind dependency overrides to the receiving app.
 Request-state dependencies and injected overrides must stay app-local.
 

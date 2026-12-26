@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -23,11 +24,13 @@ from orchestrator.graph_runtime import (
     GraphEventStore,
     decode_decision_prefix,
 )
+from orchestrator.graph_runtime.store import _projection_from_events
 from tests.unit.test_graph_decisions import _verification_events
 
 pytestmark = pytest.mark.graph_qualification
 
 
+@cache
 def _captured_events() -> tuple[Any, ...]:
     fixture = json.loads(
         (
@@ -43,7 +46,7 @@ def _captured_events() -> tuple[Any, ...]:
     )
 
 
-async def _projection(events: list[Any]):
+async def _stored_projection(events: list[Any]):
     # Import through the same canonical store/readback boundary as the incident.
     engine = create_engine(":memory:")
     await init_db(engine)
@@ -72,7 +75,7 @@ def _verifier() -> str:
         ("planning_horizon", None),
     ],
 )
-async def test_partial_verifier_refuses_foreign_batch_or_horizon(field: str, value: Any) -> None:
+def test_partial_verifier_refuses_foreign_batch_or_horizon(field: str, value: Any) -> None:
     events = []
     for event in _captured_events()[:235]:
         payload = deepcopy(event.payload)
@@ -80,7 +83,7 @@ async def test_partial_verifier_refuses_foreign_batch_or_horizon(field: str, val
             payload[field] = value
         events.append(event.model_copy(update={"payload": payload}))
     with pytest.raises(DecisionContractResolutionError, match="foreign candidate scope"):
-        resolve_verification_decision_context(await _projection(events), _verifier())
+        resolve_verification_decision_context(_projection_from_events(events), _verifier())
 
 
 def test_fixed_graph_without_accepted_plan_retains_complete_obligation_policy() -> None:
@@ -104,7 +107,9 @@ async def test_final_audit_retains_whole_feature_question_even_with_batch_metada
         if event.event_type == "node_created" and payload.get("kind") == "check":
             payload["semantic_stage"] = "final_acceptance"
         events.append(event.model_copy(update={"payload": payload}))
-    context = resolve_verification_decision_context(await _projection(events), _verifier())
+    projection = await _stored_projection(events)
+    assert projection == _projection_from_events(events)
+    context = resolve_verification_decision_context(projection, _verifier())
     question = context.protected_question_context()
     assert question["batch_assessment"] is None
     assert question["judgment_policy"]["assessment_subject"] == "completed_implementation_candidate"
@@ -115,7 +120,7 @@ async def test_final_audit_retains_whole_feature_question_even_with_batch_metada
 @pytest.mark.parametrize(
     "mutation", ["missing_plan", "foreign_plan_verifier", "missing_requirement"]
 )
-async def test_partial_verifier_refuses_missing_or_foreign_exact_plan_authority(
+def test_partial_verifier_refuses_missing_or_foreign_exact_plan_authority(
     mutation: str,
 ) -> None:
     events = []
@@ -156,10 +161,10 @@ async def test_partial_verifier_refuses_missing_or_foreign_exact_plan_authority(
                 payload["to_port"] = "foreign_requirement"
         events.append(event.model_copy(update={"payload": payload}))
     with pytest.raises(DecisionContractResolutionError, match="batch assessment"):
-        resolve_verification_decision_context(await _projection(events), _verifier())
+        resolve_verification_decision_context(_projection_from_events(events), _verifier())
 
 
-async def test_corrective_verifier_refuses_superseded_original_plan() -> None:
+def test_corrective_verifier_refuses_superseded_original_plan() -> None:
     events = []
     amendment_successor = "planner-successor-amendment-decision-9a60d4e957d73f0-d3e0bb9cbad0e882"
     for event in _captured_events():
@@ -174,6 +179,6 @@ async def test_corrective_verifier_refuses_superseded_original_plan() -> None:
         events.append(event.model_copy(update={"payload": payload}))
     with pytest.raises(DecisionContractResolutionError, match="superseded"):
         resolve_verification_decision_context(
-            await _projection(events),
+            _projection_from_events(events),
             "verifier-corrective-decision-99c907fce649f0f-53b18596d0f1a037",
         )

@@ -48,8 +48,6 @@ from orchestrator.runners.types import (
     SubmitCallback,
 )
 
-pytestmark = pytest.mark.slow
-
 
 class FixedClock:
     def __init__(self) -> None:
@@ -258,6 +256,7 @@ async def file_db(
     await engine.dispose()
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_gatekeeper_flow_metadata_only_pattern_reuse_and_replay(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -325,6 +324,7 @@ async def test_gatekeeper_flow_metadata_only_pattern_reuse_and_replay(
     assert gatekeeper_report["models"]["fake-small-model"]["consults"] == 1
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_gatekeeper_cap_leaves_remainder_flagged(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -367,6 +367,7 @@ async def test_gatekeeper_cap_leaves_remainder_flagged(
     assert len(unresolved) == 22
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_secret_suspects_are_not_sent_to_gatekeeper(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],

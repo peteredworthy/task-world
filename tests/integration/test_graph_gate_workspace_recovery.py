@@ -40,7 +40,7 @@ from tests.integration.test_graph_run_driver import (
     _shared_driver,
 )
 
-pytestmark = [pytest.mark.slow, pytest.mark.graph_qualification]
+pytestmark = pytest.mark.graph_qualification
 
 
 async def test_failed_git_checkout_keeps_unconfirmed_workspace_fenced(tmp_path: Path) -> None:

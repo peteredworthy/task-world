@@ -32,18 +32,33 @@ def _case(mode: Mode, *tests: str, gap: str = "") -> Observation:
 
 LAUNCH = "integration.test_backend_program.test_committed_receiver_runs_and_replays_on_public_path"
 RECEIVER = "e2e.test_codex_server_program.test_program_cli_and_http_reject_old_receiver_and_keep_only_corrected_result"
-FIXED = "integration.test_coding_program.test_fixed_program_revises_and_audits_without_planning"
-GROW = "integration.test_coding_program.test_planner_extends_from_accepted_tree_and_preserves_prior_unit"
-CSV = "integration.test_delivery_growth.test_inventory_drives_new_readers_join_and_cli_output"
+JOURNEY = "integration.test_coding_program.test_a_named_program_is_launched_repaired_audited_and_committed"
+DELIVERY = "unit.test_program_delivery.test_"
+FIXED = DELIVERY + "audit_receives_every_link_from_the_first_tree_to_the_last"
+GROW = DELIVERY + "planner_sees_accepted_work_and_an_open_feature_until_audit"
+CSV = tuple(
+    f"{DELIVERY}planned_work_gets_the_same_graph_as_fixed_work[{n}]" for n in ("shared", "separate")
+)
 CODING = "integration.test_coding_evidence.test_"
-REPAIR = CODING + "dependent_repair_keeps_check_only_failure_for_both_roles_and_every_link"
-ARGUMENT = CODING + "changed_approved_argument_and_amended_grade_count_reach_audit"
-INTEGRATION = "integration.test_delivery_integration.test_public_integration_failure_opens_scoped_repair_then_fresh_audit"
-LATE = "integration.test_delivery_integration.test_late_audit_cannot_close_over_new_work_and_completed_run_seals_growth"
+REPAIR = DELIVERY + "each_retry_sees_only_the_failures_that_opened_it"
+ARGUMENT = DELIVERY + "the_approved_command_reaches_each_receipt_reviewer_and_audit"
+REFUSED = DELIVERY + "an_invalid_proposal_changes_nothing_and_a_corrected_one_is_accepted"
+INTEGRATION = (
+    "integration.test_delivery_integration.test_the_cross_feature_command_observes_the_accepted_tree",
+    DELIVERY + "a_failed_integration_opens_a_scoped_repair_then_a_fresh_audit",
+)
+LATE = DELIVERY + "a_late_audit_cannot_close_over_work_added_while_it_ran"
+RECEIVERS = "unit.test_program_receivers.test_"
+OBSERVER = "unit.test_data_command.test_"
 PROCESS = "integration.test_graph_commit_process_restart.test_"
-CUTS = PROCESS + "named_delivery_restarts_after_binding_expansion_and_revision"
+CUTS = (
+    PROCESS + "a_delivery_killed_before_its_first_plan_still_completes_both_changes",
+    PROCESS + "a_committed_plan_expands_the_graph_once",
+    PROCESS + "a_committed_review_opens_one_revision",
+)
 DECISION = "unit.test_graph_decisions.test_"
 COMMAND = "integration.test_program_commands.test_"
+UNIT = "unit.test_decision_unit_delivery.test_"
 AUDIT = "integration.test_graph_decision_unit_product_path.test_"
 CODEX = "e2e.test_codex_server_task_units.test_"
 DRIVER = "integration.test_graph_run_driver.test_"
@@ -56,24 +71,25 @@ OBSERVATIONS = {
         "transport",
         LAUNCH,
         RECEIVER,
-        FIXED,
-        GROW,
+        JOURNEY,
         "e2e.test_codex_server_program.test_coding_cli_and_http_produce_the_same_operations_from_separate_grants",
     ),
     "L2": _case(
         "scripted",
         LAUNCH,
+        JOURNEY,
         FIXED,
         GROW,
         "integration.test_backend_program.test_strict_graph_program_round_trip_and_rejection",
         "integration.test_program_launch.test_stale_wrong_version_and_incapable_launch_never_consume_a_grant",
-        "integration.test_delivery_growth.test_full_specification_fits_durable_events_or_fails_before_grant",
+        DELIVERY + "a_full_specification_fits_one_event_and_an_oversized_one_is_refused",
     ),
     "L3": _case(
         "transport",
         RECEIVER,
-        CUTS,
-        PROCESS + "changed_receiver_rejects_delayed_delivery_and_recovers_staged_answer",
+        *CUTS,
+        PROCESS + "a_reply_to_a_dead_execution_cannot_answer_for_its_replacement",
+        PROCESS + "a_witnessed_answer_finishes_without_a_second_start",
     ),
     "L4": _case(
         "transport",
@@ -94,47 +110,66 @@ OBSERVATIONS = {
         "transport",
         CODEX + "a4_exhaustion_escalates_pauses_and_an_operator_extension_finishes_it",
         "unit.test_graph_task_unit_prompts.test_the_escalation_planner_is_briefed_on_the_attempts_and_their_findings",
-        "integration.test_backend_recovery_controls.test_escalation_reading_prior_reviews_keeps_reply_and_effects",
+        DELIVERY + "an_escalation_may_read_earlier_reviews_without_gaining_authority",
+        "integration.test_backend_recovery_controls.test_an_escalation_reads_a_private_copy_and_only_its_plan_leaves_it",
         "integration.test_backend_recovery_controls.test_incompatible_second_receiver_cannot_create_a_run",
     ),
     "D1": _case(
         "scripted",
-        "integration.test_inventory_programs.test_mixed_readers_join_both_completion_orders_and_deliver_exact_difference",
+        "integration.test_inventory_programs.test_mixed_readers_join_and_deliver_the_exact_difference",
+        *(
+            f"{RECEIVERS}a_join_receives_each_value_on_its_own_port_in_either_order[{first}]"
+            for first in ("before", "after")
+        ),
     ),
     "D2": _case(
         "deterministic",
-        "integration.test_inventory_programs.test_authenticated_server_runs_both_local_branches_without_model_starts",
-        COMMAND + "command_condition_only_invokes_the_selected_branch",
+        "integration.test_inventory_programs.test_authenticated_server_runs_a_local_program_and_serves_it_after_a_restart",
+        *(
+            f"{OBSERVER}a_conditional_command_runs_only_for_a_nonempty_input[{trash}]"
+            for trash in ("nonempty", "empty")
+        ),
     ),
     "D3": _case(
         "scripted",
         COMMAND + "commands_publish_an_observed_product_failure_and_its_exact_lineage",
-        COMMAND + "no_command_observation_survives_a_process_failure",
-        COMMAND + "launch_loss_and_timeout_never_publish_command_observations",
-        COMMAND + "invalid_oversized_and_wrong_shape_outputs_never_publish_observations",
+        COMMAND + "an_observation_of_the_wrong_shape_stops_the_run_unpublished",
+        *(
+            f"{OBSERVER}a_failed_command_yields_no_observation[{case}]"
+            for case in (
+                "exit-code",
+                "lost-executable",
+                "timeout",
+                "not-json",
+                "repeated-key",
+                "oversized-output",
+            )
+        ),
         COMMAND + "preserved_413_drives_mandatory_check_and_reopens_only_the_responsible_task",
-        INTEGRATION,
+        *INTEGRATION,
     ),
     "D4": _case(
         "deterministic",
         COMMAND + "routine_inputs_cannot_request_an_unapproved_path_or_command",
-        COMMAND + "checkout_mutation_prevents_publication_and_leaves_no_residue",
+        OBSERVER + "a_failed_command_yields_no_observation[edited-checkout]",
         COMMAND + "changed_source_snapshot_refuses_before_command_start",
         COMMAND + "data_command_cancellation_settles_child_before_discarding_snapshot",
-        COMMAND + "duplicate_delivery_returns_prior_receipt_and_replay_rejects_missing_authority",
-        PROCESS + "active_check_owner_reserves_checkout_until_group_exits",
+        RECEIVERS + "a_repeated_delivery_returns_the_first_receipt_and_a_changed_one_conflicts",
+        RECEIVERS + "a_result_needs_the_output_of_every_command_behind_it[absent]",
+        PROCESS + "a_live_check_owner_keeps_its_checkout_until_its_group_exits",
     ),
     "C1": _case(
         "scripted",
-        FIXED,
-        "integration.test_delivery_task_acceptance.test_local_review_repairs_missing_test_then_accepts_partial_feature",
+        JOURNEY,
+        GROW,
     ),
     "C2": _case(
         "scripted",
         FIXED,
+        DELIVERY + "result_refuses_a_chain_with_a_foreign_base_or_a_missing_link",
         AUDIT + "decision_unit_revision_releases_successor_with_accepted_evidence",
-        AUDIT + "audit_receives_and_requires_the_original_handoff_and_each_dependent_revision",
-        REPAIR,
+        UNIT + "the_audit_receives_the_original_handoff_and_each_dependent_revision",
+        UNIT + "a_dependent_built_on_the_rejected_predecessor_cannot_be_audited",
     ),
     "C3": _case(
         "scripted",
@@ -149,13 +184,14 @@ OBSERVATIONS = {
         DECISION + "revision_requires_original_check_producer_for_each_port[swap]",
         DECISION + "missing_exhausted_judgment_preserves_readable_blocker_without_regrading",
         "integration.test_graph_revision_evidence_readback.test_missing_judgment_remains_identifiable_in_pending_actions",
-        REPAIR,
+        DELIVERY + "verifier_and_result_refuse_a_receipt_from_another_check",
         "integration.test_coding_fault_readback.test_substituted_check_pauses_before_review_and_names_missing_port_after_restart",
     ),
     "C5": _case(
         "scripted",
         AUDIT + "full_spec_review_reads_exact_oversized_candidate_and_rejects_late_defect",
-        CSV,
+        JOURNEY,
+        *CSV,
         ARGUMENT,
         CODING + "unrenderable_mandatory_program_input_spends_no_start",
     ),
@@ -164,19 +200,20 @@ OBSERVATIONS = {
         DECISION + "check_owner_drives_plan_declaration_and_submit_schema",
         "unit.test_verification_evidence_context.test_initial_plan_cannot_replace_frozen_exact_check_with_prose_and_broad_binding",
         ARGUMENT,
-        CODING + "separate_same_text_duty_adds_exactly_one_amendment_grade",
+        DELIVERY + "every_assigned_duty_gets_its_own_grade",
     ),
-    "G1": _case("scripted", CSV),
+    "G1": _case("scripted", *CSV),
     "G2": _case(
         "scripted",
-        CSV,
+        *CSV,
         FIXED,
         GROW,
     ),
     "G3": _case(
         "scripted",
         GROW,
-        CUTS,
+        REFUSED,
+        *CUTS,
         LATE,
     ),
     "G4": _case(
@@ -188,25 +225,26 @@ OBSERVATIONS = {
     "G5": _case(
         "scripted",
         GROW,
-        "integration.test_delivery_amendments.test_reject_initial_and_repeated_amendment_without_changing_the_accepted_prefix",
+        "integration.test_delivery_amendments.test_a_refused_amendment_is_corrected_on_the_same_question",
+        REFUSED,
     ),
     "G6": _case(
         "scripted",
-        INTEGRATION,
-        "integration.test_delivery_review_repair.test_failed_feature_audit_repairs_once_then_proves_new_tree",
-        "integration.test_delivery_review_repair.test_exhausted_feature_audit_exposes_the_finding_in_run_status",
+        *INTEGRATION,
+        "integration.test_delivery_review_repair.test_a_failed_feature_audit_asks_the_planner_for_a_correction",
+        "integration.test_delivery_review_repair.test_an_exhausted_feature_audit_exposes_the_finding_in_run_status",
+        DELIVERY + "a_failed_audit_opens_one_repair_and_a_fresh_audit",
     ),
-    "R1": _case("scripted", PROCESS + "witnessed_worker_finishes_without_second_start", CUTS),
+    "R1": _case("scripted", PROCESS + "a_witnessed_worker_finishes_without_a_second_start", *CUTS),
     "R2": _case(
         "deterministic",
-        PROCESS + "expired_check_owner_retries_after_exit_before_cleanup",
-        PROCESS + "active_check_owner_reserves_checkout_until_group_exits",
+        PROCESS + "a_check_whose_owner_already_exited_runs_again",
+        PROCESS + "a_live_check_owner_keeps_its_checkout_until_its_group_exits",
     ),
     "R3": _case(
         "scripted",
-        PROCESS + "restart_refuses_different_branch_with_identical_tree",
-        PROCESS + "restart_refuses_new_tree_with_dirty_accepted_bytes",
-        PROCESS + "restart_receipts_existing_commit_without_retrying_git",
+        PROCESS + "finalization_refuses_a_branch_that_moved_after_the_commit",
+        PROCESS + "an_existing_final_commit_is_receipted_without_another_commit",
     ),
     "R4": _case(
         "scripted",
@@ -242,7 +280,7 @@ def read_suite(path: Path, sha: str) -> list[dict[str, str]]:
     for item in ElementTree.fromstring(data).iter("testcase"):
         # xdist appends this fixture group only under --dist loadgroup.
         # Preserve parameter IDs and any unrecognized suffix for exact matching.
-        name = item.attrib["name"].removesuffix("@sequential-canonical-qualification")
+        name = item.attrib["name"].removesuffix("@two_start_run")
         result = next(
             (k for k in ("failure", "error", "skipped") if item.find(k) is not None), "passed"
         )

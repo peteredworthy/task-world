@@ -7,6 +7,7 @@ from pathlib import Path
 
 from orchestrator.git.diff.models import CommitInfo, FileStatus, ModifiedFile
 from orchestrator.git.errors import GitCommandError
+from orchestrator.git.process import git_command
 
 
 def _run_git_sync(args: list[str], cwd: Path) -> str:
@@ -17,8 +18,8 @@ def _run_git_sync(args: list[str], cwd: Path) -> str:
     cmd = ["git"] + args
     try:
         result = subprocess.run(
-            cmd,
-            cwd=cwd,
+            git_command(cwd, *args),
+            close_fds=False,
             check=True,
             capture_output=True,
             text=True,

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Mapping, Sequence
+from functools import lru_cache
 from typing import Any, cast
 
 from jsonschema import SchemaError, validators
@@ -13,7 +15,13 @@ type JsonValue = None | bool | int | float | str | list["JsonValue"] | dict[str,
 
 def json_schema_declaration_error(schema: Mapping[str, Any]) -> str | None:
     """Return a stable error when a declaration is not a valid JSON Schema."""
-    plain_schema = cast(dict[str, Any], _plain_json(schema))
+    return _declaration_error(json.dumps(_plain_json(schema)))
+
+
+@lru_cache(maxsize=256)
+def _declaration_error(encoded_schema: str) -> str | None:
+    """Check one declaration; the same few recur in every compiled routine."""
+    plain_schema = cast(dict[str, Any], json.loads(encoded_schema))
     validator_type = validators.validator_for(plain_schema)
     try:
         validator_type.check_schema(plain_schema)

@@ -15,7 +15,7 @@ import logging
 import os
 import signal
 import shutil
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -197,8 +197,10 @@ class CLIAgent:
         subprocess_factory: Callable[..., Awaitable[asyncio.subprocess.Process]] | None = None,
         max_commit_fix_attempts: int = 2,
         terminal_answer_stop_timeout: float = 180.0,
+        environ: Mapping[str, str] | None = None,
     ) -> None:
         self._command = command
+        self._environ = os.environ if environ is None else environ
         base_args = list(args or [])
         if Path(command).name == "codex":
             base_args = codex_model_and_sandbox_args(base_args, model)
@@ -681,7 +683,7 @@ class CLIAgent:
     def _subprocess_env(self, context: ExecutionContext) -> dict[str, str]:
         # Nested Claude processes need a clean session marker.
         env = build_agent_subprocess_env(
-            base_env={k: v for k, v in os.environ.items() if k != "CLAUDECODE"},
+            base_env={k: v for k, v in self._environ.items() if k != "CLAUDECODE"},
             run_worktree=context.working_dir,
             expected_run_branch=context.expected_git_branch,
         )
@@ -712,7 +714,7 @@ class CLIAgent:
                 "CLI subprocess runners do not support callback-owned recovery phases; "
                 "select Codex Server or OpenHands for recovery",
             )
-        path = shutil.which(self._command)
+        path = shutil.which(self._command, path=self._environ.get("PATH"))
         if path is None:
             raise AgentNotAvailableError(
                 "cli_subprocess",

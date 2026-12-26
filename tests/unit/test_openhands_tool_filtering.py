@@ -1,7 +1,11 @@
 """Tests for OpenHands agent tool filtering and MCP config."""
 
 import os
+from typing import Any
 
+import pytest
+
+from orchestrator import runners
 from orchestrator.config.models import MCPServerConfig
 from orchestrator.runners.mcp_scope import (
     BUILDER_WORKFLOW_MCP_TOOLS,
@@ -9,9 +13,13 @@ from orchestrator.runners.mcp_scope import (
     VERIFIER_WORKFLOW_MCP_TOOLS,
 )
 
+# Reading an OpenHands name from runners loads the SDK, which takes over a second.
+# Do it while a test runs, not on import, and keep those tests on one worker.
+pytestmark = pytest.mark.xdist_group("openhands-sdk")
 
-# Import the conversion function
-from orchestrator.runners import _build_openhands_mcp_config  # pyright: ignore[reportPrivateUsage]
+
+def _build_openhands_mcp_config(*args: Any, **kwargs: Any) -> Any:
+    return runners._build_openhands_mcp_config(*args, **kwargs)
 
 
 def _scoped_orchestrator_url(*tool_names: str, is_verifier: bool = False) -> str:

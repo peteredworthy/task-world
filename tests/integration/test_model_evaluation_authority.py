@@ -6,6 +6,12 @@ from typing import Any
 from httpx import AsyncClient
 import pytest
 
+from orchestrator.graph_runtime import (
+    EvaluationAdmissionError,
+    inspect_frozen_evaluation_source,
+    prepare_frozen_evaluation_repository,
+)
+from tests.git_repositories import git
 from tests.integration.signal_helpers import DrainFn
 
 
@@ -59,21 +65,33 @@ async def test_caller_cannot_self_authorize_an_evaluation_run(
 
 
 def test_git_ignored_extra_file_is_still_an_unfrozen_model_input(tmp_path: Path) -> None:
-    import subprocess
-
-    from orchestrator.graph_runtime import (
-        EvaluationAdmissionError,
-        inspect_frozen_evaluation_source,
-        prepare_frozen_evaluation_repository,
-    )
-
     repository = tmp_path / "source"
     prepare_frozen_evaluation_repository(repository, "single-batch")
     (repository / ".git" / "info" / "exclude").write_text("unfrozen.py\n")
     (repository / "unfrozen.py").write_text("raise RuntimeError('unfrozen model input')\n")
-    assert subprocess.check_output(["git", "status", "--porcelain"], cwd=repository) == b""
+    assert git(["status", "--porcelain"], cwd=repository) == ""
     with pytest.raises(EvaluationAdmissionError, match="unexpected input"):
         inspect_frozen_evaluation_source(repository, "single-batch", "main")
+
+
+def test_only_the_exact_frozen_commit_is_an_evaluation_source(tmp_path: Path) -> None:
+    repository = tmp_path / "source"
+    tree = prepare_frozen_evaluation_repository(repository, "single-batch")
+    assert inspect_frozen_evaluation_source(repository, "single-batch", "main") == tree
+    with pytest.raises(EvaluationAdmissionError, match="Needed a single revision"):
+        inspect_frozen_evaluation_source(repository, "single-batch", "absent")
+
+    spec = repository / "CASE_SPEC.md"
+    frozen = spec.read_bytes()
+    for content, mode, reason in (
+        (frozen + b"unfrozen\n", 0o644, "differ from the frozen case"),
+        (frozen, 0o755, "cannot contain symlinks"),
+    ):
+        spec.write_bytes(content)
+        spec.chmod(mode)
+        git(["commit", "-qam", "Change the frozen source"], cwd=repository)
+        with pytest.raises(EvaluationAdmissionError, match=reason):
+            inspect_frozen_evaluation_source(repository, "single-batch", "main")
 
 
 async def test_preflight_refuses_unavailable_frozen_model_arm(

@@ -16,8 +16,6 @@ from orchestrator.config import AgentRunnerType, GlobalConfig
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.git import WorktreeManager, restore_baseline_worktree, snapshot
 from orchestrator.graph import (
-    ReliablePlanScenarioManifest,
-    canonical_decision_v1_reliable_plan_scenario_manifest,
     execution_attempts_view,
 )
 from orchestrator.graph_runtime import (
@@ -25,11 +23,8 @@ from orchestrator.graph_runtime import (
     GraphDispatchExecutor,
     GraphRunLifecycleService,
     OutboxDispatcher,
-    ReliablePlanJoinedCaseRun,
-    ReliablePlanQualificationRun,
     StaticGraphAgentFactory,
     prepare_frozen_evaluation_repository,
-    qualify_reliable_plan_joined_run,
     read_graph_lifecycle_view,
     validate_bound_evaluation_worktree,
 )
@@ -52,7 +47,7 @@ from tests.integration.test_graph_runner_recovery_dispatch import (
 )
 from tests.integration.test_graph_run_driver import _create_graph_run, _routine
 from tests.integration.test_graph_runner_e2e import SequentialIds, _seed_active_run
-from tests.qualification_selection import validated_joined_evidence
+from tests.qualification_evidence import scripted_qualifier
 
 
 pytestmark = pytest.mark.graph_qualification
@@ -246,12 +241,8 @@ async def test_graph_blocked_pause_quiesces_driver_that_has_not_returned(
         await engine.dispose()
 
 
-@pytest.mark.slow
-@pytest.mark.xdist_group("decision_v1_joined_run")
-@pytest.mark.timeout(300)
 async def test_prepared_evaluation_recovery_allows_resume_and_keeps_tamper_refusal(
     tmp_path: Path,
-    decision_v1_joined_run: ReliablePlanJoinedCaseRun,
 ) -> None:
     config = GlobalConfig.model_validate(
         {
@@ -264,16 +255,7 @@ async def test_prepared_evaluation_recovery_allows_resume_and_keeps_tamper_refus
     app = create_app(db_path=str(tmp_path / "state.db"), routine_dirs=[], global_config=config)
     app.state.codex_models_fn = lambda: ["gpt-5.6-sol", "gpt-5.6-luna"]
 
-    async def qualify_from_executed_evidence(
-        manifest: ReliablePlanScenarioManifest, *, root: Path
-    ) -> ReliablePlanQualificationRun:
-        if manifest != canonical_decision_v1_reliable_plan_scenario_manifest():
-            raise ValueError("expected the canonical decision-v1 scenario manifest")
-        return await qualify_reliable_plan_joined_run(
-            manifest, validated_joined_evidence(decision_v1_joined_run), root=root
-        )
-
-    app.state.reliable_plan_qualifier = qualify_from_executed_evidence
+    app.state.reliable_plan_qualifier = scripted_qualifier
     await init_db(app.state.engine)
     sessions = app.state.session_factory
     async with sessions() as session:

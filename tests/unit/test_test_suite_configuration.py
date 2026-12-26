@@ -15,7 +15,7 @@ def test_default_and_precommit_suites_use_adaptive_workers() -> None:
     pyproject = tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text())
     addopts = pyproject["tool"]["pytest"]["ini_options"]["addopts"]
     assert "-n auto" in addopts
-    assert "--dist loadfile" in addopts
+    assert "--dist loadgroup" in addopts
 
     precommit = yaml.safe_load((PROJECT_ROOT / ".pre-commit-config.yaml").read_text())
     pytest_hook = next(

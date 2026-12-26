@@ -21,6 +21,7 @@ from orchestrator.db import (
     create_wired_event_store_v2,
 )
 from orchestrator.git import (
+    git_command,
     WorktreeCommitError,
     commit_uncommitted_changes_or_raise,
 )
@@ -59,7 +60,12 @@ def _branch_head(path: Path) -> _BranchHead:
 
     def git(*args: str) -> str:
         return subprocess.run(
-            ["git", *args], cwd=path, capture_output=True, text=True, check=True, timeout=30
+            git_command(path, *args),
+            close_fds=False,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
         ).stdout.rstrip("\n")
 
     ref = git("symbolic-ref", "--quiet", "HEAD")
@@ -444,16 +450,16 @@ def _snapshot_worktree_tree(path: Path) -> str:
         environment["GIT_INDEX_FILE"] = str(Path(temporary) / "index")
         for arguments in (("read-tree", "HEAD"), ("add", "-A")):
             subprocess.run(
-                ["git", *arguments],
-                cwd=path,
+                git_command(path, *arguments),
+                close_fds=False,
                 env=environment,
                 capture_output=True,
                 text=True,
                 check=True,
             )
         result = subprocess.run(
-            ["git", "write-tree"],
-            cwd=path,
+            git_command(path, "write-tree"),
+            close_fds=False,
             env=environment,
             capture_output=True,
             text=True,

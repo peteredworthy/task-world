@@ -6,7 +6,12 @@ from pathlib import Path
 import pytest
 
 from orchestrator.git import back_merge, get_branch_status, merge_back, merge_child_into_parent
-from orchestrator.git.errors import BranchNotFoundError, BranchSafetyError, MergeConflictError
+from orchestrator.git.errors import (
+    BranchNotFoundError,
+    BranchSafetyError,
+    DirtyWorkingTreeError,
+    MergeConflictError,
+)
 
 from tests.unit.git_helpers import _commit_file, _git
 
@@ -237,6 +242,40 @@ class TestMergeBack:
     def test_branch_not_found(self, git_repo: Path) -> None:
         with pytest.raises(BranchNotFoundError, match="nonexistent"):
             merge_back(git_repo, "nonexistent", "main")
+
+    def test_uncommitted_work_is_refused_stashed_or_committed_as_asked(
+        self, git_repo: Path
+    ) -> None:
+        """Merge-back never drops work found in the main checkout."""
+        run_branch = "orchestrator/run-test"
+        _git(["checkout", "-b", run_branch], cwd=git_repo)
+        _commit_file(git_repo, "feature.py", "# feature", "Add feature")
+        _git(["checkout", "main"], cwd=git_repo)
+        before = _git(["rev-parse", "main"], cwd=git_repo)
+
+        (git_repo / "notes.txt").write_text("mine")
+        with pytest.raises(DirtyWorkingTreeError) as refused:
+            merge_back(git_repo, run_branch, "main")
+        assert (refused.value.branch, refused.value.dirty_files) == ("main", ["notes.txt"])
+        assert _git(["rev-parse", "main"], cwd=git_repo) == before
+        assert (git_repo / "notes.txt").read_text() == "mine"
+
+        (git_repo / "README.md").write_text("edited\n")
+        merged = merge_back(git_repo, run_branch, "main", dirty_action="stash")
+        assert (git_repo / "README.md").read_text() == "edited\n"
+        assert (git_repo / "notes.txt").read_text() == "mine"
+        changed = _git(["diff", "--name-only", before, merged], cwd=git_repo)
+        assert changed.splitlines() == ["feature.py"]
+        assert _git(["stash", "list"], cwd=git_repo) == ""
+
+        _git(["checkout", run_branch], cwd=git_repo)
+        _commit_file(git_repo, "more.py", "# more", "Add more")
+        _git(["checkout", "main"], cwd=git_repo)
+        merged = merge_back(git_repo, run_branch, "main", strategy="merge", dirty_action="commit")
+        assert _git(["status", "--porcelain"], cwd=git_repo) == ""
+        assert _git(["show", f"{merged}:README.md"], cwd=git_repo) == "edited"
+        assert _git(["show", f"{merged}:notes.txt"], cwd=git_repo) == "mine"
+        assert _git(["show", f"{merged}:more.py"], cwd=git_repo) == "# more"
 
 
 class TestMergeChildIntoParent:

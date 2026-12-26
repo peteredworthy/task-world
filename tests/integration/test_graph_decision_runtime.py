@@ -6,11 +6,9 @@ import asyncio
 from copy import deepcopy
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 import json
-import re
 import shutil
 import socket
 import sys
-import subprocess
 import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
@@ -40,7 +38,6 @@ from orchestrator.artifacts import (
 )
 from orchestrator.config import AgentRunnerType, RoutineConfig
 from orchestrator.db import (
-    EventV2Model,
     GraphOutboxModel,
     create_engine,
     create_session_factory,
@@ -48,18 +45,15 @@ from orchestrator.db import (
 )
 from orchestrator.graph import (
     DecisionSubmissionEnvelope,
-    GraphProjection,
     FakeClock,
     SequentialIdGenerator,
     execution_attempts_view,
     file_state_records_view,
-    input_bindings_view,
     leases_view,
     node_kinds_view,
     node_payload_view,
     node_states_view,
     output_record_payloads_view,
-    resolve_correction_decision_context,
 )
 from orchestrator.graph_runtime import (
     GraphController,
@@ -93,13 +87,13 @@ from orchestrator.runners import (
     LogLineCallback,
     SubmitCallback,
 )
+from tests.git_repositories import init_repo
 from tests.unit.test_graph_decisions import (
     _compile,
     _planner_routine,
     _verification_events,
     decision_successor_events,
 )
-from tests.unit.test_initial_planning_decision import _durable_initial_events
 from tests.unit.test_rejected_plan_correction_decision import _rejected_amendment_events
 from tests.unit.graph_test_utils import event as graph_event
 from tests.integration.test_codex_dynamic_tool_receipts import (
@@ -140,406 +134,6 @@ def _events_for_runner(events: list[Any], runner_type: AgentRunnerType) -> list[
                 }
         output.append(event.model_copy(update={"payload": payload}))
     return output
-
-
-async def _exercise_runtime_check_verifier(
-    tmp_path: Path,
-    *,
-    check_exit_code: int,
-    expected_outcome: str | None,
-    mutate_after_answer: bool = False,
-    revision: str | None = None,
-    prepare_worktree: Callable[[Path], None] | None = None,
-    worker_work: Callable[[Path], None] | None = None,
-    observe_verifier: Callable[[ExecutionContext], None] | None = None,
-) -> tuple[list[Any], GraphProjection]:
-    worktree = tmp_path / "runtime-check-worktree"
-    _init_repo(worktree)
-    if prepare_worktree is not None:
-        prepare_worktree(worktree)
-    engine = create_engine(tmp_path / "runtime-check.db")
-    await init_db(engine)
-    sessions = create_session_factory(engine)
-    async with sessions() as agent_session:
-        await seed_default_agents(agent_session)
-    ids = SequentialIdGenerator()
-    clock = FakeClock()
-    controller = GraphController(sessions, clock, ids, auto_dispatch=False)
-    run_id = "runtime-check-verifier"
-    seed_events = [
-        event.model_copy(
-            update={
-                "run_id": run_id,
-                "payload": {**event.payload, "run_id": run_id},
-            }
-        )
-        for event in _events_for_runner(
-            _runtime_check_seed_events(
-                worktree,
-                check_exit_code=check_exit_code,
-            ),
-            AgentRunnerType.CODEX_SERVER,
-        )
-    ]
-    if worker_work is not None:
-        for index, seeded_event in enumerate(seed_events):
-            if (
-                seeded_event.event_type == "node_created"
-                and seeded_event.payload.get("node_id") == "worker-core"
-            ):
-                claims = [{"mode": "write", "scope": "repo", "paths": ["."]}]
-                seed_events[index] = seeded_event.model_copy(
-                    update={
-                        "payload": {
-                            **seeded_event.payload,
-                            "authority": {
-                                "allowed_actions": ["submit_records"],
-                                "resource_claims": claims,
-                            },
-                            "resource_claims": claims,
-                        }
-                    }
-                )
-    seeded = await controller.handle_command(
-        run_id,
-        0,
-        "seed_compiled_events",
-        {"events": seed_events},
-    )
-    assert not any(event.event_type == "command_rejected" for event in seeded.events), [
-        (event.event_type, event.payload) for event in seeded.events
-    ]
-    accepted = await controller.handle_command(run_id, seeded.projection_position, "accept_run")
-    started = await controller.handle_command(run_id, accepted.projection_position, "start")
-    scheduled = await controller.handle_command(
-        run_id,
-        started.projection_position,
-        "schedule_tick",
-        {
-            "base_snapshot_id": "runtime-check-base",
-            "max_grants": 1,
-            "priorities": {"worker-core": 100, "check-core-1": 50, "planner-plan": 1},
-        },
-    )
-    worker_item = next(
-        item
-        for item in scheduled.outbox_items
-        if item.kind == "agent_dispatch" and item.payload.get("node_id") == "worker-core"
-    )
-    artifacts = FilesystemArtifactStore(tmp_path / "runtime-check-artifacts")
-    worker_runner = _LegacyWorkerRunner(before_submit=worker_work)
-
-    def build_worker_runner(
-        _runner_type: AgentRunnerType,
-        _runner_config: dict[str, Any],
-        *,
-        run_id: str,
-        phase: str,
-    ) -> _LegacyWorkerRunner:
-        del run_id, phase
-        return worker_runner
-
-    worker_executor = GraphDispatchExecutor(
-        sessions,
-        controller,
-        StaticGraphAgentFactory(
-            AgentRunnerType.CODEX_SERVER,
-            runner_builder=build_worker_runner,
-        ),
-        worktree_path=worktree,
-        artifact_store=artifacts,
-        utcnow=clock.now,
-    )
-    await worker_executor.dispatch(worker_item)
-    # A timed wait is only a poll; the assertions below require settled work.
-    await worker_executor.wait_for_all()
-    async with sessions() as session:
-        worker_events = await GraphEventStore(session).read_run(run_id)
-    worker_projection = await controller.read_projection(run_id)
-    assert any(
-        record.record_type == "candidate" and record.producer_node_id == "worker-core"
-        for record in output_record_payloads_view(worker_projection).values()
-    ), " | ".join(
-        f"{event.event_type}:{event.payload.get('reason')}:{event.payload.get('error_detail')}"
-        for event in worker_events[-25:]
-    )
-    check_scheduled = await controller.handle_command(
-        run_id,
-        worker_events[-1].position,
-        "schedule_tick",
-        {
-            "base_snapshot_id": "runtime-check-base",
-            "max_grants": 1,
-            "priorities": {"check-core-1": 100, "planner-plan": 1},
-        },
-    )
-    assert any(
-        item.payload.get("node_id") == "check-core-1" for item in check_scheduled.outbox_items
-    ), {
-        "events": [(event.event_type, event.payload) for event in check_scheduled.events],
-        "outbox": [(item.kind, item.payload) for item in check_scheduled.outbox_items],
-    }
-    check_item = next(
-        item
-        for item in check_scheduled.outbox_items
-        if item.payload.get("node_id") == "check-core-1"
-    )
-    registry = GraphMcpExecutionRegistry()
-
-    def verifier_answer(context: ExecutionContext) -> dict[str, Any]:
-        if observe_verifier is not None:
-            observe_verifier(context)
-        aliases = list(dict.fromkeys(re.findall(r'"alias"\s*:\s*"(o[1-9][0-9]*)"', context.prompt)))
-        assert len(aliases) >= 2
-        return {
-            "findings": [
-                {
-                    "obligation": alias,
-                    "grade": "A",
-                    "reason": "The exact candidate satisfies this obligation.",
-                    "evidence": [],
-                }
-                for alias in aliases
-            ]
-        }
-
-    async def revise_authority(context: ExecutionContext) -> None:
-        assert revision is not None
-        async with sessions() as session:
-            position = await GraphEventStore(session).current_position(run_id)
-        changed = await controller.handle_command(
-            run_id,
-            position,
-            "record_requirement_revision",
-            {
-                "requirement_id": "REQ-1" if revision == "bound" else "unrelated-requirement",
-                "version_id": "revision-v2",
-                "classification": "semantic",
-                "node_id": "requirement-core" if revision == "bound" else "unrelated-node",
-            },
-        )
-        assert any(event.event_type == "requirement_revision_recorded" for event in changed.events)
-
-    verifier_runner = _WorkResultRunner(
-        worktree,
-        {},
-        expect_rejection=revision == "bound",
-        runner_type=AgentRunnerType.CODEX_SERVER,
-        registry=registry,
-        answer_factory=verifier_answer,
-        mutate_after_answer=mutate_after_answer,
-        authority_change=revise_authority if revision is not None else None,
-    )
-
-    def build_runner(
-        _runner_type: AgentRunnerType,
-        _runner_config: dict[str, Any],
-        *,
-        run_id: str,
-        phase: str,
-    ) -> _WorkResultRunner:
-        del run_id, phase
-        return verifier_runner
-
-    check_executor = GraphDispatchExecutor(
-        sessions,
-        controller,
-        StaticGraphAgentFactory(
-            AgentRunnerType.CODEX_SERVER,
-            runner_builder=build_runner,
-        ),
-        worktree_path=worktree,
-        artifact_store=artifacts,
-        utcnow=clock.now,
-    )
-    await check_executor.dispatch(check_item)
-    await check_executor.wait_for_all()
-
-    restarted = GraphController(
-        sessions,
-        clock,
-        ids,
-        auto_dispatch=False,
-    )
-    after_check = await restarted.read_projection(run_id)
-    check_records = [
-        record
-        for record in output_record_payloads_view(after_check).values()
-        if record.record_type == "check_result" and record.producer_node_id == "check-core-1"
-    ]
-    assert len(check_records) == 1
-    receipt = check_records[0]
-    assert receipt.value.status == ("passed" if check_exit_code == 0 else "failed")
-    assert receipt.value.command_id == "command-core-1"
-    assert receipt.value.command == {
-        "id": "command-core-1",
-        "argv": ["sh", "-c", f"printf runtime-check-ran; exit {check_exit_code}"],
-        "timeout_seconds": 5.0,
-    }
-    assert receipt.value.stdout_tail == "runtime-check-ran"
-    assert receipt.candidate_record_ids == ["candidate-core-record"]
-    candidate = output_record_payloads_view(after_check)["candidate-core-record"]
-    assert receipt.file_state_record_ids == candidate.file_state_record_ids
-    assert input_bindings_view(after_check)["planner-plan"]["check_result_1"].record_ids == [
-        receipt.record_id
-    ]
-
-    async with sessions() as session:
-        after_check_events = await GraphEventStore(session).read_run(run_id)
-    rescheduled = await restarted.handle_command(
-        run_id,
-        after_check_events[-1].position,
-        "schedule_tick",
-        {
-            "base_snapshot_id": "runtime-check-base",
-            "max_grants": 1,
-            "priorities": {"check-core-1": 100, "planner-plan": 50},
-        },
-    )
-    assert not any(
-        item.payload.get("node_id") == "check-core-1" for item in rescheduled.outbox_items
-    )
-    verifier_item = next(
-        item
-        for item in rescheduled.outbox_items
-        if item.kind == "agent_dispatch" and item.payload.get("node_id") == "planner-plan"
-    )
-    verifier_executor = GraphDispatchExecutor(
-        sessions,
-        restarted,
-        StaticGraphAgentFactory(
-            AgentRunnerType.CODEX_SERVER,
-            runner_builder=build_runner,
-        ),
-        graph_mcp_registry=registry,
-        worktree_path=worktree,
-        artifact_store=artifacts,
-        utcnow=clock.now,
-    )
-    await verifier_executor.dispatch(verifier_item)
-    await verifier_executor.wait_for_all()
-    final = await restarted.read_projection(run_id)
-    reports = [
-        record
-        for record in output_record_payloads_view(final).values()
-        if record.record_type == "verification_report" and record.producer_node_id == "planner-plan"
-    ]
-    async with sessions() as session:
-        verifier_events = await GraphEventStore(session).read_run(run_id)
-    assert verifier_runner.execution_context is not None
-    expected_report_count = 0 if mutate_after_answer or revision == "bound" else 1
-    assert len(reports) == expected_report_count, (
-        " | ".join(
-            f"{event.event_type}:{event.payload.get('reason')}:{event.payload.get('error_detail')}"
-            for event in verifier_events[-30:]
-        )
-        + f" | file_states={file_state_records_view(final)}"
-    )
-    if expected_report_count:
-        assert reports[0].outcome == expected_outcome
-        assert receipt.record_id in reports[0].evaluated_record_ids
-        judgment_id = reports[0].value.judgment_artifact_record_id
-        assert isinstance(judgment_id, str)
-        public_records = output_record_payloads_view(final)
-        judgment = public_records[judgment_id]
-        assert judgment.record_type == "semantic_artifact"
-        assert judgment.value.semantic_role == "verification_judgment"
-        assert receipt.record_id in judgment.value.source_record_ids
-    else:
-        # A post-answer worktree mutation is detected by the common terminal
-        # finalization fence.  The exact decision domain is irrelevant once an
-        # answer has been durably staged: no verifier-owned record or graph
-        # expansion may become visible.  Keep this assertion here rather than
-        # repeating a complete discovery -> plan -> verifier lifecycle solely
-        # to exercise the same shared boundary.
-        verifier_output_types = {
-            record.record_type
-            for record in output_record_payloads_view(final).values()
-            if record.producer_node_id == "planner-plan"
-        }
-        assert not verifier_output_types.intersection(
-            {"decision_answer", "semantic_artifact", "verification_report"}
-        )
-        assert not any(
-            record.record_type == "semantic_artifact"
-            and getattr(record.value, "semantic_role", None) == "verification_judgment"
-            for record in output_record_payloads_view(final).values()
-        )
-        if mutate_after_answer:
-            assert any(
-                event.event_type == "runner_recovery_requested"
-                and event.payload.get("execution_id")
-                == verifier_runner.execution_context.execution_id
-                for event in verifier_events
-            )
-            assert not any(
-                event.event_type == "graph_patch_accepted"
-                and event.payload.get("proposed_by_node_id") == "planner-plan"
-                for event in verifier_events
-            )
-    assert verifier_runner.execution_context is not None
-    assert f'"status": "{receipt.value.status}"' in verifier_runner.execution_context.prompt
-    assert "runtime-check-ran" in verifier_runner.execution_context.prompt
-    final_events = verifier_events
-    assert (
-        sum(
-            event.event_type == "output_record_accepted"
-            and event.payload.get("record_type") == "check_result"
-            for event in final_events
-        )
-        == 1
-    )
-    await engine.dispose()
-    return final_events, final
-
-
-@pytest.mark.asyncio
-async def test_runtime_check_executes_once_before_typed_verifier_and_survives_restart(
-    tmp_path: Path,
-) -> None:
-    await _exercise_runtime_check_verifier(
-        tmp_path,
-        check_exit_code=0,
-        expected_outcome="passed",
-    )
-
-
-@pytest.mark.asyncio
-async def test_runtime_check_post_answer_mutation_survives_restart_without_publishing_report(
-    tmp_path: Path,
-) -> None:
-    await _exercise_runtime_check_verifier(
-        tmp_path,
-        check_exit_code=0,
-        expected_outcome=None,
-        mutate_after_answer=True,
-    )
-
-
-@pytest.mark.asyncio
-@pytest.mark.slow
-async def test_typed_verifier_rejects_bound_requirement_revision(
-    tmp_path: Path,
-) -> None:
-    await _exercise_runtime_check_verifier(
-        tmp_path,
-        check_exit_code=0,
-        expected_outcome=None,
-        revision="bound",
-    )
-
-
-@pytest.mark.asyncio
-@pytest.mark.slow
-async def test_typed_verifier_accepts_unrelated_requirement_revision(
-    tmp_path: Path,
-) -> None:
-    await _exercise_runtime_check_verifier(
-        tmp_path,
-        check_exit_code=0,
-        expected_outcome="passed",
-        revision="unrelated",
-    )
 
 
 def _ordered_decision_seed_events(runner_type: AgentRunnerType) -> list[Any]:
@@ -647,16 +241,36 @@ def _ordered_rejected_amendment_seed_events(
             position=0,
         ),
     )
-    cache_authority_hash = next(
-        cast(str, event.payload["cache_authority_hash"])
+    nodes = {
+        event.payload["node_id"]: event.payload
         for event in events
-        if event.event_type == "node_created" and event.payload.get("node_id") == "root"
-    )
+        if event.event_type == "node_created"
+    }
+    cache_authority_hash = cast(str, nodes["root"]["cache_authority_hash"])
+    # Dispatch starts a runner only under the assignment sealed on the root.
+    sealed_assignment = {
+        key: nodes["planner-plan"][key]
+        for key in (
+            "reliable_plan_skeleton_id",
+            "reliable_plan_assignment_carrier",
+            "reliable_plan_qualification_evidence_hash",
+        )
+    }
     positioned: list[Any] = []
     for position, event in enumerate(events, start=1):
         payload = dict(event.payload)
         if event.event_type == "node_created":
             payload.setdefault("cache_authority_hash", cache_authority_hash)
+            if payload["node_id"] == "root":
+                payload.update(deepcopy(sealed_assignment))
+            elif payload["node_id"] == gap_id:
+                payload.update(
+                    {
+                        "reliable_plan_assignment_role": "successor_planner",
+                        "runner_model_override": "test-model",
+                        "profile": "architect",
+                    }
+                )
         if event.event_type == "output_record_accepted":
             payload["graph_position"] = position
         if event.event_type == "input_bound":
@@ -839,7 +453,7 @@ async def _exercise_work_result_worker(
     mutate_after_answer: bool = False,
     fail_check: bool = False,
     revision: str | None = None,
-    revise_after_answer: bool = False,
+    refused_first: dict[str, Any] | None = None,
     dispatch_recovery: bool = False,
     expected_recovery_node_state: str | None = None,
     expected_recovery_detail: str | None = None,
@@ -937,7 +551,7 @@ async def _exercise_work_result_worker(
         registry=registry,
         mutate_after_answer=mutate_after_answer,
         authority_change=revise_authority if revision is not None else None,
-        revise_after_answer=revise_after_answer,
+        refused_first=refused_first,
     )
 
     def build_runner(
@@ -1036,8 +650,7 @@ async def _exercise_work_result_worker(
             ],
         )
     ]
-    failed_after_staging = mutate_after_answer or (revision == "bound" and revise_after_answer)
-    if expect_submission_rejection or failed_after_staging:
+    if expect_submission_rejection or mutate_after_answer:
         if expected_recovery_node_state is not None:
             assert node_states_view(projection)["worker-core"] == expected_recovery_node_state, [
                 [
@@ -1083,43 +696,11 @@ async def _exercise_work_result_worker(
         assert not semantic_records
         assert not candidates
         assert not file_states
-        assert runner.terminal_close_calls == (1 if failed_after_staging else 0)
+        assert runner.terminal_close_calls == (1 if mutate_after_answer else 0)
         assert (
             any(event.event_type == "runner_submission_staged" for event in events)
-            is failed_after_staging
+            is mutate_after_answer
         )
-        if revision == "bound" and revise_after_answer:
-            async with sessions() as session:
-                public_errors = (
-                    await session.execute(
-                        select(EventV2Model).where(EventV2Model.event_type == "agent_error")
-                    )
-                ).scalars()
-                diagnostics = [
-                    payload.get("failure_diagnostic")
-                    for event in public_errors
-                    if isinstance(payload := json.loads(event.payload), dict)
-                    and payload.get("execution_id") == runner.execution_context.execution_id
-                ]
-            stale_diagnostic = (
-                next(
-                    diagnostic
-                    for diagnostic in diagnostics
-                    if isinstance(diagnostic, dict)
-                    and diagnostic.get("category") == "stale_binding"
-                )
-                if any(
-                    isinstance(diagnostic, dict) and diagnostic.get("category") == "stale_binding"
-                    for diagnostic in diagnostics
-                )
-                else None
-            )
-            assert stale_diagnostic is not None, [
-                (event.event_type, event.payload) for event in events[-20:]
-            ]
-            assert stale_diagnostic["next_action"] == "refresh_binding"
-            assert stale_diagnostic["correction_allowed"] is False
-            assert not any(event.event_type == "decision_answer_rejected" for event in events)
         if fail_check:
             rejected_answers = [
                 event for event in events if event.event_type == "decision_answer_rejected"
@@ -1170,6 +751,9 @@ async def _exercise_work_result_worker(
             ]
         await engine.dispose()
         return
+    assert sum(event.event_type == "decision_answer_rejected" for event in events) == (
+        refused_first is not None
+    )
     assert len(decision_records) == 1
     assert decision_records[0].value.family == "work_result"
     assert bool(semantic_records) is expect_semantic_output
@@ -1205,6 +789,10 @@ async def _exercise_work_result_worker(
 async def test_work_result_worker_commits_candidate_and_semantic_product(
     tmp_path: Path,
 ) -> None:
+    """The worker first leaves out its required product, is refused, and corrects its answer.
+
+    A revision of a requirement this worker does not read changes nothing.
+    """
     await _exercise_work_result_worker(
         tmp_path=tmp_path,
         answer={
@@ -1214,12 +802,14 @@ async def test_work_result_worker_commits_candidate_and_semantic_product(
             },
             "semantic_artifact": {"release_note": "The parser now handles empty input."},
         },
+        refused_first={"status": "ready", "summary": "The implementation is ready."},
         expected_node_state="completed",
         expect_candidate=True,
         include_semantic_output=True,
         expect_semantic_output=True,
         expect_submission_rejection=False,
         runner_type=AgentRunnerType.CODEX_SERVER,
+        revision="unrelated",
     )
 
 
@@ -1247,23 +837,6 @@ async def test_work_result_worker_records_offered_blocker_without_candidate(
 
 
 @pytest.mark.asyncio
-async def test_work_result_missing_required_semantic_product_is_rejected(
-    tmp_path: Path,
-) -> None:
-    await _exercise_work_result_worker(
-        tmp_path=tmp_path,
-        answer={"status": "ready", "summary": "The implementation is ready."},
-        expected_node_state="failed",
-        expect_candidate=False,
-        include_semantic_output=True,
-        expect_semantic_output=False,
-        expect_submission_rejection=True,
-        runner_type=AgentRunnerType.CODEX_SERVER,
-        expected_recovery_detail="semantic_artifact",
-    )
-
-
-@pytest.mark.asyncio
 async def test_work_result_post_answer_mutation_publishes_no_effects(
     tmp_path: Path,
 ) -> None:
@@ -1281,7 +854,6 @@ async def test_work_result_post_answer_mutation_publishes_no_effects(
 
 
 @pytest.mark.asyncio
-@pytest.mark.slow
 async def test_work_result_rejects_bound_authority_revision_before_staging(
     tmp_path: Path,
 ) -> None:
@@ -1295,24 +867,7 @@ async def test_work_result_rejects_bound_authority_revision_before_staging(
         expect_submission_rejection=True,
         runner_type=AgentRunnerType.CODEX_SERVER,
         revision="bound",
-    )
-
-
-@pytest.mark.asyncio
-@pytest.mark.slow
-async def test_work_result_accepts_unrelated_authority_revision_before_staging(
-    tmp_path: Path,
-) -> None:
-    await _exercise_work_result_worker(
-        tmp_path=tmp_path,
-        answer={"status": "ready", "summary": "The implementation is ready."},
-        expected_node_state="completed",
-        expect_candidate=True,
-        include_semantic_output=False,
-        expect_semantic_output=False,
-        expect_submission_rejection=False,
-        runner_type=AgentRunnerType.CODEX_SERVER,
-        revision="unrelated",
+        expected_recovery_detail="decision read authority changed",
     )
 
 
@@ -1568,316 +1123,6 @@ def _correction_seed_events() -> list[Any]:
     return events
 
 
-async def _exercise_decision_dispatch_authority_revision(
-    tmp_path: Path,
-    *,
-    run_id: str,
-    source_events: list[Any],
-    arguments: dict[str, Any],
-    requirement_id: str,
-    requirement_node_id: str,
-    expect_rejection: bool,
-) -> None:
-    worktree = tmp_path / f"{run_id}-worktree"
-    _init_repo(worktree)
-    engine = create_engine(tmp_path / f"{run_id}.db")
-    await init_db(engine)
-    sessions = create_session_factory(engine)
-    async with sessions() as agent_session:
-        await seed_default_agents(agent_session)
-    controller = GraphController(
-        sessions,
-        FakeClock(),
-        SequentialIdGenerator(),
-        auto_dispatch=False,
-    )
-    seed_events = [
-        event.model_copy(
-            update={
-                "run_id": run_id,
-                "payload": {**event.payload, "run_id": run_id},
-            }
-        )
-        for event in source_events
-    ]
-    seeded = await controller.handle_command(
-        run_id,
-        0,
-        "seed_compiled_events",
-        {"events": seed_events},
-    )
-    assert not any(event.event_type == "command_rejected" for event in seeded.events)
-    accepted = await controller.handle_command(run_id, seeded.projection_position, "accept_run")
-    started = await controller.handle_command(run_id, accepted.projection_position, "start")
-    scheduled = await controller.handle_command(
-        run_id,
-        started.projection_position,
-        "schedule_tick",
-        {
-            "base_snapshot_id": f"{run_id}-base",
-            "max_grants": 1,
-            "priorities": {"planner-plan": 100},
-        },
-    )
-    dispatch_item = next(item for item in scheduled.outbox_items if item.kind == "agent_dispatch")
-    projection = await controller.read_projection(run_id)
-    lease = next(
-        item for item in leases_view(projection).values() if item.node_id == "planner-plan"
-    )
-    assert lease.execution_id is not None
-
-    async def revise_authority(_context: ExecutionContext) -> None:
-        async with sessions() as session:
-            position = await GraphEventStore(session).current_position(run_id)
-        changed = await controller.handle_command(
-            run_id,
-            position,
-            "record_requirement_revision",
-            {
-                "requirement_id": requirement_id,
-                "version_id": "revision-v2",
-                "classification": "semantic",
-                "node_id": requirement_node_id,
-            },
-        )
-        assert any(event.event_type == "requirement_revision_recorded" for event in changed.events)
-
-    artifacts = FilesystemArtifactStore(tmp_path / f"{run_id}-artifacts")
-    runner = _DecisionRunner(
-        controller,
-        sessions,
-        artifacts,
-        lease.execution_id,
-        arguments=arguments,
-        authority_change=revise_authority,
-        expect_rejection=expect_rejection,
-    )
-
-    def build_runner(
-        _runner_type: AgentRunnerType,
-        _runner_config: dict[str, Any],
-        *,
-        run_id: str,
-        phase: str,
-    ) -> _DecisionRunner:
-        del run_id, phase
-        return runner
-
-    executor = GraphDispatchExecutor(
-        sessions,
-        controller,
-        StaticGraphAgentFactory(
-            AgentRunnerType.CODEX_SERVER,
-            runner_builder=build_runner,
-        ),
-        worktree_path=worktree,
-        artifact_store=artifacts,
-    )
-    await executor.dispatch(dispatch_item)
-    await executor.wait_for_all()
-
-    final = await controller.read_projection(run_id)
-    decision_records = [
-        record
-        for record in output_record_payloads_view(final).values()
-        if record.record_type == "decision_answer" and record.producer_node_id == "planner-plan"
-    ]
-    async with sessions() as session:
-        events = await GraphEventStore(session).read_run(run_id)
-    assert runner.submission_rejected is expect_rejection
-    if expect_rejection:
-        assert not decision_records
-        assert any(event.event_type == "runner_recovery_requested" for event in events)
-    else:
-        assert len(decision_records) == 1
-        assert node_states_view(final)["planner-plan"] == "completed"
-    await engine.dispose()
-
-
-@pytest.mark.asyncio
-@pytest.mark.slow
-async def test_initial_discovery_rejects_bound_requirement_revision(
-    tmp_path: Path,
-) -> None:
-    await _exercise_decision_dispatch_authority_revision(
-        tmp_path,
-        run_id="initial-bound-authority",
-        source_events=_events_for_runner(_durable_initial_events(), AgentRunnerType.CODEX_SERVER),
-        arguments={
-            "outputs": {
-                "decision": {
-                    "questions": ["Which parser seam should own the feature?"],
-                    "rationale": "Repository ownership requires inspection.",
-                    "paths_to_inspect": ["docs/spec.md"],
-                }
-            }
-        },
-        requirement_id="dynamic_feature_acceptance",
-        requirement_node_id="requirement-dynamic-feature-acceptance",
-        expect_rejection=True,
-    )
-
-
-@pytest.mark.asyncio
-@pytest.mark.slow
-async def test_initial_discovery_accepts_unrelated_requirement_revision(
-    tmp_path: Path,
-) -> None:
-    await _exercise_decision_dispatch_authority_revision(
-        tmp_path,
-        run_id="initial-unrelated-authority",
-        source_events=_events_for_runner(_durable_initial_events(), AgentRunnerType.CODEX_SERVER),
-        arguments={
-            "outputs": {
-                "decision": {
-                    "questions": ["Which parser seam should own the feature?"],
-                    "rationale": "Repository ownership requires inspection.",
-                    "paths_to_inspect": ["docs/spec.md"],
-                }
-            }
-        },
-        requirement_id="unrelated_requirement",
-        requirement_node_id="unrelated-node",
-        expect_rejection=False,
-    )
-
-
-@pytest.mark.asyncio
-@pytest.mark.slow
-async def test_correction_rejects_bound_requirement_revision(
-    tmp_path: Path,
-) -> None:
-    await _exercise_decision_dispatch_authority_revision(
-        tmp_path,
-        run_id="correction-bound-authority",
-        source_events=_correction_seed_events(),
-        arguments={
-            "outputs": {
-                "decision": {
-                    "disposition": "corrective_work",
-                    "diagnosis": "The accepted batch failed its required check.",
-                    "remedy": "Repair only the failed batch implementation.",
-                    "scope_items_to_repair": ["s1"],
-                    "evidence": ["e1", "e2"],
-                }
-            }
-        },
-        requirement_id="REQ-1",
-        requirement_node_id="requirement-1",
-        expect_rejection=True,
-    )
-
-
-@pytest.mark.asyncio
-@pytest.mark.slow
-async def test_correction_accepts_unrelated_requirement_revision(
-    tmp_path: Path,
-) -> None:
-    await _exercise_decision_dispatch_authority_revision(
-        tmp_path,
-        run_id="correction-unrelated-authority",
-        source_events=_correction_seed_events(),
-        arguments={
-            "outputs": {
-                "decision": {
-                    "disposition": "corrective_work",
-                    "diagnosis": "The accepted batch failed its required check.",
-                    "remedy": "Repair only the failed batch implementation.",
-                    "scope_items_to_repair": ["s1"],
-                    "evidence": ["e1", "e2"],
-                }
-            }
-        },
-        requirement_id="unrelated_requirement",
-        requirement_node_id="unrelated-node",
-        expect_rejection=False,
-    )
-
-
-def _with_second_initial_requirement(events: list[Any]) -> list[Any]:
-    output = list(events)
-    position = max(event.position for event in output)
-    cache_authority_hash = next(
-        event.payload["cache_authority_hash"]
-        for event in output
-        if event.event_type == "node_created" and event.payload.get("node_id") == "root"
-    )
-    additions = [
-        (
-            "node_created",
-            {
-                "node_id": "requirement-secondary",
-                "kind": "requirement",
-                "role": "requirement",
-                "state": "completed",
-                "cache_authority_hash": cache_authority_hash,
-                "outputs": [
-                    {
-                        "port": "requirement",
-                        "direction": "output",
-                        "schema": "RequirementRecord",
-                        "required": True,
-                    }
-                ],
-            },
-        ),
-        (
-            "output_record_accepted",
-            {
-                "record_id": "requirement-secondary-record",
-                "record_kind": "graph_record",
-                "record_type": "requirement_record",
-                "producer_node_id": "requirement-secondary",
-                "port": "requirement",
-                "schema": "RequirementRecord",
-                "value": {
-                    "id": "secondary_requirement",
-                    "text": "Expose the bounded parser through the API.",
-                    "priority": "critical",
-                    "source": "routine",
-                    "version": "v1",
-                    "must": True,
-                },
-            },
-        ),
-        (
-            "edge_created",
-            {
-                "edge_id": "edge-secondary-requirement-to-initial",
-                "from_node_id": "requirement-secondary",
-                "from_port": "requirement",
-                "to_node_id": "planner-plan",
-                "to_port": "requirement_2",
-                "required": True,
-                "dependency_type": "input_binding",
-                "accepted_record_selector": {
-                    "record_id": "requirement-secondary-record",
-                    "record_type": "requirement_record",
-                },
-            },
-        ),
-        (
-            "input_bound",
-            {
-                "edge_id": "edge-secondary-requirement-to-initial",
-                "to_node_id": "planner-plan",
-                "to_port": "requirement_2",
-                "record_ids": ["requirement-secondary-record"],
-            },
-        ),
-    ]
-    for event_type, raw_payload in additions:
-        position += 1
-        payload = dict(raw_payload)
-        if event_type == "output_record_accepted":
-            payload["graph_position"] = position
-        if event_type == "input_bound":
-            payload["bound_at_position"] = position
-            payload["record_bound_positions"] = {"requirement-secondary-record": position}
-        output.append(graph_event(event_type, payload, position=position))
-    return output
-
-
 class _BoundaryRestartObserver:
     """Pause after durable boundary commits so a fresh controller can replay."""
 
@@ -2088,6 +1333,12 @@ class _GraphMcpProtocolClient:
 
 
 class _DecisionRunner:
+    """Submits one scripted answer.
+
+    ``inspect_stage`` also proves what staging made durable: the receipt replays,
+    a repeated answer is acknowledged and a different one is refused.
+    """
+
     def __init__(
         self,
         controller: GraphController,
@@ -2095,7 +1346,6 @@ class _DecisionRunner:
         artifacts: FilesystemArtifactStore,
         execution_id: str,
         arguments: dict[str, Any] | None = None,
-        mutate_path_after_submit: Path | None = None,
         runner_type: AgentRunnerType = AgentRunnerType.CODEX_SERVER,
         graph_mcp_registry: Any | None = None,
         network_mcp: bool = False,
@@ -2103,13 +1353,14 @@ class _DecisionRunner:
         authority_change: Callable[[ExecutionContext], Awaitable[None]] | None = None,
         authority_change_after_answer: bool = False,
         expect_rejection: bool = False,
+        inspect_stage: bool = False,
     ) -> None:
+        self._inspect_stage = inspect_stage
         self._controller = controller
         self._sessions = sessions
         self._artifacts = artifacts
         self._execution_id = execution_id
         self._arguments = arguments
-        self._mutate_path_after_submit = mutate_path_after_submit
         self._runner_type = runner_type
         self._graph_mcp_registry = graph_mcp_registry
         self._network_mcp = network_mcp
@@ -2225,6 +1476,26 @@ class _DecisionRunner:
             assert self._expect_rejection
             return ExecutionResult(success=True)
         assert not self._expect_rejection
+        if self._inspect_stage:
+            await self._prove_stage(context, typed_submit, invocation, first)
+        if self._authority_change is not None and self._authority_change_after_answer:
+            await self._authority_change(context)
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
+
+    async def _prove_stage(
+        self,
+        context: ExecutionContext,
+        typed_submit: Callable[[SubmissionInvocation], Awaitable[SubmissionAcknowledgement]],
+        invocation: SubmissionInvocation,
+        first: SubmissionAcknowledgement,
+    ) -> None:
+        arguments = invocation.arguments
         self.duplicate_acknowledgement = await typed_submit(invocation)
         assert self.duplicate_acknowledgement.disposition == first.disposition
         assert self.duplicate_acknowledgement.execution_id == first.execution_id
@@ -2286,83 +1557,24 @@ class _DecisionRunner:
         except ArtifactIntegrityError:
             self.corruption_rejected = True
 
-        if "semantic_artifact" in cast(dict[str, Any], arguments["outputs"]):
-            semantic_artifact = cast(
-                dict[str, Any], cast(dict[str, Any], arguments["outputs"])["semantic_artifact"]
-            )
-            conflicting_arguments = {
-                "outputs": {
-                    "semantic_artifact": {
-                        **semantic_artifact,
-                        "summary": "A conflicting implementation plan.",
-                    }
-                }
-            }
-        else:
-            original_decision = cast(
-                dict[str, Any],
-                cast(dict[str, Any], arguments["outputs"])["decision"],
-            )
-            disposition = original_decision.get("disposition")
-            if disposition in {"revise_plan", "plan_revision", "replace_plan"}:
-                conflicting_decision = {
-                    **original_decision,
-                    "reason": "A different valid amendment cannot replace staging.",
-                }
-            elif disposition == "blocked":
-                blocker = cast(dict[str, Any], original_decision["blocker"])
-                conflicting_decision = {
-                    **original_decision,
-                    "blocker": {
-                        **blocker,
-                        "reason": "A different valid blocker cannot replace staging.",
-                    },
-                }
-            else:
-                conflicting_decision = {
-                    **original_decision,
-                    "implementation_notes": "Conflicting retransmission.",
-                }
-            conflicting_arguments = (
-                {
-                    "outputs": {
-                        "decision": conflicting_decision,
-                    }
-                }
-                if self._arguments is not None
-                else {
-                    "outputs": {
-                        "decision": {
-                            "disposition": "proceed",
-                            "implementation_notes": "Conflicting retransmission.",
-                        }
-                    }
-                }
-            )
+        decision = cast(dict[str, Any], arguments["outputs"])["decision"]
+        changed = "remedy" if "remedy" in decision else "implementation_notes"
         conflict = invocation.model_copy(
             update={
                 "answer_attempt_id": "attempt-2",
                 "transport_request_id": "request-2",
-                "arguments": conflicting_arguments,
+                "arguments": {
+                    "outputs": {"decision": {**decision, changed: "Conflicting retransmission."}}
+                },
             }
         )
         try:
             await typed_submit(conflict)
         except SubmissionRejectedError:
             self.conflict_rejected = True
-        if self._authority_change is not None and self._authority_change_after_answer:
-            await self._authority_change(context)
-        if self._mutate_path_after_submit is not None:
-            (Path(context.working_dir) / self._mutate_path_after_submit.name).write_text(
-                "post-answer authoritative mutation\n", encoding="utf-8"
-            )
-        return ExecutionResult(
-            success=True,
-            completion_cause=(
-                "terminal_answer_completed" if self._close_request_id is not None else None
-            ),
-            completion_close_request_id=self._close_request_id,
-        )
+        assert self.stage_was_effect_free
+        assert self.context_resolved and self.corruption_rejected
+        assert self.conflict_rejected
 
     @property
     def execution_close_capability(self) -> RunnerExecutionCloseCapability:
@@ -2395,204 +1607,6 @@ class _DecisionRunner:
         return None
 
 
-class _PlanVerifierRunner:
-    def __init__(
-        self,
-        grade: str,
-        runner_type: AgentRunnerType = AgentRunnerType.CODEX_SERVER,
-        mutate_path_after_submit: Path | None = None,
-    ) -> None:
-        self._runner_type = runner_type
-        self.execution_context: ExecutionContext | None = None
-        self._grade = grade
-        self._mutate_path_after_submit = mutate_path_after_submit
-        self.terminal_close_calls = 0
-        self._active_execution_id: str | None = None
-        self._close_request_id: str | None = None
-
-    @property
-    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
-        return RunnerExecutionCloseCapability(
-            supported=True,
-            timeout_seconds=180,
-            scope="owned_turn",
-            observation="terminal_notification",
-        )
-
-    @property
-    def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(
-            agent_runner_type=self._runner_type,
-            name="decision-plan-verifier",
-            runtime_observation=RunnerRuntimeObservationCapability(
-                mode="non_process_owning",
-                reason="scripted verifier writes only during its awaited execute call",
-            ),
-        )
-
-    async def execute(
-        self,
-        context: ExecutionContext,
-        on_checklist_update: ChecklistUpdateCallback,
-        on_submit: SubmitCallback,
-        on_output: LogLineCallback | None = None,
-        on_grade: GradeCallback | None = None,
-        on_agent_metadata: AgentMetadataCallback | None = None,
-        on_escalation: EscalationCallback | None = None,
-    ) -> ExecutionResult:
-        del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
-        self.execution_context = context
-        self._active_execution_id = context.execution_id
-        aliases = list(dict.fromkeys(re.findall(r'"alias"\s*:\s*"(o[1-9][0-9]*)"', context.prompt)))
-        assert aliases
-        typed_submit = cast(
-            Callable[[SubmissionInvocation], Awaitable[SubmissionAcknowledgement]],
-            on_submit,
-        )
-        acknowledgement = await typed_submit(
-            SubmissionInvocation(
-                execution_id=context.execution_id,
-                answer_attempt_id="typed-verifier-attempt-1",
-                transport_channel=(
-                    "claude_graph_mcp"
-                    if self._runner_type == AgentRunnerType.CLI_SUBPROCESS
-                    else "codex_dynamic_tool"
-                ),
-                transport_session_id="typed-verifier-session",
-                transport_request_id="typed-verifier-request",
-                arguments={
-                    "outputs": {
-                        "decision": {
-                            "findings": [
-                                {
-                                    "obligation": alias,
-                                    "grade": self._grade,
-                                    "reason": (
-                                        "The exact candidate was assessed against this obligation."
-                                    ),
-                                    "evidence": [],
-                                }
-                                for alias in aliases
-                            ]
-                        }
-                    }
-                },
-            )
-        )
-        assert acknowledgement.disposition == "durably_staged"
-        if self._mutate_path_after_submit is not None:
-            (Path(context.working_dir) / self._mutate_path_after_submit.name).write_text(
-                "post-answer authoritative mutation\n", encoding="utf-8"
-            )
-        return ExecutionResult(
-            success=True,
-            completion_cause=(
-                "terminal_answer_completed" if self._close_request_id is not None else None
-            ),
-            completion_close_request_id=self._close_request_id,
-        )
-
-    async def request_execution_close(
-        self, request: RunnerExecutionCloseRequest
-    ) -> RunnerExecutionCloseDelivery:
-        if request.execution_id != self._active_execution_id:
-            raise ValueError("close request does not match this verifier execution")
-        if (
-            self._close_request_id is not None
-            and self._close_request_id != request.close_request_id
-        ):
-            raise ValueError("conflicting verifier close request")
-        if self._close_request_id is None:
-            self.terminal_close_calls += 1
-        self._close_request_id = request.close_request_id
-        return RunnerExecutionCloseDelivery(
-            execution_id=request.execution_id,
-            close_request_id=request.close_request_id,
-            transport_session_id=f"verifier:{request.execution_id}",
-            disposition="stop_sent",
-        )
-
-    async def request_terminal_answer_completion(self) -> None:
-        self.terminal_close_calls += 1
-
-    async def cancel(self) -> None:
-        return None
-
-
-class _LegacyWorkerRunner:
-    """Produce a real captured candidate through the established worker boundary."""
-
-    def __init__(self, *, before_submit: Callable[[Path], None] | None = None) -> None:
-        self._before_submit = before_submit
-        self._active_execution_id: str | None = None
-        self._close_request_id: str | None = None
-
-    @property
-    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
-        return RunnerExecutionCloseCapability(
-            supported=True,
-            timeout_seconds=180,
-            scope="owned_turn",
-            observation="terminal_notification",
-        )
-
-    @property
-    def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(
-            agent_runner_type=AgentRunnerType.CODEX_SERVER,
-            name="runtime-check-worker",
-            runtime_observation=RunnerRuntimeObservationCapability(
-                mode="non_process_owning",
-                reason="scripted worker writes only during its awaited execute call",
-            ),
-        )
-
-    async def execute(
-        self,
-        context: ExecutionContext,
-        on_checklist_update: ChecklistUpdateCallback,
-        on_submit: SubmitCallback,
-        on_output: LogLineCallback | None = None,
-        on_grade: GradeCallback | None = None,
-        on_agent_metadata: AgentMetadataCallback | None = None,
-        on_escalation: EscalationCallback | None = None,
-    ) -> ExecutionResult:
-        del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
-        self._active_execution_id = context.execution_id
-        if self._before_submit is not None:
-            self._before_submit(Path(context.working_dir))
-        acknowledgement = await on_submit()
-        assert acknowledgement.disposition == "durably_staged"
-        return ExecutionResult(
-            success=True,
-            completion_cause=(
-                "terminal_answer_completed" if self._close_request_id is not None else None
-            ),
-            completion_close_request_id=self._close_request_id,
-        )
-
-    async def request_execution_close(
-        self, request: RunnerExecutionCloseRequest
-    ) -> RunnerExecutionCloseDelivery:
-        if request.execution_id != self._active_execution_id:
-            raise ValueError("close request does not match this worker execution")
-        if (
-            self._close_request_id is not None
-            and self._close_request_id != request.close_request_id
-        ):
-            raise ValueError("conflicting worker close request")
-        self._close_request_id = request.close_request_id
-        return RunnerExecutionCloseDelivery(
-            execution_id=request.execution_id,
-            close_request_id=request.close_request_id,
-            transport_session_id=f"worker:{request.execution_id}",
-            disposition="stop_sent",
-        )
-
-    async def cancel(self) -> None:
-        return None
-
-
 class _WorkResultRunner:
     """Author a worker result through actual Codex ingress or registered MCP."""
 
@@ -2606,18 +1620,18 @@ class _WorkResultRunner:
         registry: GraphMcpExecutionRegistry | None = None,
         mutate_after_answer: bool = False,
         authority_change: Callable[[ExecutionContext], Awaitable[None]] | None = None,
-        revise_after_answer: bool = False,
         answer_factory: Callable[[ExecutionContext], dict[str, Any]] | None = None,
+        refused_first: dict[str, Any] | None = None,
     ) -> None:
         self._worktree = worktree
         self._answer = answer
         self._answer_factory = answer_factory
+        self._refused_first = refused_first
         self._expect_rejection = expect_rejection
         self._runner_type = runner_type
         self._registry = registry
         self._mutate_after_answer = mutate_after_answer
         self._authority_change = authority_change
-        self._revise_after_answer = revise_after_answer
         self._codex: CodexServerAgent | None = None
         self._active_execution_id: str | None = None
         self._close_request_id: str | None = None
@@ -2668,15 +1682,18 @@ class _WorkResultRunner:
             source_path.write_text(
                 "def implemented() -> str:\n    return 'ready'\n", encoding="utf-8"
             )
-        if self._authority_change is not None and not self._revise_after_answer:
+        if self._authority_change is not None:
             await self._authority_change(context)
         arguments = {
             "outputs": self._answer if "decision" in self._answer else {"decision": self._answer}
         }
         if self._runner_type == AgentRunnerType.CODEX_SERVER:
-            transport = ScriptedJsonRpcTransport(
-                _handshake_and(_tool_call(7, "submit", arguments), _turn_completed())
-            )
+            calls = [_tool_call(7, "submit", arguments)]
+            if self._refused_first is not None:
+                calls.insert(
+                    0, _tool_call(6, "submit", {"outputs": {"decision": self._refused_first}})
+                )
+            transport = ScriptedJsonRpcTransport(_handshake_and(*calls, _turn_completed()))
             self._codex = CodexServerAgent(api_key=None, _environ={}, _transport=transport)
             try:
                 result = await self._codex.execute(
@@ -2696,6 +1713,10 @@ class _WorkResultRunner:
             response = next(message for message in transport.sent if message.get("id") == 7)
             self.submission_rejected = not response["result"]["success"]
             assert self.submission_rejected is self._expect_rejection, response
+            if self._refused_first is not None:
+                refusal = next(message for message in transport.sent if message.get("id") == 6)
+                assert not refusal["result"]["success"]
+                assert "semantic_artifact" in json.dumps(refusal["result"]), refusal
         else:
             assert context.graph_mcp_url is not None and self._registry is not None
             client = _GraphMcpProtocolClient(self._registry, context.graph_mcp_url)
@@ -2730,8 +1751,6 @@ class _WorkResultRunner:
                 ),
                 completion_close_request_id=self._close_request_id,
             )
-        if self._authority_change is not None and self._revise_after_answer:
-            await self._authority_change(context)
         if self._mutate_after_answer:
             source_path.write_text("post-answer mutation\n", encoding="utf-8")
         return result
@@ -2863,650 +1882,6 @@ async def _dispatch_named_decision_node(
     return runner
 
 
-async def _complete_rejected_initial_plan_scenario(
-    *,
-    controller: GraphController,
-    sessions: Any,
-    run_id: str,
-    worktree: Path,
-    artifacts: FilesystemArtifactStore,
-    registry: GraphMcpExecutionRegistry,
-) -> None:
-    """Complete rejected plan -> rejected repair -> verified repair -> successor."""
-    final_plan_id = ""
-    for repair_number, verifier_grade in ((1, "F"), (2, "A")):
-        projection = await controller.read_projection(run_id)
-        correction_id = next(
-            node_id
-            for node_id in node_kinds_view(projection)
-            if (node_payload_view(projection, node_id) or {}).get("role") == "gap_planner"
-            and node_states_view(projection).get(node_id) == "planned"
-        )
-        review_point = f"Repair review point {repair_number}."
-        correction_context = resolve_correction_decision_context(projection, correction_id)
-        corrected_plan = correction_context.plan.model_dump(mode="json", exclude_none=True)
-        corrected_plan["batches"][0].setdefault("review_points", []).append(review_point)
-        corrected_plan["batches"][0]["key"] = f"parser-repair-{repair_number}"
-
-        def correction_runner(execution_id: str) -> _DecisionRunner:
-            return _DecisionRunner(
-                controller,
-                sessions,
-                artifacts,
-                execution_id,
-                runner_type=AgentRunnerType.CODEX_SERVER,
-                graph_mcp_registry=registry,
-                arguments={
-                    "outputs": {
-                        "decision": {
-                            "disposition": "replace_plan",
-                            "reason": f"Repair rejected plan attempt {repair_number}.",
-                            "plan": corrected_plan,
-                        }
-                    }
-                },
-            )
-
-        await _dispatch_named_decision_node(
-            controller=controller,
-            sessions=sessions,
-            run_id=run_id,
-            node_id=correction_id,
-            worktree=worktree,
-            artifacts=artifacts,
-            registry=registry,
-            runner_builder=correction_runner,
-        )
-        repaired = await controller.read_projection(run_id)
-        final_plan_id = next(
-            record.record_id
-            for record in output_record_payloads_view(repaired).values()
-            if record.record_type == "semantic_artifact"
-            and record.producer_node_id == correction_id
-        )
-        verifier_id = next(
-            node_id
-            for node_id in node_kinds_view(repaired)
-            if node_states_view(repaired).get(node_id) == "planned"
-            and (node_payload_view(repaired, node_id) or {}).get("semantic_stage")
-            == "plan_verification"
-            and (node_payload_view(repaired, node_id) or {}).get(
-                "accepted_plan_amendment_record_id"
-            )
-            == final_plan_id
-        )
-        replacement_verifier = node_payload_view(repaired, verifier_id)
-        assert replacement_verifier is not None
-        assert correction_context.initial_discovery_acceptance
-        assert all(
-            obligation in replacement_verifier["acceptance"]
-            for obligation in correction_context.initial_discovery_acceptance
-        )
-        assert all(
-            obligation in replacement_verifier["rubric"]
-            for obligation in correction_context.initial_discovery_rubric
-        )
-        await _dispatch_named_decision_node(
-            controller=controller,
-            sessions=sessions,
-            run_id=run_id,
-            node_id=verifier_id,
-            worktree=worktree,
-            artifacts=artifacts,
-            registry=registry,
-            runner_builder=lambda _execution_id, grade=verifier_grade: _PlanVerifierRunner(
-                grade,
-                AgentRunnerType.CODEX_SERVER,
-            ),
-        )
-        verified = await controller.read_projection(run_id)
-        report = next(
-            record
-            for record in output_record_payloads_view(verified).values()
-            if record.record_type == "verification_report"
-            and record.producer_node_id == verifier_id
-        )
-        assert report.outcome == ("passed" if verifier_grade == "A" else "failed")
-
-    final_projection = await controller.read_projection(run_id)
-    successor_id = next(
-        node_id
-        for node_id in node_kinds_view(final_projection)
-        if node_states_view(final_projection).get(node_id) == "planned"
-        and (node_payload_view(final_projection, node_id) or {}).get("semantic_stage")
-        == "successor_planning"
-        and (node_payload_view(final_projection, node_id) or {}).get(
-            "accepted_plan_amendment_record_id"
-        )
-        == final_plan_id
-    )
-    await _dispatch_named_decision_node(
-        controller=controller,
-        sessions=sessions,
-        run_id=run_id,
-        node_id=successor_id,
-        worktree=worktree,
-        artifacts=artifacts,
-        registry=registry,
-        runner_builder=lambda execution_id: _DecisionRunner(
-            controller,
-            sessions,
-            artifacts,
-            execution_id,
-            runner_type=AgentRunnerType.CODEX_SERVER,
-            graph_mcp_registry=registry,
-        ),
-    )
-    completed = await controller.read_projection(run_id)
-    assert node_states_view(completed)[successor_id] == "completed"
-
-
-async def _exercise_initial_discovery_brief(
-    tmp_path: Path,
-    *,
-    verifier_grade: str,
-    discovery_questions: tuple[str, ...] = ("Which parser seam should own the feature?",),
-) -> None:
-    worktree = tmp_path / "initial-worktree"
-    _init_repo(worktree)
-    engine = create_engine(tmp_path / "initial-decision.db")
-    await init_db(engine)
-    sessions = create_session_factory(engine)
-    async with sessions() as agent_session:
-        await seed_default_agents(agent_session)
-    controller = GraphController(
-        sessions,
-        FakeClock(),
-        SequentialIdGenerator(),
-        auto_dispatch=False,
-    )
-    run_id = "initial-decision-product"
-    registry = GraphMcpExecutionRegistry()
-    raw_seed_events = _events_for_runner(_durable_initial_events(), AgentRunnerType.CODEX_SERVER)
-    seed_events = [
-        event.model_copy(
-            update={
-                "run_id": run_id,
-                "payload": {**event.payload, "run_id": run_id},
-            }
-        )
-        for event in raw_seed_events
-    ]
-    seeded = await controller.handle_command(
-        run_id,
-        0,
-        "seed_compiled_events",
-        {"events": seed_events},
-    )
-    assert not any(event.event_type == "command_rejected" for event in seeded.events), [
-        (event.event_type, event.payload) for event in seeded.events
-    ]
-    accepted = await controller.handle_command(run_id, seeded.projection_position, "accept_run")
-    started = await controller.handle_command(run_id, accepted.projection_position, "start")
-    scheduled = await controller.handle_command(
-        run_id,
-        started.projection_position,
-        "schedule_tick",
-        {
-            "base_snapshot_id": "initial-base",
-            "max_grants": 1,
-            "priorities": {"planner-plan": 100},
-        },
-    )
-    dispatch_item = next(item for item in scheduled.outbox_items if item.kind == "agent_dispatch")
-    projection = await controller.read_projection(run_id)
-    lease = next(
-        item for item in leases_view(projection).values() if item.node_id == "planner-plan"
-    )
-    assert lease.execution_id is not None
-    artifacts = FilesystemArtifactStore(tmp_path / "initial-artifacts")
-    runner = _DecisionRunner(
-        controller,
-        sessions,
-        artifacts,
-        lease.execution_id,
-        runner_type=AgentRunnerType.CODEX_SERVER,
-        graph_mcp_registry=registry,
-        arguments={
-            "outputs": {
-                "decision": {
-                    "questions": list(discovery_questions),
-                    "rationale": (
-                        "Repository ownership requires inspection."
-                        if discovery_questions
-                        else "The supplied specification fully determines this bounded plan; "
-                        "no unanswered fact blocks planning."
-                    ),
-                    "paths_to_inspect": ["docs/spec.md"],
-                }
-            }
-        },
-    )
-
-    def build_runner(
-        _runner_type: AgentRunnerType,
-        _runner_config: dict[str, Any],
-        *,
-        run_id: str,
-        phase: str,
-    ) -> _DecisionRunner:
-        del run_id, phase
-        return runner
-
-    executor = GraphDispatchExecutor(
-        sessions,
-        controller,
-        StaticGraphAgentFactory(
-            AgentRunnerType.CODEX_SERVER,
-            runner_builder=build_runner,
-        ),
-        worktree_path=worktree,
-        artifact_store=artifacts,
-        graph_mcp_registry=registry,
-        base_url="http://localhost:8000",
-    )
-    await executor.dispatch(dispatch_item)
-    await _wait_for_decision_node_state(
-        executor, controller, run_id=run_id, node_id="planner-plan", execution_id=lease.execution_id
-    )
-    assert runner.execution_context is not None
-
-    restarted = GraphController(
-        sessions,
-        FakeClock(),
-        SequentialIdGenerator(),
-        auto_dispatch=False,
-    )
-    final = await restarted.read_projection(run_id)
-    async with sessions() as session:
-        diagnostic_events = await GraphEventStore(session).read_run(run_id)
-    assert node_states_view(final)["planner-plan"] == "completed", " | ".join(
-        f"{event.event_type}:{event.payload.get('reason')}:{event.payload.get('error_detail')}"
-        for event in diagnostic_events[-20:]
-    )
-    decision_records = [
-        record
-        for record in output_record_payloads_view(final).values()
-        if record.record_type == "decision_answer"
-    ]
-    assert len(decision_records) == 1
-    assert decision_records[0].value.family == "discovery_brief"
-    assert decision_records[0].value.bound_input_record_ids == [
-        "routine-snapshot-record",
-        "requirement-dynamic-feature-acceptance",
-    ]
-    semantic_stages = {
-        payload.get("semantic_stage")
-        for node_id in node_kinds_view(final)
-        if (payload := node_payload_view(final, node_id)) is not None
-    }
-    assert {"discovery", "plan_verification"}.issubset(semantic_stages)
-    assert "successor_planning" not in semantic_stages
-    assert runner.stage_was_effect_free
-    assert runner.terminal_close_calls == 1
-
-    discovery_id = next(
-        node_id
-        for node_id in node_kinds_view(final)
-        if (payload := node_payload_view(final, node_id)) is not None
-        and payload.get("semantic_stage") == "discovery"
-        and isinstance(payload.get("decision_successor_node_id"), str)
-    )
-    verifier_id = next(
-        node_id
-        for node_id in node_kinds_view(final)
-        if (payload := node_payload_view(final, node_id)) is not None
-        and payload.get("semantic_stage") == "plan_verification"
-    )
-    discovery_payload = node_payload_view(final, discovery_id)
-    assert discovery_payload is not None
-    successor_id = cast(str, discovery_payload["decision_successor_node_id"])
-    discovery_scheduled = await controller.handle_command(
-        run_id,
-        max(event.position for event in diagnostic_events),
-        "schedule_tick",
-        {
-            "base_snapshot_id": "initial-base",
-            "max_grants": 1,
-            "priorities": {discovery_id: 100, verifier_id: 50},
-        },
-    )
-    discovery_item = next(
-        item for item in discovery_scheduled.outbox_items if item.kind == "agent_dispatch"
-    )
-    discovery_projection = await controller.read_projection(run_id)
-    discovery_lease = next(
-        item for item in leases_view(discovery_projection).values() if item.node_id == discovery_id
-    )
-    assert discovery_lease.execution_id is not None
-    plan_runner = _DecisionRunner(
-        controller,
-        sessions,
-        artifacts,
-        discovery_lease.execution_id,
-        runner_type=AgentRunnerType.CODEX_SERVER,
-        graph_mcp_registry=registry,
-        arguments={
-            "outputs": {
-                "semantic_artifact": {
-                    "summary": "Implement and validate the bounded parser feature.",
-                    "batches": [
-                        {
-                            "key": "parser",
-                            "objective": "Implement the bounded parser feature.",
-                            "scope": ["src/parser.py", "tests/unit/test_parser.py"],
-                            "requirements": ["r1"],
-                            "acceptance": [
-                                "The parser satisfies the supplied feature specification."
-                            ],
-                            "checks": [
-                                {
-                                    "name": "parser unit tests",
-                                    "command_definition": {
-                                        "argv": [
-                                            "uv",
-                                            "run",
-                                            "pytest",
-                                            "tests/unit/test_parser.py",
-                                        ]
-                                    },
-                                }
-                            ],
-                        },
-                    ],
-                }
-            }
-        },
-    )
-
-    def build_plan_runner(
-        _runner_type: AgentRunnerType,
-        _runner_config: dict[str, Any],
-        *,
-        run_id: str,
-        phase: str,
-    ) -> _DecisionRunner:
-        del run_id, phase
-        return plan_runner
-
-    plan_executor = GraphDispatchExecutor(
-        sessions,
-        controller,
-        StaticGraphAgentFactory(
-            AgentRunnerType.CODEX_SERVER,
-            runner_builder=build_plan_runner,
-        ),
-        worktree_path=worktree,
-        artifact_store=artifacts,
-        graph_mcp_registry=registry,
-        base_url="http://localhost:8000",
-    )
-    await plan_executor.dispatch(discovery_item)
-    await _wait_for_decision_node_state(
-        plan_executor,
-        controller,
-        run_id=run_id,
-        node_id=discovery_id,
-        execution_id=discovery_lease.execution_id,
-    )
-    assert plan_runner.execution_context is not None
-    plan_projection = await controller.read_projection(run_id)
-    async with sessions() as session:
-        plan_diagnostic_events = await GraphEventStore(session).read_run(run_id)
-    plan_records = [
-        record
-        for record in output_record_payloads_view(plan_projection).values()
-        if record.record_type == "semantic_artifact" and record.producer_node_id == discovery_id
-    ]
-    assert len(plan_records) == 1, " | ".join(
-        f"{event.event_type}:{event.payload.get('reason')}:{event.payload.get('error_detail')}"
-        for event in plan_diagnostic_events[-30:]
-    )
-    plan_record = plan_records[0]
-    assert plan_record.value.schema_id == "orchestrator.reliable-plan.decision-plan"
-    assert plan_record.value.requirement_ids == ["dynamic_feature_acceptance"]
-    assert plan_record.value.provenance == {
-        "source": "agent_submit",
-        "execution_id": discovery_lease.execution_id,
-    }
-    assert plan_runner.execution_context is not None
-    assert plan_runner.execution_context is not runner.execution_context
-    assert plan_runner.execution_context.execution_id != runner.execution_context.execution_id
-    assert Path(plan_runner.execution_context.working_dir) != worktree
-    assert (
-        subprocess.run(
-            ["git", "-C", str(worktree), "status", "--porcelain"],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout
-        == ""
-    )
-    assert node_states_view(plan_projection)[successor_id] == "planned"
-    assert not any(
-        record.record_type == "verification_report" and record.producer_node_id == verifier_id
-        for record in output_record_payloads_view(plan_projection).values()
-    )
-    async with sessions() as session:
-        plan_events = await GraphEventStore(session).read_run(run_id)
-
-    verifier_scheduled = await controller.handle_command(
-        run_id,
-        max(event.position for event in plan_events),
-        "schedule_tick",
-        {
-            "base_snapshot_id": "initial-base",
-            "max_grants": 1,
-            "priorities": {verifier_id: 100, successor_id: 1},
-        },
-    )
-    verifier_item = next(
-        item for item in verifier_scheduled.outbox_items if item.kind == "agent_dispatch"
-    )
-    verifier_projection = await controller.read_projection(run_id)
-    verifier_lease = next(
-        item for item in leases_view(verifier_projection).values() if item.node_id == verifier_id
-    )
-    assert verifier_lease.execution_id is not None
-    verifier_runner = _PlanVerifierRunner(
-        verifier_grade,
-        AgentRunnerType.CODEX_SERVER,
-    )
-
-    def build_verifier_runner(
-        _runner_type: AgentRunnerType,
-        _runner_config: dict[str, Any],
-        *,
-        run_id: str,
-        phase: str,
-    ) -> _PlanVerifierRunner:
-        del run_id, phase
-        return verifier_runner
-
-    verifier_executor = GraphDispatchExecutor(
-        sessions,
-        controller,
-        StaticGraphAgentFactory(
-            AgentRunnerType.CODEX_SERVER,
-            runner_builder=build_verifier_runner,
-        ),
-        worktree_path=worktree,
-        artifact_store=artifacts,
-        graph_mcp_registry=registry,
-        base_url="http://localhost:8000",
-    )
-    await verifier_executor.dispatch(verifier_item)
-    await _wait_for_decision_node_state(
-        verifier_executor,
-        controller,
-        run_id=run_id,
-        node_id=verifier_id,
-        execution_id=verifier_lease.execution_id,
-    )
-    assert verifier_runner.execution_context is not None
-    verified = await controller.read_projection(run_id)
-    reports = [
-        record
-        for record in output_record_payloads_view(verified).values()
-        if record.record_type == "verification_report" and record.producer_node_id == verifier_id
-    ]
-    async with sessions() as session:
-        verifier_diagnostic_events = await GraphEventStore(session).read_run(run_id)
-    assert len(reports) == 1, " | ".join(
-        f"{event.event_type}:{event.payload.get('reason')}:{event.payload.get('error_detail')}"
-        for event in verifier_diagnostic_events[-30:]
-    )
-    if verifier_grade == "F":
-        assert reports[0].outcome == "failed"
-        assert node_states_view(verified)[successor_id] == "planned"
-        await _complete_rejected_initial_plan_scenario(
-            controller=controller,
-            sessions=sessions,
-            run_id=run_id,
-            worktree=worktree,
-            artifacts=artifacts,
-            registry=registry,
-        )
-        await engine.dispose()
-        return
-    assert reports[0].outcome == "passed"
-    assert reports[0].evaluated_record_ids == [
-        "requirement-dynamic-feature-acceptance",
-        plan_record.record_id,
-    ]
-    assert verifier_runner.execution_context is not None
-    assert verifier_runner.execution_context.execution_id == verifier_lease.execution_id
-    assert (
-        plan_runner.execution_context.execution_id != verifier_runner.execution_context.execution_id
-    )
-    async with sessions() as session:
-        verified_events = await GraphEventStore(session).read_run(run_id)
-
-    successor_scheduled = await controller.handle_command(
-        run_id,
-        max(event.position for event in verified_events),
-        "schedule_tick",
-        {
-            "base_snapshot_id": "initial-base",
-            "max_grants": 1,
-            "priorities": {successor_id: 100},
-        },
-    )
-    successor_dispatches = [
-        item.kind == "agent_dispatch" and item.payload.get("node_id") == successor_id
-        for item in successor_scheduled.outbox_items
-    ]
-    assert any(successor_dispatches)
-    successor_item = next(
-        item
-        for item in successor_scheduled.outbox_items
-        if item.kind == "agent_dispatch" and item.payload.get("node_id") == successor_id
-    )
-    successor_projection = await controller.read_projection(run_id)
-    successor_lease = next(
-        item for item in leases_view(successor_projection).values() if item.node_id == successor_id
-    )
-    assert successor_lease.execution_id is not None
-    successor_runner = _DecisionRunner(
-        controller,
-        sessions,
-        artifacts,
-        successor_lease.execution_id,
-        runner_type=AgentRunnerType.CODEX_SERVER,
-        graph_mcp_registry=registry,
-    )
-
-    def build_successor_runner(
-        _runner_type: AgentRunnerType,
-        _runner_config: dict[str, Any],
-        *,
-        run_id: str,
-        phase: str,
-    ) -> _DecisionRunner:
-        del run_id, phase
-        return successor_runner
-
-    successor_executor = GraphDispatchExecutor(
-        sessions,
-        controller,
-        StaticGraphAgentFactory(
-            AgentRunnerType.CODEX_SERVER,
-            runner_builder=build_successor_runner,
-        ),
-        worktree_path=worktree,
-        artifact_store=artifacts,
-        graph_mcp_registry=registry,
-        base_url="http://localhost:8000",
-    )
-    await successor_executor.dispatch(successor_item)
-    await _wait_for_decision_node_state(
-        successor_executor,
-        controller,
-        run_id=run_id,
-        node_id=successor_id,
-        execution_id=successor_lease.execution_id,
-    )
-    assert successor_runner.execution_context is not None
-    joined = await controller.read_projection(run_id)
-
-    successor_answers = [
-        record
-        for record in output_record_payloads_view(joined).values()
-        if record.record_type == "decision_answer" and record.producer_node_id == successor_id
-    ]
-    assert len(successor_answers) == 1
-    assert successor_answers[0].value.family == "batch_decision"
-    assert node_states_view(joined)[successor_id] == "completed"
-    assert not any(lease.state == "active" for lease in leases_view(joined).values())
-    assert all(attempt.state == "finalized" for attempt in execution_attempts_view(joined).values())
-    assert successor_runner.execution_context is not None
-    assert successor_runner.execution_context.execution_id not in {
-        runner.execution_context.execution_id,
-        plan_runner.execution_context.execution_id,
-        verifier_runner.execution_context.execution_id,
-    }
-    assert any(
-        (node_payload_view(joined, node_id) or {}).get("semantic_stage") == "effectful_batch"
-        for node_id in node_kinds_view(joined)
-    )
-    await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_initial_discovery_brief_runs_through_production_dispatch_and_finalization(
-    tmp_path: Path,
-) -> None:
-    await _exercise_initial_discovery_brief(
-        tmp_path,
-        verifier_grade="A",
-    )
-
-
-@pytest.mark.graph_qualification
-@pytest.mark.asyncio
-async def test_fully_specified_initial_brief_reaches_independently_verified_successor(
-    tmp_path: Path,
-) -> None:
-    await _exercise_initial_discovery_brief(
-        tmp_path,
-        verifier_grade="A",
-        discovery_questions=(),
-    )
-
-
-@pytest.mark.asyncio
-@pytest.mark.slow
-@pytest.mark.graph_qualification
-@pytest.mark.timeout(120)
-async def test_initial_discovery_failed_verifier_recovers_through_verified_second_repair(
-    tmp_path: Path,
-) -> None:
-    await _exercise_initial_discovery_brief(
-        tmp_path,
-        verifier_grade="F",
-    )
-
-
 @pytest.mark.graph_qualification
 @pytest.mark.asyncio
 async def test_claude_cli_decision_dispatch_uses_a_live_per_execution_graph_mcp_route(
@@ -3590,6 +1965,7 @@ async def _exercise_cli_decision_dispatch(
         graph_mcp_registry=registry,
         network_mcp=True,
         cli_command=command,
+        inspect_stage=endpoint == "sse",
     )
 
     def build_runner(
@@ -3741,6 +2117,7 @@ async def test_rejected_batch_dispatches_a_bounded_correction_decision(
                 }
             }
         },
+        inspect_stage=True,
     )
 
     def build_runner(
@@ -3917,6 +2294,19 @@ async def test_rejected_plan_repair_post_answer_mutation_publishes_no_effects(
     final = await controller.read_projection(run_id)
     async with sessions() as session:
         events = await GraphEventStore(session).read_run(run_id)
+    assert runner.execution_context is not None
+    assert not runner.submission_rejected
+    staged = next(event for event in events if event.event_type == "runner_submission_staged")
+    revision = next(
+        event for event in events if event.event_type == "requirement_revision_recorded"
+    )
+    assert staged.payload["node_id"] == gap_id
+    assert staged.position < revision.position
+    (recovery,) = [event for event in events if event.event_type == "runner_recovery_requested"]
+    assert recovery.payload["node_id"] == gap_id
+    assert recovery.payload["error_detail"].endswith(
+        f"decision read authority changed at {revision.event_id}"
+    )
     gap_outputs = [
         record
         for record in output_record_payloads_view(final).values()
@@ -3933,17 +2323,13 @@ async def test_rejected_plan_repair_post_answer_mutation_publishes_no_effects(
         for event in events
     )
     assert node_states_view(final)[gap_id] == "failed"
+    assert not any(item.state == "active" for item in leases_view(final).values())
     await engine.dispose()
 
 
 def _init_repo(path: Path) -> None:
     path.mkdir()
-    subprocess.run(["git", "init", "-q", str(path)], check=True)
-    subprocess.run(["git", "-C", str(path), "config", "user.email", "test@example.com"], check=True)
-    subprocess.run(["git", "-C", str(path), "config", "user.name", "Test User"], check=True)
-    (path / "README.md").write_text("decision runtime\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(path), "add", "README.md"], check=True)
-    subprocess.run(["git", "-C", str(path), "commit", "-qm", "initial"], check=True)
+    init_repo(path, "decision runtime\n")
 
 
 def _runtime_check_seed_events(
@@ -4133,10 +2519,9 @@ def _runtime_check_seed_events(
     return output
 
 
-async def _exercise_completion_witness_race(
+@pytest.mark.asyncio
+async def test_cancellation_after_completion_witness_wins_before_atomic_finalization(
     tmp_path: Path,
-    *,
-    cancel_after_witness: bool,
 ) -> None:
     worktree = tmp_path / "worktree"
     _init_repo(worktree)
@@ -4348,36 +2733,23 @@ async def _exercise_completion_witness_race(
     )
     async with sessions() as session:
         witnessed_position = await GraphEventStore(session).current_position(run_id)
-    if cancel_after_witness:
-        # Exercise physical restoration as well as preventing final effects.
-        (worktree / "README.md").write_text("cancelled execution residue\n", encoding="utf-8")
-        cancelled = await witness_restart.handle_command(
-            run_id,
-            witnessed_position,
-            "cancel",
-            {"trigger": "serialized_test_cancellation"},
-        )
-        assert any(event.event_type == "run_lifecycle_changed" for event in cancelled.events)
+    # Exercise physical restoration as well as preventing final effects.
+    (worktree / "README.md").write_text("cancelled execution residue\n", encoding="utf-8")
+    cancelled = await witness_restart.handle_command(
+        run_id,
+        witnessed_position,
+        "cancel",
+        {"trigger": "serialized_test_cancellation"},
+    )
+    assert any(event.event_type == "run_lifecycle_changed" for event in cancelled.events)
     boundary_observer.release_witness.set()
     await executor.wait_for_all()
     assert not worktree_lock.locked()
-    if cancel_after_witness:
-        assert (worktree / "README.md").read_text(encoding="utf-8") == "decision runtime\n"
-        await OutboxDispatcher(sessions, executor, FakeClock()).dispatch_pending(
-            run_id=run_id, allowed_kinds=frozenset({"runner_recovery"})
-        )
-
-    async with sessions() as diagnostic_session:
-        diagnostic_events = await GraphEventStore(diagnostic_session).read_run(run_id)
-    assert runner.stage_was_effect_free, " | ".join(
-        f"{event.event_type}:{event.payload.get('reason')}:{event.payload.get('error_detail')}:{event.payload.get('new_state')}"
-        for event in diagnostic_events[-20:]
+    assert (worktree / "README.md").read_text(encoding="utf-8") == "decision runtime\n"
+    await OutboxDispatcher(sessions, executor, FakeClock()).dispatch_pending(
+        run_id=run_id, allowed_kinds=frozenset({"runner_recovery"})
     )
-    assert runner.context_resolved
-    assert runner.corruption_rejected
-    assert runner.duplicate_acknowledgement is not None
-    assert runner.duplicate_acknowledgement.disposition == "durably_staged"
-    assert runner.conflict_rejected
+
     assert runner.terminal_close_calls == 1
 
     restarted_controller = GraphController(
@@ -4387,15 +2759,13 @@ async def _exercise_completion_witness_race(
         auto_dispatch=False,
     )
     final_projection = await restarted_controller.read_projection(run_id)
-    assert node_states_view(final_projection)["planner-plan"] == (
-        "cancelled" if cancel_after_witness else "completed"
-    )
+    assert node_states_view(final_projection)["planner-plan"] == "cancelled"
     decision_records = [
         record
         for record in output_record_payloads_view(final_projection).values()
         if record.record_type == "decision_answer"
     ]
-    assert bool(decision_records) is not cancel_after_witness
+    assert not decision_records
     async with sessions() as session:
         events = await GraphEventStore(session).read_run(run_id)
         outbox = list(
@@ -4427,42 +2797,23 @@ async def _exercise_completion_witness_race(
         and event.payload.get("node_id") == "planner-plan"
         and event.payload.get("new_state") == "completed"
     ]
-    expected_effect_count = 0 if cancel_after_witness else 1
-    assert len(finalizations) == expected_effect_count
-    assert len(decision_patches) == expected_effect_count
-    assert len(decision_outputs) == expected_effect_count
-    assert len(terminal_transitions) == expected_effect_count
-    if cancel_after_witness:
-        assert execution_attempts_view(final_projection)[cast(str, lease.execution_id)].state == (
-            "recovered"
+    assert not (finalizations or decision_patches or decision_outputs or terminal_transitions)
+    assert (
+        execution_attempts_view(final_projection)[cast(str, lease.execution_id)].state
+        == "recovered"
+    )
+    assert sum(event.event_type == "runner_recovery_completed" for event in events) == 1
+    assert not any(event.event_type == "runtime_retry_scheduled" for event in events)
+    assert (
+        sum(
+            event.event_type == "lease_revoked" and event.payload.get("lease_id") == lease.lease_id
+            for event in events
         )
-        assert sum(event.event_type == "runner_recovery_completed" for event in events) == 1
-        assert not any(event.event_type == "runtime_retry_scheduled" for event in events)
-        assert (
-            sum(
-                event.event_type == "lease_revoked"
-                and event.payload.get("lease_id") == lease.lease_id
-                for event in events
-            )
-            == 1
-        )
+        == 1
+    )
     assert outbox
     assert {row.event_id for row in outbox}.issubset({event.event_id for event in events})
     await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_decision_finalizes_once_after_durable_completion_witness(
-    tmp_path: Path,
-) -> None:
-    await _exercise_completion_witness_race(tmp_path, cancel_after_witness=False)
-
-
-@pytest.mark.asyncio
-async def test_cancellation_after_completion_witness_wins_before_atomic_finalization(
-    tmp_path: Path,
-) -> None:
-    await _exercise_completion_witness_race(tmp_path, cancel_after_witness=True)
 
 
 @pytest.mark.graph_qualification

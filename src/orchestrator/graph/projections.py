@@ -16,6 +16,7 @@ from pydantic import ConfigDict, field_validator
 from orchestrator.graph.command_bindings import check_command_reference
 from orchestrator.graph.contracts import (
     DEFAULT_NODE_CONTRACTS,
+    NodeContract,
     PortContract,
     binding_policy,
     input_port_contract,
@@ -911,14 +912,15 @@ def _node_from_parts(
     runtime: NodeRuntimeProjection,
     scheduling: NodeSchedulingProjection,
 ) -> NodeProjection:
-    values: dict[str, object] = {"spec": spec}
+    """Join node parts. ``spec`` must be validated; the small parts are checked here."""
+    parts: dict[str, Any] = {"spec": spec}
     if any(getattr(runtime, field) is not None for field in NodeRuntimeProjection.model_fields):
-        values["runtime"] = runtime
+        parts["runtime"] = NodeRuntimeProjection.model_validate(runtime)
     if any(
         getattr(scheduling, field) is not None for field in NodeSchedulingProjection.model_fields
     ):
-        values["scheduling"] = scheduling
-    return NodeProjection.model_validate(values)
+        parts["scheduling"] = NodeSchedulingProjection.model_validate(scheduling)
+    return NodeProjection.model_construct(**parts)
 
 
 _TASK_DERIVATION_EVENT_TYPES = frozenset(
@@ -1086,7 +1088,7 @@ def _task_snapshot_authority(
     task_region_id: str,
 ) -> tuple[RegionSnapshotValue | None, RegionSnapshotValue | None, tuple[RegionSnapshotValue, ...]]:
     task = state.tasks.get(task_region_id)
-    if task is None:
+    if task is None or not task.candidates:
         return None, None, ()
     snapshots: list[RegionSnapshotValue] = []
     latest_candidate = _latest_candidate(task.candidates)
@@ -1636,7 +1638,10 @@ def _reduce_slice_a_node_update(state: GraphProjection, event: EventEnvelope) ->
             ),
         }
     )
-    return _replace_node(state, _node_from_parts(spec, node.runtime, node.scheduling))
+    return _replace_node(
+        state,
+        _node_from_parts(NodeSpecProjection.model_validate(spec), node.runtime, node.scheduling),
+    )
 
 
 def _reduce_slice_a_edge(state: GraphProjection, event: EventEnvelope) -> GraphProjection:
@@ -2061,7 +2066,11 @@ def _apply_record_side_effects(
             next_state = _replace_node(
                 state,
                 _node_from_parts(
-                    node.spec.model_copy(update={"authority_request_record_id": record.record_id}),
+                    NodeSpecProjection.model_validate(
+                        node.spec.model_copy(
+                            update={"authority_request_record_id": record.record_id}
+                        )
+                    ),
                     node.runtime,
                     node.scheduling,
                 ),
@@ -5061,14 +5070,14 @@ def _node_fulfillment_blockers(projection: GraphProjection) -> Iterable[FinalInv
             continue
         if node_state not in {"completed", "failed"}:
             continue
-        contract = _grouped_contract_for_node(projection, node_id)
+        contract = _grouped_contract_for_node(node)
         if contract is None or contract.fulfillment_contribution == "none":
             continue
         if contract.fulfillment_contribution == "task_acceptance":
             continue
         if contract.node_type == "final_gate":
             continue
-        missing_ports = _grouped_missing_fulfillment_ports(projection, node_id)
+        missing_ports = _missing_fulfillment_ports(projection, node_id, contract)
         if not missing_ports:
             continue
         blocker: FinalInvariantBlocker = {
@@ -7606,12 +7615,9 @@ def _derive_task_states(state: GraphProjection) -> dict[str, str]:
         for lease in state.execution.leases.values()
         if lease.task_region_id is not None
     )
-    node_ids_by_region: dict[str, list[str]] = {}
-    for node_id, node in sorted(state.nodes.items()):
-        task_region_id = node.spec.task_region_id
-        if task_region_id is not None:
-            node_ids_by_region.setdefault(task_region_id, []).append(node_id)
-    task_region_ids.update(node_ids_by_region)
+    nodes_by_region = _nodes_by_region(state)
+    task_region_ids.update(nodes_by_region)
+    active_lease_regions = _active_lease_regions(state)
     accepted_semantic_plan_regions = _semantic_plan_accepted_regions(state)
 
     task_states: dict[str, str] = {}
@@ -7627,10 +7633,12 @@ def _derive_task_states(state: GraphProjection) -> dict[str, str]:
             continue
         latest_candidate = _latest_candidate(task.candidates if task is not None else ())
         if latest_candidate is None:
-            task_states[task_region_id] = _derive_candidate_free_region_state(
-                state,
-                task_region_id,
-                node_ids_by_region.get(task_region_id, []),
+            task_states[task_region_id] = (
+                "in_progress"
+                if task_region_id in active_lease_regions
+                else _derive_candidate_free_region_state(
+                    state, nodes_by_region.get(task_region_id, [])
+                )
             )
             continue
 
@@ -7671,7 +7679,7 @@ def _derive_task_states(state: GraphProjection) -> dict[str, str]:
             task_states[task_region_id] = "needs_revision"
         elif task_region_id in state.execution.environment_failures_by_task:
             task_states[task_region_id] = "blocked_environment"
-        elif _has_active_task_lease(state, task_region_id):
+        elif task_region_id in active_lease_regions:
             task_states[task_region_id] = "in_progress"
         else:
             task_states[task_region_id] = "pending"
@@ -7681,16 +7689,35 @@ def _derive_task_states(state: GraphProjection) -> dict[str, str]:
     return task_states
 
 
+def _nodes_by_region(state: GraphProjection) -> dict[str, list[tuple[str, NodeProjection]]]:
+    nodes_by_region: dict[str, list[tuple[str, NodeProjection]]] = {}
+    for item in state.nodes.items():
+        task_region_id = item[1].spec.task_region_id
+        if task_region_id is not None:
+            nodes_by_region.setdefault(task_region_id, []).append(item)
+    return nodes_by_region
+
+
+def _active_lease_regions(state: GraphProjection) -> set[str | None]:
+    return {
+        lease.task_region_id
+        for lease in state.execution.leases.values()
+        if lease.state == "active" and lease.kind in {"worker", "verifier", "check"}
+    }
+
+
 def _semantic_plan_accepted_regions(state: GraphProjection) -> set[str]:
     """Resolve passed plan-verifier regions and their semantic producers once."""
     passed_plan_verifier_ids = {
         node_id
-        for node_id, node in state.nodes.items()
-        if node.spec.dispatch_payload.get("semantic_stage") == "plan_verification"
+        for node_id, verdict in state.verification.verdicts_by_node.items()
+        if verdict.verdict == "passed"
+        and (node := state.nodes.get(node_id)) is not None
+        and node.spec.dispatch_payload.get("semantic_stage") == "plan_verification"
         and node.runtime.state == "completed"
-        and (verdict := state.verification.verdicts_by_node.get(node_id)) is not None
-        and verdict.verdict == "passed"
     }
+    if not passed_plan_verifier_ids:
+        return set()
     accepted_regions = {
         task_region_id
         for node_id in passed_plan_verifier_ids
@@ -7814,32 +7841,27 @@ def _apply_accepted_corrective_recovery_regions(
 
 def _derive_candidate_free_region_state(
     state: GraphProjection,
-    task_region_id: str,
-    node_ids: list[str],
+    nodes: list[tuple[str, NodeProjection]],
 ) -> str:
-    if _has_active_task_lease(state, task_region_id):
-        return "in_progress"
-    active_node_ids = [
-        node_id
-        for node_id in node_ids
-        if state.nodes[node_id].runtime.state not in {"retired", "cancelled"}
+    active = [
+        (node_id, node, _grouped_contract_for_node(node))
+        for node_id, node in nodes
+        if node.runtime.state not in {"retired", "cancelled"}
     ]
-    if node_ids and not active_node_ids:
+    if nodes and not active:
         return "accepted"
-    task_contributing_node_ids = [
-        node_id
-        for node_id in active_node_ids
-        if _contract_fulfillment_contribution(state, node_id) == "task_acceptance"
-    ]
-    contributing_node_ids = task_contributing_node_ids or [
-        node_id
-        for node_id in active_node_ids
-        if _contract_fulfillment_contribution(state, node_id) == "final_invariant"
-    ]
-    if not contributing_node_ids:
-        return "pending"
-    if all(_node_contract_fulfilled(state, node_id) for node_id in contributing_node_ids):
-        return "accepted"
+    for contribution in ("task_acceptance", "final_invariant"):
+        contributing = [
+            (node_id, node, contract)
+            for node_id, node, contract in active
+            if contract is not None and contract.fulfillment_contribution == contribution
+        ]
+        if contributing:
+            return (
+                "accepted"
+                if all(_node_contract_fulfilled(state, *item) for item in contributing)
+                else "pending"
+            )
     return "pending"
 
 
@@ -7851,60 +7873,38 @@ def _task_region_node_ids(state: GraphProjection, task_region_id: str) -> list[s
     ]
 
 
-def _grouped_contract_for_node(state: GraphProjection, node_id: str) -> Any | None:
-    if node_id not in state.nodes:
-        return None
-    node = state.nodes[node_id]
+def _grouped_contract_for_node(node: NodeProjection) -> NodeContract | None:
     if node.spec.kind is None:
         return None
     return DEFAULT_NODE_CONTRACTS.contract_for(node.spec.kind, node.spec.role)
 
 
-def _contract_fulfillment_contribution(state: GraphProjection, node_id: str) -> str:
-    contract = _grouped_contract_for_node(state, node_id)
-    if contract is None:
-        return "none"
-    return contract.fulfillment_contribution
-
-
-def _node_contract_fulfilled(state: GraphProjection, node_id: str) -> bool:
-    node = state.nodes.get(node_id)
-    node_state = node.runtime.state if node is not None else None
-    if node_state != "completed":
+def _node_contract_fulfilled(
+    state: GraphProjection, node_id: str, node: NodeProjection, contract: NodeContract
+) -> bool:
+    if node.runtime.state != "completed":
         return False
-    missing_ports = _grouped_missing_fulfillment_ports(state, node_id)
-    if missing_ports:
-        return False
-    contract = _grouped_contract_for_node(state, node_id)
-    if contract is None:
+    if _missing_fulfillment_ports(state, node_id, contract):
         return False
     if contract.fulfillment_contribution == "final_invariant":
-        return _final_invariant_node_passed(state, node_id)
+        return _final_invariant_node_passed(state, node_id, contract)
     return True
 
 
-def _grouped_missing_fulfillment_ports(state: GraphProjection, node_id: str) -> list[str]:
-    contract = _grouped_contract_for_node(state, node_id)
-    if contract is None:
-        return []
-    ports = state.records.ids_by_node_port.get(node_id)
-    if ports is None:
-        return sorted(contract.fulfillment_required_outputs)
-    return [
-        port
-        for port in sorted(contract.fulfillment_required_outputs)
-        if port not in ports or not ports[port]
-    ]
+def _missing_fulfillment_ports(
+    state: GraphProjection, node_id: str, contract: NodeContract
+) -> list[str]:
+    ports = state.records.ids_by_node_port.get(node_id, FrozenMap())
+    return [port for port in sorted(contract.fulfillment_required_outputs) if not ports.get(port)]
 
 
 # Legacy reducer-tail helpers remain until the dedicated deletion pass.  They
 # operate on the transient derivation dictionary, never on GraphProjection.
 
 
-def _final_invariant_node_passed(state: GraphProjection, node_id: str) -> bool:
-    contract = _grouped_contract_for_node(state, node_id)
-    if contract is None:
-        return False
+def _final_invariant_node_passed(
+    state: GraphProjection, node_id: str, contract: NodeContract
+) -> bool:
     if "check_result" in contract.fulfillment_required_outputs:
         result = state.verification.check_results_by_node.get(node_id)
         return result is not None and result.status in {"passed", "pass", "ok"}
@@ -8340,16 +8340,5 @@ def _replacement_verification_passed(
             and verdict.verdict == "passed"
             and candidate.position > block_position
         ):
-            return True
-    return False
-
-
-def _has_active_task_lease(state: GraphProjection, task_region_id: str) -> bool:
-    for lease in state.execution.leases.values():
-        if lease.state != "active":
-            continue
-        if lease.task_region_id != task_region_id:
-            continue
-        if lease.kind in {"worker", "verifier", "check"}:
             return True
     return False

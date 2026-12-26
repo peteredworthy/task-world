@@ -5,8 +5,6 @@ import json
 import os
 from pathlib import Path
 import sqlite3
-import subprocess
-import sys
 
 from click.testing import CliRunner
 import pytest
@@ -21,9 +19,10 @@ from orchestrator.db import (
     init_db,
 )
 from orchestrator.workflow import RunCreated
+from tests.forked_python import ForkedPython
 
 
-pytestmark = pytest.mark.graph_qualification
+pytestmark = [pytest.mark.graph_qualification, pytest.mark.xdist_group("forked_python_2")]
 
 
 async def _create_current_database(path: Path, run_id: str | None = None) -> None:
@@ -128,11 +127,7 @@ else:
     keeper.commit()
 os._exit(0)
 """
-    subprocess.run(
-        [sys.executable, "-c", child, str(target), "yes" if current_target else "no"],
-        check=True,
-        timeout=15,
-    )
+    assert ForkedPython(child, target, "yes" if current_target else "no").join(15) == 0
     assert Path(f"{target}-wal").stat().st_size > 0
     assert Path(f"{target}-shm").exists()
     _assert_refused_unchanged(backup_manifest, target, tmp_path, "SQLite recovery sidecar")
@@ -193,7 +188,7 @@ connection.commit()
 connection.execute("INSERT INTO old_history VALUES ('uncommitted')")
 os._exit(0)
 """
-    subprocess.run([sys.executable, "-c", child, str(target)], check=True, timeout=15)
+    assert ForkedPython(child, target).join(15) == 0
     assert Path(f"{target}-journal").stat().st_size > 0
     _assert_refused_unchanged(backup_manifest, target, tmp_path, "SQLite recovery sidecar")
 
@@ -217,26 +212,22 @@ def test_cli_restore_refuses_absent_source_companion_through_parent_alias(
     target = alias / f"{source.name}-wal"
     assert not target.exists()
     before = _snapshot(tmp_path)
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "from orchestrator.cli import cli; cli()",
-            "--json",
-            "--db",
-            str(target),
-            "db",
-            "restore-backup",
-            str(backup_manifest),
-            "--target-db",
-            str(target),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=15,
+    log = tmp_path.with_name(tmp_path.name + ".log")
+    process = ForkedPython(
+        "from orchestrator.cli import cli; cli()",
+        "--json",
+        "--db",
+        target,
+        "db",
+        "restore-backup",
+        backup_manifest,
+        "--target-db",
+        target,
+        log=log,
     )
+    returncode = process.join(15)
     after = _snapshot(tmp_path)
-    assert result.returncode == 1, (result.stdout, result.stderr)
-    assert "recovery companion" in result.stderr
-    assert "fresh target path" in result.stderr
+    assert returncode == 1, process.output()
+    assert "recovery companion" in process.output()
+    assert "fresh target path" in process.output()
     assert after == before

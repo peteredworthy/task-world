@@ -5,8 +5,11 @@ from __future__ import annotations
 import asyncio
 import os
 import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -28,15 +31,19 @@ from tests.integration.test_graph_check_process_ownership import (
 pytestmark = pytest.mark.graph_qualification
 
 
-def _fixture(tmp_path: Path, *, packages: tuple[str, ...] = (".",)) -> tuple[Path, Any, Path]:
-    repo = tmp_path / "repo"
-    repo.mkdir()
+@cache
+def _captured_packages(
+    packages: tuple[str, ...],
+) -> tuple[tempfile.TemporaryDirectory[str], Any]:
+    """One captured repository per package list for this process, removed when it exits."""
+    directory = tempfile.TemporaryDirectory(prefix="orchestrator-test-packages-")
+    repo = Path(directory.name)
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     for package in packages:
-        directory = repo / package
-        directory.mkdir(parents=True, exist_ok=True)
-        (directory / "package.json").write_text('{"name":"fixture","version":"1.0.0"}\n')
-        (directory / "package-lock.json").write_text('{"name":"fixture","lockfileVersion":3}\n')
+        folder = repo / package
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "package.json").write_text('{"name":"fixture","version":"1.0.0"}\n')
+        (folder / "package-lock.json").write_text('{"name":"fixture","lockfileVersion":3}\n')
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
     subprocess.run(
         [
@@ -52,7 +59,12 @@ def _fixture(tmp_path: Path, *, packages: tuple[str, ...] = (".",)) -> tuple[Pat
         cwd=repo,
         check=True,
     )
-    captured = snapshot(repo, "dependency ownership")
+    return directory, snapshot(repo, "dependency ownership")
+
+
+def _fixture(tmp_path: Path, *, packages: tuple[str, ...] = (".",)) -> tuple[Path, Any, Path]:
+    directory, captured = _captured_packages(packages)
+    repo = Path(shutil.copytree(directory.name, tmp_path / "repo"))
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     npm = bin_dir / "npm"

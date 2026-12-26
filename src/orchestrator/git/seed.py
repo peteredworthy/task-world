@@ -19,6 +19,8 @@ import logging
 import subprocess
 from pathlib import Path
 
+from orchestrator.git.process import git_command
+
 logger = logging.getLogger(__name__)
 
 GIT_SEED_TIMEOUT_SECONDS = 30
@@ -55,8 +57,8 @@ def resolve_branch_sha(repo_path: Path, branch: str) -> str | None:
         return None
     try:
         result = subprocess.run(
-            ["git", "rev-parse", "--verify", f"{branch}^{{commit}}"],
-            cwd=repo_path,
+            git_command(repo_path, "rev-parse", "--verify", f"{branch}^{{commit}}"),
+            close_fds=False,
             capture_output=True,
             text=True,
             timeout=GIT_SEED_TIMEOUT_SECONDS,
@@ -73,8 +75,8 @@ def _is_ancestor(repo_path: Path, ancestor_sha: str, descendant_sha: str) -> boo
     """Return True/False for ancestry, or None if it could not be determined."""
     try:
         result = subprocess.run(
-            ["git", "merge-base", "--is-ancestor", ancestor_sha, descendant_sha],
-            cwd=repo_path,
+            git_command(repo_path, "merge-base", "--is-ancestor", ancestor_sha, descendant_sha),
+            close_fds=False,
             capture_output=True,
             text=True,
             timeout=GIT_SEED_TIMEOUT_SECONDS,

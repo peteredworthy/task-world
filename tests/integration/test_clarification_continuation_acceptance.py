@@ -310,17 +310,17 @@ async def test_fast_answer_behind_unconsumed_clarification_pause_resumes_exact_p
             run_id, request_id
         )
 
-    driver = _driver(
-        factory,
-        repo=repo,
-        agents={"worker": SubmitAgent(), "verifier": GradingAgent("A")},
-        dispatch_order=[],
-    )
-    consumer = SignalConsumer(factory, _make_service, graph_runner=driver.run)
+    driven_runs: list[str] = []
+    driver_release = asyncio.Event()
+
+    async def run_driver(received_run_id: str) -> None:
+        driven_runs.append(received_run_id)
+        await driver_release.wait()
+
+    consumer = SignalConsumer(factory, _make_service, graph_runner=run_driver)
     await consumer._process_run(run_id)
-    task = consumer._graph_driver_tasks.get(run_id)
-    assert task is not None
     await asyncio.sleep(0)
+    assert driven_runs == [run_id]
     assert consumer.graph_driver_ownership(run_id).owned is True
     async with factory() as session:
         facts = await read_graph_continuation_facts(
@@ -412,6 +412,7 @@ async def test_fast_answer_behind_unconsumed_clarification_pause_resumes_exact_p
         "command": "scripted",
         "model": "continuation-selected",
     }
+    driver_release.set()
     await consumer.stop()
     await engine.dispose()
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import os
 import subprocess
@@ -252,15 +253,19 @@ async def test_schema_two_requires_dead_owner_and_exact_recovery_lineage_for_slo
     config = _plan_config()
     raw_config = config.model_dump_json()
     script = """
-import asyncio, os
+import asyncio, os, runpy, sys
 from pathlib import Path
-from orchestrator.graph_runtime import crash_barrier_from_environment, CrashBarrierObservation
-b = crash_barrier_from_environment({'ORCHESTRATOR_GRAPH_CRASH_BARRIER': os.environ['DRILL']}, state_dir=Path(os.environ['STATE']))
+# The barrier's own file, without importing the whole runtime package.
+barrier = runpy.run_path(sys.argv[1])
+CrashBarrierObservation = barrier['CrashBarrierObservation']
+b = barrier['crash_barrier_from_environment']({'ORCHESTRATOR_GRAPH_CRASH_BARRIER': os.environ['DRILL']}, state_dir=Path(os.environ['STATE']))
 o = CrashBarrierObservation(run_id='run-1', node_id='effectful-1', execution_id='exec-1', lease_id='lease-1', lease_generation=1, node_kind='worker', node_role='builder', semantic_stage='effectful_batch', point='after_staging_pre_witness', attempt_state='submission_staged')
 asyncio.run(b.wait_if_armed(run_id=o.run_id, execution_id=o.execution_id, point=o.point, observation=o))
 """
     environment = {**os.environ, "DRILL": raw_config, "STATE": str(tmp_path)}
-    child = subprocess.Popen([sys.executable, "-c", script], env=environment)
+    child = subprocess.Popen(
+        [sys.executable, "-c", script, inspect.getfile(FileCrashBarrier)], env=environment
+    )
     barrier = FileCrashBarrier(config, state_dir=tmp_path, poll_seconds=0.01)
     try:
         while True:

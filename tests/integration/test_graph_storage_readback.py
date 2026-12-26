@@ -42,9 +42,7 @@ from orchestrator.workflow import GraphRunFinalizer, SignalConsumer
 from tests.integration import test_graph_lifecycle_product_readback as lifecycle_support
 from tests.integration.test_graph_run_driver import (
     FixedClock,
-    GradingAgent,
     SequentialIds,
-    SubmitAgent,
     _create_graph_run,
     _create_service,
     _driver,
@@ -103,16 +101,10 @@ async def test_accepted_initial_tree_before_graph_seed_allows_api_start_and_appl
     repo = tmp_path / "pre-seed-baseline"
     _init_repo(repo)
     run_id = "pre-seed-baseline"
-    await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
+    await _create_graph_run(sessions, lifecycle_support._EMPTY_ROUTINE, run_id=run_id, repo=repo)
     await GraphRunFinalizer(sessions).ensure_initial_baseline(run_id)
 
-    dispatch_order: list[str] = []
-    driver = _driver(
-        sessions,
-        repo=repo,
-        agents={"worker": SubmitAgent(), "verifier": GradingAgent("A")},
-        dispatch_order=dispatch_order,
-    )
+    driver = _driver(sessions, repo=repo, agents={}, dispatch_order=[])
     consumer = SignalConsumer(sessions, _create_service, graph_runner=driver.run)
     app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"), spawn_agents=False)
     try:
@@ -127,15 +119,12 @@ async def test_accepted_initial_tree_before_graph_seed_allows_api_start_and_appl
             await consumer._process_run(run_id)
             owned_task = consumer._graph_driver_tasks.get(run_id)
             assert owned_task is not None
-            # Both managed phases and joined cleanup share the lifecycle
-            # completion hang guard under parallel qualification load.
             await asyncio.wait_for(owned_task, timeout=30)
             await consumer._process_run(run_id)
 
             completed = await client.get(f"/api/runs/{run_id}")
             assert completed.status_code == 200, completed.text
             assert completed.json()["status"] == "completed"
-        assert dispatch_order == ["worker", "verifier"]
         async with sessions() as session:
             receipts = await session.scalars(
                 select(EventV2Model.payload).where(

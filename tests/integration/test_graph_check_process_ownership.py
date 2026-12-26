@@ -5,9 +5,12 @@ from __future__ import annotations
 import asyncio
 import os
 import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -25,9 +28,11 @@ from orchestrator.graph_runtime.check_execution import (
 pytestmark = pytest.mark.graph_qualification
 
 
-def _repository(tmp_path: Path) -> tuple[Path, Any]:
-    repo = tmp_path / "repo"
-    repo.mkdir()
+@cache
+def _captured_repository() -> tuple[tempfile.TemporaryDirectory[str], Any]:
+    """One captured candidate for this process, removed when the process exits."""
+    directory = tempfile.TemporaryDirectory(prefix="orchestrator-test-check-")
+    repo = Path(directory.name)
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     (repo / "candidate.txt").write_text("candidate\n")
     subprocess.run(["git", "add", "candidate.txt"], cwd=repo, check=True)
@@ -45,7 +50,12 @@ def _repository(tmp_path: Path) -> tuple[Path, Any]:
         cwd=repo,
         check=True,
     )
-    return repo, snapshot(repo, "check ownership")
+    return directory, snapshot(repo, "check ownership")
+
+
+def _repository(tmp_path: Path) -> tuple[Path, Any]:
+    directory, captured = _captured_repository()
+    return Path(shutil.copytree(directory.name, tmp_path / "repo")), captured
 
 
 def _request(

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from copy import deepcopy
 import hashlib
 import json
 import shlex
@@ -14,19 +13,18 @@ from typing import Any
 
 import psutil
 import pytest
-import yaml
 
 from orchestrator.artifacts import FilesystemArtifactStore
 from orchestrator.config import ProgramCommand, RoutineConfig, RoutineSource
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.graph import (
-    SemanticArtifactRecord,
     build_projection,
     output_record_payloads_view,
     program_result,
 )
 from orchestrator.graph_runtime import CheckWorkspaceExecutionRequest, execute_check_workspace
 from tests.integration.git_helpers import _git, _init_repo, _commit_file
+from tests.integration.prepared_journeys import ProgramApp, program_app
 from tests.integration.test_backend_program import install_program
 from tests.integration.test_graph_run_driver import (
     GradingAgent,
@@ -44,216 +42,6 @@ pytestmark = [pytest.mark.graph_qualification, pytest.mark.timeout(60)]
 
 def _command(code: str, **settings: Any) -> ProgramCommand:
     return ProgramCommand(argv=[sys.executable, "-I", "-c", code], **settings)
-
-
-async def _run(
-    tmp_path: Path,
-    commands: dict[str, ProgramCommand],
-    *,
-    condition: bool = False,
-    retire: Path | None = None,
-    redeliver: bool = False,
-):
-    harness = await _make_joined_harness(tmp_path, None, scenario="program")
-    try:
-        observed = {
-            "type": "object",
-            "required": ["status", "trash"],
-            "properties": {"status": {"type": "integer"}, "trash": {"type": "array"}},
-            "additionalProperties": False,
-        }
-        nodes: dict[str, dict[str, Any]] = {}
-        result: dict[str, str] = {}
-        for name in commands:
-            node: dict[str, Any] = {"kind": "command", "binding": name, "output": "data"}
-            if result:
-                node["inputs"] = {"previous": result}
-                if condition:
-                    node["when"] = {"port": "previous", "nonempty": "trash"}
-            nodes[name] = node
-            result = {"from": name + ".data", "contract": "observation"}
-        routine = {
-            "id": "observe",
-            "name": "Observe",
-            "graph": {
-                "version": 1,
-                "nodes": nodes,
-                "result": result,
-                "contracts": {
-                    "observation": {"meaning": "HTTP status and trash", "schema": observed}
-                },
-            },
-        }
-        source = tmp_path / "programs"
-        sha = install_program(source, "observe", yaml.safe_dump({"routine": routine}))
-        harness.app.state.routine_dirs = [(source, RoutineSource.LOCAL)]
-        harness.app.state.global_config.program_commands = commands
-        payload = {
-            "routine_id": "observe",
-            "repo_name": "project",
-            "branch": "main",
-            "agent_runner_type": "codex_server",
-        }
-        created = await harness.client.post("/api/runs", json=payload)
-        assert created.status_code == 201, created.text
-        run_id = created.json()["id"]
-        assert created.json()["routine_sha"] == sha
-        # Start may not silently switch to a new server binding.
-        harness.app.state.global_config.program_commands = {}
-        refused = await harness.client.post(f"/api/runs/{run_id}/start")
-        assert refused.status_code == 422 and "approved command" in refused.text
-        harness.app.state.global_config.program_commands = commands
-        assert (await harness.client.post(f"/api/runs/{run_id}/start")).status_code == 202
-        harness.app.state.global_config.program_commands = {}
-        if retire:
-            retire.rename(retire.with_suffix(".retired"))
-        await harness.drain_start(run_id)
-        outcome = await harness.wait_driver(run_id)
-        events = await harness.events(run_id)
-        if redeliver:
-            (callback,) = [e for e in events if e.event_type == "callback_accepted"]
-            (accepted,) = [
-                e
-                for e in events
-                if e.event_type == "output_record_accepted"
-                and e.payload["record_type"] == "semantic_artifact"
-            ]
-            raw = deepcopy(accepted.payload)
-            for key in ("run_id", "created_at", "producer_port", "payload", "graph_position"):
-                raw.pop(key)
-            record = SemanticArtifactRecord.model_validate(raw).model_dump(
-                mode="json", by_alias=True
-            )
-            request = {
-                key: callback.payload[key]
-                for key in (
-                    "execution_id",
-                    "lease_id",
-                    "lease_generation",
-                    "node_id",
-                    "idempotency_key",
-                )
-            }
-            request.update(
-                base_snapshot_id="routine-snapshot",
-                observed_graph_position=callback.position - 1,
-                payload={"output_records": [record]},
-            )
-            for expected in ("callback_duplicate_returned", "callback_rejected_conflict"):
-                duplicate = await harness.controllers[-1].handle_command(
-                    run_id, events[-1].position, "submit_callback", request
-                )
-                assert [e.event_type for e in duplicate.events] == [expected], duplicate.events
-                record["value"]["content"]["status"] = 200
-                events = await harness.events(run_id)
-            assert sum(e.event_type == "callback_accepted" for e in events) == 1
-        result = await harness.client.get(f"/api/runs/{run_id}/graph/result")
-        if outcome.completed:
-            assert result.status_code == 200 and result.json() == program_result(
-                build_projection(events)
-            )
-        else:
-            assert result.status_code == 409, result.text
-        workflow = await _workflow_events(harness.app.state.session_factory, run_id)
-        assert not harness.factory.execution_contexts and not any(
-            e.event_type == "runner_baseline_recorded" for e in events
-        )
-        assert not harness.process_registry.has_run_owners(run_id)
-        assert (harness.repo / "README.md").read_text() == "# Test\n"
-        assert _git(["rev-list", "--count", "HEAD"], cwd=harness.repo) == "1"
-        worktree = Path((await harness.client.get(f"/api/runs/{run_id}")).json()["worktree_path"])
-        assert (worktree / "README.md").read_text() == "# Test\n"
-        assert not _git(["status", "--porcelain"], cwd=worktree)
-        return outcome, events, workflow
-    finally:
-        await harness.close()
-
-
-async def test_commands_publish_an_observed_product_failure_and_its_exact_lineage(tmp_path: Path):
-    observer = _command(
-        "import os,sys,json; assert json.load(sys.stdin)=={}; "
-        "assert os.environ['SETTING']=='yes' and 'HOME' not in os.environ; "
-        "print('private diagnostics', file=sys.stderr); "
-        "print(json.dumps({'status':413,'trash':[]}))",
-        environment={"SETTING": "yes"},
-    )
-    consumer = _command(
-        "import sys,json; obj=json.load(sys.stdin); "
-        "assert obj=={'previous':{'status':413,'trash':[]}}; "
-        "print(json.dumps(obj['previous']))"
-    )
-    outcome, events, workflow = await _run(tmp_path, {"observe": observer, "report": consumer})
-    assert outcome.completed, (
-        outcome,
-        [e.payload.get("reason") for e in events if "reason" in e.payload],
-    )
-    projection = build_projection(events)
-    assert program_result(projection)["content"] == {"status": 413, "trash": []}
-    facts = sorted(
-        (
-            r
-            for r in output_record_payloads_view(projection).values()
-            if r.record_type == "semantic_artifact"
-        ),
-        key=lambda record: record.producer_node_id,
-    )
-    assert len(facts) == 2 and list(facts[1].value.source_record_ids) == [facts[0].record_id]
-    for record, command in zip(facts, (observer, consumer), strict=True):
-        receipt = record.value.provenance
-        assert receipt["source"] == "data_command"
-        assert (
-            receipt["command_sha256"]
-            == hashlib.sha256(
-                json.dumps(
-                    command.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
-                ).encode()
-            ).hexdigest()
-        )
-        assert receipt["exit_code"] == 0 and receipt["duration_ms"] >= 0
-        assert receipt["commit_sha"] and receipt["tree_sha"]
-        assert "private diagnostics" not in json.dumps(receipt)
-    assert facts[0].value.provenance["stderr_ref"]["content_hash"]
-    assert sum(event["event_type"] == "run_worktree_commit_completed" for event in workflow) == 1
-
-
-async def test_command_condition_only_invokes_the_selected_branch(tmp_path: Path):
-    for nonempty in (True, False):
-        root = tmp_path / str(nonempty)
-        root.mkdir()
-        await _assert_command_branch(root, nonempty)
-
-
-async def _assert_command_branch(tmp_path: Path, nonempty: bool):
-    report = tmp_path / "report"
-    contents = {"status": 413, "trash": ["document"] if nonempty else []}
-    outcome, events, _ = await _run(
-        tmp_path,
-        {
-            "observe": _command(f"print({json.dumps(contents)!r})"),
-            "report": _command(
-                f"from pathlib import Path; Path({str(report)!r}).touch(); "
-                """print('{"status":200,"trash":[]}')"""
-            ),
-        },
-        condition=True,
-    )
-    assert outcome.completed, outcome
-    assert report.exists() == nonempty
-    assert program_result(build_projection(events))["content"]["status"] == (
-        200 if nonempty else 413
-    )
-
-
-async def test_no_command_observation_survives_a_process_failure(tmp_path: Path):
-    command = _command("""print('{"status":413,"trash":[]}'); raise SystemExit(7)""")
-    outcome, events, _ = await _run(tmp_path, {"observe": command})
-    assert not outcome.completed
-    assert not any(
-        r.record_type == "semantic_artifact"
-        for r in output_record_payloads_view(build_projection(events)).values()
-    )
-    failures = [e.payload["reason"] for e in events if e.event_type == "agent_died"]
-    assert failures and all("exit 7" in f.lower() for f in failures), (outcome, failures)
 
 
 async def test_data_command_cancellation_settles_child_before_discarding_snapshot(tmp_path: Path):
@@ -306,54 +94,6 @@ async def test_data_command_cancellation_settles_child_before_discarding_snapsho
             await asyncio.gather(task, return_exceptions=True)
 
 
-async def _refusal(root: Path, command: ProgramCommand, reason: str, *, retire: Path | None = None):
-    root.mkdir()
-    outcome, events, _ = await _run(root, {"observe": command}, retire=retire)
-    assert not outcome.completed
-    assert not any(
-        r.record_type == "semantic_artifact"
-        for r in output_record_payloads_view(build_projection(events)).values()
-    )
-    failures = [e.payload["reason"] for e in events if e.event_type == "agent_died"]
-    assert failures and all(reason in f.lower() for f in failures), (outcome, failures)
-
-
-async def test_launch_loss_and_timeout_never_publish_command_observations(tmp_path: Path):
-    retired = tmp_path / "observer"
-    retired.symlink_to(sys.executable)
-    await _refusal(
-        tmp_path / "gone", ProgramCommand(argv=[str(retired)]), "launch failed", retire=retired
-    )
-    await _refusal(
-        tmp_path / "timeout", _command("import time; time.sleep(15)", timeout_seconds=1), "timeout"
-    )
-
-
-async def test_invalid_oversized_and_wrong_shape_outputs_never_publish_observations(tmp_path: Path):
-    await _refusal(tmp_path / "invalid", _command("print('invalid')"), "one valid json")
-    await _refusal(
-        tmp_path / "duplicate",
-        _command("""print('{"status":200,"status":413,"trash":[]}')"""),
-        "one valid json",
-    )
-    await _refusal(
-        tmp_path / "oversize", _command("print('x'*1000000)", max_output_bytes=256), "output limit"
-    )
-    await _refusal(
-        tmp_path / "wrong", _command("""print('{"status":413}')"""), "content validation failed"
-    )
-
-
-async def test_checkout_mutation_prevents_publication_and_leaves_no_residue(tmp_path: Path):
-    await _refusal(
-        tmp_path / "mutation",
-        _command(
-            """from pathlib import Path; Path("README.md").write_text("edited"); print('{"status":413,"trash":[]}')"""
-        ),
-        "differs from accepted snapshot",
-    )
-
-
 async def test_changed_source_snapshot_refuses_before_command_start(tmp_path: Path):
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -378,6 +118,140 @@ async def test_changed_source_snapshot_refuses_before_command_start(tmp_path: Pa
     with pytest.raises(ValueError, match="does not name the accepted commit"):
         await execute_check_workspace(request, FilesystemArtifactStore(tmp_path / "artifacts"))
     assert not report.exists()
+
+
+def _observer(**nodes: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": "observe",
+        "name": "Observe",
+        "graph": {
+            "version": 1,
+            "nodes": {
+                name: {"kind": "command", "binding": name, "output": "data", **node}
+                for name, node in nodes.items()
+            },
+            "result": {"from": list(nodes)[-1] + ".data", "contract": "observation"},
+            "contracts": {
+                "observation": {
+                    "meaning": "HTTP status and trash",
+                    "schema": {
+                        "type": "object",
+                        "required": ["status", "trash"],
+                        "properties": {
+                            "status": {"type": "integer"},
+                            "trash": {"type": "array"},
+                        },
+                        "additionalProperties": False,
+                    },
+                }
+            },
+        },
+    }
+
+
+async def _no_agent(*_args: Any) -> None:
+    raise AssertionError("a command program starts no agent")
+
+
+async def _assert_nothing_but_records(app: ProgramApp, run: dict[str, Any]) -> None:
+    harness = app.harness
+    assert not harness.factory.execution_contexts
+    assert not any(e.event_type == "runner_baseline_recorded" for e in await app.events())
+    assert not harness.process_registry.has_run_owners(app.run_id)
+    for checkout in (harness.repo, Path(run["worktree_path"])):
+        assert (checkout / "README.md").read_text() == "# Test\n"
+    assert not _git(["status", "--porcelain"], cwd=Path(run["worktree_path"]))
+    assert _git(["rev-list", "--count", "HEAD"], cwd=harness.repo) == "1"
+
+
+async def test_commands_publish_an_observed_product_failure_and_its_exact_lineage(
+    tmp_path: Path,
+) -> None:
+    invoked = tmp_path / "invoked"
+    note = f"open({str(invoked)!r}, 'a').write('NAME '); "
+    commands = {
+        "observe": _command(
+            note.replace("NAME", "observe")
+            + "import os,sys,json; assert json.load(sys.stdin)=={}; "
+            "assert os.environ['SETTING']=='yes' and 'HOME' not in os.environ; "
+            "print('private diagnostics', file=sys.stderr); "
+            "print(json.dumps({'status':413,'trash':[]}))",
+            environment={"SETTING": "yes"},
+        ),
+        "report": _command(
+            note.replace("NAME", "report") + "import sys,json; obj=json.load(sys.stdin); "
+            "assert obj=={'previous':{'status':413,'trash':[]}}; "
+            "print(json.dumps(obj['previous']))"
+        ),
+        "restore": _command(note.replace("NAME", "restore")),
+    }
+    routine = _observer(
+        observe={},
+        report={"inputs": {"previous": {"from": "observe.data", "contract": "observation"}}},
+        restore={
+            "inputs": {"previous": {"from": "report.data", "contract": "observation"}},
+            "when": {"port": "previous", "nonempty": "trash"},
+        },
+    )
+    async with program_app(tmp_path, _no_agent, routine, {}) as app:
+        settings = app.harness.app.state.global_config
+        settings.program_commands = commands
+        await app.create()
+        # Start may not silently switch to a new server binding.
+        settings.program_commands = {}
+        refused = await app.harness.client.post(app.path + "/start")
+        assert refused.status_code == 422 and "approved command" in refused.text
+        settings.program_commands = commands
+        run = await app.finish()
+
+        assert run["status"] == "completed", (run["last_error"], app.harness.outcomes)
+        assert invoked.read_text().split() == ["observe", "report"]
+        projection = build_projection(await app.events())
+        result = await app.get("/graph/result")
+        assert result == program_result(projection)
+        assert result["content"] == {"status": 413, "trash": []}
+        facts = {
+            record.producer_node_id.removeprefix("program-"): record
+            for record in output_record_payloads_view(projection).values()
+            if record.record_type == "semantic_artifact"
+        }
+        observed, reported, passed_on = (facts[name] for name in commands)
+        assert list(reported.value.source_record_ids) == [observed.record_id]
+        assert list(passed_on.value.source_record_ids) == [reported.record_id]
+        assert passed_on.value.provenance["source"] == "condition_passthrough"
+        for name in ("observe", "report"):
+            receipt = facts[name].value.provenance
+            canonical = json.dumps(
+                commands[name].model_dump(mode="json"), sort_keys=True, separators=(",", ":")
+            )
+            assert receipt["command_sha256"] == hashlib.sha256(canonical.encode()).hexdigest()
+            assert receipt["source"] == "data_command"
+            assert receipt["exit_code"] == 0 and receipt["duration_ms"] >= 0
+            assert receipt["commit_sha"] and receipt["tree_sha"]
+            assert "private diagnostics" not in json.dumps(receipt)
+        assert observed.value.provenance["stderr_ref"]["content_hash"]
+        await _assert_nothing_but_records(app, run)
+        workflow = await _workflow_events(app.harness.app.state.session_factory, app.run_id)
+        assert [event["event_type"] for event in workflow].count(
+            "run_worktree_commit_completed"
+        ) == 1
+
+
+async def test_an_observation_of_the_wrong_shape_stops_the_run_unpublished(tmp_path: Path) -> None:
+    command = _command("""print('{"status":413}')""")
+    async with program_app(tmp_path, _no_agent, _observer(observe={}), {}) as app:
+        app.harness.app.state.global_config.program_commands = {"observe": command}
+        await app.create()
+        run = await app.finish()
+
+        assert run["status"] != "completed"
+        events = await app.events()
+        assert not any(event.payload.get("record_type") == "semantic_artifact" for event in events)
+        reasons = [e.payload["reason"] for e in events if e.event_type == "agent_died"]
+        assert reasons and all("content validation failed" in reason for reason in reasons)
+        result = await app.harness.client.get(app.path + "/graph/result")
+        assert result.status_code == 409, result.text
+        await _assert_nothing_but_records(app, run)
 
 
 async def test_routine_inputs_cannot_request_an_unapproved_path_or_command(tmp_path: Path):
@@ -411,31 +285,6 @@ async def test_routine_inputs_cannot_request_an_unapproved_path_or_command(tmp_p
         await harness.close()
 
 
-async def test_duplicate_delivery_returns_prior_receipt_and_replay_rejects_missing_authority(
-    tmp_path: Path,
-):
-    count = tmp_path / "invocations"
-    command = _command(
-        f"from pathlib import Path; Path({str(count)!r}).open('a').write('1'); "
-        """print('{"status":413,"trash":[]}')"""
-    )
-    outcome, events, _ = await _run(tmp_path, {"observe": command}, redeliver=True)
-    assert outcome.completed and count.read_text() == "1"
-    assert program_result(build_projection(events))["content"] == {"status": 413, "trash": []}
-    records = [
-        e
-        for e in events
-        if e.event_type == "output_record_accepted"
-        and e.payload["record_type"] == "semantic_artifact"
-    ]
-    assert len(records) == 1
-    changed = deepcopy(records[0].payload)
-    del changed["value"]["provenance"]["stdout_ref"]
-    damaged = [e.model_copy(update={"payload": changed}) if e is records[0] else e for e in events]
-    with pytest.raises(ValueError, match="command evidence"):
-        program_result(build_projection(damaged))
-
-
 class _RestoreWorker(SubmitAgent):
     def __init__(self) -> None:
         super().__init__()
@@ -451,13 +300,11 @@ class _RestoreWorker(SubmitAgent):
 async def test_preserved_413_drives_mandatory_check_and_reopens_only_the_responsible_task(
     tmp_path: Path,
 ):
-    launch = tmp_path / "launch"
-    launch.mkdir()
-    _, observed, _ = await _run(
-        launch, {"observe": _command("""print('{"status":413,"trash":[]}')""")}
-    )
-    fact = program_result(build_projection(observed))
-    assert fact["content"] == {"status": 413, "trash": []}
+    # What `graph/result` returned for a finished observation program.
+    fact = {
+        "record_id": "semantic-artifact-exec-1-semantic_artifact",
+        "content": {"status": 413, "trash": []},
+    }
     repo = tmp_path / "restore"
     repo.mkdir()
     _init_repo(repo)

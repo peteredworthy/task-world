@@ -42,8 +42,6 @@ from orchestrator.workflow import (
     deserialize_event,
 )
 
-pytestmark = pytest.mark.slow
-
 
 def _legacy_usage_snapshot(value: object) -> object:
     return value

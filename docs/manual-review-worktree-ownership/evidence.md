@@ -3,7 +3,7 @@
 ## Before the fix
 
 `uv run pytest -n 0 -q tests/integration/test_manual_review_ownership.py` failed
-in `test_manual_review_refuses_unsettled_gate`. The real review route returned
+in `test_manual_review_refuses_each_unsettled_owner`. The real review route returned
 HTTP 200 with commit `9c556ceee0ac02a5531909744d86283b54f6bce8` instead of 409,
 and the Git and file state comparison failed. The request was a file revert on
 a disposable Git worktree with a canonical unsettled gate receipt in SQLite.

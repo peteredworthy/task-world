@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -39,7 +38,7 @@ from tests.integration.test_graph_run_driver import (
     _workflow_events,
 )
 
-pytestmark = [pytest.mark.slow, pytest.mark.graph_qualification]
+pytestmark = pytest.mark.graph_qualification
 
 
 async def _read_stopped(app: Any, client: AsyncClient, run_id: str, status: str) -> dict[str, Any]:
@@ -78,7 +77,11 @@ async def _read_stopped(app: Any, client: AsyncClient, run_id: str, status: str)
     }
 
 
-async def _stop_in_first_process(root: Path, action: str) -> None:
+async def _stop_in_first_server(root: Path, action: str) -> None:
+    """Stop a run and close its server. Only the database and checkout remain.
+
+    ``test_graph_commit_process_restart.py`` proves the loss of a whole process.
+    """
     repo = root / "repo"
     _init_repo(repo)
     app = create_app(db_path=str(root / "run.db"), artifact_project_root=repo)
@@ -142,36 +145,23 @@ async def _stop_in_first_process(root: Path, action: str) -> None:
 
 
 async def test_manual_pause_resumes_the_saved_worker_draft(tmp_path: Path) -> None:
+    await _stop_in_first_server(tmp_path, "pause")
     await _restart_after_stop(tmp_path, "pause")
 
 
 async def test_cancel_stays_terminal_without_an_owner_after_restart(tmp_path: Path) -> None:
+    await _stop_in_first_server(tmp_path, "cancel")
     await _restart_after_stop(tmp_path, "cancel")
 
 
 async def test_exact_clarification_reaches_worker_and_verifier_once_after_restart(
     tmp_path: Path,
 ) -> None:
+    await _stop_in_first_server(tmp_path, "clarification")
     await _restart_after_stop(tmp_path, "clarification")
 
 
 async def _restart_after_stop(tmp_path: Path, action: str) -> None:
-    child = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-c",
-        "import asyncio, sys; from pathlib import Path; "
-        "from tests.integration.test_backend_recovery_lifecycle import _stop_in_first_process; "
-        "asyncio.run(_stop_in_first_process(Path(sys.argv[1]), sys.argv[2]))",
-        str(tmp_path),
-        action,
-    )
-    try:
-        assert await asyncio.wait_for(child.wait(), timeout=60) == 0
-    finally:
-        if child.returncode is None:
-            child.kill()
-            await child.wait()
-
     repo = tmp_path / "repo"
     run_id = f"lifecycle-{action}"
     url = f"/api/runs/{run_id}"

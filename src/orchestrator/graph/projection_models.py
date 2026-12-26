@@ -24,7 +24,7 @@ from pydantic import (
 from orchestrator.config import FailureDiagnostic, SubmissionRejectionEvidence
 
 from orchestrator.graph.models import (
-    AcceptedOutputRecordPayload,
+    ValidatedOutputRecordPayload,
     BuilderCheckpointReason,
     RunnerBoundaryEntry,
     StoredArtifactRef,
@@ -504,7 +504,7 @@ class FinalInvariantBlockerProjection(ProjectionModel):
 class RecordStore(ProjectionModel):
     """Canonical full-record ownership; indexes elsewhere retain identifiers only."""
 
-    by_id: FrozenMap[StrictStr, AcceptedOutputRecordPayload] = Field(default_factory=FrozenMap)
+    by_id: FrozenMap[StrictStr, ValidatedOutputRecordPayload] = Field(default_factory=FrozenMap)
     ids_by_node_port: FrozenMap[StrictStr, FrozenMap[StrictStr, tuple[StrictStr, ...]]] = Field(
         default_factory=FrozenMap
     )

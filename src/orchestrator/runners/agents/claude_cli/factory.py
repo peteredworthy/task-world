@@ -5,6 +5,7 @@ Extracted from ``executor._create_agent`` CLI_SUBPROCESS branch.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -25,6 +26,7 @@ def create_cli_agent(
     phase: str = "building",
     nudger_config: NudgerConfig | None = None,
     global_config: GlobalConfig | None = None,
+    environ: Mapping[str, str] | None = None,
     **kwargs: Any,
 ) -> CLIAgent:
     """Create a CLIAgent from agent_runner_config.
@@ -38,6 +40,8 @@ def create_cli_agent(
         nudger_config: Pre-built nudger config.  When ``None``, falls back to
             ``global_config.nudger.to_agent_runner_config()`` if available.
         global_config: Optional global config for nudger defaults.
+        environ: Environment the CLI is found in and started from; defaults to
+            this process's own.
         **kwargs: Ignored (for forward compatibility).
 
     Returns:
@@ -89,4 +93,5 @@ def create_cli_agent(
         parser=parser,
         phase=phase,
         bare=bare,
+        environ=environ,
     )

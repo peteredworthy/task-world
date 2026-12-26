@@ -2,13 +2,36 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import ItemsView, Iterator, KeysView, Mapping, ValuesView
 from math import isfinite
-from typing import Any, TypeGuard, cast, get_args
+from typing import Any, TypeGuard, cast, get_args, overload
 
 from immutables import Map
 from pydantic import GetCoreSchemaHandler
 from pydantic_core import CoreSchema, core_schema
+
+
+# The inherited ``Mapping`` views look every key up again through the wrapper.
+# These iterate the trie directly and keep the set operations.
+class _KeysView[K](KeysView[K]):
+    __slots__ = ()
+
+    def __iter__(self) -> Iterator[K]:
+        return iter(self._mapping)
+
+
+class _ValuesView[V](ValuesView[V]):
+    __slots__ = ()
+
+    def __iter__(self) -> Iterator[V]:
+        return iter(self._mapping.values())
+
+
+class _ItemsView[K, V](ItemsView[K, V]):
+    __slots__ = ()
+
+    def __iter__(self) -> Iterator[tuple[K, V]]:
+        return iter(self._mapping.items())
 
 
 class FrozenMap[K, V](Mapping[K, V]):
@@ -39,6 +62,24 @@ class FrozenMap[K, V](Mapping[K, V]):
     def __len__(self) -> int:
         return len(self.__map)
 
+    @overload
+    def get(self, key: K, /) -> V | None: ...
+    @overload
+    def get(self, key: K, default: V, /) -> V: ...
+    @overload
+    def get[T](self, key: K, default: T, /) -> V | T: ...
+    def get(self, key: K, default: object = None, /) -> object:
+        return self.__map.get(key, default)
+
+    def keys(self) -> KeysView[K]:
+        return _KeysView(self.__map)
+
+    def values(self) -> ValuesView[V]:
+        return _ValuesView(self.__map)
+
+    def items(self) -> ItemsView[K, V]:
+        return _ItemsView(self.__map)
+
     def object_items(self) -> Iterator[tuple[object, object]]:
         """Return entries at the runtime-erased generic boundary."""
         for key, value in self.__map.items():
@@ -49,6 +90,8 @@ class FrozenMap[K, V](Mapping[K, V]):
         return thaw_json(self)
 
     def __eq__(self, other: object) -> bool:
+        if type(other) is FrozenMap:
+            return self.__map == cast(FrozenMap[K, V], other).__map
         if not isinstance(other, Mapping):
             return NotImplemented
         other_mapping = cast(Mapping[object, object], other)

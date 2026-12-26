@@ -290,7 +290,11 @@ async def test_codex_execute_retains_late_real_gate_failure_and_durable_audit(
     )
     config_dir = worktree / ".task-world"
     config_dir.mkdir()
-    command = f"{shlex.quote(sys.executable)} -m pytest -q test_late_gate_failure.py"
+    # Reuse the installed bytecode: a gate starts with an empty cache of its own.
+    command = (
+        "env -u PYTHONPYCACHEPREFIX PYTHONDONTWRITEBYTECODE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 "
+        f"{shlex.quote(sys.executable)} -m pytest -q test_late_gate_failure.py"
+    )
     (config_dir / "config.yaml").write_text(
         f"test_command: {json.dumps(command)}\n",
         encoding="utf-8",

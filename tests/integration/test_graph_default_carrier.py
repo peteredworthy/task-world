@@ -49,8 +49,6 @@ from orchestrator.runners.types import (
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.workflow import GraphRunDriver, WorkflowService
 
-pytestmark = pytest.mark.slow
-
 
 class FixedClock:
     def __init__(self) -> None:
@@ -388,6 +386,7 @@ async def _run_status(
         return RunStatus((await read_graph_lifecycle_view(session, run_id)).status)
 
 
+@pytest.mark.slow
 async def test_new_run_defaults_to_graph_mode(tmp_path: Path) -> None:
     async for client, repo in _create_api_client(tmp_path):
         response = await client.post(
@@ -404,6 +403,7 @@ async def test_new_run_defaults_to_graph_mode(tmp_path: Path) -> None:
         assert "execution_mode" not in response.json()
 
 
+@pytest.mark.slow
 async def test_retired_mode_inputs_are_rejected_without_creating_runs(tmp_path: Path) -> None:
     async for client, repo in _create_api_client(tmp_path):
         pinned = await client.post(
@@ -444,11 +444,13 @@ async def test_retired_mode_inputs_are_rejected_without_creating_runs(tmp_path: 
         assert listing.json()["runs"] == []
 
 
+@pytest.mark.slow
 def test_retired_configured_default_is_rejected() -> None:
     with pytest.raises(ValidationError, match="graph"):
         GlobalConfig.model_validate({"execution": {"default_execution_mode": "legacy"}})
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
 async def test_common_routine_shapes_seed_and_complete_as_graph(
@@ -617,3 +619,32 @@ async def test_graph_run_observability_parity_through_run_apis(
         assert node_json["state"] == "completed"
         assert node_json["output_records"][0]["record_kind"] == "verification"
         assert node_json["output_records"][0]["value"]["grades"][0]["grade"] == "A"
+
+        task = run_json["steps"][0]["tasks"][0]
+        assert task["graph_progress_available"]
+        assert task["current_attempt"] == 1
+        assert task["attempts_summary"] == [{"attempt_num": 1, "outcome": "passed"}]
+        assert task["grade_summary"][0]["grade"] == "A"
+
+        # The run's own completion record is not a graph node, and rebuilding the
+        # archive after it keeps the detail of the nodes that did the work.
+        assert any(
+            event.event_type == "output_record_accepted"
+            and event.payload.get("producer_node_id") == "run_lifecycle"
+            and event.payload.get("schema") == "CompletionDecision"
+            for event in await _events(session_factory, run_id)
+        )
+        async with session_factory() as session:
+            store = GraphEventStore(session)
+            await store.rebuild_archival_views(run_id)
+            await store.ensure_read_models(run_id)
+            await session.commit()
+        states = {}
+        for node_id in ("worker-step-1-task-1", verifier_node, "run_lifecycle"):
+            detail = await client.get(f"/api/runs/{run_id}/graph/nodes/{node_id}?payload_mode=full")
+            states[node_id] = (detail.status_code, detail.json().get("state"))
+        assert states == {
+            "worker-step-1-task-1": (200, "completed"),
+            verifier_node: (200, "completed"),
+            "run_lifecycle": (404, None),
+        }

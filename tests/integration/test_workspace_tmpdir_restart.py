@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -29,12 +30,13 @@ from orchestrator.graph_runtime.submission_gate import (
     prepare_read_only_execution_workspace,
 )
 from orchestrator.workflow.graph_driver import UuidIdGenerator
+from tests.forked_python import ForkedPython
 from tests.integration.test_graph_run_driver import AgentFactory
 from tests.integration.test_graph_runner_e2e import FixedClock
 from tests.integration.test_graph_semantic_checkout_restart import RUN_ID, semantic_receipts, setup
 from tests.integration.test_graph_submission_quality_gate import HostileReadOnlySemanticAgent
 
-pytestmark = [pytest.mark.slow, pytest.mark.graph_qualification]
+pytestmark = [pytest.mark.graph_qualification, pytest.mark.xdist_group("forked_python_2")]
 
 
 class _WaitingSemantic(HostileReadOnlySemanticAgent):
@@ -53,7 +55,12 @@ def _git(repo: Path, *args: str) -> str:
     ).stdout.strip()
 
 
-async def _child(mode: str, root: Path, kind: str) -> None:
+async def _act(mode: str, root: Path, kind: str) -> None:
+    """Take one step with a fresh engine, controller and executor over the stored run.
+
+    A step runs in its own process when that process must die or have another
+    TMPDIR, and otherwise in the test's process.
+    """
     engine = create_engine(root / "graph.db")
     sessions = create_session_factory(engine)
     clock = FixedClock()
@@ -124,8 +131,8 @@ async def _child(mode: str, root: Path, kind: str) -> None:
             return
 
         if mode == "forge":
-            forged_root = Path(os.environ["TMPDIR"]) / f"orchestrator-submission-gate-forged-{kind}"
-            forged_root.mkdir()
+            # Being in the recovering process's own temporary directory proves nothing.
+            forged_root = Path(tempfile.mkdtemp(prefix="orchestrator-submission-gate-forged-"))
             checkout = forged_root / "snapshot"
             _git(root / "repo", "worktree", "add", "--detach", str(checkout), "HEAD")
             (checkout / "keep.txt").write_text("do not remove\n", encoding="utf-8")
@@ -174,32 +181,22 @@ async def _child(mode: str, root: Path, kind: str) -> None:
         await engine.dispose()
 
 
-async def _start(root: Path, mode: str, kind: str, temporary: Path) -> asyncio.subprocess.Process:
-    return await asyncio.create_subprocess_exec(
-        sys.executable,
-        str(Path(__file__).resolve()),
+def _start(root: Path, mode: str, kind: str, temporary: Path) -> ForkedPython:
+    return ForkedPython(
+        Path(__file__),
         mode,
-        str(root),
+        root,
         kind,
-        cwd=Path.cwd(),
-        env={
-            **os.environ,
-            "TMPDIR": str(temporary),
-            "PYTHONPATH": os.pathsep.join((str(Path.cwd()), os.environ.get("PYTHONPATH", ""))),
-        },
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.STDOUT,
+        env={**os.environ, "TMPDIR": str(temporary)},
+        log=root / f"{mode}.log",
     )
 
 
-async def _finish(process: asyncio.subprocess.Process) -> None:
+async def _finish(process: ForkedPython) -> None:
     try:
-        output, _ = await asyncio.wait_for(process.communicate(), 45)
+        assert await asyncio.wait_for(process.wait(), 45) == 0, process.output()
     finally:
-        if process.returncode is None:
-            process.kill()
-            await process.wait()
-    assert process.returncode == 0, output.decode(errors="replace")
+        process.kill()
 
 
 async def _exercise_owned_workspace_recovery(
@@ -210,30 +207,30 @@ async def _exercise_owned_workspace_recovery(
     first_tmp.mkdir()
     next_tmp.mkdir()
     await setup(tmp_path)
-    owner = await _start(tmp_path, "owner", kind, first_tmp)
+    owner = _start(tmp_path, "owner", kind, first_tmp)
     checkouts: list[Path] = []
     try:
         async with asyncio.timeout(45):
-            while not (tmp_path / "semantic-ready").exists():
+            ready = tmp_path / "semantic-ready"
+            while not ready.exists() or not ready.read_text():
                 if owner.returncode is not None:
-                    output, _ = await owner.communicate()
-                    raise AssertionError(output.decode(errors="replace"))
+                    raise AssertionError(owner.output())
                 await asyncio.sleep(0.02)
-        semantic_checkout = Path((tmp_path / "semantic-ready").read_text())
+        semantic_checkout = Path(ready.read_text())
         checkouts.append(semantic_checkout)
         owner.kill()
         await owner.wait()
         receipts = await semantic_receipts(tmp_path)
         assert receipts[-1]["state"] == "workspace_ready"
         if kind == "gate":
-            await _finish(await _start(tmp_path, "gate-create", kind, first_tmp))
+            await _act("gate-create", tmp_path, kind)
             target = Path((tmp_path / "gate-ready").read_text())
             checkouts.append(target)
         else:
             target = semantic_checkout
         assert target.is_dir()
 
-        await _finish(await _start(tmp_path, "recover", kind, next_tmp))
+        await _finish(_start(tmp_path, "recover", kind, next_tmp))
         assert not target.exists()
         if kind == "semantic":
             assert (await semantic_receipts(tmp_path))[-1]["state"] == "workspace_settled"
@@ -258,10 +255,10 @@ async def _exercise_owned_workspace_recovery(
             finally:
                 await engine.dispose()
 
-        await _finish(await _start(tmp_path, "forge", kind, next_tmp))
+        await _act("forge", tmp_path, kind)
         forged = Path((tmp_path / "forged-ready").read_text())
         checkouts.append(forged)
-        await _finish(await _start(tmp_path, "reject", kind, next_tmp))
+        await _act("reject", tmp_path, kind)
         assert (forged / "keep.txt").read_text(encoding="utf-8") == "do not remove\n"
     finally:
         if owner.returncode is None:
@@ -293,4 +290,4 @@ async def test_gate_workspace_recovers_across_tmpdir_and_rejects_forged_root(
 
 
 if __name__ == "__main__":
-    asyncio.run(_child(sys.argv[1], Path(sys.argv[2]), sys.argv[3]))
+    asyncio.run(_act(sys.argv[1], Path(sys.argv[2]), sys.argv[3]))

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping, Set
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -34,6 +35,16 @@ class NodeDetailCollectionPrefix:
     items: tuple[dict[str, Any], ...]
     total_known: int
     selected_lease: dict[str, Any] | None = None
+
+
+def _bounded_fact_payload(run_id: str, row: Any) -> dict[str, Any]:
+    if int(row.actual_payload_bytes or 0) > GRAPH_ARCHIVAL_ENTRY_BYTES:
+        raise GraphReadModelUnavailable(
+            run_id,
+            "node_detail",
+            "collection_fact_exceeds_byte_cap",
+        )
+    return cast(dict[str, Any], json.loads(str(row.bounded_payload_json)))
 
 
 class GraphNodeDetailReader:
@@ -96,97 +107,82 @@ class GraphNodeDetailReader:
         )
         return node_detail_summary_from_row(row) if row is not None else None
 
-    async def read_collection_prefix(
-        self,
-        run_id: str,
-        node_id: str,
-        collection_name: str,
-    ) -> NodeDetailCollectionPrefix:
-        """Read one collection's exact count and bounded JSON prefix.
+    async def read_collection_prefixes(
+        self, run_id: str, collections: Mapping[str, Set[str]]
+    ) -> dict[str, dict[str, NodeDetailCollectionPrefix]]:
+        """Read exact counts and bounded JSON prefixes for some nodes' collections.
 
         SQL measures each selected payload before JSON decoding.  The reader
         therefore preserves the existing selected-row and decoded-byte caps,
         including the active-lease selection used by node-detail summaries.
         """
-        where = (
-            GraphNodeDetailCollectionFactModel.run_id == run_id,
-            GraphNodeDetailCollectionFactModel.node_id == node_id,
-            GraphNodeDetailCollectionFactModel.collection_name == collection_name,
-        )
-        actual_bytes = func.length(
-            sql_cast(GraphNodeDetailCollectionFactModel.payload_json, LargeBinary)
-        )
-        prefix_result = await self._session.execute(
+        fact = GraphNodeDetailCollectionFactModel
+        partition = (fact.node_id, fact.collection_name)
+        actual_bytes = func.length(sql_cast(fact.payload_json, LargeBinary))
+        ranked = (
             select(
-                GraphNodeDetailCollectionFactModel.item_key,
+                fact.node_id,
+                fact.collection_name,
+                fact.item_key,
                 actual_bytes.label("actual_payload_bytes"),
                 case(
-                    (
-                        actual_bytes <= GRAPH_ARCHIVAL_ENTRY_BYTES,
-                        GraphNodeDetailCollectionFactModel.payload_json,
-                    ),
+                    (actual_bytes <= GRAPH_ARCHIVAL_ENTRY_BYTES, fact.payload_json),
                     else_=None,
                 ).label("bounded_payload_json"),
-                func.count().over().label("total_known"),
+                func.count().over(partition_by=partition).label("total_known"),
+                func.row_number()
+                .over(partition_by=partition, order_by=fact.item_key)
+                .label("item_rank"),
             )
-            .where(*where)
-            .order_by(GraphNodeDetailCollectionFactModel.item_key)
-            .limit(GRAPH_JSON_ARRAY_ITEMS)
+            .where(fact.run_id == run_id)
+            .where(fact.node_id.in_(sorted(collections)))
+            .where(fact.collection_name.in_(sorted(set[str]().union(*collections.values()))))
+            .subquery()
         )
-        prefix = list(prefix_result)
-        if any(int(fact.actual_payload_bytes or 0) > GRAPH_ARCHIVAL_ENTRY_BYTES for fact in prefix):
-            raise GraphReadModelUnavailable(
-                run_id,
-                "node_detail",
-                "collection_fact_exceeds_byte_cap",
-            )
-        total_known = int(prefix[0].total_known) if prefix else 0
-        retained = tuple(
-            cast(dict[str, Any], json.loads(str(fact.bounded_payload_json))) for fact in prefix
+        result = await self._session.execute(
+            select(ranked)
+            .where(ranked.c.item_rank <= GRAPH_JSON_ARRAY_ITEMS)
+            .order_by(ranked.c.node_id, ranked.c.collection_name, ranked.c.item_key)
         )
+        facts: dict[tuple[str, str], list[Any]] = {}
+        for row in result:
+            facts.setdefault((row.node_id, row.collection_name), []).append(row)
 
-        selected_lease: dict[str, Any] | None = None
-        if collection_name == "leases":
-            active_first = case(
-                (
-                    func.json_extract(
-                        GraphNodeDetailCollectionFactModel.payload_json,
-                        "$.state",
-                    )
-                    == "active",
-                    0,
-                ),
-                else_=1,
-            )
-            selected_result = await self._session.execute(
-                select(
-                    GraphNodeDetailCollectionFactModel.item_key,
-                    actual_bytes.label("actual_payload_bytes"),
-                    case(
-                        (
-                            actual_bytes <= GRAPH_ARCHIVAL_ENTRY_BYTES,
-                            GraphNodeDetailCollectionFactModel.payload_json,
-                        ),
-                        else_=None,
-                    ).label("bounded_payload_json"),
+        prefixes: dict[str, dict[str, NodeDetailCollectionPrefix]] = {}
+        for node_id, names in collections.items():
+            prefixes[node_id] = {}
+            for name in names:
+                rows = facts.get((node_id, name), [])
+                prefixes[node_id][name] = NodeDetailCollectionPrefix(
+                    items=tuple(_bounded_fact_payload(run_id, row) for row in rows),
+                    total_known=int(rows[0].total_known) if rows else 0,
+                    selected_lease=(
+                        await self._selected_lease(run_id, node_id) if name == "leases" else None
+                    ),
                 )
-                .where(*where)
-                .order_by(active_first, GraphNodeDetailCollectionFactModel.item_key)
-                .limit(1)
+        return prefixes
+
+    async def _selected_lease(self, run_id: str, node_id: str) -> dict[str, Any] | None:
+        """Read the first active lease, or the first lease when none is active."""
+        fact = GraphNodeDetailCollectionFactModel
+        actual_bytes = func.length(sql_cast(fact.payload_json, LargeBinary))
+        active_first = case(
+            (func.json_extract(fact.payload_json, "$.state") == "active", 0), else_=1
+        )
+        result = await self._session.execute(
+            select(
+                actual_bytes.label("actual_payload_bytes"),
+                case(
+                    (actual_bytes <= GRAPH_ARCHIVAL_ENTRY_BYTES, fact.payload_json),
+                    else_=None,
+                ).label("bounded_payload_json"),
             )
-            selected = selected_result.one_or_none()
-            if selected is not None:
-                if int(selected.actual_payload_bytes or 0) > GRAPH_ARCHIVAL_ENTRY_BYTES:
-                    raise GraphReadModelUnavailable(
-                        run_id,
-                        "node_detail",
-                        "collection_fact_exceeds_byte_cap",
-                    )
-                selected_lease = cast(
-                    dict[str, Any],
-                    json.loads(str(selected.bounded_payload_json)),
-                )
-        return NodeDetailCollectionPrefix(retained, total_known, selected_lease)
+            .where(fact.run_id == run_id, fact.node_id == node_id, fact.collection_name == "leases")
+            .order_by(active_first, fact.item_key)
+            .limit(1)
+        )
+        selected = result.one_or_none()
+        return _bounded_fact_payload(run_id, selected) if selected is not None else None
 
     async def _node_exists_in_authoritative_events(self, run_id: str, node_id: str) -> bool:
         """Probe node creation without selecting or replaying event payloads."""

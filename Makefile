@@ -8,6 +8,7 @@
         test-builder \
         test-host \
         test-graph-qualification \
+        test-integration \
         test-slow \
         test-codex-e2e \
         test-ui \
@@ -38,10 +39,27 @@ HOST_VALIDATION_TESTS = \
 	tests/unit/test_server_supervisor.py::test_reclaim_stale_child_refuses_when_zombie_leader_has_live_group_member \
 	tests/integration/test_graph_submission_quality_gate.py::test_reused_gate_dependencies_run_isolated_python_against_exact_snapshot
 
+# Marked tests across the unit and integration suites enter graph qualification
+# automatically; the collection audit keeps critical cases and rejects
+# external-model tests and excluded split suites.
+QUALIFICATION_RUN = uv run pytest --run-slow --run-e2e --audit-graph-qualification \
+	--timeout=180 -q $(TASK_WORLD_BUILDER_DESELECTIONS)
+
+# The default suite and graph qualification in one run, then the UI checks.
 test: check-ui-deps
-	uv run pytest $(TASK_WORLD_BUILDER_DESELECTIONS)
-	$(MAKE) test-graph-qualification TASK_WORLD_BUILDER_DESELECTIONS="$(TASK_WORLD_BUILDER_DESELECTIONS)"
+	$(QUALIFICATION_RUN) -m "graph_qualification or (not slow and not e2e)" \
+		tests/unit tests/integration
 	$(MAKE) test-ui
+
+test-graph-qualification:
+	$(QUALIFICATION_RUN) -m graph_qualification --unit-files-with graph_qualification \
+		tests/unit tests/integration
+
+# tests/integration and all graph qualification: what `make test` runs on top of
+# `uv run pytest tests/unit`.
+test-integration:
+	$(QUALIFICATION_RUN) -m "graph_qualification or (integration and not slow and not e2e)" \
+		--unit-files-with graph_qualification tests/unit tests/integration
 
 # Builder and submission gate use one list to keep the handoff exact.
 test-builder: TASK_WORLD_BUILDER_DESELECTIONS = $(addprefix --deselect=,$(HOST_VALIDATION_TESTS))
@@ -68,22 +86,6 @@ test-ui: check-ui-deps
 	npm --prefix ui run typecheck
 	npm --prefix ui test
 
-# Required deterministic graph qualification. Marked tests across unit and
-# integration suites enter the gate automatically; the collection audit keeps
-# critical cases and rejects external-model tests and excluded split suites.
-# Projection timing assertions run alone so concurrent workers cannot
-# invalidate their limits; every other case runs in parallel. Tests sharing the
-# module-scoped joined decision-v1 run carry one xdist_group so it runs once.
-GRAPH_QUALIFICATION_TIMING = tests/unit/test_graph_projection_performance.py
-test-graph-qualification:
-	uv run pytest --run-slow --run-e2e --audit-graph-qualification --collect-only -q \
-		-m graph_qualification tests/unit tests/integration > /dev/null
-	uv run pytest --run-slow --run-e2e -n 0 --timeout=180 -q \
-		-m graph_qualification $(GRAPH_QUALIFICATION_TIMING)
-	uv run pytest --run-slow --run-e2e --timeout=180 -q --dist loadgroup \
-		-m graph_qualification --deselect=$(GRAPH_QUALIFICATION_TIMING) \
-		$(TASK_WORLD_BUILDER_DESELECTIONS) tests/unit tests/integration
-
 # The installed Codex CLI driven by scripted models: task units through a
 # real `codex app-server` (tier A), connected apps kept from the model, and the
 # Codex CLI graph test. No paid model.
@@ -97,8 +99,8 @@ test-codex-e2e:
 		tests/e2e/test_codex_cli_graph.py
 
 # Every other opt-in (slow/e2e) test under tests/unit and tests/integration, run
-# in parallel. Serial timing cases stay in test-graph-qualification; paid model
-# transports and the tests/slow and tests/e2e external-tool suites are excluded.
+# in parallel. Paid model transports and the tests/slow and tests/e2e
+# external-tool suites are excluded.
 test-slow:
 	uv run pytest --run-slow --run-e2e --timeout=300 -q \
 		-m "(slow or e2e) and not graph_qualification and not external_model" \

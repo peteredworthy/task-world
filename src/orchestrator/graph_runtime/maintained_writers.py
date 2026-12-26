@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 
+from collections.abc import Mapping
 from dataclasses import replace
-from typing import Any, Protocol, cast
+from itertools import batched
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from pydantic import ValidationError
 from sqlalchemy import LargeBinary, case, cast as sql_cast, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from orchestrator.db import (
     EventV2Model,
@@ -64,6 +67,9 @@ from orchestrator.graph_runtime.store import (
     retained_cursor,
     summarize_graph_event,
 )
+
+if TYPE_CHECKING:
+    from orchestrator.graph_runtime.node_detail_readers import NodeDetailCollectionPrefix
 
 
 class MaintainedReadModelWriter(Protocol):
@@ -1127,6 +1133,8 @@ class GraphMaintainedReadModelWriter:
                     if isinstance(record_id, str) and record_id in canonical_positions:
                         record["producer_work_position"] = canonical_positions[record_id]
                 updated[node_id] = _replace_summary(summary, output_records=records)
+        from orchestrator.graph_runtime.node_detail_readers import GraphNodeDetailReader
+
         facts_absent = False
         if checkpoint is None and expected_position == 0:
             from orchestrator.db import GraphNodeDetailCollectionFactModel
@@ -1143,6 +1151,11 @@ class GraphMaintainedReadModelWriter:
             summaries=updated,
             facts_absent=facts_absent,
         )
+        # Read the prefixes first, so that one flush writes each summary row once.
+        reader = GraphNodeDetailReader(self._session)
+        prefixes: dict[str, dict[str, NodeDetailCollectionPrefix]] = {}
+        for group in batched(affected.items(), 100):
+            prefixes.update(await reader.read_collection_prefixes(run_id, dict(group)))
         for summary in updated.values():
             row = rows.get(summary.node_id)
             if row is None:
@@ -1153,14 +1166,11 @@ class GraphMaintainedReadModelWriter:
             else:
                 assign_node_detail_summary(row, summary)
             rows[summary.node_id] = row
-        await self._session.flush()
-        for node_id, collection_names in affected.items():
+        for node_id, node_prefixes in prefixes.items():
             row = rows.get(node_id)
             if row is not None:
-                await self._refresh_node_detail_collections(
-                    row,
-                    collection_names=collection_names,
-                    position=current_position,
+                self._refresh_node_detail_collections(
+                    row, prefixes=node_prefixes, position=current_position
                 )
         if projection is not None:
             await self._sync_node_detail_snapshot_authority(run_id, events, projection)
@@ -1277,9 +1287,10 @@ class GraphMaintainedReadModelWriter:
         """
 
         affected: dict[str, set[str]] = {}
-        staged_rows: dict[tuple[str, str, str, str], GraphNodeDetailCollectionFactModel] = {}
+        # The last write to a key wins and keeps the key's first place in line.
+        pending: dict[tuple[str, str, str], tuple[int, str]] = {}
 
-        async def upsert(
+        def upsert(
             node_id: str,
             collection_name: str,
             item_key: str,
@@ -1295,27 +1306,29 @@ class GraphMaintainedReadModelWriter:
                     payload,
                 )
             payload_json = canonical_json_bytes(bounded_payload).decode()
-            key = (run_id, node_id, collection_name, item_key)
-            row = staged_rows.get(key)
-            if row is None and not facts_absent:
-                row = await self._session.get(GraphNodeDetailCollectionFactModel, key)
-            if row is None:
-                row = GraphNodeDetailCollectionFactModel(
-                    run_id=run_id,
-                    node_id=node_id,
-                    collection_name=collection_name,
-                    item_key=item_key,
-                    position=position,
-                    payload_json=payload_json,
-                    payload_bytes=len(payload_json.encode()),
-                )
-                self._session.add(row)
-                staged_rows[key] = row
-            else:
+            pending[(node_id, collection_name, item_key)] = (position, payload_json)
+            affected.setdefault(node_id, set()).add(collection_name)
+
+        async def write_pending() -> None:
+            nonlocal facts_absent
+            existing = {} if facts_absent else await self._collection_facts(run_id, list(pending))
+            for key, (position, payload_json) in pending.items():
+                row = existing.get(key)
+                if row is None:
+                    node_id, collection_name, item_key = key
+                    row = GraphNodeDetailCollectionFactModel(
+                        run_id=run_id,
+                        node_id=node_id,
+                        collection_name=collection_name,
+                        item_key=item_key,
+                    )
+                    self._session.add(row)
                 row.position = position
                 row.payload_json = payload_json
                 row.payload_bytes = len(payload_json.encode())
-            affected.setdefault(node_id, set()).add(collection_name)
+            pending.clear()
+            # Rows staged above now exist, so a later write must look for them.
+            facts_absent = False
 
         for event in events:
             light_event = _node_detail_light_event(event)
@@ -1324,9 +1337,9 @@ class GraphMaintainedReadModelWriter:
             event_payload = _node_event_response(light_event)
             event_key = f"{light_event.position:020d}"
             for node_id in sorted(node_ids):
-                await upsert(node_id, "events", event_key, light_event.position, event_payload)
+                upsert(node_id, "events", event_key, light_event.position, event_payload)
                 if _is_callback_history_event(light_event):
-                    await upsert(
+                    upsert(
                         node_id,
                         "callback_history",
                         event_key,
@@ -1369,7 +1382,7 @@ class GraphMaintainedReadModelWriter:
                             accepted_record["producer_work_position"] = retained_record[
                                 "producer_work_position"
                             ]
-                    await upsert(
+                    upsert(
                         node_id,
                         "output_records",
                         record_id,
@@ -1380,7 +1393,7 @@ class GraphMaintainedReadModelWriter:
                 node_id = payload.get("producer_node_id")
                 record_id = payload.get("record_id")
                 if isinstance(node_id, str) and isinstance(record_id, str):
-                    await upsert(
+                    upsert(
                         node_id,
                         "file_state_records",
                         record_id,
@@ -1392,7 +1405,7 @@ class GraphMaintainedReadModelWriter:
                 lease_id = payload.get("lease_id")
                 if isinstance(node_id, str) and isinstance(lease_id, str):
                     summary = summaries.get(node_id)
-                    await upsert(
+                    upsert(
                         node_id,
                         "leases",
                         lease_id,
@@ -1412,6 +1425,8 @@ class GraphMaintainedReadModelWriter:
                 lease_id = payload.get("lease_id")
                 if not isinstance(lease_id, str):
                     continue
+                # The query below must see a lease granted earlier in this batch.
+                await write_pending()
                 lease_payload_bytes = func.length(
                     sql_cast(GraphNodeDetailCollectionFactModel.payload_json, LargeBinary)
                 )
@@ -1443,43 +1458,52 @@ class GraphMaintainedReadModelWriter:
                     lease = cast(dict[str, Any], json.loads(str(fact.bounded_payload_json)))
                     lease["state"] = light_event.event_type.removeprefix("lease_")
                     if fact.node_id not in node_ids:
-                        await upsert(
+                        upsert(
                             fact.node_id,
                             "events",
                             event_key,
                             light_event.position,
                             event_payload,
                         )
-                    await upsert(
+                    upsert(
                         fact.node_id,
                         "leases",
                         lease_id,
                         light_event.position,
                         lease,
                     )
+        await write_pending()
         return affected
 
-    async def _read_node_detail_collection_prefix(
-        self,
-        run_id: str,
-        node_id: str,
-        collection_name: str,
-    ) -> tuple[list[dict[str, Any]], int, dict[str, Any] | None]:
-        """Compatibility delegate used by summary maintenance."""
-        from orchestrator.graph_runtime.node_detail_readers import GraphNodeDetailReader
+    async def _collection_facts(
+        self, run_id: str, keys: list[tuple[str, str, str]]
+    ) -> dict[tuple[str, str, str], GraphNodeDetailCollectionFactModel]:
+        """Load the stored rows for these (node, collection, item) keys together."""
+        if not keys:
+            return {}
+        wanted = set(keys)
+        collection_names = {key[1] for key in keys}
+        found: dict[tuple[str, str, str], GraphNodeDetailCollectionFactModel] = {}
+        # SQLite bounds the number of variables in one statement.
+        for item_keys in batched(sorted({key[2] for key in keys}), 500):
+            rows = await self._session.scalars(
+                select(GraphNodeDetailCollectionFactModel).where(
+                    GraphNodeDetailCollectionFactModel.run_id == run_id,
+                    GraphNodeDetailCollectionFactModel.collection_name.in_(collection_names),
+                    GraphNodeDetailCollectionFactModel.item_key.in_(item_keys),
+                )
+            )
+            for row in rows:
+                key = (row.node_id, row.collection_name, row.item_key)
+                if key in wanted:
+                    found[key] = row
+        return found
 
-        prefix = await GraphNodeDetailReader(self._session).read_collection_prefix(
-            run_id,
-            node_id,
-            collection_name,
-        )
-        return list(prefix.items), prefix.total_known, prefix.selected_lease
-
-    async def _refresh_node_detail_collections(
+    def _refresh_node_detail_collections(
         self,
         row: GraphNodeDetailSummaryModel,
         *,
-        collection_names: set[str],
+        prefixes: Mapping[str, NodeDetailCollectionPrefix],
         position: int,
     ) -> None:
         """Refresh affected prefixes with scalar counts and capped fact reads."""
@@ -1492,16 +1516,11 @@ class GraphMaintainedReadModelWriter:
         }
         totals: dict[str, int] = {}
         active_lease = dict(row.active_lease) if row.active_lease is not None else None
-        for name in sorted(collection_names):
-            retained, total_known, selected_lease = await self._read_node_detail_collection_prefix(
-                row.run_id,
-                row.node_id,
-                name,
-            )
-            current_values[name] = retained
-            totals[name] = total_known
+        for name, prefix in sorted(prefixes.items()):
+            current_values[name] = list(prefix.items)
+            totals[name] = prefix.total_known
             if name == "leases":
-                active_lease = selected_lease
+                active_lease = prefix.selected_lease
 
         prompt_summary = dict(row.prompt_summary or {})
         old_contract = prompt_summary.pop(READ_CONTRACT_KEY, None)
@@ -1517,7 +1536,7 @@ class GraphMaintainedReadModelWriter:
             old_collections = cast(dict[str, Any], old_contract).get("collections")
             if isinstance(old_collections, dict):
                 for name, old_metadata in cast(dict[str, Any], old_collections).items():
-                    if name not in collection_names and isinstance(old_metadata, dict):
+                    if name not in prefixes and isinstance(old_metadata, dict):
                         metadata[name] = dict(cast(dict[str, Any], old_metadata))
 
         exact_metadata: dict[str, dict[str, Any]] = {}
@@ -1626,7 +1645,14 @@ class GraphMaintainedReadModelWriter:
             assign_projection_snapshot,
         )
 
-        row = await self._session.get(GraphProjectionCheckpointModel, run_id)
+        # A supplied projection replaces the envelope, so do not decode the old one.
+        row = await self._session.get(
+            GraphProjectionCheckpointModel,
+            run_id,
+            options=(
+                None if projection is None else [defer(GraphProjectionCheckpointModel.envelope)]
+            ),
+        )
         if projection is None:
             projection = initial_projection() if row is None and expected_position == 0 else None
             if projection is None:
@@ -1670,10 +1696,6 @@ class GraphMaintainedReadModelWriter:
             checkpoint_row = GraphProjectionCheckpointModel(run_id=run_id)
             self._session.add(checkpoint_row)
         assign_projection_checkpoint(checkpoint_row, run_id, projection, position)
-        unchanged = previous_projection is not None and archival_views_are_semantically_unchanged(
-            previous_projection,
-            projection,
-        )
         archival = await self._session.get(GraphArchivalViewCheckpointModel, run_id)
         if archival is None:
             self._session.add(
@@ -1685,9 +1707,10 @@ class GraphMaintainedReadModelWriter:
             )
         elif archival.position != position or archival.target_position is not None:
             if (
-                unchanged
-                and archival.position == expected_position
+                archival.position == expected_position
                 and archival.target_position is None
+                and previous_projection is not None
+                and archival_views_are_semantically_unchanged(previous_projection, projection)
             ):
                 archival.position = position
             else:

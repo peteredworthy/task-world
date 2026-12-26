@@ -115,13 +115,15 @@ async def read_execution_budget_state(
 ) -> ExecutionBudgetState | None:
     """Read bounded SQL aggregates, never rehydrate a run's graph event history."""
     run = await session.get(RunModel, run_id)
+    if run is None:
+        return None
     try:
         admission = await validate_bound_evaluation_run(session, run_id=run_id, now=now)
     except EvaluationAdmissionError as exc:
         raise GraphExecutionBudgetExhaustedError(
             f"{GRAPH_BUDGET_EXHAUSTED}: {exc.cause}: {exc}"
         ) from exc
-    if run is None or "graph_execution_budget" not in run.config:
+    if "graph_execution_budget" not in run.config:
         return None
     policy = GraphExecutionBudget.model_validate(run.config["graph_execution_budget"])
     graph_rows = EventV2Model.aggregate_id == f"graph:{run_id}"

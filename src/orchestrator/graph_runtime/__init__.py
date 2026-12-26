@@ -4,8 +4,17 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from orchestrator.graph_runtime.evaluation_probe import (
+        FrozenEvaluationBench,
         FrozenEvaluationProbeResult,
+        frozen_evaluation_bench,
         run_frozen_evaluation_api_probe,
+    )
+    from orchestrator.graph_runtime.joined_reliable_plan_driver import (
+        JoinedCaseId,
+        JoinedDriverEvidence,
+        JoinedQualificationError,
+        joined_outcome_cause,
+        run_joined_driver_case,
     )
     from orchestrator.graph_runtime.reliable_plan_scenarios import (
         ReliablePlanJoinedCaseRun,
@@ -13,6 +22,7 @@ if TYPE_CHECKING:
         ReliablePlanQualificationRun,
         ReliablePlanScenarioAssertionError,
         qualify_reliable_plan_joined_run,
+        run_joined_cases_in_processes,
         run_reliable_plan_joined_cases,
         run_reliable_plan_product_path_scenarios,
     )
@@ -547,6 +557,12 @@ __all__ = [
     "reconcile_runtime",
     "run_reliable_plan_product_path_scenarios",
     "run_reliable_plan_joined_cases",
+    "JoinedCaseId",
+    "JoinedDriverEvidence",
+    "JoinedQualificationError",
+    "joined_outcome_cause",
+    "run_joined_cases_in_processes",
+    "run_joined_driver_case",
     "qualify_reliable_plan_joined_run",
     "capture_reliable_plan_rejection_evidence",
     "capture_source_identity",
@@ -586,6 +602,7 @@ from orchestrator.graph_runtime.evaluation_authority import (
 )
 from orchestrator.graph_runtime.evaluation_fixtures import (
     EvaluationCaseId,
+    check_evaluation_candidate,
     evaluation_case_config,
     evaluation_hash,
     frozen_evaluation_card,
@@ -601,6 +618,7 @@ from orchestrator.graph_runtime.evaluation_oracle import (
 
 __all__ += [
     "EvaluationAdmissionError",
+    "check_evaluation_candidate",
     "EvaluationBatchAuthority",
     "EvaluationCaseSource",
     "EvaluationRunAdmission",
@@ -626,22 +644,40 @@ __all__ += [
     "verification_finding_matches_fixture",
     "evaluate_evaluation_records",
     "inspect_evaluation_tree_async",
+    "FrozenEvaluationBench",
     "FrozenEvaluationProbeResult",
+    "frozen_evaluation_bench",
     "run_frozen_evaluation_api_probe",
 ]
 
 
 def __getattr__(name: str) -> object:
     """Load qualification helpers only when the public entry point is requested."""
-    if name in {"FrozenEvaluationProbeResult", "run_frozen_evaluation_api_probe"}:
+    if name in {
+        "FrozenEvaluationBench",
+        "FrozenEvaluationProbeResult",
+        "frozen_evaluation_bench",
+        "run_frozen_evaluation_api_probe",
+    }:
         from orchestrator.graph_runtime import evaluation_probe
 
         return getattr(evaluation_probe, name)
+    if name in {
+        "JoinedCaseId",
+        "JoinedDriverEvidence",
+        "JoinedQualificationError",
+        "joined_outcome_cause",
+        "run_joined_driver_case",
+    }:
+        from orchestrator.graph_runtime import joined_reliable_plan_driver
+
+        return getattr(joined_reliable_plan_driver, name)
     if name in {
         "qualify_reliable_plan_joined_run",
         "ReliablePlanJoinedCaseRun",
         "ReliablePlanQualificationRun",
         "run_reliable_plan_product_path_scenarios",
+        "run_joined_cases_in_processes",
         "run_reliable_plan_joined_cases",
         "ReliablePlanProductPathRunner",
         "ReliablePlanScenarioAssertionError",

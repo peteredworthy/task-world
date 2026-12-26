@@ -15,6 +15,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from orchestrator.git.process import git_command
+
 
 def resolve_main_worktree(run_worktree: Path | str) -> Path | None:
     """Return the repo's primary (main) worktree for a linked run worktree.
@@ -25,7 +27,8 @@ def resolve_main_worktree(run_worktree: Path | str) -> Path | None:
     run_worktree = Path(run_worktree)
     try:
         proc = subprocess.run(
-            ["git", "-C", str(run_worktree), "rev-parse", "--git-common-dir"],
+            git_command(run_worktree, "rev-parse", "--git-common-dir"),
+            close_fds=False,
             capture_output=True,
             text=True,
             timeout=10,
@@ -58,16 +61,10 @@ def dirty_paths(worktree: Path | str) -> set[str]:
     """
     try:
         proc = subprocess.run(
-            [
-                "git",
-                "-C",
-                str(worktree),
-                "status",
-                "--porcelain",
-                "--",
-                ".",
-                *ORCHESTRATOR_STATE_PATHSPECS,
-            ],
+            git_command(
+                worktree, "status", "--porcelain", "--", ".", *ORCHESTRATOR_STATE_PATHSPECS
+            ),
+            close_fds=False,
             capture_output=True,
             text=True,
             timeout=30,

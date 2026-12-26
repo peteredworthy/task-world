@@ -7,6 +7,7 @@ import os
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from copy import copy
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +46,15 @@ logger = logging.getLogger(__name__)
 
 
 _STARTUP_RECOVERY_RUN_STAGGER_SECONDS = 0.25
+
+
+@cache
+def _project_root(directory: Path) -> Path:
+    """The main checkout that ``directory`` belongs to. Asks Git once per process."""
+    root = resolve_main_worktree(directory)
+    if root is None:
+        raise ValueError("artifact_project_root is required outside a git worktree")
+    return root
 
 
 async def cleanup_startup_worktrees_once(
@@ -329,7 +339,7 @@ async def run_graph_archival_maintenance(app: FastAPI) -> None:
 
 @asynccontextmanager
 async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
-    """Application lifespan: create tables on startup, dispose engine on shutdown."""
+    """Application lifespan: create tables on startup, stop background work on shutdown."""
     from orchestrator.db import RunRepository
     from orchestrator.api.deps import (
         make_graph_lifecycle_service_factory,
@@ -348,14 +358,11 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
 
         # Validate recovery inputs without importing history or starting execution.
         journal_path = resolve_default_journal_path(app.state.engine.url.database)
-        try:
-            async with session_factory() as session:
-                await bootstrap_from_jsonl(
-                    session, journal_path, ProjectionRegistry(), validate_only=True
-                )
-            yield
-        finally:
-            await app.state.engine.dispose()
+        async with session_factory() as session:
+            await bootstrap_from_jsonl(
+                session, journal_path, ProjectionRegistry(), validate_only=True
+            )
+        yield
         return
 
     # Validate current graph-only journals on every startup. Import and rebuild
@@ -472,20 +479,19 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
     app.state.signal_consumer = signal_consumer
     await signal_consumer.start()
 
-    # Register quota-capable agent instances for the tool detector.  Deferred
-    # to lifespan so optional heavy SDKs (openhands.sdk ~1.5s) are not imported
-    # at create_app() time.  Test fixtures skip lifespan, so quota stays None.
+    # Register quota-capable agent instances for the tool detector.
+    # Test fixtures skip lifespan, so quota stays None.
     try:
         from orchestrator.runners import (  # noqa: PLC0415
             ClaudeCliQuotaAgent,
             CodexServerAgent,
-            OpenHandsAgent,
+            OpenHandsQuotaAgent,
         )
 
         tool_detector = getattr(app.state, "tool_detector", None)
         if tool_detector is not None:
             for _agent in [
-                OpenHandsAgent(),
+                OpenHandsQuotaAgent(),
                 CodexServerAgent(),
                 ClaudeCliQuotaAgent(),
             ]:
@@ -522,22 +528,27 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
     # Stop signal consumer
     await signal_consumer.stop()
 
-    await app.state.engine.dispose()
-
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    """Log application lifecycle boundaries around the full core lifespan."""
+    """Log the boundaries of the core lifespan, then close the database."""
     session_dir = os.environ.get("ORCHESTRATOR_SERVER_SESSION_DIR")
     session_id = Path(session_dir).name if session_dir else None
     logger.info("Server lifespan starting pid=%s session=%s", os.getpid(), session_id)
     try:
-        async with _lifespan_core(app):
-            logger.info("Server lifespan ready pid=%s session=%s", os.getpid(), session_id)
-            try:
-                yield
-            finally:
-                logger.info("Server lifespan stopping pid=%s session=%s", os.getpid(), session_id)
+        try:
+            async with _lifespan_core(app):
+                logger.info("Server lifespan ready pid=%s session=%s", os.getpid(), session_id)
+                try:
+                    yield
+                finally:
+                    logger.info(
+                        "Server lifespan stopping pid=%s session=%s", os.getpid(), session_id
+                    )
+        finally:
+            # Also after a refused startup: idle connections would leave WAL files
+            # behind, and a restore refuses a path that has them.
+            await app.state.engine.dispose()
     except BaseException:
         logger.exception(
             "Server lifespan terminated with an error pid=%s session=%s", os.getpid(), session_id
@@ -590,9 +601,7 @@ def _install_state(
     app.state.session_factory = create_session_factory(engine)
     app.state.routine_dirs = routine_dirs or []
     app.state.global_config = global_cfg
-    project_root = artifact_project_root or resolve_main_worktree(Path.cwd())
-    if project_root is None:
-        raise ValueError("artifact_project_root is required outside a git worktree")
+    project_root = artifact_project_root or _project_root(Path.cwd())
     app.state.artifact_store = FilesystemArtifactStore(project_root / ".orchestrator" / "artifacts")
     app.state.artifact_root_resolver = ArtifactRootResolver(global_cfg.paths.get_repos_path())
     app.state.artifact_store_resolver = ArtifactStoreResolver(app.state.artifact_root_resolver)
@@ -624,8 +633,7 @@ def _install_state(
 
     discover_agents()
 
-    # Agent tool detector — no quota agents at create_app() time to avoid
-    # importing optional heavy SDKs (openhands.sdk ~1.5s) on every worker startup.
+    # Agent tool detector — no quota agents at create_app() time.
     # Quota agents are registered in _lifespan (below), which only fires for
     # the live server — test fixtures using ASGITransport skip lifespan entirely.
     from orchestrator.runners import ToolDetector

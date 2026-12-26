@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 import json
 from copy import deepcopy
 from pathlib import Path
@@ -13,9 +14,14 @@ from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.graph import (
     Actor,
     ActorKind,
+    DecisionCompilation,
+    EventEnvelope,
     FakeClock,
+    GraphProjection,
     PatchCommandContext,
     SequentialIdGenerator,
+    apply_command,
+    build_projection,
     compile_batch_decision,
     compile_correction_decision,
     resolve_batch_decision_context,
@@ -63,226 +69,193 @@ async def _load(root: Path, through: int, *, events: tuple[Any, ...] | None = No
     return engine, sessions, controller
 
 
-async def _generated_gap_nodes(root: Path) -> dict[str, dict[str, Any]]:
-    engine, _sessions, controller = await _load(root, 145)
-    try:
-        incident = _incident()
-        projection = await controller.read_projection(incident["source_run_id"])
-        compiled = compile_batch_decision(
-            projection,
-            node_id=incident["initial_successor_node_id"],
-            decision_request_id=incident["initial_successor_request_id"],
-            base_graph_position=145,
-            answer=incident["proceed_answer"],
-        )
-        return {
-            op["node"]["node_id"]: op["node"]
-            for op in compiled.ops
-            if op.get("op") == "create_node" and op["node"].get("role") == "gap_planner"
-        }
-    finally:
-        await engine.dispose()
-
-
-async def _verified_rework_events(root: Path) -> tuple[Any, ...]:
-    generation = root / "producer"
-    generation.mkdir()
-    gaps = await _generated_gap_nodes(generation)
-    seed = tuple(
+def _stored(events: Iterable[EventEnvelope]) -> list[EventEnvelope]:
+    """Captured events as the store reads them back: only decision answers keep a version."""
+    return [
         event.model_copy(
-            update={
-                "payload": {
-                    **event.payload,
-                    "planning_horizon": gaps[event.payload["node_id"]].get("planning_horizon"),
-                }
-            }
+            update={"payload": {k: v for k, v in event.payload.items() if k != "schema_version"}}
         )
-        if event.event_type == "node_created" and event.payload.get("node_id") in gaps
+        if event.payload.get("record_type") != "decision_answer"
         else event
-        for event in _events()
+        for event in events
+    ]
+
+
+def _project(events: Iterable[EventEnvelope]) -> GraphProjection:
+    return build_projection(_stored(events))
+
+
+def _created(compiled: DecisionCompilation) -> dict[str, dict[str, Any]]:
+    return {
+        op["node"]["node_id"]: op["node"] for op in compiled.ops if op.get("op") == "create_node"
+    }
+
+
+def _generated_gap_nodes() -> dict[str, dict[str, Any]]:
+    """The recovery planners today's compiler creates for the captured first batch."""
+    incident = _incident()
+    batch = compile_batch_decision(
+        _project(_events()[:145]),
+        node_id=incident["initial_successor_node_id"],
+        decision_request_id=incident["initial_successor_request_id"],
+        base_graph_position=145,
+        answer=incident["proceed_answer"],
     )
-    setup = root / "amendment"
-    setup.mkdir()
-    engine, _sessions, controller = await _load(setup, 281, events=seed)
-    try:
-        fixture = _incident()
-        projection = await controller.read_projection(fixture["source_run_id"])
-        request_id = seed[313].payload["value"]["decision_request_id"]
-        compiled = compile_correction_decision(
-            projection,
-            node_id=fixture["gap_node_id"],
-            decision_request_id=request_id,
-            base_graph_position=281,
-            answer=fixture["amendment_answer"],
-        )
-        nodes = {
-            op["node"]["node_id"]: op["node"]
-            for op in compiled.ops
-            if op.get("op") == "create_node"
-        }
-        assert fixture["amendment_successor_node_id"] in nodes
-        events = [
+    return {
+        node_id: node
+        for node_id, node in _created(batch).items()
+        if node.get("role") == "gap_planner"
+    }
+
+
+def _verified_refinement_events() -> tuple[EventEnvelope, ...]:
+    """The captured run up to its verified plan refinement, as today's compiler writes it.
+
+    The capture predates the fix for its recovery planners' horizons. The exact
+    plan, failed verification, passed check and accepted refinement stay as
+    captured. Only the nodes the two decisions create are compiled again.
+    """
+    incident, captured = _incident(), _events()
+
+    def rewrite(nodes: dict[str, dict[str, Any]], through: int) -> list[EventEnvelope]:
+        return [
             event.model_copy(
                 update={"payload": {**event.payload, **nodes[event.payload["node_id"]]}}
             )
             if event.event_type == "node_created" and event.payload.get("node_id") in nodes
             else event
-            for event in seed[:358]
+            for event in captured[:through]
         ]
-        edge = next(
-            op
-            for op in compiled.ops
-            if op.get("op") == "create_edge"
-            and op.get("to_node_id") == fixture["amendment_successor_node_id"]
-            and op.get("to_port") == "verification_evidence"
-        )
+
+    horizons = {
+        node_id: {"planning_horizon": node["planning_horizon"]}
+        for node_id, node in _generated_gap_nodes().items()
+    }
+    correction = compile_correction_decision(
+        _project(rewrite(horizons, 281)),
+        node_id=incident["gap_node_id"],
+        decision_request_id=captured[313].payload["value"]["decision_request_id"],
+        base_graph_position=281,
+        answer=incident["amendment_answer"],
+    )
+    events = rewrite(horizons | _created(correction), 358)
+    (evidence,) = [
+        {key: value for key, value in op.items() if key != "op"}
+        for op in correction.ops
+        if op.get("op") == "create_edge"
+        and op["to_node_id"] == incident["amendment_successor_node_id"]
+        and op["to_port"] == "verification_evidence"
+    ]
+    record_id = evidence["accepted_record_selector"]["record_id"]
+    bound = {
+        "edge_id": evidence["edge_id"],
+        "to_node_id": evidence["to_node_id"],
+        "to_port": "verification_evidence",
+        "record_ids": [record_id],
+        "bound_at_position": 360,
+        "record_bound_positions": {record_id: 266},
+    }
+    for event_type, payload in (("edge_created", evidence), ("input_bound", bound)):
         events.append(
             events[-1].model_copy(
                 update={
-                    "event_id": "derived-failed-evidence-edge",
-                    "position": 359,
-                    "event_type": "edge_created",
-                    "payload": {key: value for key, value in edge.items() if key != "op"},
+                    "event_id": f"derived-failed-evidence-{event_type}",
+                    "position": len(events) + 1,
+                    "event_type": event_type,
+                    "payload": payload,
                 }
             )
         )
-        record_id = edge["accepted_record_selector"]["record_id"]
-        events.append(
-            events[-1].model_copy(
-                update={
-                    "event_id": "derived-failed-evidence-bound",
-                    "position": 360,
-                    "event_type": "input_bound",
-                    "payload": {
-                        "edge_id": edge["edge_id"],
-                        "to_node_id": edge["to_node_id"],
-                        "to_port": "verification_evidence",
-                        "record_ids": [record_id],
-                        "bound_at_position": 360,
-                        "record_bound_positions": {record_id: 266},
-                    },
-                }
-            )
-        )
-        return tuple(events)
-    finally:
-        await engine.dispose()
+    return tuple(events)
 
 
-async def test_verified_amendment_rework_binds_exact_failed_candidate_report(
-    tmp_path: Path,
-) -> None:
-    events = await _verified_rework_events(tmp_path)
-    target = tmp_path / "proof"
-    target.mkdir()
-    engine, _sessions, controller = await _load(target, len(events), events=events)
-    try:
-        fixture = _incident()
-        projection = await controller.read_projection(fixture["source_run_id"])
-        resolved = resolve_batch_decision_context(
-            projection, fixture["amendment_successor_node_id"]
-        )
-        assert resolved.rework_failure is not None and resolved.rework_failure.outcome == "failed"
-        assert any(
-            item.record_id == resolved.rework_failure.record_id
-            and item.port == "verification_evidence"
-            for item in resolved.bound_inputs
-        )
-    finally:
-        await engine.dispose()
+@pytest.fixture(scope="module")
+def rejected_batch() -> GraphProjection:
+    """The captured run after the verifier rejected a batch whose check had passed."""
+    return _project(_events()[:281])
 
 
-async def test_effectful_constructor_supplies_current_horizon_to_all_recovery_planners(
-    tmp_path: Path,
-) -> None:
-    gaps = await _generated_gap_nodes(tmp_path)
+def _correct(projection: GraphProjection) -> DecisionCompilation:
+    incident = _incident()
+    return compile_correction_decision(
+        projection,
+        node_id=incident["gap_node_id"],
+        decision_request_id="captured-semantic-correction",
+        base_graph_position=281,
+        answer=incident["corrective_answer"],
+    )
+
+
+def _submit(
+    projection: GraphProjection, patch_id: str, ops: Iterable[dict[str, Any]]
+) -> list[EventEnvelope]:
+    incident = _incident()
+    return apply_command(
+        projection,
+        list(_events()[:281]),
+        "submit_patch",
+        {"patch_id": patch_id, "base_graph_position": 281, "ops": list(ops)},
+        PatchCommandContext(
+            run_id=incident["source_run_id"],
+            current_graph_position=281,
+            proposed_by_node_id=incident["gap_node_id"],
+            actor_role="planner",
+            actor=Actor(kind=ActorKind.CONTROLLER),
+        ),
+        FakeClock(),
+        SequentialIdGenerator(),
+    )
+
+
+def test_verified_amendment_rework_binds_exact_failed_candidate_report() -> None:
+    projection = _project(_verified_refinement_events())
+    resolved = resolve_batch_decision_context(
+        projection, _incident()["amendment_successor_node_id"]
+    )
+    assert resolved.rework_failure is not None and resolved.rework_failure.outcome == "failed"
+    assert any(
+        item.record_id == resolved.rework_failure.record_id and item.port == "verification_evidence"
+        for item in resolved.bound_inputs
+    )
+
+
+def test_effectful_constructor_supplies_current_horizon_to_all_recovery_planners() -> None:
+    gaps = _generated_gap_nodes()
     assert len(gaps) == 3
     assert all(node.get("planning_horizon") == 1 for node in gaps.values())
 
 
-async def test_semantic_verification_failure_can_bind_passed_check_without_relabeling_it_failed(
-    tmp_path: Path,
+def test_semantic_verification_failure_can_bind_passed_check_without_relabeling_it_failed(
+    rejected_batch: GraphProjection,
 ) -> None:
-    engine, _sessions, controller = await _load(tmp_path, 281)
-    try:
-        incident = _incident()
-        projection = await controller.read_projection(incident["source_run_id"])
-        compiled = compile_correction_decision(
-            projection,
-            node_id=incident["gap_node_id"],
-            decision_request_id="captured-semantic-correction",
-            base_graph_position=281,
-            answer=incident["corrective_answer"],
-        )
-        worker = next(
-            op["node"]
-            for op in compiled.ops
-            if op.get("op") == "create_node" and op["node"].get("kind") == "worker"
-        )
-        assert worker["correction_trigger"] == "failed_semantic_verification"
-        assert worker["failed_check_record_ids"] == []
-        assert worker["evidence_check_record_ids"]
-        check_edges = [
-            op
-            for op in compiled.ops
-            if op.get("op") == "create_edge"
-            and op.get("to_node_id") == worker["node_id"]
-            and op.get("to_port") == "check_result"
-        ]
-        assert all(edge["accepted_record_selector"]["status"] == "passed" for edge in check_edges)
-        applied = await controller.handle_command(
-            incident["source_run_id"],
-            281,
-            "submit_patch",
-            {"patch_id": compiled.patch_id, "base_graph_position": 281, "ops": list(compiled.ops)},
-            context=PatchCommandContext(
-                run_id=incident["source_run_id"],
-                current_graph_position=281,
-                proposed_by_node_id=incident["gap_node_id"],
-                actor_role="planner",
-                actor=Actor(kind=ActorKind.CONTROLLER),
-            ),
-        )
-        assert applied.events[0].event_type == "graph_patch_accepted", applied.events
-    finally:
-        await engine.dispose()
+    compiled = _correct(rejected_batch)
+    worker = next(node for node in _created(compiled).values() if node.get("kind") == "worker")
+    assert worker["correction_trigger"] == "failed_semantic_verification"
+    assert worker["failed_check_record_ids"] == []
+    assert worker["evidence_check_record_ids"]
+    check_edges = [
+        op
+        for op in compiled.ops
+        if op.get("op") == "create_edge"
+        and op.get("to_node_id") == worker["node_id"]
+        and op.get("to_port") == "check_result"
+    ]
+    assert all(edge["accepted_record_selector"]["status"] == "passed" for edge in check_edges)
+    events = _submit(rejected_batch, compiled.patch_id, compiled.ops)
+    assert events[0].event_type == "graph_patch_accepted", events
 
 
-async def test_passed_correction_evidence_cannot_be_claimed_as_failed_check_ids(
-    tmp_path: Path,
+def test_passed_correction_evidence_cannot_be_claimed_as_failed_check_ids(
+    rejected_batch: GraphProjection,
 ) -> None:
-    engine, _sessions, controller = await _load(tmp_path, 281)
-    try:
-        incident = _incident()
-        projection = await controller.read_projection(incident["source_run_id"])
-        compiled = compile_correction_decision(
-            projection,
-            node_id=incident["gap_node_id"],
-            decision_request_id="forged-failure",
-            base_graph_position=281,
-            answer=incident["corrective_answer"],
-        )
-        ops = deepcopy(list(compiled.ops))
-        worker = next(
-            op["node"]
-            for op in ops
-            if op.get("op") == "create_node" and op["node"].get("kind") == "worker"
-        )
-        worker["failed_check_record_ids"] = list(worker["evidence_check_record_ids"])
-        applied = await controller.handle_command(
-            incident["source_run_id"],
-            281,
-            "submit_patch",
-            {"patch_id": compiled.patch_id, "base_graph_position": 281, "ops": ops},
-            context=PatchCommandContext(
-                run_id=incident["source_run_id"],
-                current_graph_position=281,
-                proposed_by_node_id=incident["gap_node_id"],
-                actor_role="planner",
-                actor=Actor(kind=ActorKind.CONTROLLER),
-            ),
-        )
-        assert not any(event.event_type == "graph_patch_accepted" for event in applied.events)
-        assert any(event.event_type == "graph_patch_rejected" for event in applied.events)
-    finally:
-        await engine.dispose()
+    compiled = _correct(rejected_batch)
+    ops = deepcopy(list(compiled.ops))
+    worker = next(
+        op["node"]
+        for op in ops
+        if op.get("op") == "create_node" and op["node"].get("kind") == "worker"
+    )
+    worker["failed_check_record_ids"] = list(worker["evidence_check_record_ids"])
+    events = _submit(rejected_batch, compiled.patch_id, ops)
+    assert not any(event.event_type == "graph_patch_accepted" for event in events)
+    assert any(event.event_type == "graph_patch_rejected" for event in events)

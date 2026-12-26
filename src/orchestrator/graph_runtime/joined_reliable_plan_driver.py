@@ -445,13 +445,14 @@ def _candidate_matches(
     )
 
 
-def _outcome_cause(
+def joined_outcome_cause(
     case_id: JoinedCaseId,
     graph_status: RunStatus,
     records: list[Any],
     events: list[Any],
     projection: Any,
 ) -> str:
+    """Name the durable cause of the case's declared outcome, or refuse the run."""
     answers = [record for record in records if isinstance(record, DecisionAnswerRecord)]
     decisions = [record.value.answer for record in answers]
     recovery_reasons = [
@@ -848,6 +849,8 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
         await controller.handle_command(run_id, accepted.projection_position, "start", {})
         await consumer.start()
         consumer_started = True
+        # Otherwise the first periodic liveness pass, 30 s later, starts the driver.
+        await consumer.arm_graph_run(run_id)
 
         if case_id == "cancellation-restart":
             await asyncio.wait_for(factory.worker_started.wait(), timeout=CASE_HANG_GUARD_SECONDS)
@@ -1012,7 +1015,7 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
             raise JoinedQualificationError(
                 f"joined case graph lifecycle is not settled: {graph_lifecycle.status}"
             ) from exc
-        outcome_cause = _outcome_cause(
+        outcome_cause = joined_outcome_cause(
             case_id,
             qualification_status,
             records,
@@ -1127,4 +1130,10 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
         await engine.dispose()
 
 
-__all__ = ["JoinedDriverEvidence", "run_joined_driver_case"]
+__all__ = [
+    "JoinedCaseId",
+    "JoinedDriverEvidence",
+    "JoinedQualificationError",
+    "joined_outcome_cause",
+    "run_joined_driver_case",
+]

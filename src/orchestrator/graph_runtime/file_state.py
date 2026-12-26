@@ -17,6 +17,7 @@ from orchestrator.git import (
     SnapshotResult,
     WorktreeError,
     delete_snapshot_ref,
+    git_command,
     snapshot,
 )
 from orchestrator.graph import (
@@ -656,8 +657,8 @@ def _run_git(cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
     }
     try:
         result = subprocess.run(
-            [_git_executable(), *args],
-            cwd=cwd,
+            git_command(cwd, *args, executable=_git_executable()),
+            close_fds=False,
             capture_output=True,
             text=True,
             timeout=30,

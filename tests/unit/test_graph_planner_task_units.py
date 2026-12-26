@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from copy import deepcopy
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +17,7 @@ from hypothesis.stateful import RuleBasedStateMachine, rule
 from orchestrator.config import (
     CodingProgram,
     ProgramCommand,
+    RoutineConfig,
     RoutineValidationError,
     load_routine_from_path,
 )
@@ -23,17 +26,22 @@ from orchestrator.graph import (
     Actor,
     ActorKind,
     EdgeProjection,
+    FakeClock,
     GraphProjection,
     PatchCommandContext,
+    SequentialIdGenerator,
     apply_command,
     build_projection,
+    compile_routine,
     edges_view,
     file_state_records_view,
+    initial_projection,
     input_bindings_for_node_view,
     input_bindings_view,
     leases_view,
     node_kinds_view,
     node_payload_view,
+    node_roles_view,
     node_states_view,
     output_record_payloads_view,
     reduce_event,
@@ -49,7 +57,7 @@ from tests.unit.graph_task_unit_harness import (
     UnitRun,
     durable_event,
     rejections,
-    unit_routine,
+    started_run,
     _check_record,
     _callback_payload,
     _verification_record,
@@ -166,7 +174,7 @@ def _checked_patch(
 
 
 def test_horizon_patch_declares_worker_and_bound_evaluators_atomically_and_replays() -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     emitted, events, projection = _accepted(run, _horizon_ops())
     declarations = [event for event in emitted if event.event_type == "task_unit_declared"]
     assert len(declarations) == 1
@@ -210,7 +218,7 @@ def test_two_verifiers_wait_for_both_and_revise_if_either_fails(
     first_verdict: str, second_verdict: str
 ) -> None:
     """One failing evaluator decides a revision regardless of delivery order."""
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     ops = _horizon_ops()[:3]
     second = deepcopy(ops[1])
     second["node"]["node_id"] = "verifier-validation-second"
@@ -303,7 +311,7 @@ def test_two_verifiers_wait_for_both_and_revise_if_either_fails(
 def test_new_unit_members_must_begin_planned_without_changing_the_graph(
     node_index: int, state: str
 ) -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     before = run.projection
     ops = _horizon_ops()
     ops[node_index]["node"]["state"] = state
@@ -316,7 +324,7 @@ def test_new_unit_members_must_begin_planned_without_changing_the_graph(
 
 
 def test_candidate_evaluator_with_wrong_exact_record_is_rejected() -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     ops = _horizon_ops()
     ops[2]["accepted_record_selector"]["record_id"] = "some-other-candidate"
     result = _submit(run, ops, "wrong-candidate")
@@ -324,7 +332,7 @@ def test_candidate_evaluator_with_wrong_exact_record_is_rejected() -> None:
 
 
 def test_candidate_selector_for_first_attempt_is_not_pinned_to_that_attempt() -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     ops = _horizon_ops()
     ops[2]["accepted_record_selector"]["record_id"] = "candidate-new"
     emitted, _, _ = _accepted(run, ops)
@@ -340,7 +348,7 @@ def test_candidate_selector_for_first_attempt_is_not_pinned_to_that_attempt() ->
 @pytest.mark.parametrize("edge_index", [2, 4], ids=["verifier", "check"])
 @pytest.mark.parametrize("invalid", ["optional", "state_dependency", "candidate_alias"])
 def test_unit_evaluator_requires_a_bound_current_candidate(edge_index: int, invalid: str) -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     ops = _horizon_ops()
     edge = ops[edge_index]
     if invalid == "optional":
@@ -355,7 +363,7 @@ def test_unit_evaluator_requires_a_bound_current_candidate(edge_index: int, inva
 
 @pytest.mark.parametrize("edge_index", [2, 4], ids=["verifier", "check"])
 def test_optional_duplicate_candidate_edge_cannot_weaken_a_unit(edge_index: int) -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     ops = _horizon_ops()
     duplicate = deepcopy(ops[edge_index])
     duplicate["edge_id"] += "-optional"
@@ -370,7 +378,7 @@ def test_optional_duplicate_candidate_edge_cannot_weaken_a_unit(edge_index: int)
 def test_required_state_dependency_between_unit_members_is_rejected_atomically(
     existing_unit: bool, source_kind: str
 ) -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     if existing_unit:
         _, run.events, run.projection = _accepted(run, _horizon_ops())
     before = run.projection
@@ -398,7 +406,7 @@ def test_required_state_dependency_between_unit_members_is_rejected_atomically(
 
 @pytest.mark.parametrize("existing_unit", [False, True], ids=["new-unit", "existing-unit"])
 def test_optional_state_dependency_does_not_block_unit_members(existing_unit: bool) -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     if existing_unit:
         _, run.events, run.projection = _accepted(run, _horizon_ops())
     ops = [] if existing_unit else _horizon_ops()
@@ -422,7 +430,7 @@ def test_optional_state_dependency_does_not_block_unit_members(existing_unit: bo
 def test_existing_unit_evaluator_cannot_acquire_another_candidate_edge(
     dependency_type: str,
 ) -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     before = run.projection
     result = _submit(
         run,
@@ -448,7 +456,7 @@ def test_existing_unit_evaluator_cannot_acquire_another_candidate_edge(
 
 
 def test_legacy_patch_allows_intra_region_state_dependency() -> None:
-    run = UnitRun(unit_routine(steps=1), task_units=False).start()
+    run = started_run(steps=1, task_units=False)
     ops = _horizon_ops()
     ops.append(
         {
@@ -469,7 +477,7 @@ def test_legacy_patch_allows_intra_region_state_dependency() -> None:
 
 @pytest.mark.parametrize("existing_unit", [False, True], ids=["new-unit", "existing-unit"])
 def test_unit_evaluator_cannot_bind_a_foreign_candidate(existing_unit: bool) -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     discovery = instantiate_horizon_template("discovery_region", region_id="foreign")
     _, run.events, run.projection = _accepted(run, discovery["ops"])
     before = run.projection
@@ -495,7 +503,7 @@ def test_unit_evaluator_cannot_bind_a_foreign_candidate(existing_unit: bool) -> 
 
 
 def test_planner_patch_stays_legacy_when_unit_mode_is_disabled() -> None:
-    run = UnitRun(unit_routine(steps=1), task_units=False).start()
+    run = started_run(steps=1, task_units=False)
     emitted, _, projection = _accepted(run, _horizon_ops())
     assert not any(item.event_type == "task_unit_declared" for item in emitted)
     assert not task_units_view(projection)
@@ -507,7 +515,7 @@ def test_planner_patch_stays_legacy_when_unit_mode_is_disabled() -> None:
 
 @pytest.mark.parametrize("edge_change", ["optional", "state_dependency", "candidate_alias"])
 def test_legacy_candidate_edges_keep_their_existing_admission(edge_change: str) -> None:
-    run = UnitRun(unit_routine(steps=1), task_units=False).start()
+    run = started_run(steps=1, task_units=False)
     ops = _horizon_ops()
     if edge_change == "optional":
         ops[2]["required"] = False
@@ -527,7 +535,7 @@ def test_legacy_candidate_edges_keep_their_existing_admission(edge_change: str) 
 def test_historical_mode_replay_uses_existing_units_only_if_mode_is_missing(
     had_unit: bool, mode: bool | None, expected: bool
 ) -> None:
-    run = UnitRun(unit_routine(steps=1), task_units=had_unit).start()
+    run = started_run(steps=1, task_units=had_unit)
     rewritten = []
     for item in run.events:
         if (
@@ -548,7 +556,7 @@ def test_historical_mode_replay_uses_existing_units_only_if_mode_is_missing(
 
 
 def test_corrective_template_starts_its_new_unit_with_a_fresh_crash_attempt() -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     gap = durable_event(
         graph_event(
             "node_created",
@@ -574,7 +582,7 @@ def test_corrective_template_starts_its_new_unit_with_a_fresh_crash_attempt() ->
 
 
 def test_final_invariant_is_run_scoped_even_when_template_uses_worker_region() -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     final = instantiate_horizon_template("final_invariant_region", region_id="region-new")
     final["ops"][0]["task_region_id"] = "region-new"
     final["ops"][0]["step_id"] = "S-01"
@@ -589,25 +597,12 @@ def test_final_invariant_is_run_scoped_even_when_template_uses_worker_region() -
     assert any(item.event_type == "task_unit_declared" for item in emitted)
 
 
-@pytest.mark.parametrize("final_outcome", ["fail", "pass"])
-@pytest.mark.parametrize(
-    "source_kind",
-    [
-        "unit",
-        "unit_check",
-        "mixed",
-        "wildcard",
-        "backfill",
-        "late_mixed",
-        "late_live",
-        "late_final",
-        "nonunit_backfill",
-    ],
-)
-def test_task_unit_closes_while_workflow_final_invariant_is_pending(
-    source_kind: str, final_outcome: str
-) -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+@cache
+def _unit_closed_before_final(
+    source_kind: str,
+) -> tuple[UnitRun, dict[str, Any], dict[str, Any]]:
+    """Close a revised unit whose workflow final invariant has not run yet."""
+    run = started_run(steps=1)
     original_requirement = "requirement-s-01-t-01-req-1"
     new_requirement = "requirement-implementation-region-new-req-1"
     for source in list(run.events):
@@ -848,6 +843,30 @@ def test_task_unit_closes_while_workflow_final_invariant_is_pending(
     )
     assert run.units()["region-new"].task_state == "accepted"
     assert run.states()["check-final-invariant-region-new"] != "completed"
+    return run, late_edge, final_failure_edge
+
+
+@pytest.mark.parametrize(
+    ("source_kind", "final_outcome"),
+    [
+        # The first three never run the final check. Only a pass retires a wildcard gap.
+        ("unit", "pass"),
+        ("unit_check", "pass"),
+        ("backfill", "pass"),
+        ("wildcard", "pass"),
+        *(
+            (kind, outcome)
+            for kind in ("mixed", "late_mixed", "late_live", "late_final", "nonunit_backfill")
+            for outcome in ("fail", "pass")
+        ),
+    ],
+)
+def test_task_unit_closes_while_workflow_final_invariant_is_pending(
+    source_kind: str, final_outcome: str
+) -> None:
+    closed, late_edge, final_failure_edge = _unit_closed_before_final(source_kind)
+    run = closed.fork()
+    unit = run.units()["region-new"].unit
     if source_kind == "backfill":
         emitted = _submit(run, [late_edge], "late-gap-after-unit-closed")
         assert emitted[0].event_type == "graph_patch_accepted", str(emitted[0].payload)
@@ -865,9 +884,7 @@ def test_task_unit_closes_while_workflow_final_invariant_is_pending(
             event = durable_event(event, len(run.events))
             run.projection = reduce_event(run.projection, event, enforce_relationships=True)
             run.events.append(event)
-    if source_kind in {"mixed", "late_mixed", "late_live", "late_final", "nonunit_backfill"} or (
-        source_kind == "wildcard" and final_outcome == "pass"
-    ):
+    if source_kind not in {"unit", "unit_check", "backfill"}:
         final_node = "check-final-invariant-region-new"
         run.tick()
         assert final_node in run.leases
@@ -980,7 +997,7 @@ def test_task_unit_closes_while_workflow_final_invariant_is_pending(
 
 @pytest.mark.parametrize("gap_case", ["late_wildcard", "mixed_any", "mixed_unrestricted"])
 def test_failed_final_audit_after_unit_pass_leases_correction_and_replays(gap_case: str) -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     old_requirement = "requirement-s-01-t-01-req-1"
     requirement = "requirement-implementation-region-new-req-1"
     for source in list(run.events):
@@ -1229,7 +1246,7 @@ def test_failed_final_audit_after_unit_pass_leases_correction_and_replays(gap_ca
     "mutation", ["missing_verifier", "cross_region", "wildcard", "wildcard_candidate"]
 )
 def test_incomplete_or_ambiguous_candidate_unit_is_rejected(mutation: str) -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     ops = _horizon_ops()
     if mutation == "missing_verifier":
         ops = [ops[0]]
@@ -1249,7 +1266,7 @@ def test_incomplete_or_ambiguous_candidate_unit_is_rejected(mutation: str) -> No
 
 
 def test_read_only_worker_with_explicit_candidate_output_gets_a_unit() -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     worker = _horizon_ops()[0]
     worker["node"]["access_mode"] = "read_only"
     worker["node"]["effect_contract"] = "read_only_semantic"
@@ -1268,7 +1285,7 @@ def test_read_only_worker_with_explicit_candidate_output_gets_a_unit() -> None:
 
 
 def test_later_patch_cannot_add_an_evaluator_in_a_different_region() -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     worker = "worker-s-01-t-01"
     ops = [
         {
@@ -1296,7 +1313,7 @@ def test_later_patch_cannot_add_an_evaluator_in_a_different_region() -> None:
 
 
 def test_read_only_candidate_cannot_bind_a_preexisting_verifier() -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     ops = _horizon_ops()
     _, run.events, run.projection = _accepted(run, [ops[1]])
     ops[0]["node"]["access_mode"] = "read_only"
@@ -1307,7 +1324,7 @@ def test_read_only_candidate_cannot_bind_a_preexisting_verifier() -> None:
 
 
 def test_new_candidate_cannot_share_region_with_unbound_existing_evaluator() -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     ops = _horizon_ops()
     _, run.events, run.projection = _accepted(run, [ops[1]])
     worker = ops[0]
@@ -1326,7 +1343,7 @@ def test_new_candidate_cannot_share_region_with_unbound_existing_evaluator() -> 
 
 
 def test_later_unit_cannot_reuse_a_candidate_prefix() -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     _, run.events, run.projection = _accepted(run, _horizon_ops())
     ops = _horizon_ops()
     for op in ops:
@@ -1345,7 +1362,7 @@ def test_later_unit_cannot_reuse_a_candidate_prefix() -> None:
 
 @pytest.mark.parametrize("kind", ["planner", "revision_attempt"])
 def test_existing_unit_rejects_other_executables_and_composite_attempt(kind: str) -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     region_id = next(iter(task_units_view(run.projection)))
     if kind == "planner":
         ops = [
@@ -1398,7 +1415,7 @@ def test_existing_unit_rejects_other_executables_and_composite_attempt(kind: str
 
 @pytest.mark.parametrize("mutation", ["add", "retire", "rewire_in", "rewire_out", "authority"])
 def test_rejected_patch_cannot_mutate_a_unit_or_rewire_submitted_members(mutation: str) -> None:
-    run = UnitRun(unit_routine(steps=1)).start()
+    run = started_run(steps=1)
     worker = "worker-s-01-t-01"
     verifier = "verifier-s-01-t-01"
     region_id = next(iter(task_units_view(run.projection)))
@@ -1459,10 +1476,8 @@ def test_rejected_patch_cannot_mutate_a_unit_or_rewire_submitted_members(mutatio
 
 
 def test_planner_patch_runs_unit_oracle_and_replays_after_acceptance_and_rejection() -> None:
-    run = UnitRun(unit_routine(steps=1))
-    oracle = UnitInvariantOracle()
-    run.after_command.append(oracle)
-    run.start()
+    run = started_run(steps=1, oracle=True)
+    oracle = run.after_command[0]
     for patch_id, ops, expected in (
         ("valid-unit", _horizon_ops(), "graph_patch_accepted"),
         ("duplicate-unit", _horizon_ops(), "graph_patch_rejected"),
@@ -1485,21 +1500,17 @@ def test_planner_patch_runs_unit_oracle_and_replays_after_acceptance_and_rejecti
 
 
 class GrowingPatchMachine(RuleBasedStateMachine):
-    """Grow a graph through planner admission and replay every decision."""
+    """Grow a graph through planner admission and replay the whole history."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.run = UnitRun(unit_routine(steps=1))
-        self.oracle = UnitInvariantOracle()
-        self.run.after_command.append(self.oracle)
-        self.run.after_command.append(self._check_replay)
-        self.run.start()
+        self.run = started_run(steps=1, oracle=True)
+        self.oracle = self.run.after_command[0]
         self.count = 0
         self.observer_count = 0
 
-    @staticmethod
-    def _check_replay(run: UnitRun, _result: CommandResult) -> None:
-        assert build_projection(run.events) == run.projection
+    def teardown(self) -> None:
+        assert build_projection(self.run.events) == self.run.projection
 
     def _patch(self, ops: list[dict[str, Any]], *, patch_id: str, accepted: bool) -> list[Any]:
         return _checked_patch(self.run, ops, patch_id=patch_id, accepted=accepted)
@@ -1609,7 +1620,6 @@ class GrowingPatchMachine(RuleBasedStateMachine):
             node_id = sorted(leased_members)[0]
             result = self.run.deliver(node_id, verdict=verdict)
             assert not any(item.event_type.endswith("_rejected") for item in result.events)
-        assert build_projection(self.run.events) == self.run.projection
 
 
 GrowingPatchMachine.TestCase.settings = settings(
@@ -1780,10 +1790,8 @@ def test_unit_invariant_oracle_rejects_a_new_executable_inside_an_existing_unit(
 
 def test_unit_invariant_oracle_rejects_revision_on_the_wrong_candidate_snapshot() -> None:
     """The opener and lease cannot agree on the same incorrect base."""
-    run = UnitRun(unit_routine(steps=1))
-    oracle = UnitInvariantOracle()
-    run.after_command.append(oracle)
-    run.start()
+    run = started_run(steps=1, oracle=True)
+    oracle = run.after_command[0]
     assert run.tick() == ["worker-s-01-t-01"]
     run.deliver("worker-s-01-t-01")
     assert set(run.tick()) == {
@@ -1866,6 +1874,7 @@ def test_growing_planner_unit_exhausts_after_repeated_failed_checks() -> None:
         for event in exhausted
         for record_id in event["source_record_ids"]
     )
+    assert build_projection(run.events) == run.projection
 
 
 def test_unit_invariant_oracle_detects_stranded_escalation_planner() -> None:
@@ -1917,27 +1926,93 @@ _SHIPPED_ROUTINES = sorted(
 )
 
 
+# One small routine per compiled shape. Growing a larger routine of the same
+# shape repeats one admission path over more copies of it.
+_SHAPE_ROUTINES = (
+    "demo-task.yaml",
+    "quick-change/routine.yaml",
+    "dynamic-graph-feature/routine.yaml",
+    "read-inventory/routine.yaml",
+    "compare-inventories/routine.yaml",
+    "compare-inventories-local/routine.yaml",
+    "feature-delivery-fixed/routine.yaml",
+)
+
+
+def _launchable(path: Path) -> tuple[RoutineConfig, dict[str, Any]]:
+    """A shipped routine and the run config that approves its program commands."""
+    routine = load_routine_from_path(path)
+    program = routine.graph
+    if not program:
+        return routine, {}
+    if isinstance(program, CodingProgram):
+        names = set(program.checks).union(*(w.checks for w in program.work))
+    else:
+        names = {node.binding for node in program.nodes.values() if node.binding}
+    approved = {name: ProgramCommand(argv=[sys.executable, "-c", "print('{}')"]) for name in names}
+    return routine, {
+        "_program_commands": program.bind_commands(approved),
+        "acceptance_command_timeout_seconds": 180,
+    }
+
+
+def _compiled_graph(routine: RoutineConfig, launch: dict[str, Any]) -> GraphProjection:
+    """Fold a routine's compiled events as the durable store would append them."""
+    compiled = compile_routine(
+        routine,
+        FakeClock(),
+        SequentialIdGenerator(),
+        run_id=f"inventory-{routine.id}",
+        run_config=launch,
+        task_units=True,
+    )
+    projection = initial_projection()
+    for position, event in enumerate(compiled):
+        projection = reduce_event(
+            projection, durable_event(event, position), enforce_relationships=True
+        )
+    return projection
+
+
+def _shape(projection: GraphProjection) -> frozenset[tuple[object, ...]]:
+    """Which kinds of nodes, edges and units a graph has, without names or counts."""
+    kinds, roles = node_kinds_view(projection), node_roles_view(projection)
+    units = task_units_view(projection).values()
+    return frozenset(
+        {
+            *((kind, roles.get(node_id)) for node_id, kind in kinds.items()),
+            *(
+                (
+                    kinds.get(edge.from_node_id, edge.from_node_id),
+                    edge.from_port,
+                    kinds[edge.to_node_id],
+                    re.sub(r"_(requirement-.*|\d+)$", "", edge.to_port),
+                    edge.dependency_type,
+                )
+                for edge in edges_view(projection).values()
+            ),
+            *(
+                ("unit", *sorted({kinds[member] for member in facts.unit.member_node_ids}))
+                for facts in units
+            ),
+        }
+    )
+
+
+@pytest.fixture(scope="module")
+def grown_shapes() -> list[frozenset[tuple[object, ...]]]:
+    return [_shape(_compiled_graph(*_launchable(_ROUTINE_ROOT / name))) for name in _SHAPE_ROUTINES]
+
+
 @pytest.mark.parametrize(
     "path", _SHIPPED_ROUTINES, ids=lambda path: str(path.relative_to(_ROUTINE_ROOT))
 )
-def test_shipped_routine_shapes_accept_and_replay_growing_unit_patches(path: Path) -> None:
+def test_shipped_routines_compile_to_a_shape_whose_growth_is_tested(
+    path: Path, grown_shapes: list[frozenset[tuple[object, ...]]]
+) -> None:
     """Inventory disk candidates, including invalid files omitted by discovery."""
     try:
-        routine = load_routine_from_path(path)
-        launch = {}
-        if routine.graph:
-            program = routine.graph
-            if isinstance(program, CodingProgram):
-                names = set(program.checks).union(*(w.checks for w in program.work))
-            else:
-                names = {node.binding for node in program.nodes.values() if node.binding}
-            approved = {
-                name: ProgramCommand(argv=[sys.executable, "-c", "print('{}')"]) for name in names
-            }
-            launch = {
-                "_program_commands": program.bind_commands(approved),
-                "acceptance_command_timeout_seconds": 180,
-            }
+        routine, launch = _launchable(path)
         validate_graph_routine(routine, task_units=True, run_config=launch)
     except RoutineValidationError as exc:
         # This known invalid file must not disappear from the inventory. If it
@@ -1951,12 +2026,24 @@ def test_shipped_routine_shapes_accept_and_replay_growing_unit_patches(path: Pat
         assert "transitions is unsupported by graph execution" in str(exc)
         return
 
+    graph = _compiled_graph(routine, launch)
+    if routine.steps:
+        assert len(task_units_view(graph)) == sum(len(step.tasks) for step in routine.steps)
+    shape = _shape(graph)
+    assert any(shape <= grown for grown in grown_shapes), (
+        f"no routine in _SHAPE_ROUTINES has this shape: {sorted(map(str, shape))}"
+    )
+
+
+@pytest.mark.parametrize("name", _SHAPE_ROUTINES)
+def test_every_shipped_graph_shape_accepts_and_replays_growing_unit_patches(name: str) -> None:
+    routine, launch = _launchable(_ROUTINE_ROOT / name)
     run = UnitRun(routine, run_id=f"inventory-{routine.id}", run_config=launch)
     run.after_command.append(UnitInvariantOracle())
-    run.after_command.append(GrowingPatchMachine._check_replay)
     run.start()
     accepted = _checked_patch(run, _horizon_ops(), patch_id="inventory-valid", accepted=True)
     assert any(event.event_type == "task_unit_declared" for event in accepted)
     assert "region-new" in task_units_view(run.projection)
     _checked_patch(run, _horizon_ops(), patch_id="inventory-duplicate", accepted=False)
     run.tick(base_snapshot_id="routine-snapshot-record")
+    assert build_projection(run.events) == run.projection

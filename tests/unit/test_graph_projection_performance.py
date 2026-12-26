@@ -1,8 +1,12 @@
-"""Direct deterministic performance contract for pure graph projection replay."""
+"""Direct deterministic performance contract for pure graph projection replay.
+
+Limits are in CPU seconds at the speed of the machine they were set on, so they
+hold beside concurrent workers and on slower cores.
+"""
 
 from datetime import UTC, datetime, timedelta
 from statistics import median
-from time import perf_counter
+from time import thread_time
 from typing import Literal
 
 import pytest
@@ -26,6 +30,8 @@ pytestmark = [pytest.mark.slow, pytest.mark.graph_qualification]
 
 SCENARIOS = ("general", "edge-heavy", "record-heavy")
 EVENT_COUNT = 10_000
+# CPU seconds of _reference_loop on a performance core of an Apple M1 Max.
+REFERENCE_LOOP_SECONDS = 0.0114
 
 
 def _performance_event(index: int, event_type: str, payload: dict[str, object]) -> EventEnvelope:
@@ -132,7 +138,34 @@ def _replay(events: tuple[EventEnvelope, ...]) -> GraphProjection:
     return projection
 
 
-@pytest.mark.xdist_group(name="graph-projection-performance")
+def _reference_loop() -> float:
+    started = thread_time()
+    sum(number * number % 7 for number in range(200_000))
+    return thread_time() - started
+
+
+def _timed_replay(events: tuple[EventEnvelope, ...]) -> tuple[GraphProjection, float]:
+    """Replay, and scale its CPU time by the core's speed just before and after."""
+    before = _reference_loop()
+    started = thread_time()
+    projection = _replay(events)
+    seconds = thread_time() - started
+    return projection, seconds * 2 * REFERENCE_LOOP_SECONDS / (before + _reference_loop())
+
+
+def _assert_median_replay_under(limit: float, events: tuple[EventEnvelope, ...]) -> GraphProjection:
+    """Require the median of three replays under ``limit``, stopping once that is certain."""
+    results: list[GraphProjection] = []
+    samples: list[float] = []
+    while sum(sample < limit for sample in samples) < 2:
+        assert len(samples) < 3, samples
+        projection, seconds = _timed_replay(events)
+        results.append(projection)
+        samples.append(seconds)
+    assert all(result == results[0] for result in results)
+    return results[0]
+
+
 @pytest.mark.parametrize("scenario", SCENARIOS)
 def test_ten_thousand_event_replay_median_is_strictly_subsecond(scenario: str) -> None:
     events = _performance_event_stream(scenario, EVENT_COUNT)
@@ -140,30 +173,21 @@ def test_ten_thousand_event_replay_median_is_strictly_subsecond(scenario: str) -
     assert len({event.event_id for event in events}) == EVENT_COUNT
     assert tuple(event.position for event in events) == tuple(range(EVENT_COUNT))
 
-    warmup = _replay(events)
-    samples: list[float] = []
-    results: list[GraphProjection] = []
-    for _ in range(3):
-        started = perf_counter()
-        results.append(_replay(events))
-        samples.append(perf_counter() - started)
+    projection = _assert_median_replay_under(1.0, events)
 
     expected_nodes = sum(event.event_type == "node_created" for event in events)
     expected_edges = sum(event.event_type == "edge_created" for event in events)
     expected_records = sum(event.event_type == "output_record_accepted" for event in events)
-    assert all(result == warmup for result in results)
-    assert len(node_states_view(warmup)) == expected_nodes
-    assert len(edges_view(warmup)) == expected_edges
-    assert len(accepted_record_summaries_by_id_view(warmup)) == expected_records
+    assert len(node_states_view(projection)) == expected_nodes
+    assert len(edges_view(projection)) == expected_edges
+    assert len(accepted_record_summaries_by_id_view(projection)) == expected_records
     assert expected_nodes > 0
     if scenario != "record-heavy":
         assert expected_edges > 0
     if scenario != "edge-heavy":
         assert expected_records > 0
-    assert median(samples) < 1.0, (scenario, samples)
 
 
-@pytest.mark.xdist_group(name="graph-projection-performance")
 def test_two_hundred_distinct_task_regions_replay_under_half_second() -> None:
     events = tuple(
         _performance_event(
@@ -178,18 +202,11 @@ def test_two_hundred_distinct_task_regions_replay_under_half_second() -> None:
         )
         for index in range(200)
     )
-    warmup = _replay(events)
-    samples: list[float] = []
-    for _ in range(3):
-        started = perf_counter()
-        result = _replay(events)
-        samples.append(perf_counter() - started)
-        assert result == warmup
-    assert len(warmup.tasks) == 200
-    assert median(samples) < 0.5, samples
+    projection = _assert_median_replay_under(0.5, events)
+
+    assert len(projection.tasks) == 200
 
 
-@pytest.mark.xdist_group(name="graph-projection-performance")
 def test_one_thousand_distinct_planned_regions_replay_subquadratically() -> None:
     events = tuple(
         _performance_event(
@@ -204,9 +221,7 @@ def test_one_thousand_distinct_planned_regions_replay_subquadratically() -> None
         )
         for index in range(1000)
     )
-    started = perf_counter()
-    projection = _replay(events)
-    duration = perf_counter() - started
+    projection, duration = _timed_replay(events)
 
     assert len(projection.tasks) == 1000
     assert all(task.state == "pending" for task in projection.tasks.values())
@@ -239,12 +254,9 @@ def _region_create_and_ready_events(size: int) -> tuple[EventEnvelope, ...]:
     return tuple(events)
 
 
-@pytest.mark.xdist_group(name="graph-projection-performance")
 def test_one_thousand_create_and_ready_regions_replay_subquadratically() -> None:
     events = _region_create_and_ready_events(1000)
-    started = perf_counter()
-    projection = _replay(events)
-    duration = perf_counter() - started
+    projection, duration = _timed_replay(events)
 
     assert len(projection.tasks) == 1000
     assert all(task.state == "pending" for task in projection.tasks.values())
@@ -262,9 +274,8 @@ def test_create_and_ready_region_replay_scales_better_than_quadratic() -> None:
     timings: list[list[float]] = [[], []]
     for index, events in enumerate((small_events, large_events)):
         for _ in range(3):
-            started = perf_counter()
-            projection = _replay(events)
-            timings[index].append(perf_counter() - started)
+            projection, seconds = _timed_replay(events)
+            timings[index].append(seconds)
             assert len(projection.tasks) == len(events) // 2
             assert all(node.runtime.state == "ready" for node in projection.nodes.values())
 

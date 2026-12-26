@@ -553,10 +553,11 @@ async def run_lifecycle(workspace: Path) -> LifecycleEvidence:
             graph_execution_quiescence_preparer=registry.prepare_run_quiescence,
             graph_execution_quiescer=registry.quiesce_run,
             graph_owner_checker=registry.has_run_owners,
-            poll_interval=0.01,
             liveness_clock=clock,
         )
         await consumer.start()
+        # Otherwise the first periodic liveness pass, 30 s later, starts the driver.
+        await consumer.arm_graph_run(run_id)
         outcome = await asyncio.wait_for(outcome_ready, timeout=240)
         pending = await dispatcher.dispatch_pending(run_id=run_id)
         await executor.wait_for_all()

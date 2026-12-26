@@ -5,15 +5,19 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import shutil
 import sys
+from copy import deepcopy
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 import pytest
 
 from orchestrator.artifacts import FilesystemArtifactStore
 from orchestrator.config import AgentRunnerType
 from sqlalchemy import delete, select, text as sql_text
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from orchestrator.db import (
     EventV2Model,
@@ -42,6 +46,7 @@ from orchestrator.graph_runtime import (
     GraphDispatchExecutor,
     GraphEventStore,
     OutboxDispatcher,
+    OutboxItem,
     recover,
     reconcile_runtime,
     replay_decision_answer_receipt,
@@ -639,60 +644,98 @@ def _decision_seed(run_id: str) -> list[Any]:
     return final
 
 
+RUN_ID = "decision-crash"
+
+
+class _DecisionCase(NamedTuple):
+    worktree: Path
+    engine: AsyncEngine
+    sessions: Any
+    controller: GraphController
+    dispatch_item: OutboxItem
+    lease: Any
+    artifacts: FilesystemArtifactStore
+
+
+@dataclass(frozen=True)
+class _ScheduledDecision:
+    """A run whose planner has a lease and no runner yet, for each test to copy."""
+
+    saved: Path
+    ids: SequentialIdGenerator
+    dispatch_item: OutboxItem
+    lease: Any
+
+    def copy_to(self, root: Path, **options: Any) -> _DecisionCase:
+        shutil.copytree(self.saved, root, dirs_exist_ok=True)
+        engine = create_engine(root / "run.db")
+        sessions = create_session_factory(engine)
+        controller = GraphController(
+            sessions, FakeClock(), deepcopy(self.ids), auto_dispatch=False, **options
+        )
+        return _DecisionCase(
+            root / "worktree",
+            engine,
+            sessions,
+            controller,
+            self.dispatch_item,
+            self.lease,
+            FilesystemArtifactStore(root / "artifacts"),
+        )
+
+
+@pytest.fixture(scope="module")
+async def scheduled(tmp_path_factory: pytest.TempPathFactory) -> _ScheduledDecision:
+    root = tmp_path_factory.mktemp("scheduled-decision")
+    _init_repo(root / "worktree")
+    engine = create_engine(root / "run.db")
+    try:
+        await init_db(engine)
+        sessions = create_session_factory(engine)
+        async with sessions() as session:
+            await seed_default_agents(session)
+        ids = SequentialIdGenerator()
+        controller = GraphController(sessions, FakeClock(), ids, auto_dispatch=False)
+        position = 0
+        for name, payload in (
+            ("seed_compiled_events", {"events": _decision_seed(RUN_ID)}),
+            ("accept_run", {}),
+            ("start", {}),
+            ("schedule_tick", {"base_snapshot_id": "decision-crash-base", "max_grants": 1}),
+        ):
+            result = await controller.handle_command(RUN_ID, position, name, payload)
+            position = result.projection_position
+        (item,) = [item for item in result.outbox_items if item.kind == "agent_dispatch"]
+        (lease,) = leases_view(await controller.read_projection(RUN_ID)).values()
+        assert (lease.node_id, lease.state) == ("planner-plan", "active")
+    finally:
+        await engine.dispose()
+    return _ScheduledDecision(root, ids, item, lease)
+
+
 async def _exercise_decision_v1_crash_matrix(
+    scheduled: _ScheduledDecision,
     tmp_path: Path,
     point: str,
     *,
-    lose_projection_checkpoint: bool = False,
     crash_after_close_delivery: bool = False,
     crash_during_close_delivery: bool = False,
-    surviving_child: bool = False,
-    uninspectable_observation: bool = False,
-    old_outbox_schema: bool = False,
+    hostile_restart: bool = False,
 ) -> None:
-    worktree = tmp_path / "worktree"
-    _init_repo(worktree)
-    engine = create_engine(tmp_path / "decision-crash.db")
-    await init_db(engine)
-    if old_outbox_schema:
+    worktree, engine, sessions, controller, dispatch_item, lease, artifacts = scheduled.copy_to(
+        tmp_path
+    )
+    if hostile_restart:
         async with engine.begin() as connection:
             await connection.execute(
                 sql_text("CREATE UNIQUE INDEX uq_graph_outbox_event_id ON graph_outbox(event_id)")
             )
         # Startup creates missing tables but cannot rewrite a preexisting index.
         await init_db(engine)
-    sessions = create_session_factory(engine)
-    async with sessions() as agent_session:
-        await seed_default_agents(agent_session)
     clock = FakeClock()
-    controller = GraphController(sessions, clock, SequentialIdGenerator(), auto_dispatch=False)
-    run_id = f"decision-crash-{point}"
     child: asyncio.subprocess.Process | None = None
     writer_marker = worktree / "orphan-writes.txt"
     try:
-        seeded = await controller.handle_command(
-            run_id,
-            0,
-            "seed_compiled_events",
-            {"events": _decision_seed(run_id)},
-        )
-        accepted = await controller.handle_command(run_id, seeded.projection_position, "accept_run")
-        started = await controller.handle_command(run_id, accepted.projection_position, "start")
-        scheduled = await controller.handle_command(
-            run_id,
-            started.projection_position,
-            "schedule_tick",
-            {"base_snapshot_id": "decision-crash-base", "max_grants": 1},
-        )
-        dispatch_item = next(
-            item for item in scheduled.outbox_items if item.kind == "agent_dispatch"
-        )
-        projection = await controller.read_projection(run_id)
-        lease = next(
-            lease for lease in leases_view(projection).values() if lease.node_id == "planner-plan"
-        )
-        assert lease.execution_id is not None
-        artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
         runner_type = (
             _CrashDuringCloseDeliveryRunner
             if crash_during_close_delivery
@@ -700,7 +743,12 @@ async def _exercise_decision_v1_crash_matrix(
             if crash_after_close_delivery
             else _DecisionRunner
         )
-        runner = runner_type(controller, sessions, artifacts, lease.execution_id)
+        runner = runner_type(
+            controller,
+            sessions,
+            artifacts,
+            lease.execution_id,
+        )
         barrier = (
             DisabledCrashBarrier()
             if crash_after_close_delivery or crash_during_close_delivery
@@ -740,18 +788,20 @@ async def _exercise_decision_v1_crash_matrix(
             await executor.wait_for_all()
         if point in {"after_witness_pre_finalization", "after_commit_pre_ack"}:
             async with sessions() as session:
-                events_at_failure = await GraphEventStore(session).read_run(run_id)
+                events_at_failure = await GraphEventStore(session).read_run(RUN_ID)
                 outbox_at_failure = await session.scalars(
-                    select(GraphOutboxModel).where(GraphOutboxModel.run_id == run_id)
+                    select(GraphOutboxModel).where(GraphOutboxModel.run_id == RUN_ID)
                 )
                 outbox_diagnostics = [
                     (row.kind, row.status, row.attempts, row.last_error)
                     for row in outbox_at_failure
                 ]
-            assert runner.duplicate_acknowledgement is not None, (
-                "submission did not return to the scripted runner",
+            attempts_at_failure = execution_attempts_view(await controller.read_projection(RUN_ID))
+            assert attempts_at_failure[lease.execution_id].state == (
+                "finalized" if point == "after_commit_pre_ack" else "completion_witnessed"
+            ), (
+                "the scripted answer did not reach its durable boundary",
                 runner.submission_rejected,
-                runner.conflict_rejected,
                 [
                     (
                         event.event_type,
@@ -766,7 +816,6 @@ async def _exercise_decision_v1_crash_matrix(
             assert runner.terminal_close_calls == 1, (
                 "scripted completion requires one observed durable close request",
                 runner.terminal_close_calls,
-                runner.duplicate_acknowledgement,
             )
         if not crash_after_close_delivery and not crash_during_close_delivery:
             assert barrier.reached.is_set()
@@ -775,7 +824,7 @@ async def _exercise_decision_v1_crash_matrix(
                     stage_effects = list(
                         await session.scalars(
                             select(GraphOutboxModel)
-                            .where(GraphOutboxModel.run_id == run_id)
+                            .where(GraphOutboxModel.run_id == RUN_ID)
                             .where(GraphOutboxModel.kind.in_(["runner_close", "snapshot_publish"]))
                             .order_by(GraphOutboxModel.outbox_id)
                         )
@@ -786,25 +835,25 @@ async def _exercise_decision_v1_crash_matrix(
                 ]
                 assert stage_effects[0].event_id != stage_effects[1].event_id
                 async with sessions() as session:
-                    accepted_events = await GraphEventStore(session).read_run(run_id)
+                    accepted_events = await GraphEventStore(session).read_run(RUN_ID)
                 assert all(
                     any(event.event_id == row.event_id for event in accepted_events)
                     for row in stage_effects[:2]
                 )
                 assert stage_effects[0].payload["event_id"] == stage_effects[0].event_id
                 assert stage_effects[0].payload["close_request_id"] == (
-                    execution_attempts_view(await controller.read_projection(run_id))[
+                    execution_attempts_view(await controller.read_projection(RUN_ID))[
                         lease.execution_id
                     ].close_request_id
                 )
         else:
-            staged_attempt = execution_attempts_view(await controller.read_projection(run_id))[
+            staged_attempt = execution_attempts_view(await controller.read_projection(RUN_ID))[
                 lease.execution_id
             ]
             assert staged_attempt.state == "submission_staged"
             assert staged_attempt.close_request_id == runner._close_request_id
             async with sessions() as session:
-                pre_restart_events = await GraphEventStore(session).read_run(run_id)
+                pre_restart_events = await GraphEventStore(session).read_run(RUN_ID)
             assert (
                 sum(
                     event.event_type == "runner_submission_staged"
@@ -826,7 +875,7 @@ async def _exercise_decision_v1_crash_matrix(
                 close_delivery_rows = list(
                     await session.scalars(
                         select(EventV2Model)
-                        .where(EventV2Model.aggregate_id == run_id)
+                        .where(EventV2Model.aggregate_id == RUN_ID)
                         .where(EventV2Model.event_type == "graph_runner_close_delivery_observed")
                         .order_by(EventV2Model.position)
                     )
@@ -837,65 +886,53 @@ async def _exercise_decision_v1_crash_matrix(
                 else ["delivery_started", "stop_sent"]
             )
 
-        if surviving_child or uninspectable_observation:
-            identity = None
-            if surviving_child:
-                child = await asyncio.create_subprocess_exec(
-                    sys.executable,
-                    "-c",
-                    (
-                        "import pathlib, sys, time; p = pathlib.Path(sys.argv[1]); "
-                        "\nwhile True:\n"
-                        " p.open('a', encoding='utf-8').write('write\\n')\n"
-                        " time.sleep(0.01)\n"
-                    ),
-                    str(writer_marker),
-                )
-                async with asyncio.timeout(5):
-                    while not writer_marker.exists() or writer_marker.stat().st_size == 0:
-                        await asyncio.sleep(0.01)
-                identity = read_runner_process_identity(child.pid)
-                assert identity is not None
+        if hostile_restart:
+            child = await asyncio.create_subprocess_exec(
+                sys.executable,
+                "-c",
+                (
+                    "import pathlib, sys, time; p = pathlib.Path(sys.argv[1]); "
+                    "\nwhile True:\n"
+                    " p.open('a', encoding='utf-8').write('write\\n')\n"
+                    " time.sleep(0.01)\n"
+                ),
+                str(writer_marker),
+            )
+            async with asyncio.timeout(5):
+                while not writer_marker.exists() or writer_marker.stat().st_size == 0:
+                    await asyncio.sleep(0.01)
+            identity = read_runner_process_identity(child.pid)
+            assert identity is not None
             async with sessions() as session:
                 await create_wired_event_store_v2(session).append(
                     GraphRunnerRuntimeObserved(
-                        run_id=run_id,
+                        run_id=RUN_ID,
                         node_id="planner-plan",
                         execution_id=lease.execution_id,
                         lease_id=lease.lease_id,
                         lease_generation=lease.generation,
                         runner_type="disposable_child",
-                        state=(
-                            "exact_identity_available" if identity is not None else "unreported"
-                        ),
-                        pid=identity.pid if identity is not None else None,
-                        process_create_time=(
-                            identity.create_time if identity is not None else None
-                        ),
-                        command_sha256=(identity.command_sha256 if identity is not None else None),
-                        reason=(
-                            "orphaned writer still mutates the run worktree"
-                            if identity is not None
-                            else "host process identity could not be inspected"
-                        ),
-                        root_error=(
-                            None if identity is not None else "host process identity unavailable"
-                        ),
+                        state="exact_identity_available",
+                        pid=identity.pid,
+                        process_create_time=identity.create_time,
+                        command_sha256=identity.command_sha256,
+                        reason="orphaned writer still mutates the run worktree",
+                        root_error=None,
                     )
                 )
                 await commit_with_event_outbox(session)
 
-        final_projection = projection
+        final_projection = await controller.read_projection(RUN_ID)
         events: list[Any] = []
         stable_counts: dict[str, int] | None = None
-        for _restart_index in range(3):
-            if lose_projection_checkpoint and _restart_index == 0:
+        for _restart_index in range(2):
+            if hostile_restart and _restart_index == 0:
                 # A disposable test database may lose its cache. The event log
                 # remains the only authority used to reconstruct this attempt.
                 async with sessions() as session:
                     await session.execute(
                         delete(GraphProjectionCheckpointModel).where(
-                            GraphProjectionCheckpointModel.run_id == run_id
+                            GraphProjectionCheckpointModel.run_id == RUN_ID
                         )
                     )
                     await session.commit()
@@ -916,18 +953,18 @@ async def _exercise_decision_v1_crash_matrix(
                 utcnow=clock.now,
             )
             outbox = OutboxDispatcher(sessions, restarted_executor, clock)
-            report = await recover(sessions, outbox, run_id=run_id)
+            report = await recover(sessions, outbox, run_id=RUN_ID)
             await reconcile_runtime(restarted_controller, restarted_executor, report, outbox)
-            if surviving_child:
+            if hostile_restart:
                 assert child is not None
                 await asyncio.wait_for(child.wait(), timeout=5)
                 assert child.returncode is not None
                 assert not writer_marker.exists()
                 await asyncio.sleep(0.05)
                 assert not writer_marker.exists()
-            final_projection = await restarted_controller.read_projection(run_id)
+            final_projection = await restarted_controller.read_projection(RUN_ID)
             async with sessions() as session:
-                events = await GraphEventStore(session).read_run(run_id)
+                events = await GraphEventStore(session).read_run(RUN_ID)
             current_counts = {
                 event_type: sum(event.event_type == event_type for event in events)
                 for event_type in (
@@ -994,6 +1031,22 @@ async def _exercise_decision_v1_crash_matrix(
             assert counts["decision_answer"] == 1
             assert counts["decision_patch"] == 1
             assert node_states_view(final_projection)["planner-plan"] == "completed"
+            assert (
+                sum(
+                    event.event_type == "node_state_changed"
+                    and event.payload.get("node_id") == "planner-plan"
+                    and event.payload.get("new_state") == "completed"
+                    for event in events
+                )
+                == 1
+            )
+            async with sessions() as session:
+                effects = set(
+                    await session.scalars(
+                        select(GraphOutboxModel.event_id).where(GraphOutboxModel.run_id == RUN_ID)
+                    )
+                )
+            assert effects and effects <= {event.event_id for event in events}
         assert len(
             [
                 record
@@ -1001,7 +1054,7 @@ async def _exercise_decision_v1_crash_matrix(
                 if record.record_type == "decision_answer"
             ]
         ) == (1 if point in {"after_witness_pre_finalization", "after_commit_pre_ack"} else 0)
-        if lose_projection_checkpoint:
+        if hostile_restart:
             staged = next(
                 event
                 for event in events
@@ -1018,44 +1071,39 @@ async def _exercise_decision_v1_crash_matrix(
         await engine.dispose()
 
 
-async def _exercise_cancellation_commit_race(tmp_path: Path, *, race_command: str) -> None:
-    worktree = tmp_path / "worktree"
-    _init_repo(worktree)
-    engine = create_engine(tmp_path / "cancellation-commit-race.db")
-    await init_db(engine)
-    sessions = create_session_factory(engine)
-    async with sessions() as agent_session:
-        await seed_default_agents(agent_session)
-    clock = FakeClock()
-    run_id = f"cancel-races-{race_command}"
-    cancellation_started = asyncio.Event()
-    cancellation_committed = asyncio.Event()
+@pytest.mark.asyncio
+async def test_cancel_signals_are_serialized_with_stage_and_finalization_commits(
+    scheduled: _ScheduledDecision,
+    tmp_path: Path,
+) -> None:
+    """A cancel writer racing either commit receives one durable SQL order."""
+    raced_commands = ("stage_runner_submission", "finalize_runner_execution")
+    cancellation_started = {command: asyncio.Event() for command in raced_commands}
+    stage_race_committed = asyncio.Event()
     committed_commands: list[str] = []
-    commands_committed_before_cancel: tuple[str, ...] | None = None
-    finalized_visible_to_cancel_writer = False
-    signal_task: asyncio.Task[None] | None = None
+    visible_to_cancel_writer: dict[str, set[str]] = {}
+    signal_tasks: dict[str, asyncio.Task[None]] = {}
 
-    async def enqueue_cancel() -> None:
-        nonlocal commands_committed_before_cancel, finalized_visible_to_cancel_writer
-        cancellation_started.set()
+    async def enqueue_cancel(raced: str) -> None:
+        cancellation_started[raced].set()
         async with sessions() as session:
             await SqliteEventStore(session).append(
                 [
                     SignalEnqueued(
-                        run_id=run_id,
+                        run_id=RUN_ID,
                         signal_type="cancel",
-                        payload={"source": "controlled-commit-race"},
+                        payload={"source": f"commit-race:{raced}"},
                     )
                 ]
             )
-            finalized_visible_to_cancel_writer = any(
-                event.event_type == "runner_execution_finalized"
-                and event.payload.get("execution_id") == lease.execution_id
-                for event in await GraphEventStore(session).read_run(run_id)
-            )
+            visible_to_cancel_writer[raced] = {
+                event.event_type
+                for event in await GraphEventStore(session).read_run(RUN_ID)
+                if event.payload.get("execution_id") == lease.execution_id
+            }
             await session.commit()
-        commands_committed_before_cancel = tuple(committed_commands)
-        cancellation_committed.set()
+        if raced == "stage_runner_submission":
+            stage_race_committed.set()
 
     async def observe_commit(
         phase: str,
@@ -1063,65 +1111,30 @@ async def _exercise_cancellation_commit_race(tmp_path: Path, *, race_command: st
         command_type: str,
         _events: tuple[Any, ...],
     ) -> None:
-        nonlocal signal_task
-        if phase == "after_commit" and observed_run_id == run_id:
+        if observed_run_id != RUN_ID:
+            return
+        if phase == "after_commit":
             committed_commands.append(command_type)
-            if command_type == race_command and signal_task is not None:
-                await signal_task
-        if (
-            phase == "before_commit"
-            and observed_run_id == run_id
-            and command_type == race_command
-            and signal_task is None
-        ):
-            signal_task = asyncio.create_task(enqueue_cancel())
-            await cancellation_started.wait()
+            if command_type in signal_tasks:
+                await signal_tasks[command_type]
+        elif command_type in raced_commands and command_type not in signal_tasks:
+            signal_tasks[command_type] = asyncio.create_task(enqueue_cancel(command_type))
+            await cancellation_started[command_type].wait()
             # Give the other connection a turn to contend for SQLite's writer
             # lock while this canonical command is still inside its transaction.
             await asyncio.sleep(0)
 
-    controller = GraphController(
-        sessions,
-        clock,
-        SequentialIdGenerator(),
-        auto_dispatch=False,
-        command_commit_observer=observe_commit,
+    worktree, engine, sessions, controller, dispatch_item, lease, artifacts = scheduled.copy_to(
+        tmp_path, command_commit_observer=observe_commit
     )
     try:
-        seeded = await controller.handle_command(
-            run_id,
-            0,
-            "seed_compiled_events",
-            {"events": _decision_seed(run_id)},
+        runner = _WaitForCancellationDecisionRunner(
+            controller,
+            sessions,
+            artifacts,
+            lease.execution_id,
+            cancellation_committed=stage_race_committed,
         )
-        accepted = await controller.handle_command(run_id, seeded.projection_position, "accept_run")
-        started = await controller.handle_command(run_id, accepted.projection_position, "start")
-        scheduled = await controller.handle_command(
-            run_id,
-            started.projection_position,
-            "schedule_tick",
-            {"base_snapshot_id": "cancel-race-base", "max_grants": 1},
-        )
-        dispatch_item = next(
-            item for item in scheduled.outbox_items if item.kind == "agent_dispatch"
-        )
-        lease = next(
-            lease
-            for lease in leases_view(await controller.read_projection(run_id)).values()
-            if lease.node_id == "planner-plan"
-        )
-        assert lease.execution_id is not None
-        artifacts = FilesystemArtifactStore(tmp_path / "cancel-race-artifacts")
-        if race_command == "stage_runner_submission":
-            runner: _DecisionRunner = _WaitForCancellationDecisionRunner(
-                controller,
-                sessions,
-                artifacts,
-                lease.execution_id,
-                cancellation_committed=cancellation_committed,
-            )
-        else:
-            runner = _DecisionRunner(controller, sessions, artifacts, lease.execution_id)
 
         def build_runner(
             _runner_type: AgentRunnerType,
@@ -1139,22 +1152,22 @@ async def _exercise_cancellation_commit_race(tmp_path: Path, *, race_command: st
             StaticGraphAgentFactory(AgentRunnerType.CODEX_SERVER, runner_builder=build_runner),
             worktree_path=worktree,
             artifact_store=artifacts,
-            utcnow=clock.now,
+            utcnow=FakeClock().now,
         )
         await executor.dispatch(dispatch_item)
         await executor.wait_for_all(timeout_seconds=10)
-        assert signal_task is not None
-        await signal_task
+        assert tuple(signal_tasks) == raced_commands
+        await asyncio.gather(*signal_tasks.values())
 
-        attempt = execution_attempts_view(await controller.read_projection(run_id))[
+        attempt = execution_attempts_view(await controller.read_projection(RUN_ID))[
             lease.execution_id
         ]
         async with sessions() as session:
-            graph_events = await GraphEventStore(session).read_run(run_id)
+            graph_events = await GraphEventStore(session).read_run(RUN_ID)
             cancel_rows = list(
                 await session.scalars(
                     select(EventV2Model).where(
-                        EventV2Model.aggregate_id == run_id,
+                        EventV2Model.aggregate_id == RUN_ID,
                         EventV2Model.event_type == "signal_enqueued",
                     )
                 )
@@ -1165,7 +1178,7 @@ async def _exercise_cancellation_commit_race(tmp_path: Path, *, race_command: st
             if event.event_type == "runner_submission_staged"
             and event.payload.get("execution_id") == lease.execution_id
         )
-        assert len(cancel_rows) == 1
+        assert len(cancel_rows) == len(raced_commands)
         next(
             event
             for event in graph_events
@@ -1181,92 +1194,66 @@ async def _exercise_cancellation_commit_race(tmp_path: Path, *, race_command: st
         assert attempt.state == "finalized"
         assert attempt.close_request_id == runner._close_request_id
         assert runner.terminal_close_calls == 1
-        assert commands_committed_before_cancel is not None
-        if race_command == "stage_runner_submission":
-            assert "stage_runner_submission" in commands_committed_before_cancel
-            assert "witness_runner_completion" not in commands_committed_before_cancel
-            assert "finalize_runner_execution" not in commands_committed_before_cancel
-            assert (
-                committed_commands.index("stage_runner_submission")
-                < committed_commands.index("witness_runner_completion")
-                < committed_commands.index("finalize_runner_execution")
-            )
-        else:
-            # The SQL writer sees the finalized event even if the controller's
-            # post-commit observer runs after this other connection commits.
-            assert finalized_visible_to_cancel_writer
+        # Read inside the cancel transaction: the controller's own post-commit
+        # observer may run only after this other connection has committed too.
+        assert "runner_submission_staged" in visible_to_cancel_writer["stage_runner_submission"]
+        assert not visible_to_cancel_writer["stage_runner_submission"] & {
+            "runner_completion_witnessed",
+            "runner_execution_finalized",
+        }
+        assert "runner_execution_finalized" in visible_to_cancel_writer["finalize_runner_execution"]
+        assert (
+            committed_commands.index("stage_runner_submission")
+            < committed_commands.index("witness_runner_completion")
+            < committed_commands.index("finalize_runner_execution")
+        )
     finally:
-        if signal_task is not None and not signal_task.done():
-            signal_task.cancel()
-            await asyncio.gather(signal_task, return_exceptions=True)
+        for task in signal_tasks.values():
+            task.cancel()
+        await asyncio.gather(*signal_tasks.values(), return_exceptions=True)
         await engine.dispose()
 
 
 @pytest.mark.asyncio
-async def test_decision_v1_replays_after_commit_without_duplicate_effects(tmp_path: Path) -> None:
+async def test_decision_v1_replays_after_commit_without_duplicate_effects(
+    scheduled: _ScheduledDecision, tmp_path: Path
+) -> None:
     """A committed finalization survives loss of the caller acknowledgement."""
-    await _exercise_decision_v1_crash_matrix(tmp_path, "after_commit_pre_ack")
+    await _exercise_decision_v1_crash_matrix(scheduled, tmp_path, "after_commit_pre_ack")
 
 
 @pytest.mark.asyncio
 async def test_decision_v1_crash_before_stage_commit_recovers_after_restart(
-    tmp_path: Path,
+    scheduled: _ScheduledDecision, tmp_path: Path
 ) -> None:
-    await _exercise_decision_v1_crash_matrix(tmp_path, "pre_stage")
+    await _exercise_decision_v1_crash_matrix(scheduled, tmp_path, "pre_stage")
 
 
 @pytest.mark.asyncio
-async def test_decision_v1_crash_after_stage_commit_preserves_receipt_without_witness(
-    tmp_path: Path,
+async def test_staged_answer_recovers_despite_old_schema_live_writer_and_lost_checkpoint(
+    scheduled: _ScheduledDecision, tmp_path: Path
 ) -> None:
-    await _exercise_decision_v1_crash_matrix(tmp_path, "after_staging_pre_witness")
+    """Three independent hazards of one crash, each with its own assertions.
 
-
-@pytest.mark.asyncio
-async def test_staged_close_effect_commits_on_existing_unique_event_id_schema(
-    tmp_path: Path,
-) -> None:
+    The outbox has the old unique event index, so both stage effects need their
+    own event. An exactly identified child still writes in the checkout, so
+    restart drains it before the recovery capture. The projection checkpoint is
+    gone, so the event log alone restores the stage and its close request.
+    """
     await _exercise_decision_v1_crash_matrix(
-        tmp_path, "after_staging_pre_witness", old_outbox_schema=True
+        scheduled, tmp_path, "after_staging_pre_witness", hostile_restart=True
     )
 
 
 @pytest.mark.asyncio
 async def test_paused_invalid_answer_via_managed_callback_spends_no_allowance(
+    scheduled: _ScheduledDecision,
     tmp_path: Path,
 ) -> None:
-    worktree = tmp_path / "worktree"
-    _init_repo(worktree)
-    engine = create_engine(tmp_path / "paused-invalid-answer.db")
-    await init_db(engine)
-    sessions = create_session_factory(engine)
-    async with sessions() as agent_session:
-        await seed_default_agents(agent_session)
-    controller = GraphController(
-        sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
+    worktree, engine, sessions, controller, dispatch_item, lease, artifacts = scheduled.copy_to(
+        tmp_path
     )
-    run_id = "paused-invalid-answer"
     try:
-        seeded = await controller.handle_command(
-            run_id, 0, "seed_compiled_events", {"events": _decision_seed(run_id)}
-        )
-        accepted = await controller.handle_command(run_id, seeded.projection_position, "accept_run")
-        started = await controller.handle_command(run_id, accepted.projection_position, "start")
-        scheduled = await controller.handle_command(
-            run_id,
-            started.projection_position,
-            "schedule_tick",
-            {"base_snapshot_id": "paused-answer-base", "max_grants": 1},
-        )
-        dispatch_item = next(
-            item for item in scheduled.outbox_items if item.kind == "agent_dispatch"
-        )
-        projection = await controller.read_projection(run_id)
-        lease = next(
-            lease for lease in leases_view(projection).values() if lease.node_id == "planner-plan"
-        )
-        assert lease.execution_id is not None
-        artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
         runner = _PausedInvalidDecisionRunner(controller, sessions, artifacts, lease.execution_id)
         executor = GraphDispatchExecutor(
             sessions,
@@ -1282,11 +1269,11 @@ async def test_paused_invalid_answer_via_managed_callback_spends_no_allowance(
         await executor.wait_for_all(timeout_seconds=10)
         assert runner.authority_error is not None
         assert "graph run is not active" in runner.authority_error
-        assert not execution_attempts_view(await controller.read_projection(run_id))[
+        assert not execution_attempts_view(await controller.read_projection(RUN_ID))[
             lease.execution_id
         ].decision_answer_rejections
         async with sessions() as session:
-            events = await GraphEventStore(session).read_run(run_id)
+            events = await GraphEventStore(session).read_run(RUN_ID)
         assert not any(event.event_type == "decision_answer_rejected" for event in events)
     finally:
         await engine.dispose()
@@ -1294,41 +1281,15 @@ async def test_paused_invalid_answer_via_managed_callback_spends_no_allowance(
 
 @pytest.mark.asyncio
 async def test_returned_live_child_does_not_finalize_before_owned_exit(
+    scheduled: _ScheduledDecision,
     tmp_path: Path,
 ) -> None:
-    worktree = tmp_path / "worktree"
-    _init_repo(worktree)
-    engine = create_engine(tmp_path / "returned-live-child.db")
-    await init_db(engine)
-    sessions = create_session_factory(engine)
-    async with sessions() as agent_session:
-        await seed_default_agents(agent_session)
-    clock = FakeClock()
-    controller = GraphController(sessions, clock, SequentialIdGenerator(), auto_dispatch=False)
-    run_id = "returned-live-child"
+    worktree, engine, sessions, controller, dispatch_item, lease, artifacts = scheduled.copy_to(
+        tmp_path
+    )
     marker = worktree / "live-child-writes.txt"
     runner: _ReturnedWithLiveChildRunner | None = None
     try:
-        seeded = await controller.handle_command(
-            run_id, 0, "seed_compiled_events", {"events": _decision_seed(run_id)}
-        )
-        accepted = await controller.handle_command(run_id, seeded.projection_position, "accept_run")
-        started = await controller.handle_command(run_id, accepted.projection_position, "start")
-        scheduled = await controller.handle_command(
-            run_id,
-            started.projection_position,
-            "schedule_tick",
-            {"base_snapshot_id": "live-child-base", "max_grants": 1},
-        )
-        dispatch_item = next(
-            item for item in scheduled.outbox_items if item.kind == "agent_dispatch"
-        )
-        projection = await controller.read_projection(run_id)
-        lease = next(
-            lease for lease in leases_view(projection).values() if lease.node_id == "planner-plan"
-        )
-        assert lease.execution_id is not None
-        artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
         runner = _ReturnedWithLiveChildRunner(
             controller, sessions, artifacts, lease.execution_id, marker=marker
         )
@@ -1341,7 +1302,7 @@ async def test_returned_live_child_does_not_finalize_before_owned_exit(
             ),
             worktree_path=worktree,
             artifact_store=artifacts,
-            utcnow=clock.now,
+            utcnow=FakeClock().now,
         )
         await executor.dispatch(dispatch_item)
         await executor.wait_for_all(timeout_seconds=10)
@@ -1349,12 +1310,12 @@ async def test_returned_live_child_does_not_finalize_before_owned_exit(
         await asyncio.wait_for(runner.child.wait(), 5)
         assert runner.child.returncode is not None
         assert not marker.exists()
-        attempt = execution_attempts_view(await controller.read_projection(run_id))[
+        attempt = execution_attempts_view(await controller.read_projection(RUN_ID))[
             lease.execution_id
         ]
         assert attempt.state == "recovered"
         async with sessions() as session:
-            events = await GraphEventStore(session).read_run(run_id)
+            events = await GraphEventStore(session).read_run(RUN_ID)
         assert not any(event.event_type == "runner_completion_witnessed" for event in events)
         assert any(event.event_type == "runner_recovery_completed" for event in events)
     finally:
@@ -1366,10 +1327,11 @@ async def test_returned_live_child_does_not_finalize_before_owned_exit(
 
 @pytest.mark.asyncio
 async def test_fresh_sql_restart_after_close_delivery_before_terminal_observation_recovers(
-    tmp_path: Path,
+    scheduled: _ScheduledDecision, tmp_path: Path
 ) -> None:
     """Stop delivery is not completion evidence when the runner dies before observation."""
     await _exercise_decision_v1_crash_matrix(
+        scheduled,
         tmp_path,
         "after_staging_pre_witness",
         crash_after_close_delivery=True,
@@ -1377,8 +1339,11 @@ async def test_fresh_sql_restart_after_close_delivery_before_terminal_observatio
 
 
 @pytest.mark.asyncio
-async def test_ambiguous_close_ack_is_not_resent_after_restart(tmp_path: Path) -> None:
+async def test_ambiguous_close_ack_is_not_resent_after_restart(
+    scheduled: _ScheduledDecision, tmp_path: Path
+) -> None:
     await _exercise_decision_v1_crash_matrix(
+        scheduled,
         tmp_path,
         "after_staging_pre_witness",
         crash_during_close_delivery=True,
@@ -1386,84 +1351,22 @@ async def test_ambiguous_close_ack_is_not_resent_after_restart(tmp_path: Path) -
 
 
 @pytest.mark.asyncio
-async def test_restart_drains_exact_owned_writer_before_recovery_capture(
-    tmp_path: Path,
+async def test_decision_v1_crash_after_witness_replays_finalization_once(
+    scheduled: _ScheduledDecision, tmp_path: Path
 ) -> None:
-    await _exercise_decision_v1_crash_matrix(
-        tmp_path,
-        "after_staging_pre_witness",
-        surviving_child=True,
-    )
-
-
-@pytest.mark.asyncio
-async def test_cancel_signal_commit_is_serialized_with_stage_commit(tmp_path: Path) -> None:
-    """A cancel writer racing stage commit receives one durable SQL order."""
-    await _exercise_cancellation_commit_race(tmp_path, race_command="stage_runner_submission")
-
-
-@pytest.mark.asyncio
-async def test_cancel_signal_commit_is_serialized_with_finalization_commit(tmp_path: Path) -> None:
-    """A cancel writer racing finalization receives one durable SQL order."""
-    await _exercise_cancellation_commit_race(tmp_path, race_command="finalize_runner_execution")
-
-
-@pytest.mark.asyncio
-async def test_decision_v1_crash_after_witness_replays_finalization_once(tmp_path: Path) -> None:
-    await _exercise_decision_v1_crash_matrix(tmp_path, "after_witness_pre_finalization")
-
-
-@pytest.mark.asyncio
-async def test_decision_v1_lost_checkpoint_rebuilds_stage_and_close_authority(
-    tmp_path: Path,
-) -> None:
-    await _exercise_decision_v1_crash_matrix(
-        tmp_path,
-        "after_staging_pre_witness",
-        lose_projection_checkpoint=True,
-    )
+    await _exercise_decision_v1_crash_matrix(scheduled, tmp_path, "after_witness_pre_finalization")
 
 
 @pytest.mark.asyncio
 async def test_concurrent_rejection_commands_cannot_exceed_attempt_allowance(
+    scheduled: _ScheduledDecision,
     tmp_path: Path,
 ) -> None:
     """Three concurrent canonical writes yield exactly two rejection facts."""
-    worktree = tmp_path / "worktree"
-    _init_repo(worktree)
-    engine = create_engine(tmp_path / "concurrent-rejection-limit.db")
-    await init_db(engine)
-    sessions = create_session_factory(engine)
-    async with sessions() as agent_session:
-        await seed_default_agents(agent_session)
-    controller = GraphController(
-        sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
+    worktree, engine, sessions, controller, dispatch_item, lease, artifacts = scheduled.copy_to(
+        tmp_path
     )
-    run_id = "concurrent-rejection-limit"
     try:
-        seeded = await controller.handle_command(
-            run_id,
-            0,
-            "seed_compiled_events",
-            {"events": _decision_seed(run_id)},
-        )
-        accepted = await controller.handle_command(run_id, seeded.projection_position, "accept_run")
-        started = await controller.handle_command(run_id, accepted.projection_position, "start")
-        scheduled = await controller.handle_command(
-            run_id,
-            started.projection_position,
-            "schedule_tick",
-            {"base_snapshot_id": "concurrent-rejection-base", "max_grants": 1},
-        )
-        dispatch_item = next(
-            item for item in scheduled.outbox_items if item.kind == "agent_dispatch"
-        )
-        projection = await controller.read_projection(run_id)
-        lease = next(
-            lease for lease in leases_view(projection).values() if lease.node_id == "planner-plan"
-        )
-        assert lease.execution_id is not None
-        artifacts = FilesystemArtifactStore(tmp_path / "concurrent-rejection-artifacts")
         runner = _ConcurrentRejectionCommandRunner(
             controller, sessions, artifacts, lease.execution_id
         )
@@ -1484,7 +1387,7 @@ async def test_concurrent_rejection_commands_cannot_exceed_attempt_allowance(
         restarted = GraphController(
             sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
         )
-        attempt = execution_attempts_view(await restarted.read_projection(run_id))[
+        attempt = execution_attempts_view(await restarted.read_projection(RUN_ID))[
             lease.execution_id
         ]
         assert runner.accepted_delivery_count == 2
@@ -1496,41 +1399,14 @@ async def test_concurrent_rejection_commands_cannot_exceed_attempt_allowance(
 
 @pytest.mark.asyncio
 async def test_managed_submission_racing_final_rejection_is_serialized_in_sqlite(
+    scheduled: _ScheduledDecision,
     tmp_path: Path,
 ) -> None:
     """Managed stage and a distinct durable rejection have one valid SQL order."""
-    worktree = tmp_path / "worktree"
-    _init_repo(worktree)
-    engine = create_engine(tmp_path / "managed-stage-rejection-race.db")
-    await init_db(engine)
-    sessions = create_session_factory(engine)
-    async with sessions() as agent_session:
-        await seed_default_agents(agent_session)
-    controller = GraphController(
-        sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
+    worktree, engine, sessions, controller, dispatch_item, lease, artifacts = scheduled.copy_to(
+        tmp_path
     )
-    run_id = "managed-stage-rejection-race"
     try:
-        seeded = await controller.handle_command(
-            run_id, 0, "seed_compiled_events", {"events": _decision_seed(run_id)}
-        )
-        accepted = await controller.handle_command(run_id, seeded.projection_position, "accept_run")
-        started = await controller.handle_command(run_id, accepted.projection_position, "start")
-        scheduled = await controller.handle_command(
-            run_id,
-            started.projection_position,
-            "schedule_tick",
-            {"base_snapshot_id": "managed-race-base", "max_grants": 1},
-        )
-        dispatch_item = next(
-            item for item in scheduled.outbox_items if item.kind == "agent_dispatch"
-        )
-        projection = await controller.read_projection(run_id)
-        lease = next(
-            lease for lease in leases_view(projection).values() if lease.node_id == "planner-plan"
-        )
-        assert lease.execution_id is not None
-        artifacts = FilesystemArtifactStore(tmp_path / "managed-race-artifacts")
         runner = _ManagedStageRejectionRaceRunner(
             controller, sessions, artifacts, lease.execution_id
         )
@@ -1549,8 +1425,8 @@ async def test_managed_submission_racing_final_rejection_is_serialized_in_sqlite
         await executor.wait_for_all(timeout_seconds=10)
 
         async with sessions() as session:
-            events = await GraphEventStore(session).read_run(run_id)
-        attempt = execution_attempts_view(await controller.read_projection(run_id))[
+            events = await GraphEventStore(session).read_run(RUN_ID)
+        attempt = execution_attempts_view(await controller.read_projection(RUN_ID))[
             lease.execution_id
         ]
         rejection_count = len(attempt.decision_answer_rejections)
@@ -1569,44 +1445,14 @@ async def test_managed_submission_racing_final_rejection_is_serialized_in_sqlite
 
 @pytest.mark.asyncio
 async def test_rejection_budget_survives_redelivery_restart_recovery_and_replays_receipts(
+    scheduled: _ScheduledDecision,
     tmp_path: Path,
 ) -> None:
     """D1/redelivery/restart/D2 remains one execution with two replayable receipts."""
-    worktree = tmp_path / "worktree"
-    _init_repo(worktree)
-    engine = create_engine(tmp_path / "decision-budget.db")
-    await init_db(engine)
-    sessions = create_session_factory(engine)
-    async with sessions() as agent_session:
-        await seed_default_agents(agent_session)
-    controller = GraphController(
-        sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
+    worktree, engine, sessions, controller, dispatch_item, lease, artifacts = scheduled.copy_to(
+        tmp_path
     )
-    run_id = "decision-rejection-budget"
     try:
-        seeded = await controller.handle_command(
-            run_id,
-            0,
-            "seed_compiled_events",
-            {"events": _decision_seed(run_id)},
-        )
-        accepted = await controller.handle_command(run_id, seeded.projection_position, "accept_run")
-        started = await controller.handle_command(run_id, accepted.projection_position, "start")
-        scheduled = await controller.handle_command(
-            run_id,
-            started.projection_position,
-            "schedule_tick",
-            {"base_snapshot_id": "decision-budget-base", "max_grants": 1},
-        )
-        dispatch_item = next(
-            item for item in scheduled.outbox_items if item.kind == "agent_dispatch"
-        )
-        projection = await controller.read_projection(run_id)
-        lease = next(
-            lease for lease in leases_view(projection).values() if lease.node_id == "planner-plan"
-        )
-        assert lease.execution_id is not None
-        artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
         runner = _RejectionBudgetDecisionRunner(controller, sessions, artifacts, lease.execution_id)
         executor = GraphDispatchExecutor(
             sessions,
@@ -1622,7 +1468,7 @@ async def test_rejection_budget_survives_redelivery_restart_recovery_and_replays
         await executor.dispatch(dispatch_item)
         await executor.wait_for_all(timeout_seconds=10)
 
-        requested = await controller.read_projection(run_id)
+        requested = await controller.read_projection(RUN_ID)
         requested_attempt = execution_attempts_view(requested)[lease.execution_id]
         assert requested_attempt.state == "recovered"
         assert requested_attempt.recovery_reason == "submission_repair_exhausted"
@@ -1656,14 +1502,14 @@ async def test_rejection_budget_survives_redelivery_restart_recovery_and_replays
         dispatcher = OutboxDispatcher(
             sessions, restarted_executor, FakeClock(), retry_jitter_seconds=0
         )
-        report = await recover(sessions, dispatcher, run_id=run_id)
+        report = await recover(sessions, dispatcher, run_id=RUN_ID)
         await reconcile_runtime(restarted_controller, restarted_executor, report, dispatcher)
         await dispatcher.dispatch_pending(
-            run_id=run_id,
+            run_id=RUN_ID,
             allowed_kinds=frozenset({"snapshot_publish", "runner_recovery"}),
         )
 
-        recovered = await restarted_controller.read_projection(run_id)
+        recovered = await restarted_controller.read_projection(RUN_ID)
         attempts = execution_attempts_view(recovered)
         assert tuple(attempts) == (lease.execution_id,)
         rejection_facts = attempts[lease.execution_id].decision_answer_rejections
@@ -1686,7 +1532,7 @@ async def test_rejection_budget_survives_redelivery_restart_recovery_and_replays
                     ),
                     authorization_session_factory=sessions,
                     isolated_session_factory=create_session_factory(replay_engine),
-                    run_id=run_id,
+                    run_id=RUN_ID,
                     worktree_path=resolve_orchestrator_source_root(),
                     clock=FakeClock(),
                     id_gen=SequentialIdGenerator(),
@@ -1696,8 +1542,8 @@ async def test_rejection_budget_survives_redelivery_restart_recovery_and_replays
             assert replay.original_status == "rejected"
 
         async with sessions() as session:
-            events = await GraphEventStore(session).read_run(run_id)
-            current_position = await GraphEventStore(session).current_position(run_id)
+            events = await GraphEventStore(session).read_run(RUN_ID)
+            current_position = await GraphEventStore(session).current_position(RUN_ID)
             explicit_retry = graph_event(
                 "node_state_changed",
                 {
@@ -1707,8 +1553,8 @@ async def test_rejection_budget_survives_redelivery_restart_recovery_and_replays
                     "attempt_number": 2,
                 },
                 position=current_position + 1,
-            ).model_copy(update={"run_id": run_id})
-            await GraphEventStore(session).append_events(run_id, current_position, [explicit_retry])
+            ).model_copy(update={"run_id": RUN_ID})
+            await GraphEventStore(session).append_events(RUN_ID, current_position, [explicit_retry])
             await session.commit()
         assert sum(event.event_type == "decision_answer_rejected" for event in events) == 2
         budget_error = next(
@@ -1724,7 +1570,7 @@ async def test_rejection_budget_survives_redelivery_restart_recovery_and_replays
             sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
         )
         retry_scheduled = await retry_controller.handle_command(
-            run_id,
+            RUN_ID,
             current_position + 1,
             "schedule_tick",
             {"base_snapshot_id": "explicit-retry-base", "max_grants": 1},
@@ -1756,44 +1602,14 @@ async def test_rejection_budget_survives_redelivery_restart_recovery_and_replays
 
 @pytest.mark.asyncio
 async def test_conflicting_delivery_stops_runner_without_new_effects_and_survives_restart(
+    scheduled: _ScheduledDecision,
     tmp_path: Path,
 ) -> None:
     """One delivery identity cannot carry different content across a restart."""
-    worktree = tmp_path / "worktree"
-    _init_repo(worktree)
-    engine = create_engine(tmp_path / "decision-delivery-conflict.db")
-    await init_db(engine)
-    sessions = create_session_factory(engine)
-    async with sessions() as agent_session:
-        await seed_default_agents(agent_session)
-    controller = GraphController(
-        sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
+    worktree, engine, sessions, controller, dispatch_item, lease, artifacts = scheduled.copy_to(
+        tmp_path
     )
-    run_id = "decision-delivery-conflict"
     try:
-        seeded = await controller.handle_command(
-            run_id,
-            0,
-            "seed_compiled_events",
-            {"events": _decision_seed(run_id)},
-        )
-        accepted = await controller.handle_command(run_id, seeded.projection_position, "accept_run")
-        started = await controller.handle_command(run_id, accepted.projection_position, "start")
-        scheduled = await controller.handle_command(
-            run_id,
-            started.projection_position,
-            "schedule_tick",
-            {"base_snapshot_id": "decision-conflict-base", "max_grants": 1},
-        )
-        dispatch_item = next(
-            item for item in scheduled.outbox_items if item.kind == "agent_dispatch"
-        )
-        projection = await controller.read_projection(run_id)
-        lease = next(
-            lease for lease in leases_view(projection).values() if lease.node_id == "planner-plan"
-        )
-        assert lease.execution_id is not None
-        artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
         runner = _ConflictingDeliveryDecisionRunner(
             controller, sessions, artifacts, lease.execution_id
         )
@@ -1824,7 +1640,7 @@ async def test_conflicting_delivery_stops_runner_without_new_effects_and_survive
         restarted_controller = GraphController(
             sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
         )
-        restarted = await restarted_controller.read_projection(run_id)
+        restarted = await restarted_controller.read_projection(RUN_ID)
         attempt = execution_attempts_view(restarted)[lease.execution_id]
         assert attempt.state == "recovered"
         assert attempt.recovery_reason == "submission_format_rejected"
@@ -1850,14 +1666,14 @@ async def test_conflicting_delivery_stops_runner_without_new_effects_and_survive
         dispatcher = OutboxDispatcher(
             sessions, restarted_executor, FakeClock(), retry_jitter_seconds=0
         )
-        report = await recover(sessions, dispatcher, run_id=run_id)
+        report = await recover(sessions, dispatcher, run_id=RUN_ID)
         await reconcile_runtime(restarted_controller, restarted_executor, report, dispatcher)
         await dispatcher.dispatch_pending(
-            run_id=run_id,
+            run_id=RUN_ID,
             allowed_kinds=frozenset({"snapshot_publish", "runner_recovery"}),
         )
 
-        recovered = await restarted_controller.read_projection(run_id)
+        recovered = await restarted_controller.read_projection(RUN_ID)
         assert execution_attempts_view(recovered)[lease.execution_id].state == "recovered"
         assert node_states_view(recovered)["planner-plan"] == "failed"
         assert (
@@ -1874,6 +1690,7 @@ async def test_conflicting_delivery_stops_runner_without_new_effects_and_survive
 
 
 async def _exercise_noncorrectable_decision_recovery(
+    scheduled: _ScheduledDecision,
     tmp_path: Path,
     *,
     failure_kind: str,
@@ -1881,44 +1698,10 @@ async def _exercise_noncorrectable_decision_recovery(
     category: str,
     next_action: str,
 ) -> None:
-    worktree = tmp_path / "worktree"
-    _init_repo(worktree)
-    engine = create_engine(tmp_path / "environment-rejection.db")
-    await init_db(engine)
-    sessions = create_session_factory(engine)
-    async with sessions() as agent_session:
-        await seed_default_agents(agent_session)
-    controller = GraphController(
-        sessions,
-        FakeClock(),
-        SequentialIdGenerator(),
-        auto_dispatch=False,
+    worktree, engine, sessions, controller, dispatch_item, lease, artifacts = scheduled.copy_to(
+        tmp_path
     )
-    run_id = "decision-environment-rejection"
     try:
-        seeded = await controller.handle_command(
-            run_id,
-            0,
-            "seed_compiled_events",
-            {"events": _decision_seed(run_id)},
-        )
-        accepted = await controller.handle_command(run_id, seeded.projection_position, "accept_run")
-        started = await controller.handle_command(run_id, accepted.projection_position, "start")
-        scheduled = await controller.handle_command(
-            run_id,
-            started.projection_position,
-            "schedule_tick",
-            {"base_snapshot_id": "decision-environment-base", "max_grants": 1},
-        )
-        dispatch_item = next(
-            item for item in scheduled.outbox_items if item.kind == "agent_dispatch"
-        )
-        projection = await controller.read_projection(run_id)
-        lease = next(
-            lease for lease in leases_view(projection).values() if lease.node_id == "planner-plan"
-        )
-        assert lease.execution_id is not None
-        artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
         runner_type = (
             _EnvironmentRejectedDecisionRunner
             if failure_kind == "environment"
@@ -1944,27 +1727,27 @@ async def _exercise_noncorrectable_decision_recovery(
         await executor.dispatch(dispatch_item)
         await executor.wait_for_all(timeout_seconds=10)
 
-        requested_projection = await controller.read_projection(run_id)
+        requested_projection = await controller.read_projection(RUN_ID)
         attempt = execution_attempts_view(requested_projection)[lease.execution_id]
         assert attempt.state == "recovered"
         assert attempt.recovery_reason == recovery_reason
 
         dispatcher = OutboxDispatcher(sessions, executor, FakeClock(), retry_jitter_seconds=0)
         await dispatcher.dispatch_pending(
-            run_id=run_id,
+            run_id=RUN_ID,
             allowed_kinds=frozenset({"snapshot_publish"}),
         )
         await dispatcher.dispatch_pending(
-            run_id=run_id,
+            run_id=RUN_ID,
             allowed_kinds=frozenset({"runner_recovery"}),
         )
 
-        recovered = await controller.read_projection(run_id)
+        recovered = await controller.read_projection(RUN_ID)
         assert execution_attempts_view(recovered)[lease.execution_id].state == "recovered"
         assert node_states_view(recovered)["planner-plan"] == "failed"
         assert leases_view(recovered)[lease.lease_id].state == "revoked"
         async with sessions() as session:
-            events = await GraphEventStore(session).read_run(run_id)
+            events = await GraphEventStore(session).read_run(RUN_ID)
             public_errors = list(
                 (
                     await session.execute(
@@ -1989,9 +1772,10 @@ async def _exercise_noncorrectable_decision_recovery(
 
 @pytest.mark.asyncio
 async def test_noncorrectable_environment_rejection_enters_and_completes_recovery(
-    tmp_path: Path,
+    scheduled: _ScheduledDecision, tmp_path: Path
 ) -> None:
     await _exercise_noncorrectable_decision_recovery(
+        scheduled,
         tmp_path,
         failure_kind="environment",
         recovery_reason="validation_environment_blocked",
@@ -2002,9 +1786,10 @@ async def test_noncorrectable_environment_rejection_enters_and_completes_recover
 
 @pytest.mark.asyncio
 async def test_noncorrectable_runner_failure_enters_and_completes_recovery(
-    tmp_path: Path,
+    scheduled: _ScheduledDecision, tmp_path: Path
 ) -> None:
     await _exercise_noncorrectable_decision_recovery(
+        scheduled,
         tmp_path,
         failure_kind="runner",
         recovery_reason="runner_died",

@@ -6,8 +6,6 @@ import asyncio
 import os
 from pathlib import Path
 import signal
-import subprocess
-import sys
 import time
 
 import pytest
@@ -37,6 +35,7 @@ from orchestrator.graph_runtime import (
 from orchestrator.graph import compile_routine, execution_attempts_view, leases_view
 from orchestrator.runners import seed_default_agents
 from orchestrator.workflow import GraphRunnerRuntimeObserved
+from tests.forked_python import ForkedPython
 from tests.integration.test_graph_runner_e2e import (
     AgentFactory,
     ClosingSubmitAgent,
@@ -48,6 +47,8 @@ from tests.integration.test_graph_runner_e2e import (
     _seed_active_run,
     _routine,
 )
+
+pytestmark = pytest.mark.xdist_group("forked_python_2")
 
 
 async def _exercise_dispatch_barrier_boundary(tmp_path: Path, point: CrashBarrierPoint) -> None:
@@ -223,23 +224,22 @@ asyncio.run(main())
         "RUN_ID": run_id,
     }
 
-    def spawn_dispatch(id_start: int) -> subprocess.Popen[bytes]:
-        return subprocess.Popen(
-            [sys.executable, "-c", child_script],
-            cwd=Path(__file__).resolve().parents[2],
+    def spawn_dispatch(id_start: int) -> ForkedPython:
+        return ForkedPython(
+            child_script,
             env={**environment, "ID_START": str(id_start)},
-            start_new_session=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
+            log=tmp_path / f"dispatch-{id_start}.log",
+            new_session=True,
         )
 
-    def wait_for_slot(slot: int, process: subprocess.Popen[bytes]) -> CrashBarrierPlanState:
+    def wait_for_slot(slot: int, process: ForkedPython) -> CrashBarrierPlanState:
         barrier = FileCrashBarrier(config, state_dir=barrier_dir)
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
-            if process.poll() is not None:
-                output = process.stdout.read().decode() if process.stdout is not None else ""
-                raise AssertionError(f"dispatch process exited {process.returncode}: {output}")
+            if process.returncode is not None:
+                raise AssertionError(
+                    f"dispatch process exited {process.returncode}: {process.output()}"
+                )
             state = barrier.read_status()
             assert isinstance(state, CrashBarrierPlanState)
             if state.slots[slot - 1].status == "reached":
@@ -247,9 +247,9 @@ asyncio.run(main())
             time.sleep(0.02)
         raise AssertionError(f"schema-2 slot {slot} was not reached")
 
-    def kill_dispatch(process: subprocess.Popen[bytes]) -> None:
+    def kill_dispatch(process: ForkedPython) -> None:
         os.killpg(process.pid, signal.SIGKILL)
-        assert process.wait(timeout=5) == -signal.SIGKILL
+        assert process.join(5) == -signal.SIGKILL
 
     async def record_scripted_owner_exit(execution_id: str) -> None:
         # The test supervisor killed and joined the dedicated dispatch process.
@@ -294,7 +294,7 @@ asyncio.run(main())
         return restarted_controller, restarted_executor
 
     first_process = spawn_dispatch(10_000)
-    second_process: subprocess.Popen[bytes] | None = None
+    second_process: ForkedPython | None = None
     try:
         first_state = await asyncio.to_thread(wait_for_slot, 1, first_process)
         first = first_state.slots[0]
@@ -350,7 +350,7 @@ asyncio.run(main())
         assert all(lease.state != "active" for lease in leases_view(final_projection).values())
     finally:
         for process in (first_process, second_process):
-            if process is not None and process.poll() is None:
+            if process is not None and process.returncode is None:
                 os.killpg(process.pid, signal.SIGKILL)
-                process.wait(timeout=5)
+                process.join(5)
         await engine.dispose()

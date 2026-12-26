@@ -28,6 +28,7 @@ from orchestrator.git.errors import (
     WorktreeExistsError,
     WorktreeNotFoundError,
 )
+from orchestrator.git.process import git_command
 
 logger = logging.getLogger(__name__)
 
@@ -270,8 +271,8 @@ class WorktreeManager:
 
     def _record_pending_base(self, run_id: str, ref: str) -> None:
         result = subprocess.run(
-            ["git", "rev-parse", "--verify", f"{ref}^{{commit}}"],
-            cwd=self._repo,
+            git_command(self._repo, "rev-parse", "--verify", f"{ref}^{{commit}}"),
+            close_fds=False,
             check=True,
             capture_output=True,
             text=True,
@@ -570,7 +571,13 @@ class WorktreeManager:
         self._run_worktree_setup(path)
         cmd = ["git", "rev-parse", "HEAD"]
         try:
-            result = subprocess.run(cmd, cwd=path, capture_output=True, text=True, check=True)
+            result = subprocess.run(
+                git_command(path, "rev-parse", "HEAD"),
+                close_fds=False,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
         except subprocess.CalledProcessError as exc:
             raise GitCommandError(" ".join(cmd), exc.returncode, exc.stderr) from exc
         return WorktreeInfo(
@@ -884,8 +891,8 @@ class WorktreeManager:
         # Check if already on the right branch
         try:
             result = subprocess.run(
-                ["git", "symbolic-ref", "--short", "HEAD"],
-                cwd=str(worktree_path),
+                git_command(worktree_path, "symbolic-ref", "--short", "HEAD"),
+                close_fds=False,
                 capture_output=True,
                 text=True,
                 check=True,
@@ -962,8 +969,8 @@ class WorktreeManager:
                 else:
                     try:
                         result = subprocess.run(
-                            ["git", "rev-parse", "HEAD"],
-                            cwd=wt_path,
+                            git_command(wt_path, "rev-parse", "HEAD"),
+                            close_fds=False,
                             capture_output=True,
                             text=True,
                             check=True,
@@ -1015,12 +1022,14 @@ class WorktreeManager:
                 # Do not hold the repo lock across environment setup.
                 with _worktree_process_lock(self._coordination_path("repository")):
                     subprocess.run(
-                        ["git", "worktree", "prune"], cwd=self._repo, capture_output=True
+                        git_command(self._repo, "worktree", "prune"),
+                        close_fds=False,
+                        capture_output=True,
                     )
                     branch_exists = (
                         subprocess.run(
-                            ["git", "rev-parse", "--verify", branch_name],
-                            cwd=self._repo,
+                            git_command(self._repo, "rev-parse", "--verify", branch_name),
+                            close_fds=False,
                             capture_output=True,
                         ).returncode
                         == 0
@@ -1119,8 +1128,8 @@ class WorktreeManager:
         cmd = ["git", "worktree", "list", "--porcelain"]
         try:
             result = subprocess.run(
-                cmd,
-                cwd=self._repo,
+                git_command(self._repo, "worktree", "list", "--porcelain"),
+                close_fds=False,
                 capture_output=True,
                 text=True,
                 check=True,

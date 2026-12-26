@@ -40,9 +40,6 @@ from orchestrator.runners.types import (
 )
 
 
-pytestmark = pytest.mark.e2e
-
-
 class FixedClock:
     def __init__(self) -> None:
         self._now = datetime(2026, 1, 1, tzinfo=UTC)
@@ -322,6 +319,7 @@ async def test_codex_style_runner_stage_close_and_normal_exit_finalize_once(
     )
 
 
+@pytest.mark.e2e
 @pytest.mark.asyncio
 async def test_in_process_runner_can_stage_close_witness_and_finalize(
     tmp_path: Path,

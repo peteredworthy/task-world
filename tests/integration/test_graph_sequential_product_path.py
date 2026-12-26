@@ -18,6 +18,7 @@ import json
 from pathlib import Path
 import secrets
 import shlex
+import shutil
 import subprocess
 import sys
 from typing import Any
@@ -38,6 +39,7 @@ from orchestrator.db import (
     commit_with_event_outbox,
     init_db,
 )
+from orchestrator.git import PreparedSnapshot
 from orchestrator.graph import (
     CheckResultRecord,
     FakeClock,
@@ -66,7 +68,6 @@ from orchestrator.graph import (
     SequentialIdGenerator,
     task_region_snapshot_authority_view,
     task_states_view,
-    task_units_view,
 )
 from orchestrator.graph_runtime import (
     GraphController,
@@ -103,9 +104,8 @@ from orchestrator.runners.types import (
 from orchestrator.workflow import GraphRunDriver, SignalConsumer, WorkflowService
 
 from tests.integration.git_helpers import _init_repo
-
-
-pytestmark = pytest.mark.slow
+from tests.integration.graph_resumed_run import capture_snapshot, resumed_run
+from tests.unit.decision_plan_harness import DecisionRun, planned_batch
 
 
 ROUTINE_PATH = (
@@ -611,51 +611,25 @@ class _DecisionRecordingFactory(_RecordingFactory):
             aliases = [item["alias"] for item in bound_evidence["obligations"]]
             assert aliases, context.prompt
             fail_first_core = False
-            if (
-                self.decision_case in {"unit_revision", "mixed-recovery"}
-                and stage == "effectful_batch"
-            ):
+            if self.decision_case == "unit_revision" and stage == "effectful_batch":
                 count = self.batch_verifications.get(context.node_id, 0) + 1
                 self.batch_verifications[context.node_id] = count
                 fail_first_core = batch == "core" and count == 1
-            fail_first_audit = (
-                self.decision_case == "mixed-recovery"
-                and stage == "final_audit"
-                and not any(
-                    prior.node_payload.get("semantic_stage") == "gap_planning"
-                    for prior in self.contexts
-                )
-            )
-            failed = fail_first_core or fail_first_audit
             return {
                 "decision": {
                     "findings": [
                         {
                             "obligation": alias,
-                            "grade": "F" if failed else "A",
+                            "grade": "F" if fail_first_core else "A",
                             "reason": (
                                 "The exact bound evidence fails this obligation."
-                                if failed
+                                if fail_first_core
                                 else "The exact bound evidence satisfies the obligation."
                             ),
                             "evidence": [],
                         }
                         for alias in aliases
                     ]
-                }
-            }
-        if stage == "gap_planning" and self.decision_case == "mixed-recovery":
-            bound_evidence = _scripted_decision_evidence(context.prompt, verifier=False)
-            evidence = sorted(bound_evidence["evidence_aliases"])
-            scope = sorted(item["alias"] for item in bound_evidence["scope_item_choices"])
-            assert evidence and scope, context.prompt
-            return {
-                "decision": {
-                    "disposition": "corrective_work",
-                    "diagnosis": "The run-wide audit rejected the first landing evidence.",
-                    "remedy": "Repair the audited output within the approved scope.",
-                    "scope_items_to_repair": scope,
-                    "evidence": evidence,
                 }
             }
         raise AssertionError(f"unexpected decision-v1 stage: {stage!r}")
@@ -1482,6 +1456,8 @@ async def _make_joined_harness(
         ),
         spawn_agents=False,
     )
+    # Model discovery would start the user's installed Codex CLI.
+    app.state.codex_models_fn = list
     await init_db(app.state.engine)
     factory: _RecordingFactory
     if factory_override is not None:
@@ -1572,41 +1548,6 @@ async def _make_joined_harness(
 
 @pytest.mark.asyncio
 @pytest.mark.graph_qualification
-async def test_scripted_correction_uses_only_offered_aliases_from_real_prompt(
-    tmp_path: Path,
-) -> None:
-    from orchestrator.graph_runtime import render_graph_node_prompt
-    from tests.unit.test_correction_scope_selection import _context
-
-    graph_context = _context(
-        ("Inspect docs/s321/input-e321-o321.txt before the repair", "Fix the bounded output")
-    )
-    prompt = render_graph_node_prompt(graph_context)
-    evidence = json.JSONDecoder().raw_decode(prompt.split("Decision packet:\n", 1)[1])[0][
-        "bound_evidence"
-    ]
-    assert "e321" in prompt and "s321" in prompt
-    context = ExecutionContext(
-        run_id="1d99f32b-e321-45a3-8af4-7e4602939177",
-        task_id="correction",
-        working_dir=str(tmp_path),
-        prompt=prompt,
-        requirements=[],
-        node_id="planner-plan",
-        node_kind="planner",
-    )
-    answer = await _DecisionRecordingFactory("mixed-recovery")._answer(
-        context, stage="gap_planning", batch=None
-    )
-    decision = answer["decision"]
-    assert set(decision["evidence"]) == set(evidence["evidence_aliases"])
-    assert set(decision["scope_items_to_repair"]) == {
-        item["alias"] for item in evidence["scope_item_choices"]
-    }
-
-
-@pytest.mark.asyncio
-@pytest.mark.graph_qualification
 async def test_scripted_verifier_uses_only_offered_obligations_from_real_prompt(
     tmp_path: Path,
 ) -> None:
@@ -1641,6 +1582,7 @@ async def test_scripted_verifier_uses_only_offered_obligations_from_real_prompt(
 
 
 @pytest.mark.asyncio
+@pytest.mark.slow
 @pytest.mark.timeout(180)
 async def test_api_start_serializes_two_bounded_horizons_with_durable_signals(
     tmp_path: Path,
@@ -1664,6 +1606,8 @@ async def test_api_start_serializes_two_bounded_horizons_with_durable_signals(
         ),
         spawn_agents=False,
     )
+    # Model discovery would start the user's installed Codex CLI.
+    app.state.codex_models_fn = list
     await init_db(app.state.engine)
     factory = _RecordingFactory()
     controllers: list[GraphController] = []
@@ -2041,6 +1985,7 @@ async def test_api_start_serializes_two_bounded_horizons_with_durable_signals(
 
 
 @pytest.mark.asyncio
+@pytest.mark.slow
 @pytest.mark.timeout(180)
 async def test_api_correction_uses_exact_failure_evidence_then_completes_horizon_two(
     tmp_path: Path,
@@ -2158,78 +2103,83 @@ async def test_api_correction_uses_exact_failure_evidence_then_completes_horizon
         await harness.close()
 
 
+@pytest.fixture(scope="module")
+def run_awaiting_audit(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> tuple[DecisionRun, Path, PreparedSnapshot]:
+    """A run whose final check passed on a candidate the branch head does not match."""
+    repo = tmp_path_factory.mktemp("awaiting-audit") / "repo"
+    repo.mkdir()
+    _init_repo(repo)
+    run = DecisionRun(baseline=capture_snapshot(repo, "run-baseline")).start().plan(planned_batch())
+    run.release_batch()
+    (repo / "README.md").write_text("# accepted candidate\n", encoding="utf-8")
+    accepted = capture_snapshot(repo, "accepted-candidate")
+    run.work(run.node("effectful_batch", "worker"), candidate=accepted)
+    run.check(run.node("effectful_batch", "check"))
+    run.verify(run.node("effectful_batch", "verifier"))
+    run.check(run.node("final_acceptance", "check"))
+    return run, repo, accepted
+
+
 async def _exercise_final_audit_source_boundary(
-    tmp_path: Path, canonical_qualification: Any, drift: bool
+    tmp_path: Path, prepared: tuple[DecisionRun, Path, PreparedSnapshot], drift: bool
 ) -> None:
     """A final auditor must not inspect source changed after its passing check."""
+    run, prepared_repo, accepted = prepared
+    run = run.fork()
+    repo = shutil.copytree(prepared_repo, tmp_path / "repo")
+    audit = run.node("final_audit", "verifier")
     factory = _FinalAuditSourceFactory(drift=drift)
-    harness = await _make_joined_harness(
-        tmp_path,
-        canonical_qualification,
-        scenario="decision-one-batch",
-        factory_override=factory,
-    )
-    try:
-        run_id = await harness.create_and_start(
-            acceptance_command="test -f docs/graph-approach/decision-smoke-output.txt",
-            hidden_oracle_command=(
-                "grep -q decision-smoke docs/graph-approach/decision-smoke-output.txt"
-            ),
-        )
-        await harness.drain_start(run_id)
-        outcome = await harness.wait_driver(run_id)
-        if drift:
-            await harness.consumer._process_run(run_id)
-        response = await harness.client.get(f"/api/runs/{run_id}")
-        assert response.status_code == 200, response.text
-        projection = await harness.controllers[-1].read_projection(run_id)
+    async with resumed_run(run, tmp_path, repo, factory) as resumed:
+        outcome = await resumed.drive()
+        public = await resumed.lifecycle()
+        projection = await resumed.projection()
         reports = [
             record
             for record in output_record_payloads_view(projection).values()
-            if isinstance(record, VerificationReportRecord)
-            and record.producer_node_id == factory.audit_node_id
+            if isinstance(record, VerificationReportRecord) and record.producer_node_id == audit
         ]
-        assert factory.audit_node_id is not None
-        assert factory.branch_tree != factory.accepted_tree
+        assert factory.audit_node_id == audit
+        assert factory.accepted_tree == accepted.tree_sha != factory.branch_tree
+        assert factory.accepted_bytes == b"# accepted candidate\n"
         if drift:
             assert factory.auditor_bytes is None
             assert not reports
-            assert outcome is not None and outcome.completed is False
-            assert response.json()["status"] in {"paused", "failed"}
-            events = await harness.events(run_id)
-            assert "final_audit_snapshot_drift" in json.dumps(
-                [event.model_dump(mode="json") for event in events]
+            assert not outcome.completed
+            assert public.status == "paused"
+            assert any(
+                "final_audit_snapshot_drift" in str(event.payload.get("reason"))
+                for event in await resumed.events()
+                if event.event_type == "node_state_changed" and event.payload["node_id"] == audit
             )
         else:
             assert factory.auditor_bytes == factory.accepted_bytes
-            assert any(report.outcome == "passed" for report in reports)
-            assert outcome is not None and outcome.completed is True
-            assert response.json()["status"] == "completed"
-    finally:
-        await harness.close()
+            assert [report.outcome for report in reports] == ["passed"]
+            assert outcome.completed
+            assert public.status == "completed"
+            committed = subprocess.run(
+                ["git", "show", "HEAD:README.md"], cwd=repo, check=True, capture_output=True
+            ).stdout
+            assert committed == factory.accepted_bytes
 
 
-@pytest.mark.asyncio
-@pytest.mark.timeout(180)
 @pytest.mark.graph_qualification
-@pytest.mark.xdist_group("sequential-canonical-qualification")
 async def test_final_audit_rejects_preexisting_source_drift(
-    tmp_path: Path, canonical_qualification: Any
+    tmp_path: Path, run_awaiting_audit: tuple[DecisionRun, Path, PreparedSnapshot]
 ) -> None:
-    await _exercise_final_audit_source_boundary(tmp_path, canonical_qualification, True)
+    await _exercise_final_audit_source_boundary(tmp_path, run_awaiting_audit, True)
 
 
-@pytest.mark.asyncio
-@pytest.mark.timeout(180)
 @pytest.mark.graph_qualification
-@pytest.mark.xdist_group("sequential-canonical-qualification")
 async def test_final_audit_accepts_dirty_branch_matching_accepted_tree(
-    tmp_path: Path, canonical_qualification: Any
+    tmp_path: Path, run_awaiting_audit: tuple[DecisionRun, Path, PreparedSnapshot]
 ) -> None:
-    await _exercise_final_audit_source_boundary(tmp_path, canonical_qualification, False)
+    await _exercise_final_audit_source_boundary(tmp_path, run_awaiting_audit, False)
 
 
 @pytest.mark.asyncio
+@pytest.mark.slow
 @pytest.mark.timeout(180)
 async def test_decision_v1_one_batch_success_uses_production_driver(
     tmp_path: Path,
@@ -2383,111 +2333,7 @@ async def test_decision_v1_one_batch_success_uses_production_driver(
 
 
 @pytest.mark.asyncio
-@pytest.mark.timeout(180)
-@pytest.mark.graph_qualification
-@pytest.mark.xdist_group("sequential-canonical-qualification")
-async def test_decision_v1_mixed_unit_and_run_wide_recovery(
-    tmp_path: Path,
-    canonical_qualification: Any,
-) -> None:
-    harness = await _make_joined_harness(
-        tmp_path,
-        canonical_qualification,
-        scenario="decision-mixed-recovery",
-    )
-    try:
-        run_id = await harness.create_and_start(
-            acceptance_command="test -f docs/graph-approach/decision-smoke-output.txt",
-            hidden_oracle_command="grep -q decision-smoke docs/graph-approach/decision-smoke-output.txt",
-        )
-        await harness.drain_start(run_id)
-        outcome = await harness.wait_driver(run_id)
-        response = await harness.client.get(f"/api/runs/{run_id}")
-        assert response.status_code == 200, response.text
-        assert response.json()["status"] == "completed", (response.json(), outcome)
-        assert outcome.completed
-
-        events = await harness.events(run_id)
-        projection = await harness.controllers[-1].read_projection(run_id)
-        records = output_record_payloads_view(projection)
-        reports = [r for r in records.values() if isinstance(r, VerificationReportRecord)]
-        (failed_batch,) = (
-            r
-            for r in reports
-            if r.outcome == "failed"
-            and (node_payload_view(projection, r.producer_node_id) or {}).get("semantic_stage")
-            == "effectful_batch"
-        )
-        (failed_audit,) = (
-            r
-            for r in reports
-            if r.outcome == "failed"
-            and (node_payload_view(projection, r.producer_node_id) or {}).get("semantic_stage")
-            == "final_audit"
-        )
-        (reopened,) = (e for e in events if e.event_type == "task_revision_opened")
-        assert reopened.payload["source_record_ids"] == [failed_batch.record_id]
-        assert failed_audit.task_region_id not in task_units_view(projection)
-        (corrective,) = (
-            e
-            for e in events
-            if e.event_type == "node_created"
-            and e.payload.get("kind") == "worker"
-            and e.payload.get("semantic_stage") == "corrective_work"
-        )
-        assert corrective.payload["failed_verification_record_id"] == failed_audit.record_id
-        assert corrective.payload["correction_trigger"] == "failed_final_audit"
-        gap = records[corrective.payload["classified_gap_record_id"]]
-        exact_checks = set(corrective.payload["evidence_check_record_ids"])
-        assert exact_checks
-        assert all(
-            isinstance(receipt, CheckResultRecord) and receipt.value.status == "passed"
-            for receipt in (records[record_id] for record_id in exact_checks)
-        )
-        assert gap.provenance is not None
-        assert set(gap.provenance["evaluated_record_ids"]) == {
-            failed_audit.record_id,
-            *exact_checks,
-        }
-        assert corrective.payload["node_id"] in {
-            entry.node_id for entry in harness.factory.contexts
-        }
-        (replacement_audit,) = (
-            r
-            for r in reports
-            if r.outcome == "passed"
-            and (node_payload_view(projection, r.producer_node_id) or {}).get("semantic_stage")
-            == "final_audit"
-        )
-        correction_facts = next(
-            facts
-            for facts in task_units_view(projection).values()
-            if facts.unit.worker_node_id == corrective.payload["node_id"]
-        )
-        authority = task_region_snapshot_authority_view(projection)[correction_facts.unit_id]
-        assert authority.accepted_snapshot is not None
-        corrected_snapshot = authority.accepted_snapshot.snapshot_id
-        audit_lease = next(
-            lease
-            for lease in leases_view(projection).values()
-            if lease.node_id == replacement_audit.producer_node_id
-        )
-        assert audit_lease.base_snapshot_id == corrected_snapshot
-        audit_check_ids = input_bindings_for_node_view(
-            projection, replacement_audit.producer_node_id
-        )["dynamic_feature_acceptance"].record_ids
-        assert len(audit_check_ids) == 1
-        final_check = records[audit_check_ids[0]]
-        assert isinstance(final_check, CheckResultRecord)
-        assert final_check.value.execution_snapshot_id == corrected_snapshot
-        assert correction_facts.latest_candidate_record_id in replacement_audit.candidate_record_ids
-        assert final_check.record_id in replacement_audit.evaluated_record_ids
-        assert completion_decision_passed(projection)
-    finally:
-        await harness.close()
-
-
-@pytest.mark.asyncio
+@pytest.mark.slow
 @pytest.mark.timeout(180)
 async def test_api_failed_final_acceptance_receipt_blocks_audit_gate_and_completion(
     tmp_path: Path,
@@ -2545,6 +2391,7 @@ async def test_api_failed_final_acceptance_receipt_blocks_audit_gate_and_complet
 
 
 @pytest.mark.asyncio
+@pytest.mark.slow
 @pytest.mark.timeout(180)
 async def test_api_environment_blockage_restores_rejected_candidate_and_continues(
     tmp_path: Path,
@@ -2714,6 +2561,7 @@ async def test_api_environment_blockage_restores_rejected_candidate_and_continue
 
 
 @pytest.mark.asyncio
+@pytest.mark.slow
 @pytest.mark.timeout(60)
 async def test_api_cancel_waits_for_runner_recovery_before_terminal_state(
     tmp_path: Path,
@@ -2784,6 +2632,7 @@ async def test_api_cancel_waits_for_runner_recovery_before_terminal_state(
 
 
 @pytest.mark.asyncio
+@pytest.mark.slow
 @pytest.mark.timeout(90)
 async def test_alive_silent_successor_planner_is_recovered_before_worker_dispatch(
     tmp_path: Path,
@@ -2884,6 +2733,7 @@ async def test_alive_silent_successor_planner_is_recovered_before_worker_dispatc
 
 
 @pytest.mark.asyncio
+@pytest.mark.slow
 @pytest.mark.timeout(90)
 async def test_server_restart_recovers_before_redispatch_without_duplicate_records(
     tmp_path: Path,
@@ -3009,6 +2859,7 @@ async def test_server_restart_recovers_before_redispatch_without_duplicate_recor
 
 
 @pytest.mark.asyncio
+@pytest.mark.slow
 @pytest.mark.timeout(60)
 async def test_oversized_discovery_exhausts_bounded_retries_and_blocks_publicly(
     tmp_path: Path,

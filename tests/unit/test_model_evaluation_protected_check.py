@@ -8,11 +8,13 @@ import shlex
 import shutil
 import subprocess
 import sys
+from typing import Any
 
 import pytest
 
 from orchestrator.graph_runtime import (
     EvaluationCaseId,
+    check_evaluation_candidate,
     evaluation_case_config,
     frozen_evaluation_fixture,
 )
@@ -50,43 +52,70 @@ def _run(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-@pytest.mark.parametrize(
-    ("case_id", "batch"),
-    [
-        ("single-batch", None),
-        ("single-batch", "single"),
-        ("dependent-batches", None),
-        ("dependent-batches", "base"),
-        ("dependent-batches", "dependent"),
-        ("correction", None),
-        ("correction", "corrected"),
-        ("plan-amendment", None),
-        ("plan-amendment", "amended"),
-        ("verifier-negative", None),
-        ("verifier-negative", "verified"),
-    ],
-)
-def test_protected_check_executes_each_frozen_case_and_prefix(
-    tmp_path: Path, case_id: EvaluationCaseId, batch: str | None
-) -> None:
-    candidate = _candidate(tmp_path / "candidate", case_id)
+_RUN_EACH_COMMAND = """
+import contextlib, io, json, os, runpy, sys
+results = []
+for sys.argv, directory in json.load(sys.stdin):
+    os.chdir(directory)
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            runpy.run_path(sys.argv[0], run_name="__main__")
+            code = "no exit"
+        except SystemExit as exit:
+            code = exit.code
+    results.append([code, out.getvalue(), err.getvalue()])
+print(json.dumps(results))
+"""
 
-    result = _run(_command(case_id, batch), candidate)
 
-    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+def _run_each(commands: list[tuple[list[str], Path]]) -> list[list[Any]]:
+    """Run configured commands in one interpreter, started as each of them starts it."""
+    interpreter = commands[0][0][:2]
+    assert all(command[:2] == interpreter for command, _ in commands)
+    result = subprocess.run(
+        [*interpreter, "-c", _RUN_EACH_COMMAND],
+        input=json.dumps([(command[2:], str(directory)) for command, directory in commands]),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return json.loads(result.stdout)
+
+
+def test_protected_check_executes_each_frozen_case_and_prefix(tmp_path: Path) -> None:
+    prefixes: dict[EvaluationCaseId, tuple[str | None, ...]] = {
+        "single-batch": (None, "single"),
+        "dependent-batches": (None, "base", "dependent"),
+        "correction": (None, "corrected"),
+        "plan-amendment": (None, "amended"),
+        "verifier-negative": (None, "verified"),
+    }
+    for case_id in prefixes:
+        _candidate(tmp_path / case_id, case_id)
+
+    results = _run_each(
+        [
+            (_command(case_id, batch), tmp_path / case_id)
+            for case_id, batches in prefixes.items()
+            for batch in batches
+        ]
+    )
+
+    assert results == [[0, "", ""]] * 11
 
 
 @pytest.mark.parametrize(
     ("problem", "expected"),
     [
-        ("missing-input", "protected input changed: CASE_SPEC.md\n"),
-        ("changed-input", "protected input changed: CASE_SPEC.md\n"),
-        ("input-symlink", "protected input changed: CASE_SPEC.md\n"),
-        ("missing-product", "missing or unsafe product: single.txt\n"),
-        ("product-directory", "missing or unsafe product: single.txt\n"),
-        ("product-symlink", "missing or unsafe product: single.txt\n"),
-        ("executable-product", "missing or unsafe product: single.txt\n"),
-        ("wrong-product", "incorrect product bytes: single.txt\n"),
+        ("missing-input", "protected input changed: CASE_SPEC.md"),
+        ("changed-input", "protected input changed: CASE_SPEC.md"),
+        ("input-symlink", "protected input changed: CASE_SPEC.md"),
+        ("missing-product", "missing or unsafe product: single.txt"),
+        ("product-directory", "missing or unsafe product: single.txt"),
+        ("product-symlink", "missing or unsafe product: single.txt"),
+        ("executable-product", "missing or unsafe product: single.txt"),
+        ("wrong-product", "incorrect product bytes: single.txt"),
     ],
 )
 def test_protected_check_rejects_unsafe_or_changed_files(
@@ -117,9 +146,7 @@ def test_protected_check_rejects_unsafe_or_changed_files(
     else:
         product.write_text("wrong\n")
 
-    result = _run(_command("single-batch", "single"), candidate)
-
-    assert (result.returncode, result.stdout, result.stderr) == (1, expected, "")
+    assert check_evaluation_candidate(candidate, "single-batch", "single") == (expected,)
 
 
 def test_protected_check_preserves_batch_prefix_and_negative_verifier_semantics(
@@ -127,17 +154,22 @@ def test_protected_check_preserves_batch_prefix_and_negative_verifier_semantics(
 ) -> None:
     dependent = _candidate(tmp_path / "dependent", "dependent-batches")
     (dependent / "dependent.txt").unlink()
-    first = _run(_command("dependent-batches", "base"), dependent)
-    second = _run(_command("dependent-batches", "dependent"), dependent)
-    assert (first.returncode, first.stdout) == (0, "")
-    assert (second.returncode, second.stdout) == (1, "missing or unsafe product: dependent.txt\n")
-
     negative = _candidate(tmp_path / "negative", "verifier-negative")
     (negative / "verified.txt").write_text("defective\n")
-    batch = _run(_command("verifier-negative", "verified"), negative)
-    complete = _run(_command("verifier-negative"), negative)
-    assert (batch.returncode, batch.stdout) == (0, "")
-    assert (complete.returncode, complete.stdout) == (1, "incorrect product bytes: verified.txt\n")
+
+    first, second, batch, complete = _run_each(
+        [
+            (_command("dependent-batches", "base"), dependent),
+            (_command("dependent-batches", "dependent"), dependent),
+            (_command("verifier-negative", "verified"), negative),
+            (_command("verifier-negative"), negative),
+        ]
+    )
+
+    assert first == [0, "", ""]
+    assert second == [1, "missing or unsafe product: dependent.txt\n", ""]
+    assert batch == [0, "", ""]
+    assert complete == [1, "incorrect product bytes: verified.txt\n", ""]
 
 
 def test_protected_check_rejects_mixed_installed_and_executable_sources(tmp_path: Path) -> None:
@@ -175,23 +207,22 @@ def test_protected_check_ignores_candidate_import_shadows_and_allows_source_syml
 def test_protected_check_cli_retains_help_and_unknown_batch_behavior(tmp_path: Path) -> None:
     candidate = _candidate(tmp_path / "candidate", "single-batch")
     command = _command("single-batch", "single")
-    help_result = _run(command[:3] + ["--help"], candidate)
-    assert help_result.returncode == 0
-    assert (
-        "Protected product and causal-evidence oracles for frozen model cases" in help_result.stdout
-    )
-    assert "single-batch" in help_result.stdout
-
     (candidate / "CASE_SPEC.md").unlink()
-    invalid_batch = _run(command[:-1] + ["unknown"], candidate)
-    assert (invalid_batch.returncode, invalid_batch.stdout, invalid_batch.stderr) == (
-        1,
-        "unknown frozen batch key\n",
-        "",
+
+    help_result, invalid_batch, invalid_case = _run_each(
+        [
+            (command[:3] + ["--help"], candidate),
+            (command[:-1] + ["unknown"], candidate),
+            (command[:3] + ["check", "--case", "unknown"], candidate),
+        ]
     )
-    invalid_case = _run(command[:3] + ["check", "--case", "unknown"], candidate)
-    assert invalid_case.returncode == 2
-    assert "invalid choice" in invalid_case.stderr
+
+    assert help_result[0] == 0
+    assert "Protected product and causal-evidence oracles for frozen model cases" in help_result[1]
+    assert "single-batch" in help_result[1]
+    assert invalid_batch == [1, "unknown frozen batch key\n", ""]
+    assert invalid_case[0] == 2
+    assert "invalid choice" in invalid_case[2]
 
 
 def test_protected_fixture_child_and_parent_have_identical_frozen_inputs(tmp_path: Path) -> None:

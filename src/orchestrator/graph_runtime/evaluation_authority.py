@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
+import io
 import json
 from pathlib import Path
 import secrets
@@ -35,6 +36,7 @@ from orchestrator.db import (
     RunModel,
     ReliablePlanQualificationReferenceError,
 )
+from orchestrator.git import git_command
 from orchestrator.graph import (
     ReliablePlanQualificationAuthorityFacts,
     canonical_decision_v1_model_evaluation_manifest,
@@ -236,8 +238,10 @@ async def _agent_instruction_hashes(session: AsyncSession) -> dict[str, str]:
     return hashes
 
 
-def _git(path: Path, *args: str) -> bytes:
-    result = subprocess.run(["git", *args], cwd=path, capture_output=True, check=False)
+def _git(path: Path, *args: str, stdin: bytes | None = None) -> bytes:
+    result = subprocess.run(
+        git_command(path, *args), input=stdin, capture_output=True, close_fds=False, check=False
+    )
     if result.returncode:
         raise EvaluationAdmissionError(
             "cannot inspect evaluation Git input: "
@@ -245,6 +249,22 @@ def _git(path: Path, *args: str) -> bytes:
             cause="evaluation_source_invalid",
         )
     return result.stdout
+
+
+def _read_git_objects(repository: Path, names: Sequence[str]) -> list[tuple[str, bytes] | None]:
+    """Read each named object's ID and content in one Git process; None if it is missing."""
+    replies = io.BytesIO(
+        _git(repository, "cat-file", "--batch", stdin="".join(f"{n}\n" for n in names).encode())
+    )
+    objects: list[tuple[str, bytes] | None] = []
+    for _ in names:
+        header = replies.readline().split()
+        if len(header) != 3 or not header[2].isdigit():
+            objects.append(None)
+            continue
+        objects.append((header[0].decode(), replies.read(int(header[2]))))
+        replies.readline()
+    return objects
 
 
 def inspect_frozen_evaluation_source(
@@ -257,9 +277,17 @@ def inspect_frozen_evaluation_source(
         raise EvaluationAdmissionError("evaluation repository must be a real directory")
     fixture = frozen_evaluation_fixture(case_id)
     expected = {file.path: file for file in fixture.files}
-    tree = _git(repository, "rev-parse", "--verify", f"{branch}^{{tree}}").decode().strip()
+    root, *found = _read_git_objects(
+        repository, [f"{branch}^{{tree}}", *(f"{branch}:{path}" for path in expected)]
+    )
+    if root is None:
+        # Ask for the branch alone, so that the refusal carries Git's reason.
+        _git(repository, "rev-parse", "--verify", f"{branch}^{{tree}}")
+        raise EvaluationAdmissionError("evaluation source branch changed during its inspection")
+    tree = root[0]
+    blobs = dict(zip(expected, found, strict=True))
     entries = _git(repository, "ls-tree", "-rz", tree).split(b"\0")
-    actual: dict[str, tuple[str, bytes]] = {}
+    actual: dict[str, tuple[str, bytes | None]] = {}
     for entry in filter(None, entries):
         header, raw_path = entry.split(b"\t", 1)
         mode, kind, oid = header.decode().split()
@@ -268,7 +296,8 @@ def inspect_frozen_evaluation_source(
             raise EvaluationAdmissionError(
                 "evaluation source cannot contain symlinks or submodules"
             )
-        actual[path] = (mode, _git(repository, "cat-file", "blob", oid))
+        blob = blobs.get(path)
+        actual[path] = (mode, blob[1] if blob is not None and blob[0] == oid else None)
     if actual != {name: (file.mode, file.content.encode()) for name, file in expected.items()}:
         raise EvaluationAdmissionError("evaluation source files differ from the frozen case")
     _inspect_filesystem_inputs(repository, set(expected), allow_runtime_metadata=False)

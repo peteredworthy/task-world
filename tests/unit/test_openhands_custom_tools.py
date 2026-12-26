@@ -11,12 +11,12 @@ from dataclasses import dataclass
 
 import pytest
 
+from orchestrator import runners
 from orchestrator.runners import (  # pyright: ignore[reportPrivateUsage]
     GetRequirementsExecutor,
     SubmissionAcknowledgement,
     SubmitExecutor,
     UpdateChecklistExecutor,
-    _SDK_AVAILABLE,  # pyright: ignore[reportPrivateUsage]
 )
 from orchestrator.config import ChecklistStatus
 
@@ -55,12 +55,11 @@ def test_get_requirements_executor_call_with_factory() -> None:
     assert "R2" in result.text
 
 
-@pytest.mark.skipif(not _SDK_AVAILABLE, reason="openhands-ai not installed")
+@pytest.mark.skipif("not runners._SDK_AVAILABLE", reason="openhands-ai not installed")
+@pytest.mark.xdist_group("openhands-sdk")
 def test_get_requirements_executor_call_returns_sdk_observation() -> None:
     """Calling the executor with the SDK factory returns a real SDK Observation."""
-    from orchestrator.runners import _obs_get_req  # pyright: ignore[reportPrivateUsage]
-
-    executor = GetRequirementsExecutor(["R1", "R2"], observation_factory=_obs_get_req)
+    executor = GetRequirementsExecutor(["R1", "R2"], observation_factory=runners._obs_get_req)
     result = executor(action=None)
     # Verify it's an Observation with content
     assert hasattr(result, "content")

@@ -24,7 +24,7 @@ A task adds version restore. The local reviewer can accept restore with its test
 
 ## Delivery order and stopping rules
 
-1. **Keep local and product evidence separate.** [C1](../../tests/integration/test_delivery_task_acceptance.py) must reject a real local omission even when the command passes. The repaired first task must pass before the second exists. A feature can have work assigned and still be open.
+1. **Keep local and product evidence separate.** [C1](../../tests/unit/test_program_delivery.py) must reject a real local omission even when the command passes. The repaired first task must pass before the second exists. A feature can have work assigned and still be open.
 2. **Recover from a wrong finish decision.** [G6](../../tests/integration/test_delivery_review_repair.py) must produce one correction for a failed audit and preserve earlier accepted work. Verify replay, stale evidence, [both result orders](../../tests/integration/test_delivery_integration.py) and a stop with the exact finding when no more decisions are authorized.
 3. **Test an unscripted delivery.** Follow the [blind trial procedure](backend-recovery/acceptance.md#blind-delivery-trial). Only the operator-selected runner gets the job. Give it the product goal and public checks. Keep solution files, prescribed milestones, expected verdicts and protected tests out of reach. Preserve every attempt, including pauses.
 4. **Try to disprove the result.** Independently grade the committed tree. Review what new observation actually changed each later decision. Repeat on a different project using the same preset. A successful single-pass feature proves that delivery only. Do not force extra planning calls to hit a number.

@@ -38,7 +38,6 @@ from orchestrator.runners import (
 )
 from orchestrator.config.enums import AgentRunnerType
 
-pytestmark = pytest.mark.slow
 
 # Fixtures (client_with_repo, git_repo, _shared_app_fixture) come from
 # tests/integration/conftest.py. See that module for isolation guarantees.
@@ -66,21 +65,20 @@ async def _setup_conflict(
     repo: Path,
     drain: DrainFn,
     app: Any,
-    filename: str = "conflict.py",
-    ours_content: str = "x = 'run_version'\n",
-    theirs_content: str = "x = 'main_version'\n",
+    *filenames: str,
 ) -> tuple[str, Path]:
-    """Helper: create a run with a conflicting back-merge in-progress.
+    """Create a run and trigger a conflicting back-merge.
 
+    Both branches add each file (default: conflict.py) with different content.
     Returns (run_id, worktree_path).
     """
     run_data = await _create_and_start_run(client, repo, drain, app)
     run_id = run_data["id"]
     worktree_path = Path(run_data["worktree_path"])
 
-    # Both branches add the same file with different content → conflict
-    _commit_file(worktree_path, filename, ours_content, f"Run: add {filename}")
-    _commit_file(repo, filename, theirs_content, f"Main: add {filename}")
+    for filename in filenames or ("conflict.py",):
+        _commit_file(worktree_path, filename, "x = 'run_version'\n", f"Run: add {filename}")
+        _commit_file(repo, filename, "x = 'main_version'\n", f"Main: add {filename}")
 
     back_merge_resp = await client.post(f"/api/runs/{run_id}/back-merge")
     assert back_merge_resp.status_code == 200
@@ -170,134 +168,33 @@ async def test_agent_conflict_job_resolves_paused_graph_worktree(
     assert gates["no_active_jobs"] == "pass"
 
 
-async def test_agent_conflict_job_does_not_claim_success_with_unmerged_paths(
+async def test_agent_conflict_job_does_not_claim_success_while_conflicts_remain(
     client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
 ) -> None:
+    """Each job that leaves a conflict fails with its reason, and another may be asked for."""
     client, repo, drain, app = client_repo_app
     run_id, _worktree = await _setup_conflict(client, repo, drain, app)
     route = f"/api/runs/{run_id}/review/conflicts/agent-resolve"
-    response = await client.post(route, json={"agent_runner_type": "cli_subprocess"})
-    assert response.status_code == 202
-    jobs = GraphConflictResolutionJobs(
-        app.state.session_factory,
-        runner_factory=lambda _type, _config, _run: ScriptedConflictRunner(resolve=False),
-    )
-    task = await jobs.dispatch_one()
-    assert task is not None
-    await task
-    result = (await client.get(f"{route}/{response.json()['job_id']}")).json()
-    assert result["status"] == "failed"
-    assert "unresolved merge conflicts" in result["error"]
-    assert not await jobs.has_active(run_id)
-    assert (
-        await client.post(route, json={"agent_runner_type": "cli_subprocess"})
-    ).status_code == 202
 
+    async def job_result(runner: ScriptedConflictRunner) -> dict[str, Any]:
+        response = await client.post(route, json={"agent_runner_type": "cli_subprocess"})
+        assert response.status_code == 202
+        jobs = GraphConflictResolutionJobs(
+            app.state.session_factory, runner_factory=lambda _type, _config, _run: runner
+        )
+        task = await jobs.dispatch_one()
+        assert task is not None
+        await task
+        assert not await jobs.has_active(run_id)
+        return (await client.get(f"{route}/{response.json()['job_id']}")).json()
 
-async def test_agent_conflict_job_rejects_staged_conflict_markers(
-    client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
-) -> None:
-    client, repo, drain, app = client_repo_app
-    run_id, _worktree = await _setup_conflict(client, repo, drain, app)
-    route = f"/api/runs/{run_id}/review/conflicts/agent-resolve"
-    response = await client.post(route, json={"agent_runner_type": "cli_subprocess"})
-    assert response.status_code == 202
-    jobs = GraphConflictResolutionJobs(
-        app.state.session_factory,
-        runner_factory=lambda _type, _config, _run: ScriptedConflictRunner(
-            resolve=False, stage_markers=True
-        ),
-    )
-    task = await jobs.dispatch_one()
-    assert task is not None
-    await task
-    result = (await client.get(f"{route}/{response.json()['job_id']}")).json()
-    assert result["status"] == "failed"
-    assert "staged files with conflict markers" in result["error"]
+    untouched = await job_result(ScriptedConflictRunner(resolve=False))
+    assert untouched["status"] == "failed"
+    assert "unresolved merge conflicts" in untouched["error"]
 
-
-# ---------------------------------------------------------------------------
-# POST /api/runs/{run_id}/back-merge — clean merge
-# ---------------------------------------------------------------------------
-
-
-class TestBackMergeClean:
-    async def test_clean_merge_response_and_worktree_state(
-        self,
-        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
-    ) -> None:
-        """A clean back-merge returns status='clean', a 40-char merge SHA,
-        no conflicts, and auto-commits so the worktree HEAD equals the SHA."""
-        client, repo, drain, app = client_repo_app
-        run_data = await _create_and_start_run(client, repo, drain, app)
-        run_id = run_data["id"]
-        worktree_path = Path(run_data["worktree_path"])
-
-        # Commit a new file to main that doesn't touch anything on the run branch
-        _commit_file(repo, "main_only.py", "x = 1\n", "Add main_only.py")
-
-        resp = await client.post(f"/api/runs/{run_id}/back-merge")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["status"] == "clean"
-        assert data["merge_commit_sha"] is not None
-        assert len(data["merge_commit_sha"]) == 40
-        assert data["conflict_files"] == []
-        assert data["conflict_count"] == 0
-
-        head_sha = _git(["rev-parse", "HEAD"], cwd=worktree_path)
-        assert head_sha == data["merge_commit_sha"]
-
-
-# ---------------------------------------------------------------------------
-# POST /api/runs/{run_id}/back-merge — conflicting merge
-# ---------------------------------------------------------------------------
-
-
-class TestBackMergeConflicts:
-    async def test_conflict_merge_reports_files_and_skips_commit(
-        self,
-        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
-    ) -> None:
-        """A conflicting back-merge returns status='conflicts', lists the
-        conflicting file, and does not auto-commit (null merge_commit_sha)."""
-        client, repo, drain, app = client_repo_app
-        run_data = await _create_and_start_run(client, repo, drain, app)
-        run_id = run_data["id"]
-        worktree_path = Path(run_data["worktree_path"])
-
-        _commit_file(worktree_path, "shared.py", "x = 'run'\n", "Run: shared.py")
-        _commit_file(repo, "shared.py", "x = 'main'\n", "Main: shared.py")
-
-        resp = await client.post(f"/api/runs/{run_id}/back-merge")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["status"] == "conflicts"
-        assert "shared.py" in data["conflict_files"]
-        assert data["conflict_count"] == 1
-        assert data["merge_commit_sha"] is None
-
-    async def test_conflict_merge_multiple_files(
-        self,
-        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
-    ) -> None:
-        """All conflicting files appear in the response when multiple files conflict."""
-        client, repo, drain, app = client_repo_app
-        run_data = await _create_and_start_run(client, repo, drain, app)
-        run_id = run_data["id"]
-        worktree_path = Path(run_data["worktree_path"])
-
-        _commit_file(worktree_path, "alpha.py", "a = 'run'\n", "Run: alpha.py")
-        _commit_file(worktree_path, "beta.py", "b = 'run'\n", "Run: beta.py")
-        _commit_file(repo, "alpha.py", "a = 'main'\n", "Main: alpha.py")
-        _commit_file(repo, "beta.py", "b = 'main'\n", "Main: beta.py")
-
-        resp = await client.post(f"/api/runs/{run_id}/back-merge")
-        data = resp.json()
-        assert data["status"] == "conflicts"
-        assert "alpha.py" in data["conflict_files"]
-        assert "beta.py" in data["conflict_files"]
-        assert data["conflict_count"] == 2
+    staged_markers = await job_result(ScriptedConflictRunner(resolve=False, stage_markers=True))
+    assert staged_markers["status"] == "failed"
+    assert "staged files with conflict markers" in staged_markers["error"]
 
 
 # ---------------------------------------------------------------------------
@@ -306,13 +203,12 @@ class TestBackMergeConflicts:
 
 
 class TestGetConflicts:
-    async def test_conflict_listing_lifecycle(
+    async def test_conflicting_merge_reports_and_lists_each_file(
         self,
         client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
     ) -> None:
-        """The conflicts list is empty with no merge in progress, then lists
-        the conflicted file with unresolved status and parsed blocks after a
-        conflicting back-merge."""
+        """A conflicting back-merge names its files and commits nothing. The conflicts
+        endpoint is empty before it, and lists each file with parsed blocks after it."""
         client, repo, drain, app = client_repo_app
         run_data = await _create_and_start_run(client, repo, drain, app)
         run_id = run_data["id"]
@@ -322,23 +218,28 @@ class TestGetConflicts:
         assert resp.status_code == 200
         assert resp.json() == []
 
-        _commit_file(worktree_path, "conflict.py", "x = 'run_version'\n", "Run: add conflict.py")
-        _commit_file(repo, "conflict.py", "x = 'main_version'\n", "Main: add conflict.py")
-        back_merge_resp = await client.post(f"/api/runs/{run_id}/back-merge")
-        assert back_merge_resp.status_code == 200
-        assert back_merge_resp.json()["status"] == "conflicts"
+        for name in ("alpha.py", "beta.py"):
+            _commit_file(worktree_path, name, "x = 'run_version'\n", f"Run: add {name}")
+            _commit_file(repo, name, "x = 'main_version'\n", f"Main: add {name}")
+        resp = await client.post(f"/api/runs/{run_id}/back-merge")
+        assert resp.status_code == 200
+        merge = resp.json()
+        assert merge["status"] == "conflicts"
+        assert sorted(merge["conflict_files"]) == ["alpha.py", "beta.py"]
+        assert merge["conflict_count"] == 2
+        assert merge["merge_commit_sha"] is None
 
         resp = await client.get(f"/api/runs/{run_id}/review/conflicts")
         assert resp.status_code == 200
         files = resp.json()
-        assert [f["path"] for f in files] == ["conflict.py"]
-        assert files[0]["status"] == "unresolved"
-        assert files[0]["block_count"] >= 1
-        assert len(files[0]["blocks"]) >= 1
-        block = files[0]["blocks"][0]
-        assert block["index"] == 0
-        assert "run_version" in block["ours_content"]
-        assert "main_version" in block["theirs_content"]
+        assert sorted(f["path"] for f in files) == ["alpha.py", "beta.py"]
+        for listed in files:
+            assert listed["status"] == "unresolved"
+            assert listed["block_count"] >= 1
+            block = listed["blocks"][0]
+            assert block["index"] == 0
+            assert "run_version" in block["ours_content"]
+            assert "main_version" in block["theirs_content"]
 
     async def test_run_without_worktree_returns_409(
         self,
@@ -377,143 +278,51 @@ class TestGetConflicts:
 
 
 class TestResolveConflict:
-    async def test_resolve_ours_removes_markers(
+    async def test_each_choice_writes_its_content_and_leaves_the_other_files_conflicted(
         self,
         client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
     ) -> None:
-        """Resolving with 'ours' removes conflict markers from the file."""
         client, repo, drain, app = client_repo_app
         run_id, worktree_path = await _setup_conflict(
-            client, repo, drain, app, ours_content="x = 'run_version'\n"
+            client, repo, drain, app, "ours.py", "theirs.py", "manual.py"
         )
+        manual = {"choice": "manual", "manual_content": "x = 'manually_resolved'\n"}
 
-        resp = await client.post(
-            f"/api/runs/{run_id}/review/conflicts/conflict.py/resolve",
-            json={"resolutions": [{"block_index": 0, "choice": "ours"}]},
-        )
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["path"] == "conflict.py"
-        assert data["status"] == "resolved"
-        assert data["remaining_conflicts"] == 0
+        for name, resolution, content, remaining in (
+            ("ours.py", {"choice": "ours"}, "x = 'run_version'\n", 2),
+            ("theirs.py", {"choice": "theirs"}, "x = 'main_version'\n", 1),
+            ("manual.py", manual, "x = 'manually_resolved'\n", 0),
+        ):
+            resp = await client.post(
+                f"/api/runs/{run_id}/review/conflicts/{name}/resolve",
+                json={"resolutions": [{"block_index": 0, **resolution}]},
+            )
+            assert resp.status_code == 200, (name, resp.text)
+            data = resp.json()
+            assert (data["path"], data["status"]) == (name, "resolved")
+            assert data["remaining_conflicts"] == remaining, name
+            assert (worktree_path / name).read_text() == content
 
-        content = (worktree_path / "conflict.py").read_text()
-        assert "<<<<<<" not in content
-        assert "run_version" in content
-
-    async def test_resolve_theirs_removes_markers(
+    async def test_an_invalid_resolution_is_refused_and_changes_nothing(
         self,
         client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
     ) -> None:
-        """Resolving with 'theirs' writes the theirs content and removes markers."""
-        client, repo, drain, app = client_repo_app
-        run_id, worktree_path = await _setup_conflict(
-            client, repo, drain, app, theirs_content="x = 'main_version'\n"
-        )
-
-        resp = await client.post(
-            f"/api/runs/{run_id}/review/conflicts/conflict.py/resolve",
-            json={"resolutions": [{"block_index": 0, "choice": "theirs"}]},
-        )
-        assert resp.status_code == 200
-        assert resp.json()["remaining_conflicts"] == 0
-
-        content = (worktree_path / "conflict.py").read_text()
-        assert "<<<<<<" not in content
-        assert "main_version" in content
-
-    async def test_resolve_manual_writes_custom_content(
-        self,
-        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
-    ) -> None:
-        """Resolving with 'manual' writes the provided custom content."""
+        """An unknown choice, or manual without content, is 422. A file without conflicts is 404."""
         client, repo, drain, app = client_repo_app
         run_id, worktree_path = await _setup_conflict(client, repo, drain, app)
+        conflicted = (worktree_path / "conflict.py").read_text()
 
-        resp = await client.post(
-            f"/api/runs/{run_id}/review/conflicts/conflict.py/resolve",
-            json={
-                "resolutions": [
-                    {
-                        "block_index": 0,
-                        "choice": "manual",
-                        "manual_content": "x = 'manually_resolved'\n",
-                    }
-                ]
-            },
-        )
-        assert resp.status_code == 200
-        assert resp.json()["remaining_conflicts"] == 0
-
-        content = (worktree_path / "conflict.py").read_text()
-        assert "manually_resolved" in content
-        assert "<<<<<<" not in content
-
-    async def test_resolve_invalid_bodies_return_422(
-        self,
-        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
-    ) -> None:
-        """An invalid choice, or manual choice without manual_content, returns
-        422. Neither request mutates the worktree, so one conflict setup
-        serves both checks. (Run lookup precedes body validation, so a real
-        conflicted run is required to reach the 422.)"""
-        client, repo, drain, app = client_repo_app
-        run_id, _ = await _setup_conflict(client, repo, drain, app)
-
-        resp = await client.post(
-            f"/api/runs/{run_id}/review/conflicts/conflict.py/resolve",
-            json={"resolutions": [{"block_index": 0, "choice": "invalid_choice"}]},
-        )
-        assert resp.status_code == 422
-
-        resp = await client.post(
-            f"/api/runs/{run_id}/review/conflicts/conflict.py/resolve",
-            json={"resolutions": [{"block_index": 0, "choice": "manual"}]},
-        )
-        assert resp.status_code == 422
-
-    async def test_resolve_nonexistent_file_returns_404(
-        self,
-        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
-    ) -> None:
-        """Trying to resolve a file that has no conflicts returns 404."""
-        client, repo, drain, app = client_repo_app
-        run_data = await _create_and_start_run(client, repo, drain, app)
-        run_id = run_data["id"]
-
-        resp = await client.post(
-            f"/api/runs/{run_id}/review/conflicts/nonexistent.py/resolve",
-            json={"resolutions": [{"block_index": 0, "choice": "ours"}]},
-        )
-        assert resp.status_code == 404
-
-    async def test_remaining_conflicts_decrements_after_partial_resolve(
-        self,
-        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
-    ) -> None:
-        """After resolving one of two conflicting files, remaining_conflicts == 1."""
-        client, repo, drain, app = client_repo_app
-        run_data = await _create_and_start_run(client, repo, drain, app)
-        run_id = run_data["id"]
-        worktree_path = Path(run_data["worktree_path"])
-
-        # Create two conflicting files
-        _commit_file(worktree_path, "file_a.py", "a = 'run'\n", "Run: file_a")
-        _commit_file(worktree_path, "file_b.py", "b = 'run'\n", "Run: file_b")
-        _commit_file(repo, "file_a.py", "a = 'main'\n", "Main: file_a")
-        _commit_file(repo, "file_b.py", "b = 'main'\n", "Main: file_b")
-
-        back_merge_resp = await client.post(f"/api/runs/{run_id}/back-merge")
-        assert back_merge_resp.json()["status"] == "conflicts"
-        assert back_merge_resp.json()["conflict_count"] == 2
-
-        # Resolve only file_a — file_b still unresolved
-        resp = await client.post(
-            f"/api/runs/{run_id}/review/conflicts/file_a.py/resolve",
-            json={"resolutions": [{"block_index": 0, "choice": "ours"}]},
-        )
-        assert resp.status_code == 200
-        assert resp.json()["remaining_conflicts"] == 1
+        for name, choice, status in (
+            ("conflict.py", "invalid_choice", 422),
+            ("conflict.py", "manual", 422),
+            ("nonexistent.py", "ours", 404),
+        ):
+            resp = await client.post(
+                f"/api/runs/{run_id}/review/conflicts/{name}/resolve",
+                json={"resolutions": [{"block_index": 0, "choice": choice}]},
+            )
+            assert resp.status_code == status, (name, choice, resp.text)
+        assert (worktree_path / "conflict.py").read_text() == conflicted
 
 
 # ---------------------------------------------------------------------------
@@ -522,62 +331,41 @@ class TestResolveConflict:
 
 
 class TestRevertBackMerge:
-    async def _setup_clean_merge(
-        self, client: AsyncClient, repo: Path, drain: DrainFn, app: Any
-    ) -> tuple[str, Path, str]:
-        """Helper: create a clean back-merge and return (run_id, worktree_path, merge_sha).
-
-        Both branches diverge so the merge creates a real merge commit (not fast-forward).
-        """
+    async def test_clean_merge_is_committed_and_only_then_can_be_reverted(
+        self,
+        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
+    ) -> None:
+        """A clean back-merge moves the worktree to a merge commit. Reverting names that
+        commit and moves the worktree to a new head. Before it there is nothing to revert."""
+        client, repo, drain, app = client_repo_app
         run_data = await _create_and_start_run(client, repo, drain, app)
         run_id = run_data["id"]
         worktree_path = Path(run_data["worktree_path"])
 
-        # Run branch diverges with its own commit (creates non-fast-forward merge)
+        # Both branches diverge, so the merge is a real merge commit.
         _commit_file(worktree_path, "run_change.py", "run = 1\n", "Run: add run_change.py")
-        # Main gets a non-conflicting commit
         _commit_file(repo, "main_extra.py", "extra = 1\n", "Main: add main_extra.py")
 
-        back_merge_resp = await client.post(f"/api/runs/{run_id}/back-merge")
-        assert back_merge_resp.status_code == 200
-        data = back_merge_resp.json()
-        assert data["status"] == "clean"
-        merge_sha = data["merge_commit_sha"]
-        assert merge_sha is not None
+        # HEAD is a regular (non-merge) commit
+        resp = await client.post(f"/api/runs/{run_id}/review/revert-back-merge")
+        assert resp.status_code == 409
 
-        return run_id, worktree_path, merge_sha
-
-    async def test_revert_clean_back_merge_resets_head(
-        self,
-        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
-    ) -> None:
-        """Reverting a clean back-merge returns the reverted merge SHA and a
-        new head, and moves the worktree HEAD to that new head."""
-        client, repo, drain, app = client_repo_app
-        run_id, worktree_path, merge_sha = await self._setup_clean_merge(client, repo, drain, app)
+        resp = await client.post(f"/api/runs/{run_id}/back-merge")
+        assert resp.status_code == 200
+        merge = resp.json()
+        assert merge["status"] == "clean"
+        assert merge["conflict_files"] == []
+        assert merge["conflict_count"] == 0
+        assert len(merge["merge_commit_sha"]) == 40
+        assert _git(["rev-parse", "HEAD"], cwd=worktree_path) == merge["merge_commit_sha"]
 
         resp = await client.post(f"/api/runs/{run_id}/review/revert-back-merge")
         assert resp.status_code == 200
-        data = resp.json()
-        assert data["reverted_commit"] == merge_sha
-        assert data["new_head"] != merge_sha
-        assert len(data["new_head"]) == 40
-
-        actual_head = _git(["rev-parse", "HEAD"], cwd=worktree_path)
-        assert actual_head == data["new_head"]
-
-    async def test_revert_without_merge_commit_returns_409(
-        self,
-        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
-    ) -> None:
-        """Revert when HEAD is not a merge commit (no back-merge done) returns 409."""
-        client, repo, drain, app = client_repo_app
-        run_data = await _create_and_start_run(client, repo, drain, app)
-        run_id = run_data["id"]
-
-        # No back-merge was performed; HEAD is a regular (non-merge) commit
-        resp = await client.post(f"/api/runs/{run_id}/review/revert-back-merge")
-        assert resp.status_code == 409
+        reverted = resp.json()
+        assert reverted["reverted_commit"] == merge["merge_commit_sha"]
+        assert reverted["new_head"] != merge["merge_commit_sha"]
+        assert len(reverted["new_head"]) == 40
+        assert _git(["rev-parse", "HEAD"], cwd=worktree_path) == reverted["new_head"]
 
     async def test_revert_run_not_found_returns_404(
         self,

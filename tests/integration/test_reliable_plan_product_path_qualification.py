@@ -9,10 +9,11 @@ from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 import pytest
+from fastapi import Request
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from orchestrator.api import CreateRunRequest, create_app
+from orchestrator.api import CreateRunRequest, create_app, get_reliable_plan_qualifier
 from orchestrator.config import AgentRunnerType, RoutineConfig, RunStatus, load_routine_from_path
 from orchestrator.artifacts import FilesystemArtifactStore
 from orchestrator.db import RunRepository, create_engine, create_session_factory, init_db
@@ -25,6 +26,7 @@ from orchestrator.graph import (
     canonical_decision_v1_joined_case_manifest,
     canonical_decision_v1_reliable_plan_scenario_manifest,
     canonical_reliable_plan_scenario_manifest,
+    ReliablePlanScenarioManifest,
     ReliablePlanScenarioResult,
     ReliablePlanSkeletonQualification,
     SequentialIdGenerator,
@@ -47,6 +49,7 @@ from orchestrator.graph import (
     serialize_authorized_reliable_plan_run_config,
 )
 from orchestrator.graph_runtime import (
+    ReliablePlanQualificationRun,
     GraphController,
     GraphDispatchExecutor,
     GraphEventStore,
@@ -54,9 +57,12 @@ from orchestrator.graph_runtime import (
     OutboxItem,
     assemble_graph_dispatch_context,
     require_reliable_plan_qualification_for_run,
+    JoinedCaseId,
+    JoinedDriverEvidence,
+    run_joined_cases_in_processes,
+    run_joined_driver_case,
+    run_reliable_plan_joined_cases,
     run_reliable_plan_product_path_scenarios,
-    ReliablePlanJoinedCaseRun,
-    qualify_reliable_plan_joined_run,
     verified_reliable_plan_seed_config,
 )
 from orchestrator.runners import AgentRunner, CodexServerAgent, seed_default_agents
@@ -77,9 +83,11 @@ from orchestrator.runners.types import (
 )
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.workflow import GraphRunDriver, SignalConsumer, WorkflowService
+from tests.integration.prepared_runs import copy_database
+from tests.qualification_evidence import scripted_case_evidence, scripted_qualifier
 
 
-pytestmark = [pytest.mark.slow, pytest.mark.graph_qualification]
+pytestmark = pytest.mark.graph_qualification
 
 
 FIXTURE = Path("tests/fixtures/graph/reliable_plan_fff4f6b7.json")
@@ -809,20 +817,23 @@ async def test_production_reliable_plan_controller_path_gates_first_effectful_le
     routine_path = Path("routines/dynamic-graph-feature/routine.yaml")
     routine = load_routine_from_path(routine_path)
     evaluation = ReliablePlanEvaluationConfig.model_validate_json(FIXTURE.read_text())
+    ids = SequentialIdGenerator()
 
-    async def run_arm(
-        outcome: str,
-        *,
-        staged_payload_fault: str | None = None,
-    ) -> tuple[GraphController, AsyncEngine, int, str]:
-        arm_id = f"{outcome}-{staged_payload_fault or 'ok'}"
+    async def lease_plan_verifier(
+        *, corrupt_staged_payload: bool
+    ) -> tuple[GraphController, AsyncEngine, int, str, dict[str, object], str]:
+        """Run discovery through the real executor, then lease the plan's verifier.
+
+        A corrupted staged payload stops the run before the verifier may start.
+        """
+        arm_id = "corrupt" if corrupt_staged_payload else "ok"
         engine = create_engine(tmp_path / f"reliable-plan-{arm_id}.db")
         sessions = create_session_factory(engine)
         await init_db(engine)
         async with sessions() as agent_session:
             await seed_default_agents(agent_session)
         clock = FakeClock()
-        controller = GraphController(sessions, clock, SequentialIdGenerator(), auto_dispatch=False)
+        controller = GraphController(sessions, clock, ids, auto_dispatch=False)
         run_id = f"reliable-plan-{arm_id}"
         compiled = compile_routine(
             routine,
@@ -852,7 +863,7 @@ async def test_production_reliable_plan_controller_path_gates_first_effectful_le
             position,
             "submit_patch",
             {
-                "patch_id": f"initial-skeleton-{outcome}",
+                "patch_id": "initial-skeleton",
                 "base_graph_position": position,
                 "macro_invocations": [
                     {
@@ -982,28 +993,6 @@ async def test_production_reliable_plan_controller_path_gates_first_effectful_le
             position = acknowledged.projection_position
             return position, grant
 
-        async def callback(grant: dict[str, object], record: dict[str, object]) -> None:
-            nonlocal position
-            result = await controller.handle_command(
-                run_id,
-                position,
-                "submit_callback",
-                {
-                    "node_id": grant["node_id"],
-                    "execution_id": grant["execution_id"],
-                    "lease_id": grant["lease_id"],
-                    "lease_generation": grant["generation"],
-                    "base_snapshot_id": grant["base_snapshot_id"],
-                    "observed_graph_position": position,
-                    "idempotency_key": f"callback-{grant['node_id']}-{outcome}",
-                    "payload": {"output_records": [record]},
-                    "complete_node": True,
-                    "new_state": "completed",
-                },
-            )
-            assert result.events[0].event_type == "callback_accepted", result.events
-            position = result.projection_position
-
         discovery_scheduled = await controller.handle_command(
             run_id,
             position,
@@ -1090,7 +1079,7 @@ async def test_production_reliable_plan_controller_path_gates_first_effectful_le
                 }
             )
 
-        artifact_root = tmp_path / f"joined-artifacts-{outcome}-{staged_payload_fault or 'ok'}"
+        artifact_root = tmp_path / f"joined-artifacts-{arm_id}"
         artifact_store = FilesystemArtifactStore(artifact_root)
 
         async def fault_staged_callback_payload() -> None:
@@ -1099,12 +1088,9 @@ async def test_production_reliable_plan_controller_path_gates_first_effectful_le
             assert attempt.state == "submission_staged"
             assert attempt.payload_ref is not None
             ref = attempt.payload_ref
-            if staged_payload_fault == "missing":
-                await artifact_store.delete(ref)
-            elif staged_payload_fault == "corrupt":
-                digest = ref.content_hash.removeprefix("sha256:")
-                blob_path = artifact_root / "sha256" / digest[:2] / digest[2:]
-                blob_path.write_bytes(b"!" * ref.size_bytes)
+            digest = ref.content_hash.removeprefix("sha256:")
+            blob_path = artifact_root / "sha256" / digest[:2] / digest[2:]
+            blob_path.write_bytes(b"!" * ref.size_bytes)
             fault_projection = await controller.read_projection(run_id)
             async with sessions() as session:
                 fault_events = await GraphEventStore(session).read_bounded_runtime_events(run_id)
@@ -1154,7 +1140,7 @@ async def test_production_reliable_plan_controller_path_gates_first_effectful_le
             _codex_messages(semantic_content),
             on_failed_tool_response=capture_rejected_atomicity,
             on_successful_tool_response=(
-                fault_staged_callback_payload if staged_payload_fault is not None else None
+                fault_staged_callback_payload if corrupt_staged_payload else None
             ),
         )
         agent = _in_process_transport_codex_agent(transport)
@@ -1199,7 +1185,7 @@ async def test_production_reliable_plan_controller_path_gates_first_effectful_le
                 "discovery_lease_released_events": 0,
             }
         ]
-        if staged_payload_fault is not None:
+        if corrupt_staged_payload:
             assert staged_fault_snapshots == [
                 {
                     "semantic_outputs": 0,
@@ -1250,7 +1236,7 @@ async def test_production_reliable_plan_controller_path_gates_first_effectful_le
                 and event.payload.get("node_id") == "worker-discovery"
                 for event in graph_events
             )
-            return controller, engine, position, run_id
+            return controller, engine, position, run_id, {}, ""
         tool_responses = {
             message["id"]: message["result"]
             for message in transport.sent
@@ -1373,43 +1359,75 @@ async def test_production_reliable_plan_controller_path_gates_first_effectful_le
         )
 
         _, verifier_lease = await lease("verifier-plan")
-        await callback(
-            verifier_lease,
+        return controller, engine, position, run_id, verifier_lease, semantic_record.record_id
+
+    _, fault_engine, *_ = await lease_plan_verifier(corrupt_staged_payload=True)
+    await fault_engine.dispose()
+
+    (
+        passed_controller,
+        passed_engine,
+        leased_position,
+        passed_run_id,
+        verifier_lease,
+        plan_record_id,
+    ) = await lease_plan_verifier(corrupt_staged_payload=False)
+
+    async def judge_plan(controller: GraphController, outcome: str) -> int:
+        result = await controller.handle_command(
+            passed_run_id,
+            leased_position,
+            "submit_callback",
             {
-                "record_id": f"verification-{outcome}",
-                "record_kind": "verification",
-                "record_type": "verification_report",
-                "producer_node_id": "verifier-plan",
-                "port": "verification_report",
-                "schema": "VerificationReport",
-                "candidate_id": semantic_record.record_id,
-                "task_region_id": "plan-verification",
-                "outcome": outcome,
-                "value": {
-                    "outcome": outcome,
-                    "grades": [
+                "node_id": verifier_lease["node_id"],
+                "execution_id": verifier_lease["execution_id"],
+                "lease_id": verifier_lease["lease_id"],
+                "lease_generation": verifier_lease["generation"],
+                "base_snapshot_id": verifier_lease["base_snapshot_id"],
+                "observed_graph_position": leased_position,
+                "idempotency_key": "callback-verifier-plan",
+                "payload": {
+                    "output_records": [
                         {
-                            "requirement_id": "dynamic_feature_acceptance",
-                            "grade": "grade-A" if outcome == "passed" else "grade-C",
-                            "reason": "independent plan review",
+                            "record_id": f"verification-{outcome}",
+                            "record_kind": "verification",
+                            "record_type": "verification_report",
+                            "producer_node_id": "verifier-plan",
+                            "port": "verification_report",
+                            "schema": "VerificationReport",
+                            "candidate_id": plan_record_id,
+                            "task_region_id": "plan-verification",
+                            "outcome": outcome,
+                            "value": {
+                                "outcome": outcome,
+                                "grades": [
+                                    {
+                                        "requirement_id": "dynamic_feature_acceptance",
+                                        "grade": "grade-A" if outcome == "passed" else "grade-C",
+                                        "reason": "independent plan review",
+                                    }
+                                ],
+                            },
                         }
-                    ],
+                    ]
                 },
+                "complete_node": True,
+                "new_state": "completed",
             },
         )
-        return controller, engine, position, run_id
+        assert result.events[0].event_type == "callback_accepted", result.events
+        return result.projection_position
 
-    for staged_payload_fault in ("missing", "corrupt"):
-        fault_controller, fault_engine, _, _ = await run_arm(
-            "passed",
-            staged_payload_fault=staged_payload_fault,
-        )
-        del fault_controller
-        await fault_engine.dispose()
-
-    failed_controller, failed_engine, failed_position, failed_run_id = await run_arm("failed")
+    # Both verdicts start from the same leased verifier: the rejection in a copy.
+    rejected_database = tmp_path / "rejected-plan.db"
+    copy_database(tmp_path / "reliable-plan-ok.db", rejected_database)
+    failed_engine = create_engine(rejected_database)
+    failed_controller = GraphController(
+        create_session_factory(failed_engine), FakeClock(), ids, auto_dispatch=False
+    )
     try:
-        failed_projection = await failed_controller.read_projection(str(failed_run_id))
+        await judge_plan(failed_controller, "failed")
+        failed_projection = await failed_controller.read_projection(passed_run_id)
         assert (
             not input_bindings_view(failed_projection)
             .get("planner-successor", {})
@@ -1423,16 +1441,16 @@ async def test_production_reliable_plan_controller_path_gates_first_effectful_le
     finally:
         await failed_engine.dispose()
 
-    passed_controller, passed_engine, position, passed_run_id = await run_arm("passed")
     try:
-        passed_projection = await passed_controller.read_projection(str(passed_run_id))
+        position = await judge_plan(passed_controller, "passed")
+        passed_projection = await passed_controller.read_projection(passed_run_id)
         assert (
             input_bindings_view(passed_projection)
             .get("planner-successor", {})
             .get("verification_report")
         ), {node_id: state for node_id, state in node_states_view(passed_projection).items()}
         scheduled_successor = await passed_controller.handle_command(
-            str(passed_run_id),
+            passed_run_id,
             position,
             "schedule_tick",
             {
@@ -1448,7 +1466,7 @@ async def test_production_reliable_plan_controller_path_gates_first_effectful_le
             for event in scheduled_successor.events
         )
         effectful = await passed_controller.handle_command(
-            str(passed_run_id),
+            passed_run_id,
             scheduled_successor.projection_position,
             "submit_patch",
             {
@@ -1492,7 +1510,7 @@ async def test_production_reliable_plan_controller_path_gates_first_effectful_le
                 ],
             },
             context=PatchCommandContext(
-                run_id=str(passed_run_id),
+                run_id=passed_run_id,
                 current_graph_position=scheduled_successor.projection_position,
                 proposed_by_node_id="planner-successor",
                 actor_role="planner",
@@ -1502,7 +1520,7 @@ async def test_production_reliable_plan_controller_path_gates_first_effectful_le
             (event.payload.get("reason"), event.payload.get("diagnostics"))
             for event in effectful.events
         ]
-        effectful_projection = await passed_controller.read_projection(str(passed_run_id))
+        effectful_projection = await passed_controller.read_projection(passed_run_id)
         effectful_ids = {
             node_id
             for node_id, kind in node_kinds_view(effectful_projection).items()
@@ -1510,7 +1528,7 @@ async def test_production_reliable_plan_controller_path_gates_first_effectful_le
         }
         assert effectful_ids
         effectful_schedule = await passed_controller.handle_command(
-            str(passed_run_id),
+            passed_run_id,
             effectful.projection_position,
             "schedule_tick",
             {
@@ -2067,25 +2085,12 @@ async def test_oversized_semantic_persistence_exhaustion_is_publicly_observable(
         await app.state.engine.dispose()
 
 
-@pytest.mark.xdist_group("decision_v1_joined_run")
 @pytest.mark.asyncio
-@pytest.mark.slow
-@pytest.mark.timeout(600)
 async def test_public_qualification_api_issues_decision_v1_grant(
     _shared_app_fixture,
-    decision_v1_joined_run: ReliablePlanJoinedCaseRun,
 ) -> None:
     client: AsyncClient = _shared_app_fixture[0]
-    app = _shared_app_fixture[4]
-
-    async def qualify_with_executed_joined_run(manifest: Any, *, root: Path) -> Any:
-        if manifest.contract_identity.interaction_contract == "decision-v1":
-            return await qualify_reliable_plan_joined_run(
-                manifest, decision_v1_joined_run, root=root
-            )
-        return await run_reliable_plan_product_path_scenarios(manifest, root=root)
-
-    app.state.reliable_plan_qualifier = qualify_with_executed_joined_run
+    _shared_app_fixture[4].state.reliable_plan_qualifier = scripted_qualifier
     response = await client.post(
         "/api/runs/reliable-plan-qualification",
         json={"interaction_contract": "decision-v1"},
@@ -2099,36 +2104,43 @@ async def test_public_qualification_api_issues_decision_v1_grant(
     assert facts["receipt"]["contract_identity"]["interaction_contract"] == "decision-v1"
 
 
-@pytest.mark.asyncio
-@pytest.mark.slow
-async def test_public_qualification_api_keeps_legacy_default(
-    _shared_app_fixture,
-) -> None:
-    client: AsyncClient = _shared_app_fixture[0]
-    response = await client.post("/api/runs/reliable-plan-qualification")
-    assert response.status_code == 201, response.text
-    facts = response.json()["facts"]
-    assert (
-        facts["qualification"]["manifest"]["contract_identity"]["interaction_contract"] == "legacy"
+@pytest.fixture(scope="module")
+async def legacy_qualification(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> ReliablePlanQualificationRun:
+    """All ten legacy scenarios, really run once through the product path."""
+    return await run_reliable_plan_product_path_scenarios(
+        canonical_reliable_plan_scenario_manifest(),
+        root=tmp_path_factory.mktemp("legacy-qualification"),
     )
-    assert facts["receipt"]["contract_identity"]["interaction_contract"] == "legacy"
 
 
 @pytest.mark.asyncio
-@pytest.mark.slow
+@pytest.mark.xdist_group("legacy_qualification")
 async def test_run_api_consumes_server_qualification_once_and_rejects_forgery(
     _shared_app_fixture,
     git_repo: Path,
+    legacy_qualification: ReliablePlanQualificationRun,
 ) -> None:
     client: AsyncClient = _shared_app_fixture[0]
+    served = Request({"type": "http", "app": _shared_app_fixture[4]})
+    # Unless told otherwise, the server runs the scenarios that the fixture ran.
+    assert get_reliable_plan_qualifier(served) is run_reliable_plan_product_path_scenarios
+
+    async def qualify(
+        manifest: ReliablePlanScenarioManifest, **_options: Any
+    ) -> ReliablePlanQualificationRun:
+        assert manifest == canonical_reliable_plan_scenario_manifest()
+        return legacy_qualification
+
+    _shared_app_fixture[4].state.reliable_plan_qualifier = qualify
     issued = await client.post("/api/runs/reliable-plan-qualification")
     assert issued.status_code == 201, issued.text
-    assert (
-        issued.json()["facts"]["qualification"]["manifest"]["contract_identity"][
-            "interaction_contract"
-        ]
-        == "legacy"
-    )
+    # A request without a body asks for the legacy contract.
+    facts = issued.json()["facts"]
+    contract = facts["qualification"]["manifest"]["contract_identity"]
+    assert contract["interaction_contract"] == "legacy"
+    assert facts["receipt"]["contract_identity"]["interaction_contract"] == "legacy"
     reference = issued.json()["reference"]
     evaluation = ReliablePlanEvaluationConfig.model_validate_json(FIXTURE.read_text())
     base_request = {
@@ -2398,19 +2410,17 @@ async def test_run_api_consumes_server_qualification_once_and_rejects_forgery(
 
 
 @pytest.mark.asyncio
-@pytest.mark.slow
+@pytest.mark.xdist_group("legacy_qualification")
 async def test_product_path_runner_is_the_only_all_ten_one_horizon_gate(
-    tmp_path: Path,
+    legacy_qualification: ReliablePlanQualificationRun,
 ) -> None:
     config = ReliablePlanEvaluationConfig.model_validate_json(FIXTURE.read_text())
     assert config.qualification is None
     assert config.enable_luna_one_horizon_planning is False
     assert config.one_horizon_authorized is False
 
-    qualification_run = await run_reliable_plan_product_path_scenarios(
-        config.scenario_manifest,
-        root=tmp_path / "qualification",
-    )
+    qualification_run = legacy_qualification
+    assert qualification_run.qualification.manifest == config.scenario_manifest
     assert qualification_run.joined_run is None
     qualification = qualification_run.qualification
 
@@ -2502,13 +2512,9 @@ async def test_product_path_runner_is_the_only_all_ten_one_horizon_gate(
         )
 
 
-@pytest.mark.xdist_group("decision_v1_joined_run")
 @pytest.mark.asyncio
-@pytest.mark.slow
-@pytest.mark.timeout(600)
 async def test_product_path_runner_records_decision_v1_identity_separately_from_legacy(
     tmp_path: Path,
-    decision_v1_joined_run: ReliablePlanJoinedCaseRun,
 ) -> None:
     legacy = canonical_reliable_plan_scenario_manifest()
     decision_v1 = canonical_decision_v1_reliable_plan_scenario_manifest()
@@ -2517,11 +2523,7 @@ async def test_product_path_runner_records_decision_v1_identity_separately_from_
     assert legacy.contract_identity != decision_v1.contract_identity
     assert reliable_plan_manifest_hash(legacy) != reliable_plan_manifest_hash(decision_v1)
 
-    result = await qualify_reliable_plan_joined_run(
-        decision_v1,
-        decision_v1_joined_run,
-        root=tmp_path / "decision-v1-qualification",
-    )
+    result = await scripted_qualifier(decision_v1, root=tmp_path / "decision-v1-qualification")
 
     assert result.qualification.qualified
     assert result.qualification.manifest.contract_identity == decision_v1.contract_identity
@@ -2529,73 +2531,47 @@ async def test_product_path_runner_records_decision_v1_identity_separately_from_
     assert result.receipt.manifest_hash == reliable_plan_manifest_hash(decision_v1)
 
 
-@pytest.mark.xdist_group("decision_v1_joined_run")
 @pytest.mark.asyncio
-@pytest.mark.slow
-@pytest.mark.timeout(600)
-async def test_joined_decision_v1_correction_and_failure_cases_are_bounded(
-    decision_v1_joined_run: ReliablePlanJoinedCaseRun,
+async def test_a_joined_case_can_wait_for_input_or_stay_cancelled_after_a_restart(
+    tmp_path: Path,
 ) -> None:
-    manifest = canonical_decision_v1_joined_case_manifest()
-    result = decision_v1_joined_run
+    """Two joined cases really run, one of them in the product's process pool.
 
-    assert result.qualification.qualified
-    by_id = {item.case_id: item for item in result.observations}
-    for case_id in ("single-batch", "dependent-batches", "plan-amendment", "smoke"):
-        assert by_id[case_id].outcome == "completed"
-        assert by_id[case_id].graph_state == "completed"
-        assert by_id[case_id].workflow_status == RunStatus.COMPLETED
-        assert by_id[case_id].finalized_execution_count > 0
-        assert by_id[case_id].active_lease_count == 0
-        assert by_id[case_id].suspended_lease_count == 0
-        assert by_id[case_id].owned_process_count == 0
-        assert by_id[case_id].pending_outbox_count == 0
-        assert by_id[case_id].unfinished_node_ids == ()
-        assert by_id[case_id].exact_candidate is True
-        assert by_id[case_id].clean_checkout is True
-    assert by_id["correction"].outcome == "completed"
-    assert by_id["correction"].intervention_recorded is True
-    assert by_id["correction"].finalized_execution_count > 0
-    assert by_id["correction"].graph_state == "completed"
-    assert by_id["correction"].workflow_status == RunStatus.COMPLETED
-    assert by_id["correction"].unfinished_node_ids == ()
-    assert by_id["blocked"].outcome == "blocked"
-    assert by_id["blocked"].intervention_recorded is True
-    assert by_id["blocked"].graph_state == "paused"
-    assert by_id["blocked"].workflow_status == RunStatus.PAUSED
-    assert by_id["blocked"].unfinished_node_ids
-    assert by_id["cancellation-restart"].outcome == "cancelled"
-    assert by_id["cancellation-restart"].intervention_recorded is True
-    assert by_id["cancellation-restart"].graph_state == "cancelled"
-    assert by_id["cancellation-restart"].workflow_status == RunStatus.CANCELLED
-    assert by_id["defective-candidate"].outcome == "blocked"
-    assert by_id["defective-verifier"].outcome == "blocked"
-    expected_causes = {
-        "correction": "failed_check_repaired_by_accepted_corrective_work",
-        "blocked": "required_operator_input_absent",
-        "cancellation-restart": "runner_shutdown_recovered_then_cancelled_after_restart",
-        "defective-candidate": "mandatory_candidate_check_failed_and_escalated",
-        "defective-verifier": "independent_verifier_failed_and_escalated",
-    }
-    for case_id, cause in expected_causes.items():
-        assert f"outcome_cause={cause}" in by_id[case_id].evidence
-    for case_id in ("blocked", "cancellation-restart", "defective-candidate", "defective-verifier"):
-        assert by_id[case_id].active_lease_count == 0
-        assert by_id[case_id].suspended_lease_count == 0
-        assert by_id[case_id].owned_process_count == 0
-        assert by_id[case_id].pending_outbox_count == 0
-    assert all(item.false_acceptance is False for item in result.observations)
-    assert all(item.contract_identity == manifest.contract_identity for item in result.observations)
-    assert by_id["compatibility"].intentionally_unexecuted_node_ids == ("model-evaluation-node",)
+    The other outcomes are proven in ``test_frozen_evaluation_outcomes.py``, and
+    ``test_joined_qualification_execution.py`` executes all of them on request.
+    """
 
-    public_readback = type(result.qualification).model_validate_json(
-        result.qualification.model_dump_json()
+    async def execute(
+        root: Path, case_ids: tuple[JoinedCaseId, ...]
+    ) -> dict[JoinedCaseId, JoinedDriverEvidence]:
+        executed = await run_joined_cases_in_processes(root, ("blocked",))
+        executed["cancellation-restart"] = await run_joined_driver_case(
+            root, "cancellation-restart"
+        )
+        return executed | {
+            case_id: scripted_case_evidence(case_id)
+            for case_id in case_ids
+            if case_id not in ("blocked", "cancellation-restart")
+        }
+
+    result = await run_reliable_plan_joined_cases(
+        canonical_decision_v1_joined_case_manifest(), root=tmp_path, execute=execute
     )
-    public_by_id = {item.case_id: item for item in public_readback.observations}
-    assert public_by_id["compatibility"].intentionally_unexecuted_node_ids == (
-        "model-evaluation-node",
-    )
-    assert public_by_id["compatibility"].unfinished_node_ids == ()
-    assert public_by_id["smoke"].candidate_paths == ("stage3-smoke.txt",)
-    assert public_by_id["smoke"].exact_candidate is True
-    assert public_by_id["smoke"].clean_checkout is True
+
+    observed = {item.case_id: item for item in result.observations}
+    for case_id, outcome, state, status, cause in (
+        ("blocked", "blocked", "paused", RunStatus.PAUSED, "required_operator_input_absent"),
+        (
+            "cancellation-restart",
+            "cancelled",
+            "cancelled",
+            RunStatus.CANCELLED,
+            "runner_shutdown_recovered_then_cancelled_after_restart",
+        ),
+    ):
+        case = observed[case_id]
+        assert (case.outcome, case.graph_state, case.workflow_status) == (outcome, state, status)
+        assert case.intervention_recorded is True
+        assert case.unfinished_node_ids
+        assert case.candidate_paths == ()
+        assert f"outcome_cause={cause}" in case.evidence

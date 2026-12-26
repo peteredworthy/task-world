@@ -16,7 +16,6 @@ from orchestrator.db import init_db
 from orchestrator.workflow import WorkflowService
 from tests.integration.conftest import cleanup_runs_for_repo
 
-pytestmark = pytest.mark.slow
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "routines"
 PrepareFn = Callable[[str], Awaitable[None]]

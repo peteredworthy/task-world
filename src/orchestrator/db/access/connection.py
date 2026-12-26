@@ -16,8 +16,10 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
-from sqlalchemy.pool import NullPool, StaticPool
+from sqlalchemy.pool import AsyncAdaptedQueuePool, ConnectionPoolEntry, StaticPool
 
+from orchestrator.db.access.concurrency import RetryWithBackoff
+from orchestrator.db.access.sqlite_driver import COMPILED_STATEMENTS
 from orchestrator.db.orm.base import Base
 
 logger = logging.getLogger(__name__)
@@ -33,20 +35,26 @@ def create_engine(db_path: Path | str = ":memory:") -> AsyncEngine:
     if db_path_str == ":memory:":
         # StaticPool ensures all connections share the same in-memory database
         return create_async_engine(
-            "sqlite+aiosqlite://",
+            "sqlite+orchestrator://",
             echo=False,
+            execution_options={"compiled_cache": COMPILED_STATEMENTS},
             connect_args={"check_same_thread": False},
             poolclass=StaticPool,
         )
 
-    # NullPool creates a fresh connection per session and closes it immediately
-    # after use.  SQLite is a local file — there is no network round-trip cost
-    # to reconnecting — and pooling causes stale-connection errors
-    # ("no active connection") on shutdown and after external DB writes.
+    # Sessions are short and frequent. Opening a connection starts a thread and
+    # reads the whole schema, and closing the last one checkpoints and deletes
+    # the WAL, so keep a few idle connections. They hold no transaction and no
+    # read snapshot, so they never block a writer or hide another process's
+    # commit. Checkouts are never refused: extra connections close on return.
     engine = create_async_engine(
-        f"sqlite+aiosqlite:///{db_path_str}",
+        f"sqlite+orchestrator:///{db_path_str}",
         echo=False,
-        poolclass=NullPool,
+        execution_options={"compiled_cache": COMPILED_STATEMENTS},
+        poolclass=AsyncAdaptedQueuePool,
+        pool_size=_SQLITE_IDLE_CONNECTIONS,
+        max_overflow=-1,
+        pool_use_lifo=True,
     )
     _harden_sqlite_connection(engine)
     return engine
@@ -62,6 +70,8 @@ def create_engine(db_path: Path | str = ":memory:") -> AsyncEngine:
 #   * busy_timeout makes a blocked writer wait (retrying internally) up to the
 #     timeout for the lock instead of failing instantly.
 _SQLITE_BUSY_TIMEOUT_MS = 5000
+_SQLITE_IDLE_CONNECTIONS = 4
+_CANCELLED_STATEMENT = "cancelled_statement"
 
 
 def _harden_sqlite_connection(engine: AsyncEngine) -> None:
@@ -78,7 +88,7 @@ def _harden_sqlite_connection(engine: AsyncEngine) -> None:
         cursor = dbapi_connection.cursor()
         try:
             # WAL mode is persistent database state. Reissuing the mode-changing
-            # pragma on every NullPool connection takes the SQLite schema lock
+            # pragma on every new connection takes the SQLite schema lock
             # and dominates short graph command transactions. Establish it once
             # per injected engine, while retaining the per-connection busy
             # timeout required for writer contention.
@@ -103,8 +113,17 @@ def _harden_sqlite_connection(engine: AsyncEngine) -> None:
             # connection attached so session cleanup can roll back after the
             # statement. Invalidation can leave a live cursor holding the lock.
             context.is_disconnect = False
+            connection.info[_CANCELLED_STATEMENT] = True
+
+    def discard_after_cancellation(_connection: object, record: ConnectionPoolEntry) -> None:
+        # An unfinished streaming cursor lives as long as the cancelled task's exception.
+        # Until then its connection stays on an old snapshot: it would read
+        # stale rows and fail its next write with SQLITE_BUSY_SNAPSHOT.
+        if record.info.get(_CANCELLED_STATEMENT):
+            record.invalidate()
 
     event.listen(engine.sync_engine, "handle_error", keep_transaction_for_rollback)
+    event.listen(engine.sync_engine, "checkin", discard_after_cancellation)
 
 
 class _ResilientAsyncSession(AsyncSession):
@@ -138,9 +157,46 @@ class _ResilientAsyncSession(AsyncSession):
             logger.debug("Suppressed error during session close (connection gone or cancelled)")
 
 
-def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
-    """Create a session factory bound to the given engine."""
-    return async_sessionmaker(engine, expire_on_commit=False, class_=_ResilientAsyncSession)
+class DecodedRowCache:
+    """Remember what the latest stored content of a few rows decoded to.
+
+    Callers still read the row every time. An entry answers only for the exact
+    content it was decoded from, so another writer's change is never hidden.
+    Only immutable decoded values belong here.
+    """
+
+    def __init__(self, limit: int = 8) -> None:
+        self._limit = limit
+        self._entries: dict[object, tuple[object, object]] = {}
+
+    def get(self, key: object, stored: object) -> object | None:
+        entry = self._entries.get(key)
+        return entry[1] if entry is not None and entry[0] == stored else None
+
+    def put(self, key: object, stored: object, decoded: object) -> None:
+        self._entries.pop(key, None)
+        self._entries[key] = (stored, decoded)
+        if len(self._entries) > self._limit:
+            del self._entries[next(iter(self._entries))]
+
+
+def create_session_factory(
+    engine: AsyncEngine, *, write_retry: RetryWithBackoff | None = None
+) -> async_sessionmaker[AsyncSession]:
+    """Create a session factory bound to the given engine.
+
+    Its sessions share one ``DecodedRowCache`` through ``session.info``, and the
+    event stores wired to them share ``write_retry``.
+    """
+    return async_sessionmaker(
+        engine,
+        expire_on_commit=False,
+        class_=_ResilientAsyncSession,
+        info={
+            DecodedRowCache: DecodedRowCache(),
+            RetryWithBackoff: write_retry,
+        },
+    )
 
 
 async def init_db(engine: AsyncEngine | str) -> None:
@@ -180,7 +236,7 @@ async def init_db(engine: AsyncEngine | str) -> None:
         version = (await conn.execute(text("PRAGMA user_version"))).scalar_one()
         tables = await conn.run_sync(lambda sync: inspect(sync).get_table_names())
         if not tables and version == 0:
-            await conn.run_sync(Base.metadata.create_all)
+            await conn.run_sync(Base.metadata.create_all, checkfirst=False)
             await conn.execute(text("PRAGMA user_version=1"))
             return
         if version != DATABASE_FORMAT_VERSION:

@@ -44,8 +44,6 @@ from orchestrator.graph_runtime import store
 from orchestrator.graph_runtime.store import graph_aggregate_id
 from tests.unit.graph_test_utils import canonical_event_payload
 
-pytestmark = pytest.mark.slow
-
 
 @pytest.fixture
 async def engine() -> AsyncGenerator[AsyncEngine, None]:

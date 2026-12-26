@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -33,41 +34,55 @@ from orchestrator.graph_runtime import (
     replay_decision_answer_receipt,
 )
 from orchestrator.runners import SubmissionInvocation, SubmissionRejectionEvidence
+from tests.git_repositories import start_repo
 from tests.integration.test_decision_recovery_crash_matrix import _decision_seed
+
+RUN_ID = "decision-receipt-run"
 
 
 def _git(repo: Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
 
 
-def _source_repo(tmp_path: Path) -> Path:
-    repo = tmp_path / "source"
+@pytest.fixture(scope="module")
+async def prepared(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return await _prepare(tmp_path_factory.mktemp("decision-receipts"))
+
+
+async def _prepare(root: Path) -> Path:
+    """A source checkout, a run's durable events and an empty database, for each capture to copy."""
+    _source_repo(root / "source")
+    for name, events in (("authority", _decision_seed(RUN_ID)), ("isolated", [])):
+        engine = create_engine(root / f"{name}.db")
+        try:
+            await init_db(engine)
+            async with create_session_factory(engine)() as session:
+                await GraphEventStore(session).append_events(RUN_ID, 0, events)
+                await session.commit()
+        finally:
+            await engine.dispose()
+    return root
+
+
+def _source_repo(repo: Path) -> None:
     repo.mkdir(parents=True)
-    _git(repo, "init", "-q")
-    _git(repo, "config", "user.email", "test@example.invalid")
-    _git(repo, "config", "user.name", "Replay Test")
+    start_repo(repo)
     source = repo / "src" / "orchestrator" / "source.py"
     source.parent.mkdir(parents=True)
     source.write_text("VALUE = 1\n", encoding="utf-8")
     _git(repo, "add", ".")
     _git(repo, "commit", "-qm", "source")
-    return repo
 
 
 async def _request(
     store: FilesystemArtifactStore,
     sessions: Any,
-    run_id: str,
 ) -> tuple[DecisionSubmissionRequest, dict[str, Any], int]:
-    events = _decision_seed(run_id)
-    async with sessions() as session:
-        await GraphEventStore(session).append_events(run_id, 0, events)
-        await session.commit()
     controller = GraphController(
         sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
     )
     resolved = resolve_decision_context(
-        await controller.read_projection(run_id),
+        await controller.read_projection(RUN_ID),
         "planner-plan",
     )
     context = resolved.protected_question_context()
@@ -91,10 +106,11 @@ async def _request(
     )
     # The schema hash is deliberately supplied by the caller in the fixture;
     # the receipt helper replaces it with the graph-owned identity.
-    return request, context, len(events)
+    return request, context, await controller.current_position(RUN_ID)
 
 
 async def _capture(
+    prepared: Path,
     tmp_path: Path,
     *,
     status: str,
@@ -109,16 +125,12 @@ async def _capture(
     owner_extra_evidence_ref: str | None = None,
     invocation_execution_id: str | None = None,
 ) -> tuple[FilesystemArtifactStore, StoredArtifactRef, Path, Any, Any]:
-    source = _source_repo(tmp_path)
+    shutil.copytree(prepared, tmp_path, dirs_exist_ok=True)
+    source = tmp_path / "source"
     store = FilesystemArtifactStore(tmp_path / "protected")
-    engine = create_engine(tmp_path / "authority.db")
-    await init_db(engine)
-    sessions = create_session_factory(engine)
-    isolated_engine = create_engine(tmp_path / "isolated.db")
-    await init_db(isolated_engine)
-    isolated_sessions = create_session_factory(isolated_engine)
-    run_id = "decision-receipt-run"
-    request_model, context, graph_position = await _request(store, sessions, run_id)
+    sessions = create_session_factory(create_engine(tmp_path / "authority.db"))
+    isolated_sessions = create_session_factory(create_engine(tmp_path / "isolated.db"))
+    request_model, context, graph_position = await _request(store, sessions)
     if request is None:
         request = (
             {"outputs": answer}
@@ -178,7 +190,7 @@ async def _capture(
     public = await capture_decision_answer_receipt(
         artifact_store=store,
         session_factory=sessions,
-        run_id=run_id,
+        run_id=RUN_ID,
         worktree_path=(tmp_path / "missing-source" if incomplete_source else source),
         status=cast(Literal["accepted", "rejected"], status),
         answer_family="batch_decision",
@@ -194,7 +206,7 @@ async def _capture(
         rejection_outcome=rejection_outcome,
     )
     if authorize:
-        owner_event = _decision_seed(run_id)[-1].model_copy(
+        owner_event = _decision_seed(RUN_ID)[-1].model_copy(
             update={
                 "event_id": "receipt-owner",
                 "event_type": (
@@ -238,7 +250,7 @@ async def _capture(
         async with sessions() as session:
             session.add(
                 EventV2Model(
-                    aggregate_id=graph_aggregate_id(run_id),
+                    aggregate_id=graph_aggregate_id(RUN_ID),
                     version=graph_position + 1,
                     event_type=owner_event.event_type,
                     payload=owner_event.model_dump_json(),
@@ -246,7 +258,7 @@ async def _capture(
                 )
             )
             await session.flush()
-            await GraphEventStore(session).append_artifact_references(run_id, [owner_event])
+            await GraphEventStore(session).append_artifact_references(RUN_ID, [owner_event])
             await session.commit()
     return store, public.artifact_ref, source, sessions, isolated_sessions
 
@@ -263,7 +275,7 @@ async def _replay(
         evidence_ref=ref,
         authorization_session_factory=sessions,
         isolated_session_factory=isolated_sessions,
-        run_id="decision-receipt-run",
+        run_id=RUN_ID,
         worktree_path=source,
         clock=FakeClock(),
         id_gen=SequentialIdGenerator(),
@@ -272,7 +284,7 @@ async def _replay(
 
 @pytest.mark.asyncio
 async def test_accepted_and_rejected_receipts_replay_after_workspace_disposal(
-    tmp_path: Path,
+    prepared: Path, tmp_path: Path
 ) -> None:
     answer = {"decision": {"disposition": "proceed", "implementation_notes": "continue"}}
     (
@@ -281,7 +293,7 @@ async def test_accepted_and_rejected_receipts_replay_after_workspace_disposal(
         accepted_source,
         accepted_sessions,
         accepted_isolated,
-    ) = await _capture(tmp_path / "accepted", status="accepted", answer=answer)
+    ) = await _capture(prepared, tmp_path / "accepted", status="accepted", answer=answer)
     (
         rejected_store,
         rejected_ref,
@@ -289,6 +301,7 @@ async def test_accepted_and_rejected_receipts_replay_after_workspace_disposal(
         rejected_sessions,
         rejected_isolated,
     ) = await _capture(
+        prepared,
         tmp_path / "rejected",
         status="rejected",
         response="answer_validation: invalid disposition",
@@ -310,8 +323,11 @@ async def test_accepted_and_rejected_receipts_replay_after_workspace_disposal(
 
 
 @pytest.mark.asyncio
-async def test_receipt_rejects_tampering_and_unknown_contract(tmp_path: Path) -> None:
+async def test_receipt_rejects_tampering_and_unknown_contract(
+    prepared: Path, tmp_path: Path
+) -> None:
     store, ref, source, sessions, isolated_sessions = await _capture(
+        prepared,
         tmp_path / "tamper",
         status="accepted",
         answer={"decision": {"disposition": "proceed", "implementation_notes": "ok"}},
@@ -356,8 +372,11 @@ async def test_receipt_rejects_tampering_and_unknown_contract(tmp_path: Path) ->
 
 
 @pytest.mark.asyncio
-async def test_receipt_cannot_self_declare_invalid_answer_as_accepted(tmp_path: Path) -> None:
+async def test_receipt_cannot_self_declare_invalid_answer_as_accepted(
+    prepared: Path, tmp_path: Path
+) -> None:
     store, ref, source, sessions, isolated_sessions = await _capture(
+        prepared,
         tmp_path / "invalid-accepted",
         status="accepted",
         request={"outputs": {"decision": {"disposition": "not-a-valid-batch-decision"}}},
@@ -369,8 +388,9 @@ async def test_receipt_cannot_self_declare_invalid_answer_as_accepted(tmp_path: 
 
 
 @pytest.mark.asyncio
-async def test_replay_requires_durable_event_authorization(tmp_path: Path) -> None:
+async def test_replay_requires_durable_event_authorization(prepared: Path, tmp_path: Path) -> None:
     store, ref, source, sessions, isolated_sessions = await _capture(
+        prepared,
         tmp_path / "unauthorized",
         status="rejected",
         response="answer validation failed",
@@ -382,10 +402,9 @@ async def test_replay_requires_durable_event_authorization(tmp_path: Path) -> No
 
 
 @pytest.mark.asyncio
-async def test_replay_rejects_mismatched_owner_evidence(
-    tmp_path: Path,
-) -> None:
+async def test_replay_rejects_mismatched_owner_evidence(prepared: Path, tmp_path: Path) -> None:
     store, ref, source, sessions, isolated_sessions = await _capture(
+        prepared,
         tmp_path / "evidence",
         status="rejected",
         response="answer validation failed",
@@ -397,9 +416,10 @@ async def test_replay_rejects_mismatched_owner_evidence(
 
 
 @pytest.mark.asyncio
-async def test_replay_rejects_mismatched_owner_diagnostic(tmp_path: Path) -> None:
+async def test_replay_rejects_mismatched_owner_diagnostic(prepared: Path, tmp_path: Path) -> None:
     """Replay must also reject a durable rejection with a changed diagnostic."""
     store, ref, source, sessions, isolated_sessions = await _capture(
+        prepared,
         tmp_path / "diagnostic",
         status="rejected",
         response="answer validation failed",
@@ -411,9 +431,11 @@ async def test_replay_rejects_mismatched_owner_diagnostic(tmp_path: Path) -> Non
 
 
 @pytest.mark.asyncio
-async def test_empty_and_oversized_receipts_are_explicitly_incomplete(tmp_path: Path) -> None:
+async def test_empty_and_oversized_receipts_are_explicitly_incomplete(
+    prepared: Path, tmp_path: Path
+) -> None:
     store, ref, source, sessions, isolated_sessions = await _capture(
-        tmp_path / "incomplete", status="rejected", response=None
+        prepared, tmp_path / "incomplete", status="rejected", response=None
     )
     receipt = DecisionAnswerReceiptArtifact.model_validate_json(await store.read(ref))
     assert receipt.replayable is False
@@ -428,6 +450,7 @@ async def test_empty_and_oversized_receipts_are_explicitly_incomplete(tmp_path: 
         oversized_sessions,
         oversized_isolated,
     ) = await _capture(
+        prepared,
         tmp_path / "oversized",
         status="rejected",
         request={"outputs": {"decision": {"reason": "x" * 100_000}}},
@@ -447,6 +470,7 @@ async def test_empty_and_oversized_receipts_are_explicitly_incomplete(tmp_path: 
         )
 
     prefix_store, prefix_ref, *_ = await _capture(
+        prepared,
         tmp_path / "missing-prefix",
         status="rejected",
         response="answer validation failed",
@@ -460,6 +484,7 @@ async def test_empty_and_oversized_receipts_are_explicitly_incomplete(tmp_path: 
     assert missing_prefix.replayable is False
 
     context_store, context_ref, *_ = await _capture(
+        prepared,
         tmp_path / "missing-context",
         status="rejected",
         response="answer validation failed",
@@ -473,6 +498,7 @@ async def test_empty_and_oversized_receipts_are_explicitly_incomplete(tmp_path: 
     assert missing_context.replayable is False
 
     source_store, source_ref, *_ = await _capture(
+        prepared,
         tmp_path / "missing-source",
         status="rejected",
         response="answer validation failed",
@@ -489,9 +515,10 @@ async def test_empty_and_oversized_receipts_are_explicitly_incomplete(tmp_path: 
 @pytest.mark.asyncio
 @pytest.mark.graph_qualification
 async def test_execution_admission_receipt_reproduces_identity_rejection_with_valid_answer(
-    tmp_path: Path,
+    prepared: Path, tmp_path: Path
 ) -> None:
     captured = await _capture(
+        prepared,
         tmp_path,
         status="rejected",
         request={
@@ -508,9 +535,10 @@ async def test_execution_admission_receipt_reproduces_identity_rejection_with_va
 @pytest.mark.asyncio
 @pytest.mark.graph_qualification
 async def test_execution_admission_receipt_does_not_trust_phase_when_identity_matches(
-    tmp_path: Path,
+    prepared: Path, tmp_path: Path
 ) -> None:
     captured = await _capture(
+        prepared,
         tmp_path,
         status="rejected",
         request={
