@@ -270,7 +270,8 @@ def inspect_process_identity(pid: int) -> ProcessIdentityInspection:
             outcome="not_running",
             detail=f"PID {pid} is no longer running",
         )
-    except psutil.AccessDenied as exc:
+    except (psutil.AccessDenied, SystemError) as exc:
+        # On macOS psutil can raise a bare SystemError for a process that is exiting.
         cause = exc.__cause__
         if cause is not None and type(cause).__name__ == "ZombieProcessError":
             return ProcessIdentityInspection(

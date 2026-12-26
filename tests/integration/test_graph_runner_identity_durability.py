@@ -75,7 +75,8 @@ async def main():
             Path(ready).touch()
             while not Path(start).exists(): await asyncio.sleep(0.01)
             proc = await asyncio.create_subprocess_exec('/bin/sleep', '60', start_new_session=True)
-            Path(pid_file).write_text(str(proc.pid))
+            Path(pid_file + '.part').write_text(str(proc.pid))
+            Path(pid_file + '.part').rename(pid_file)  # never visible half-written
             assert on_agent_metadata is not None
             await on_agent_metadata({'pid': proc.pid})
             Path(returned).touch()
