@@ -334,7 +334,17 @@ the default suite and graph qualification together, then the UI checks. It
 takes a few minutes; await the running command rather than launching
 sleep-and-log pollers. `make test-integration` runs only `tests/integration` and
 graph qualification. `make test-slow` runs every other opt-in slow/e2e test in
-parallel (about 8 minutes); CI runs it as a separate job.
+parallel (about 3 minutes); CI runs it as a separate job.
+
+**Nightly run.** No commit hook runs `make test-slow` or `make test-codex-e2e`.
+On the maintainer's Mac a launch agent, `local.task-world.nightly-tests`, runs
+[scripts/nightly_tests.py](scripts/nightly_tests.py) at 03:00. It tests the
+committed `main` in its own clone under `~/.cache/task-world-nightly`, skips a
+commit that has already passed, and shows a dialog only when a test fails or the
+run could not start. `latest.log` in that folder holds the output. Start it now
+with `launchctl kickstart gui/$(id -u)/local.task-world.nightly-tests`. Remove it
+with `launchctl bootout gui/$(id -u)/local.task-world.nightly-tests` and delete
+`~/Library/LaunchAgents/local.task-world.nightly-tests.plist`.
 
 **Managed Task World checks.** When the execution prompt declares
 `make test-host` as Task World's host validation command, use
