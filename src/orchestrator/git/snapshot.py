@@ -20,6 +20,7 @@ from orchestrator.git.errors import (
     WorktreeError,
 )
 from orchestrator.git.process import git_command
+from orchestrator.git.snapshot_index import SnapshotIndexCache
 from orchestrator.git.worktree import WORKTREE_METADATA_PATHS
 
 SNAPSHOT_REF_PREFIX = "refs/orchestrator/snapshots"
@@ -122,6 +123,7 @@ def prepare_snapshot(
     preserve_worktree_metadata: bool = False,
     max_untracked_items: int = DEFAULT_SNAPSHOT_UNTRACKED_ITEMS,
     max_untracked_bytes: int = DEFAULT_SNAPSHOT_UNTRACKED_BYTES,
+    index_cache: SnapshotIndexCache | None = None,
 ) -> PreparedSnapshot:
     """Create a tree/commit but never publish a named ref.
 
@@ -130,6 +132,8 @@ def prepare_snapshot(
     safely collect; it can never become a semantic orphan ref. Recovery
     baselines may retain the exact existing WorktreeManager metadata files;
     this never includes their siblings or creates absent checkout metadata.
+
+    ``index_cache`` only saves time: the tree is the same with or without it.
     """
     path = _require_worktree_path(worktree_path)
     snapshot_id = _validate_snapshot_id(snapshot_id)
@@ -145,7 +149,15 @@ def prepare_snapshot(
         # updates are index-only; Git itself lists normal untracked files with
         # literal cache exclusions before we add their bounded argv batches.
         try:
-            _run_git(path, ["read-tree", "HEAD"], indexed_env)
+            if index_cache is None:
+                _run_git(path, ["read-tree", "HEAD"], indexed_env)
+                _run_git(path, ["add", "-u"], indexed_env)
+            else:
+
+                def run_on_index(args: list[str], stdin: bytes = b"") -> bytes:
+                    return _run_git_bytes(path, args, indexed_env, stdin)
+
+                index_cache.stage_tracked_files(path, index_path, run_on_index)
         except GitCommandError:
             # An unborn repository has no HEAD tree to seed. Distinguish it
             # from a broken existing tree before continuing with an empty
@@ -153,8 +165,6 @@ def prepare_snapshot(
             # process instead of probing and then reading the same tree.
             if _has_head(path, indexed_env):
                 raise
-        else:
-            _run_git(path, ["add", "-u"], indexed_env)
         untracked_paths = _collect_untracked_paths(
             path,
             ["ls-files", "--others", "--exclude-standard", "-z", "--", ":(top)**", *cache_excludes],
@@ -807,6 +817,27 @@ def _run_git(cwd: Path, args: list[str], env: dict[str, str]) -> subprocess.Comp
     if result.returncode != 0:
         raise GitCommandError("git " + " ".join(args), result.returncode, result.stderr)
     return result
+
+
+def _run_git_bytes(cwd: Path, args: list[str], env: dict[str, str], stdin: bytes) -> bytes:
+    """``_run_git`` for output that may hold paths which are not valid text."""
+    try:
+        result = subprocess.run(
+            git_command(cwd, *args, executable=_git_executable()),
+            close_fds=False,
+            input=stdin,
+            capture_output=True,
+            timeout=30,
+            env=env,
+            check=False,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+        raise WorktreeError(f"Failed to run git {' '.join(args)}: {exc}") from exc
+    if result.returncode != 0:
+        raise GitCommandError(
+            "git " + " ".join(args), result.returncode, result.stderr.decode(errors="replace")
+        )
+    return result.stdout
 
 
 def _find_snapshot_by_tree(

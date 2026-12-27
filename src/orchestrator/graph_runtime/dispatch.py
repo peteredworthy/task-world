@@ -45,6 +45,7 @@ from orchestrator.db import (
 from orchestrator.git import (
     GitError,
     PreparedSnapshot,
+    SnapshotIndexCache,
     SnapshotResult,
     WorktreeError,
     SnapshotPathLimitError,
@@ -1912,6 +1913,7 @@ class _DecisionSubmissionRuntimeAdapter:
         *,
         worktree_execution_lock: asyncio.Lock,
         file_state_baselines: Mapping[str, WorktreeFileStateBaseline],
+        snapshot_indexes: SnapshotIndexCache,
         controller: GraphController,
         artifact_store: ArtifactStore,
         session_factory: async_sessionmaker[AsyncSession],
@@ -1930,6 +1932,7 @@ class _DecisionSubmissionRuntimeAdapter:
     ) -> None:
         self.worktree_execution_lock = worktree_execution_lock
         self.file_state_baselines = file_state_baselines
+        self._snapshot_indexes = snapshot_indexes
         self.controller = controller
         self.artifact_store = artifact_store
         self.session_factory = session_factory
@@ -2078,6 +2081,7 @@ class _DecisionSubmissionRuntimeAdapter:
             snapshot_id=snapshot_id,
             force_include_paths=force_include_paths,
             observed_status=observed_status,
+            snapshot_indexes=self._snapshot_indexes,
         )
 
     def managed_snapshot_id(self, kind: str, execution_id: str) -> str:
@@ -2112,6 +2116,7 @@ class _GeneralSubmissionRuntimeAdapter:
         *,
         worktree_execution_lock: asyncio.Lock,
         file_state_baselines: dict[str, WorktreeFileStateBaseline],
+        snapshot_indexes: SnapshotIndexCache,
         artifact_store: ArtifactStore,
         read_submission_acknowledgement: Callable[
             [GraphDispatchContext], Awaitable[SubmissionAcknowledgement | None]
@@ -2138,6 +2143,7 @@ class _GeneralSubmissionRuntimeAdapter:
     ) -> None:
         self._worktree_execution_lock = worktree_execution_lock
         self._file_state_baselines = file_state_baselines
+        self._snapshot_indexes = snapshot_indexes
         self._artifact_store = artifact_store
         self._read_acknowledgement = read_submission_acknowledgement
         self._staged_payload_resolver = resolve_staged_callback_payload
@@ -2344,7 +2350,7 @@ class _GeneralSubmissionRuntimeAdapter:
         return _authority_cache_policy(self._dispatch_context(context))
 
     def capture_runner_boundary(self, *args: Any, **kwargs: Any) -> Any:
-        return _capture_runner_boundary(*args, **kwargs)
+        return _capture_runner_boundary(*args, snapshot_indexes=self._snapshot_indexes, **kwargs)
 
     def managed_snapshot_id(self, kind: str, execution_id: str) -> str:
         return _managed_snapshot_id(kind, execution_id)
@@ -2383,6 +2389,7 @@ class _CompletionRuntimeAdapter:
         ensure_previous_writer_gone: Callable[[str, str], Awaitable[None]],
         handle_command_retry_stale: Callable[..., Awaitable[GraphCommandResult]],
         file_state_baselines: Mapping[str, WorktreeFileStateBaseline],
+        snapshot_indexes: SnapshotIndexCache,
         run_worktree_boundary: Callable[..., Awaitable[Any]],
         artifact_store: ArtifactStore,
         record_gatekeeper_verdicts: Callable[
@@ -2395,6 +2402,7 @@ class _CompletionRuntimeAdapter:
         self._ensure_previous_writer_gone = ensure_previous_writer_gone
         self._handle_command = handle_command_retry_stale
         self._file_state_baselines = file_state_baselines
+        self._snapshot_indexes = snapshot_indexes
         self._run_boundary = run_worktree_boundary
         self._artifact_store = artifact_store
         self._record_verdicts = record_gatekeeper_verdicts
@@ -2463,6 +2471,7 @@ class _CompletionRuntimeAdapter:
             snapshot_id=_managed_snapshot_id(label, context.execution_id),
             force_include_paths=force_include_paths,
             observed_status=observed_status,
+            snapshot_indexes=self._snapshot_indexes,
             lock_held=True,
         )
 
@@ -2562,6 +2571,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         return _GeneralSubmissionRuntimeAdapter(
             worktree_execution_lock=self._worktree_execution_lock,
             file_state_baselines=self._file_state_baselines,
+            snapshot_indexes=self._snapshot_indexes,
             artifact_store=self._artifact_store,
             read_submission_acknowledgement=self._read_submission_acknowledgement,
             resolve_staged_callback_payload=self._completion.resolve_staged_payload,
@@ -2597,6 +2607,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         graph_mcp_registry: "GraphMcpExecutionRegistry | None" = None,
         base_url: str = "http://localhost:8000",
         file_state_baselines: dict[str, WorktreeFileStateBaseline] | None = None,
+        snapshot_indexes: SnapshotIndexCache | None = None,
         worktree_execution_lock: asyncio.Lock | None = None,
         runner_recovery_restorer: RunnerRecoveryRestorer = restore_paths,
         runtime_boundary_capability: RuntimeBoundaryCapability | None = None,
@@ -2632,6 +2643,9 @@ class GraphDispatchExecutor(SideEffectExecutor):
         self._base_url = base_url.rstrip("/")
         self._file_state_baselines = (
             file_state_baselines if file_state_baselines is not None else {}
+        )
+        self._snapshot_indexes = (
+            snapshot_indexes if snapshot_indexes is not None else SnapshotIndexCache()
         )
         self._worktree_execution_lock = (
             worktree_execution_lock if worktree_execution_lock is not None else asyncio.Lock()
@@ -2676,6 +2690,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 ensure_previous_writer_gone=self._ensure_previous_writer_gone,
                 handle_command_retry_stale=self._handle_command_retry_stale,
                 file_state_baselines=self._file_state_baselines,
+                snapshot_indexes=self._snapshot_indexes,
                 run_worktree_boundary=self._run_worktree_boundary,
                 artifact_store=self._artifact_store,
                 record_gatekeeper_verdicts=self._record_gatekeeper_verdicts,
@@ -4013,6 +4028,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     "baseline",
                     snapshot_id=_managed_snapshot_id("baseline", context.execution_id),
                     observed_status=self._file_state_baselines[context.execution_id].status,
+                    snapshot_indexes=self._snapshot_indexes,
                     lock_held=True,
                 )
             except asyncio.CancelledError:
@@ -4420,6 +4436,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             _DecisionSubmissionRuntimeAdapter(
                 worktree_execution_lock=self._worktree_execution_lock,
                 file_state_baselines=self._file_state_baselines,
+                snapshot_indexes=self._snapshot_indexes,
                 controller=self._controller,
                 artifact_store=self._artifact_store,
                 session_factory=self._session_factory,
@@ -7839,6 +7856,7 @@ def _capture_runner_boundary(
     snapshot_id: str | None = None,
     force_include_paths: list[str] | None = None,
     observed_status: WorktreeStatus | None = None,
+    snapshot_indexes: SnapshotIndexCache | None = None,
 ) -> RunnerBoundaryCapture:
     """Capture a restorable tree and canonical manifest while the repository lock is held.
 
@@ -7898,6 +7916,7 @@ def _capture_runner_boundary(
         # authority additionally retains only the existing server-generated
         # manifest/settings, so restoring a cache ancestor cannot delete them.
         preserve_worktree_metadata=label == "baseline",
+        index_cache=snapshot_indexes,
     )
     # This read is evidence of what the runner left, so it is never reused. A
     # rejected path that appeared while the tree was being built stops here.

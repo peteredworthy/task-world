@@ -86,6 +86,7 @@ from orchestrator.git.seed import (
     classify_seed_staleness,
     resolve_branch_sha,
 )
+from orchestrator.git.snapshot_index import SnapshotIndexCache
 from orchestrator.git.snapshot import (
     SelectiveRestoreResult,
     SnapshotResult,
@@ -176,6 +177,7 @@ __all__ = [
     "RepoNotFoundError",
     "RevertBackMergeResult",
     "SeedStaleness",
+    "SnapshotIndexCache",
     "SnapshotResult",
     "PreparedSnapshot",
     "prepare_snapshot",

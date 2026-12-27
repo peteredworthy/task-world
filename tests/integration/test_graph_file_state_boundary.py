@@ -14,7 +14,7 @@ from orchestrator.artifacts import FilesystemArtifactStore
 from orchestrator.config.enums import AgentRunnerType
 from orchestrator.config.models import RoutineConfig
 from orchestrator.db import RunModel, create_engine, create_session_factory, init_db
-from orchestrator.git import prepare_snapshot, restore
+from orchestrator.git import SnapshotIndexCache, prepare_snapshot, restore
 from orchestrator.graph import (
     FileStatePolicy,
     FileStateScanBudget,
@@ -350,6 +350,36 @@ async def test_file_state_boundary_accepts_residue_and_snapshots_captured_tree(
     report = project_residue_report(events)
     assert report["residue.txt"][0]["classification"] == "unknown_untracked"
     assert report["ignored.log"][0]["classification"] == "unknown_ignored"
+
+
+@pytest.mark.asyncio
+async def test_one_execution_reuses_its_snapshot_index(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    """Baseline starts the index; submission and final capture build on it."""
+    _, session_factory = file_db
+    repo = tmp_path / "repo-kept-index"
+    _init_repo(repo)
+    run_id = "file-state-kept-index"
+    controller = await _seed_active_run(session_factory, run_id)
+    snapshot_indexes = SnapshotIndexCache(min_index_bytes=0)
+    executor = GraphDispatchExecutor(
+        session_factory,
+        controller,
+        AgentFactory(BoundaryFixtureAgent()),
+        worktree_path=repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+        snapshot_indexes=snapshot_indexes,
+    )
+    dispatcher = OutboxDispatcher(session_factory, executor, FixedClock())
+
+    await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    events = await _read_events(session_factory, run_id)
+    accepted = next(event for event in events if event.event_type == "file_state_accepted")
+    assert "README.md" in {entry["path"] for entry in accepted.payload["paths"]}
+    assert snapshot_indexes.reuses == 2
 
 
 @pytest.mark.asyncio
