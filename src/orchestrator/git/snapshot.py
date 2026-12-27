@@ -21,6 +21,11 @@ from orchestrator.git.errors import (
 )
 from orchestrator.git.process import git_command
 from orchestrator.git.snapshot_index import SnapshotIndexCache
+from orchestrator.git.sparse_checkout import (
+    carry_left_out_files,
+    files_left_out,
+    without_sparse_checkout,
+)
 from orchestrator.git.worktree import WORKTREE_METADATA_PATHS
 
 SNAPSHOT_REF_PREFIX = "refs/orchestrator/snapshots"
@@ -133,7 +138,8 @@ def prepare_snapshot(
     baselines may retain the exact existing WorktreeManager metadata files;
     this never includes their siblings or creates absent checkout metadata.
 
-    ``index_cache`` only saves time: the tree is the same with or without it.
+    ``index_cache`` only saves time: the tree is the same with or without it. It is
+    not used while a sparse checkout leaves files off the disk.
     """
     path = _require_worktree_path(worktree_path)
     snapshot_id = _validate_snapshot_id(snapshot_id)
@@ -141,16 +147,18 @@ def prepare_snapshot(
     cache_roots = _canonical_cache_roots(exclude_untracked_cache_paths or [])
     cache_excludes = [f":(top,exclude,literal){root}" for root in cache_roots]
     safe_force_paths = _force_paths_outside_cache_roots(force_include_paths or [], cache_roots)
+    left_out = files_left_out(path, env, _run_git_bytes)
     with tempfile.TemporaryDirectory(prefix="orchestrator-snapshot-index-") as tmpdir:
         index_path = Path(tmpdir) / "index"
-        indexed_env = {**env, "GIT_INDEX_FILE": str(index_path)}
+        indexed_env = _snapshot_index_env(env, index_path)
         # Build the temporary index without `add -A`: that command walks an
         # unignored cache before any later exclusion can remove it. Tracked
         # updates are index-only; Git itself lists normal untracked files with
         # literal cache exclusions before we add their bounded argv batches.
         try:
-            if index_cache is None:
+            if index_cache is None or left_out.entries:
                 _run_git(path, ["read-tree", "HEAD"], indexed_env)
+                carry_left_out_files(left_out, indexed_env, _run_git_bytes)
                 _run_git(path, ["add", "-u"], indexed_env)
             else:
 
@@ -222,10 +230,11 @@ def worktree_tree_against_snapshot(
     cache_excludes = [f":(top,exclude,literal){root}" for root in cache_roots]
     _require_audit_tree_without_submodules(path, expected_commit_sha, env)
     with tempfile.TemporaryDirectory(prefix="orchestrator-audit-index-") as tmpdir:
-        indexed_env = {**env, "GIT_INDEX_FILE": str(Path(tmpdir) / "index")}
-        sparse_disabled = ["-c", "core.sparseCheckout=false", "-c", "index.sparse=false"]
-        _run_git(path, [*sparse_disabled, "read-tree", expected_commit_sha], indexed_env)
-        _run_git(path, [*sparse_disabled, "add", "-u"], indexed_env)
+        # Unlike a snapshot, this also reports files that a sparse checkout left
+        # out: an audit needs the whole accepted source on disk.
+        indexed_env = _snapshot_index_env(env, Path(tmpdir) / "index")
+        _run_git(path, ["read-tree", expected_commit_sha], indexed_env)
+        _run_git(path, ["add", "-u"], indexed_env)
         untracked_paths = _collect_untracked_paths(
             path,
             ["ls-files", "--others", "--exclude-standard", "-z", "--", ":(top)**", *cache_excludes],
@@ -235,8 +244,24 @@ def worktree_tree_against_snapshot(
         )
         source_paths = [item for item in untracked_paths if item not in WORKTREE_METADATA_PATHS]
         for batch in _pathspec_batches([_literal_pathspec(item) for item in source_paths]):
-            _run_git(path, [*sparse_disabled, "add", "--", *batch], indexed_env)
-        return _run_git(path, [*sparse_disabled, "write-tree"], indexed_env).stdout.strip()
+            _run_git(path, ["add", "--", *batch], indexed_env)
+        return _run_git(path, ["write-tree"], indexed_env).stdout.strip()
+
+
+def worktree_tree(worktree_path: str | Path) -> str:
+    """Return the tree that committing everything in the worktree would give.
+
+    Neither HEAD, the real index nor any ref changes.
+    """
+    path = _require_worktree_path(worktree_path)
+    env = _git_env()
+    left_out = files_left_out(path, env, _run_git_bytes)
+    with tempfile.TemporaryDirectory(prefix="orchestrator-worktree-index-") as tmpdir:
+        indexed_env = _snapshot_index_env(env, Path(tmpdir) / "index")
+        _run_git(path, ["read-tree", "HEAD"], indexed_env)
+        carry_left_out_files(left_out, indexed_env, _run_git_bytes)
+        _run_git(path, ["add", "-A"], indexed_env)
+        return _run_git(path, ["write-tree"], indexed_env).stdout.strip()
 
 
 def _require_audit_tree_without_submodules(
@@ -524,15 +549,18 @@ def snapshot(
 ) -> SnapshotResult:
     """Capture the current worktree in a snapshot ref without touching HEAD or the index.
 
-    ``run_git`` injects the git runner; it defaults to running git directly.
+    ``run_git`` injects the git runner; it defaults to running git directly. In a
+    sparse checkout, the commands that copy its left-out files bypass the runner,
+    because they pass raw path bytes.
     """
     git = run_git or _run_git
     path = _require_worktree_path(worktree_path)
     env = _git_env()
+    left_out = files_left_out(path, env, _run_git_bytes)
 
     with tempfile.TemporaryDirectory(prefix="orchestrator-snapshot-index-") as tmpdir:
-        index_path = Path(tmpdir) / "index"
-        indexed_env = {**env, "GIT_INDEX_FILE": str(index_path)}
+        indexed_env = _snapshot_index_env(env, Path(tmpdir) / "index")
+        carry_left_out_files(left_out, indexed_env, _run_git_bytes)
         git(path, ["add", "-A"], indexed_env)
         force_paths = _safe_pathspecs(force_include_paths or [])
         excluded_paths = _safe_pathspecs(exclude_paths or [])
@@ -799,6 +827,11 @@ def _git_env() -> dict[str, str]:
     }
     env["PRE_COMMIT_ALLOW_NO_CONFIG"] = "1"
     return env
+
+
+def _snapshot_index_env(env: dict[str, str], index_path: Path) -> dict[str, str]:
+    """Select a snapshot's own index, and stage into it whatever the sparse settings say."""
+    return {**without_sparse_checkout(env), "GIT_INDEX_FILE": str(index_path)}
 
 
 def _run_git(cwd: Path, args: list[str], env: dict[str, str]) -> subprocess.CompletedProcess[str]:

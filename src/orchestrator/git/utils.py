@@ -258,7 +258,8 @@ def commit_uncommitted_changes_or_raise(
         )
 
     logger.info(f"Found uncommitted changes in {path}, auto-committing")
-    _run_git_commit_command(path, ["add", "-A"])
+    # Without `--sparse`, Git skips edits outside a sparse checkout's patterns.
+    _run_git_commit_command(path, ["add", "--sparse", "-A"])
     _require_expected_staged_tree(path, expected_tree_sha)
     try:
         _run_git_commit_command(path, ["commit", "-m", message])
@@ -269,7 +270,7 @@ def commit_uncommitted_changes_or_raise(
         if "files were modified by this hook" not in str(exc):
             raise
         logger.info(f"Commit hooks modified files in {path}, retrying commit once")
-        _run_git_commit_command(path, ["add", "-A"])
+        _run_git_commit_command(path, ["add", "--sparse", "-A"])
         _require_expected_staged_tree(path, expected_tree_sha)
         _run_git_commit_command(path, ["commit", "-m", message])
     head_after = get_head_commit(path)

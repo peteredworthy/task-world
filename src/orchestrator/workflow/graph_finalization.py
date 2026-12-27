@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from pathlib import Path
 import subprocess
-import tempfile
 from typing import cast
 
 from pydantic import BaseModel
@@ -21,9 +19,11 @@ from orchestrator.db import (
     create_wired_event_store_v2,
 )
 from orchestrator.git import (
+    GitError,
     git_command,
     WorktreeCommitError,
     commit_uncommitted_changes_or_raise,
+    worktree_tree,
 )
 from orchestrator.graph_runtime import (
     ProcessQuiescenceError,
@@ -114,8 +114,8 @@ class GraphRunFinalizer:
                 raise RunFinalizationError(run_id, "graph worktree is missing")
             try:
                 head = await asyncio.to_thread(_branch_head, path)
-                accepted_tree = await asyncio.to_thread(_snapshot_worktree_tree, path)
-            except (OSError, subprocess.SubprocessError, ValueError) as exc:
+                accepted_tree = await asyncio.to_thread(worktree_tree, path)
+            except (GitError, OSError, subprocess.SubprocessError, ValueError) as exc:
                 raise RunFinalizationError(
                     run_id, f"cannot snapshot graph worktree: {exc}"
                 ) from exc
@@ -441,28 +441,3 @@ class GraphRunFinalizer:
             return None
         decoded: object = json.loads(raw)
         return cast(dict[str, object], decoded) if isinstance(decoded, dict) else None
-
-
-def _snapshot_worktree_tree(path: Path) -> str:
-    """Hash current worktree content without altering the user's index."""
-    with tempfile.TemporaryDirectory(prefix="graph-finalization-baseline-") as temporary:
-        environment = os.environ.copy()
-        environment["GIT_INDEX_FILE"] = str(Path(temporary) / "index")
-        for arguments in (("read-tree", "HEAD"), ("add", "-A")):
-            subprocess.run(
-                git_command(path, *arguments),
-                close_fds=False,
-                env=environment,
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-        result = subprocess.run(
-            git_command(path, "write-tree"),
-            close_fds=False,
-            env=environment,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return result.stdout.strip()

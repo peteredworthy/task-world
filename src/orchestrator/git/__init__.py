@@ -104,6 +104,7 @@ from orchestrator.git.snapshot import (
     snapshot_path_metadata,
     snapshot_paths_metadata,
     snapshot,
+    worktree_tree,
     worktree_tree_against_snapshot,
 )
 from orchestrator.git.testing import TestRunResult, TestRunner, TestSummary
@@ -247,5 +248,6 @@ __all__ = [
     "snapshot",
     "snapshot_path_metadata",
     "snapshot_paths_metadata",
+    "worktree_tree",
     "worktree_tree_against_snapshot",
 ]
