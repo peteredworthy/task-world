@@ -133,6 +133,7 @@ from orchestrator.graph import (
     effective_node_max_attempts,
     FakeClock,
     SequentialIdGenerator,
+    WorktreeStatus,
     compile_decision,
     compile_implementation_plan,
     decision_answer_schema_for_node,
@@ -2067,6 +2068,7 @@ class _DecisionSubmissionRuntimeAdapter:
         *,
         snapshot_id: str | None = None,
         force_include_paths: list[str] | None = None,
+        observed_status: WorktreeStatus | None = None,
     ) -> RunnerBoundaryCapture:
         return _capture_runner_boundary(
             worktree_path,
@@ -2075,6 +2077,7 @@ class _DecisionSubmissionRuntimeAdapter:
             label,
             snapshot_id=snapshot_id,
             force_include_paths=force_include_paths,
+            observed_status=observed_status,
         )
 
     def managed_snapshot_id(self, kind: str, execution_id: str) -> str:
@@ -2449,6 +2452,7 @@ class _CompletionRuntimeAdapter:
         *,
         label: Literal["final", "recovery", "checkpoint"],
         force_include_paths: list[str] | None = None,
+        observed_status: WorktreeStatus | None = None,
     ) -> RunnerBoundaryCapture:
         return await self._run_boundary(
             _capture_runner_boundary,
@@ -2458,6 +2462,7 @@ class _CompletionRuntimeAdapter:
             label,
             snapshot_id=_managed_snapshot_id(label, context.execution_id),
             force_include_paths=force_include_paths,
+            observed_status=observed_status,
             lock_held=True,
         )
 
@@ -4007,6 +4012,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     cache_policy,
                     "baseline",
                     snapshot_id=_managed_snapshot_id("baseline", context.execution_id),
+                    observed_status=self._file_state_baselines[context.execution_id].status,
                     lock_held=True,
                 )
             except asyncio.CancelledError:
@@ -7832,6 +7838,7 @@ def _capture_runner_boundary(
     *,
     snapshot_id: str | None = None,
     force_include_paths: list[str] | None = None,
+    observed_status: WorktreeStatus | None = None,
 ) -> RunnerBoundaryCapture:
     """Capture a restorable tree and canonical manifest while the repository lock is held.
 
@@ -7839,6 +7846,10 @@ def _capture_runner_boundary(
     snapshot contains the complete tree needed to restore a modified or deleted
     path.  This permits selective restore without claiming unrelated clean paths
     as execution output.
+
+    ``observed_status`` is the status the caller has just read under the same
+    lock. It only decides what to build; the status read after the build decides
+    what is recorded and whether the capture is refused.
     """
     # Preserve the former internal helper shape for direct unit callers. The
     # managed runtime always passes the immutable projected cache policy.
@@ -7854,7 +7865,9 @@ def _capture_runner_boundary(
     # worktree TOCTOU between manifest construction and publication.
     if snapshot_id is None:
         raise ValueError("managed runner boundary requires a deterministic snapshot id")
-    initial_status = collect_worktree_status(root, policy)
+    initial_status = (
+        observed_status if observed_status is not None else collect_worktree_status(root, policy)
+    )
     initial_cache_roots = list(derive_cache_roots(initial_status, cache_policy))
     initial_classification = classify_file_state(initial_status, policy)
     if initial_classification.verdict == "rejected":
@@ -7886,7 +7899,11 @@ def _capture_runner_boundary(
         # manifest/settings, so restoring a cache ancestor cannot delete them.
         preserve_worktree_metadata=label == "baseline",
     )
+    # This read is evidence of what the runner left, so it is never reused. A
+    # rejected path that appeared while the tree was being built stops here.
     status = collect_worktree_status(root, policy)
+    if classify_file_state(status, policy).verdict == "rejected":
+        raise CompromisedFileStateError("boundary file-state contains rejected paths")
     cache_roots = list(derive_cache_roots(status, cache_policy))
     boundary_items = [
         item

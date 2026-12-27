@@ -356,6 +356,7 @@ class GeneralSubmissionOrchestrator:
             "submission",
             snapshot_id=self.runtime.managed_snapshot_id("staged", context.execution_id),
             force_include_paths=list(boundary.force_include_paths),
+            observed_status=boundary.observed_status,
             lock_held=True,
         )
         validation_witness: dict[str, Any] | None = None

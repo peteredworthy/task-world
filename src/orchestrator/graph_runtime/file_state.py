@@ -45,6 +45,8 @@ class FileStateBoundaryResult:
     snapshot_result: SnapshotResult | None
     force_include_paths: tuple[str, ...] = ()
     inspection_classification: FileStateClassification | None = None
+    # The whole status read, before the pre-execution baseline is subtracted.
+    observed_status: WorktreeStatus | None = None
 
 
 @dataclass(frozen=True)
@@ -133,7 +135,7 @@ def capture_file_state_boundary(
     subsequent callback is rejected or the process stops before staging.
     """
     active_policy = policy or default_file_state_policy()
-    status = collect_worktree_status(worktree_path, active_policy)
+    status = observed_status = collect_worktree_status(worktree_path, active_policy)
     inspection_classification = classify_file_state(status, active_policy)
     if baseline is not None:
         status = _status_since_baseline(worktree_path, status, baseline)
@@ -177,6 +179,7 @@ def capture_file_state_boundary(
         snapshot_result=None,
         force_include_paths=tuple(force_include_paths),
         inspection_classification=inspection_classification,
+        observed_status=observed_status,
     )
 
 

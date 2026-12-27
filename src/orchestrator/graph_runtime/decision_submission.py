@@ -31,6 +31,7 @@ from orchestrator.graph import (
     MAX_SUBMISSION_REJECTIONS_PER_ATTEMPT,
     PatchCommandContext,
     SequentialIdGenerator,
+    WorktreeStatus,
     apply_command,
     callback_payload_identity,
     canonical_callback_payload_bytes,
@@ -233,6 +234,7 @@ class DecisionSubmissionRuntime[Context: DecisionSubmissionContext](Protocol):
         *,
         snapshot_id: str | None = None,
         force_include_paths: list[str] | None = None,
+        observed_status: WorktreeStatus | None = None,
     ) -> RunnerBoundaryResult: ...
     def managed_snapshot_id(self, kind: str, execution_id: str) -> str: ...
     def callback_conflict_reason(self, events: list[EventEnvelope]) -> str | None: ...
@@ -781,6 +783,7 @@ class DecisionSubmissionOrchestrator[Context: DecisionSubmissionContext]:
             "submission",
             snapshot_id=self.runtime.managed_snapshot_id("staged", context.execution_id),
             force_include_paths=list(boundary.force_include_paths),
+            observed_status=boundary.observed_status,
             lock_held=True,
         )
 

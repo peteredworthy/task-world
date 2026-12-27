@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from orchestrator.git import PreparedSnapshot, WorktreeError, publish_snapshot
+from orchestrator.git import PreparedSnapshot, WorktreeError, confirm_or_publish_snapshot
 from orchestrator.graph_runtime.outbox import OutboxItem
 
 
@@ -44,7 +44,7 @@ class SnapshotPublicationEffect:
         if not all(isinstance(value, str) and value for value in values.values()):
             raise WorktreeError("snapshot publication has invalid durable identity")
         await self._run_worktree_boundary(
-            publish_snapshot,
+            confirm_or_publish_snapshot,
             self._worktree_path,
             PreparedSnapshot(
                 id=str(values["snapshot_id"]),

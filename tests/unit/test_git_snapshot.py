@@ -5,14 +5,18 @@ import errno
 import shutil
 import stat
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from orchestrator.git import (
     GitCommandError,
+    PreparedSnapshot,
     SnapshotPathLimitError,
+    SnapshotResult,
     WorktreeError,
+    confirm_or_publish_snapshot,
     delete_snapshot_ref,
     ensure_snapshot_ref,
     prepare_snapshot,
@@ -589,7 +593,23 @@ def test_prepare_snapshot_round_trips_surrogateescaped_untracked_path(tmp_path: 
     assert prepared.tree_sha
 
 
-def test_delayed_snapshot_publish_cas_conflict_preserves_replaced_ref(tmp_path: Path) -> None:
+def test_confirm_or_publish_creates_a_missing_ref_and_accepts_the_same_one(
+    tmp_path: Path,
+) -> None:
+    repo = _make_repo(tmp_path)
+    prepared = prepare_snapshot(repo, "owned boundary", snapshot_id="c" * 32)
+
+    created = confirm_or_publish_snapshot(repo, prepared)
+    assert _run_git(repo, "rev-parse", prepared.ref).stdout.strip() == prepared.commit_sha
+
+    assert confirm_or_publish_snapshot(repo, prepared) == created
+    assert _run_git(repo, "rev-parse", prepared.ref).stdout.strip() == prepared.commit_sha
+
+
+@pytest.mark.parametrize("publish", [publish_snapshot, confirm_or_publish_snapshot])
+def test_delayed_snapshot_publish_cas_conflict_preserves_replaced_ref(
+    tmp_path: Path, publish: Callable[[Path, PreparedSnapshot], SnapshotResult]
+) -> None:
     repo = _make_repo(tmp_path)
     prepared = prepare_snapshot(repo, "owned boundary", snapshot_id="b" * 32)
     replacement = _run_git(
@@ -598,7 +618,7 @@ def test_delayed_snapshot_publish_cas_conflict_preserves_replaced_ref(tmp_path: 
     _run_git(repo, "update-ref", prepared.ref, replacement)
 
     with pytest.raises(WorktreeError, match="different commit"):
-        publish_snapshot(repo, prepared)
+        publish(repo, prepared)
 
     assert _run_git(repo, "rev-parse", prepared.ref).stdout.strip() == replacement
 

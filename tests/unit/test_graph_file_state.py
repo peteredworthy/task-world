@@ -542,6 +542,67 @@ def test_rejected_preexisting_secret_does_not_prepare_or_publish_baseline_snapsh
     assert refs == ""
 
 
+@pytest.mark.parametrize("late_path", ["secret", "link_out_of_repo"])
+def test_rejected_path_that_lands_during_the_capture_is_refused(
+    tmp_path: Path, late_path: str
+) -> None:
+    """The caller's status read was clean, but the runner wrote before the tree was built."""
+    repo = _init_file_state_repo(tmp_path)
+    policy = FileStatePolicy()
+    before = collect_worktree_status(repo, policy)
+    assert classify_file_state(before, policy).verdict == "captured"
+    if late_path == "secret":
+        (repo / ".env").write_bytes(bytes(range(256)))
+    else:
+        outside = tmp_path / "outside.txt"
+        outside.write_text("not part of the repository", encoding="utf-8")
+        (repo / "link").symlink_to(outside)
+
+    with pytest.raises(CompromisedFileStateError, match="rejected"):
+        _capture_runner_boundary(
+            repo, policy, "submission", snapshot_id="late-path", observed_status=before
+        )
+
+
+def test_allowed_file_that_lands_during_the_capture_is_recorded(tmp_path: Path) -> None:
+    """A reused first read never stands in for the evidence read after the build."""
+    repo = _init_file_state_repo(tmp_path)
+    policy = FileStatePolicy()
+    before = collect_worktree_status(repo, policy)
+    (repo / "late.txt").write_text("late", encoding="utf-8")
+
+    capture = _capture_runner_boundary(
+        repo, policy, "submission", snapshot_id="late-file", observed_status=before
+    )
+
+    entry = next(item for item in capture.entries if item["path"] == "late.txt")
+    assert (entry["kind"], entry["file_type"]) == ("untracked", "file")
+
+
+def test_observed_status_keeps_paths_that_predate_the_execution(tmp_path: Path) -> None:
+    """The capture reuses this status, so it must not be the baseline-subtracted one."""
+    repo = _init_file_state_repo(tmp_path)
+    (repo / "earlier.txt").write_text("earlier", encoding="utf-8")
+    baseline = capture_worktree_file_state_baseline(repo)
+    (repo / "mine.txt").write_text("mine", encoding="utf-8")
+
+    boundary = capture_file_state_boundary(
+        worktree_path=repo,
+        run_id="run",
+        node_id="worker",
+        execution_id="execution",
+        base_snapshot_id="base",
+        baseline=baseline,
+    )
+
+    assert [entry.path for entry in boundary.classification.paths] == ["mine.txt"]
+    assert boundary.observed_status is not None
+    assert {item.path for item in boundary.observed_status.untracked} == {
+        "earlier.txt",
+        "mine.txt",
+    }
+
+
 def test_unignored_cache_root_is_excluded_from_baseline_and_full_restore(tmp_path: Path) -> None:
     repo = _init_file_state_repo(tmp_path)
     (repo / ".gitignore").write_text(".venv/\n", encoding="utf-8")

@@ -26,6 +26,7 @@ from orchestrator.graph import (
     GraphProjection,
     RunnerBoundaryEntry,
     StoredArtifactRef,
+    WorktreeStatus,
     boundary_manifest_hash,
     callback_payload_identity,
     canonical_callback_payload_bytes,
@@ -138,6 +139,7 @@ class CompletionServices(Protocol):
         *,
         label: Literal["final", "recovery", "checkpoint"],
         force_include_paths: list[str] | None = None,
+        observed_status: WorktreeStatus | None = None,
     ) -> CompletionBoundaryCapture: ...
 
     async def publish_snapshot(self, worktree_path: str, snapshot: PreparedSnapshot) -> None: ...
@@ -261,6 +263,7 @@ class GraphCompletionCoordinator:
             context,
             label="final",
             force_include_paths=list(file_state.force_include_paths),
+            observed_status=file_state.observed_status,
         )
         result = await self._command(
             context.run_id,

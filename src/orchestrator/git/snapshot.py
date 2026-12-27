@@ -299,6 +299,21 @@ def publish_snapshot(worktree_path: str | Path, prepared: PreparedSnapshot) -> S
     return SnapshotResult(**prepared.__dict__)
 
 
+def confirm_or_publish_snapshot(
+    worktree_path: str | Path, prepared: PreparedSnapshot
+) -> SnapshotResult:
+    """Publish a ref that has normally been published already.
+
+    Same outcome as ``publish_snapshot``; it only looks first, because outbox
+    delivery nearly always follows a direct publication of the same commit.
+    """
+    path = _require_worktree_path(worktree_path)
+    existing = _read_snapshot_ref(path, prepared.ref, _git_env())
+    if existing is not None and existing[0] == prepared.commit_sha:
+        return SnapshotResult(**prepared.__dict__)
+    return publish_snapshot(path, prepared)
+
+
 def snapshot_path_metadata(
     worktree_path: str | Path,
     prepared: PreparedSnapshot,
