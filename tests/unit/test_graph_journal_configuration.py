@@ -5,18 +5,16 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-import pytest
-
-pytestmark = pytest.mark.slow
-
-
 _PRODUCTION_ROOT = Path(__file__).parents[2] / "src" / "orchestrator"
 
 
 def test_every_production_graph_controller_construction_supplies_journal_max_bytes() -> None:
     missing: list[str] = []
     for path in _PRODUCTION_ROOT.rglob("*.py"):
-        tree = ast.parse(path.read_text(), filename=str(path))
+        source = path.read_text()
+        if "GraphController" not in source:
+            continue
+        tree = ast.parse(source, filename=str(path))
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue

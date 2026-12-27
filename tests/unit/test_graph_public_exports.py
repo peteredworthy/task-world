@@ -2,11 +2,10 @@
 
 import ast
 from dataclasses import fields
+from functools import cache
 from importlib import import_module
 import inspect
 from pathlib import Path
-
-import pytest
 
 from orchestrator.graph import (
     COMMAND_SPECS,
@@ -19,8 +18,6 @@ from orchestrator.graph import (
     task_states_view,
     validate_projection_critical_invariants,
 )
-
-pytestmark = pytest.mark.slow
 
 
 _ROOT = Path(__file__).parents[2]
@@ -65,22 +62,23 @@ def _declared_graph_api() -> set[str]:
     return {name for name in names if not name.startswith("_")}
 
 
-def _public_graph_consumers() -> set[str]:
+@cache
+def _public_graph_consumers() -> frozenset[str]:
     consumers: set[str] = set()
     for source_root in (_ROOT / "src", _ROOT / "scripts"):
         for path in source_root.rglob("*.py"):
             if path == _GRAPH_INIT:
                 continue
             consumers.update(_graph_consumers(path.read_text()))
-    return consumers
+    return frozenset(consumers)
 
 
 def _graph_consumers(source: str) -> set[str]:
-    tree = ast.parse(source)
+    nodes = list(ast.walk(ast.parse(source)))
     graph_aliases: set[str] = set()
     uses_qualified_graph = False
     consumers: set[str] = set()
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.name != "orchestrator.graph":
@@ -95,7 +93,7 @@ def _graph_consumers(source: str) -> set[str]:
             )
         elif isinstance(node, ast.ImportFrom) and node.module == "orchestrator.graph":
             consumers.update(alias.name for alias in node.names)
-    for node in ast.walk(tree):
+    for node in nodes:
         if not isinstance(node, ast.Attribute):
             continue
         if isinstance(node.value, ast.Name) and node.value.id in graph_aliases:

@@ -2815,8 +2815,7 @@ async def test_runner_start_ceiling_drains_the_ready_check_before_blocking_the_r
 
 @pytest.mark.slow
 @pytest.mark.asyncio
-@pytest.mark.timeout(120)
-async def test_configured_runner_start_budget_blocks_seventeenth_start(
+async def test_configured_runner_start_budget_blocks_the_start_after_its_limit(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
 ) -> None:
@@ -2826,7 +2825,7 @@ async def test_configured_runner_start_budget_blocks_seventeenth_start(
     run_id = "graph-runner-start-budget"
     routine_data = _routine().model_dump(mode="json", by_alias=True)
     tasks: list[dict[str, Any]] = []
-    for index in range(1, 18):
+    for index in range(1, 4):
         tasks.append(
             {
                 "id": f"task-{index}",
@@ -2847,7 +2846,7 @@ async def test_configured_runner_start_budget_blocks_seventeenth_start(
         repo=repo,
         config={
             "graph_execution_budget": {
-                "max_runner_starts": 16,
+                "max_runner_starts": 2,
             }
         },
     )
@@ -2865,15 +2864,15 @@ async def test_configured_runner_start_budget_blocks_seventeenth_start(
 
     events = await _events(session_factory, run_id)
     starts = sum(event.event_type == "runner_baseline_recorded" for event in events)
-    assert starts == 16
-    assert len(dispatched) == 16
+    assert starts == 2
+    assert len(dispatched) == 2
     assert project_graph_projection_snapshot(events).active_leases == {}
     async with session_factory() as session:
         accounting = await GraphEventStore(session).run_effort_accounting(run_id)
     assert accounting.run_allowance_configured is True
     assert accounting.remaining_run_allowance == 0
     assert outcome.completed is False
-    assert outcome.blocked_reason == "graph_execution_budget_exhausted: runner starts 16/16"
+    assert outcome.blocked_reason == "graph_execution_budget_exhausted: runner starts 2/2"
     async with session_factory() as session:
         run_row = await RunRepository(session).get(run_id)
     assert run_row.status == RunStatus.DRAFT

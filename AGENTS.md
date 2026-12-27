@@ -334,7 +334,7 @@ the default suite and graph qualification together, then the UI checks. It
 takes a few minutes; await the running command rather than launching
 sleep-and-log pollers. `make test-integration` runs only `tests/integration` and
 graph qualification. `make test-slow` runs every other opt-in slow/e2e test in
-parallel (about 3 minutes); CI runs it as a separate job.
+parallel (about a minute); CI runs it as a separate job.
 
 **Nightly run.** No commit hook runs `make test-slow` or `make test-codex-e2e`.
 On the maintainer's Mac a launch agent, `local.task-world.nightly-tests`, runs
@@ -418,7 +418,9 @@ when revising those tests. The prohibition also covers tools the hooks cannot id
   parallel. A worker gets whole files, except that a long test listed in
   `tests/test_costs.json` runs on its own, longest first; tests that share an
   expensive fixture across files, or in a file with listed tests, carry one
-  `xdist_group`. Refresh the list by adding `--record-test-costs` to a run. Paid model
+  `xdist_group`. Refresh the list with `uv run pytest --run-slow --run-e2e --timeout=300
+  -m "not external_model" --record-test-costs tests/unit tests/integration`. A run replaces
+  every entry of the files it measures, so leave no tests of those files out. Paid model
   tests require explicit opt-in and never belong in that marker. `make test` and the pre-commit gate must fail if required UI test
   dependencies are missing; do not silently skip UI behavior tests.
 - See `docs/dynamic-graph/testing-methodology-ledger-2026-09-24.md` for the

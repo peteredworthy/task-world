@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from orchestrator.api import (
     _graph_backed_run_ids_from_rows,
     build_decision_view_response,
+    build_expired_lease_rows,
     build_final_invariant_blockers_response,
     build_graph_projection_response,
     build_scheduler_view_response,
@@ -1095,3 +1096,36 @@ async def test_patch_attempt_page_uses_only_contiguous_legacy_creation_fallback(
         "edge_created",
     ]
     assert page.creation_counts_by_patch_id["legacy-a"] == (1, 1)
+
+
+def test_expired_lease_health_uses_latest_generation_for_each_node() -> None:
+    leases = {
+        "expired-old": {
+            "node_id": "node-1",
+            "execution_id": "execution-old",
+            "generation": 1,
+            "state": "expired",
+        },
+        "active-new": {
+            "node_id": "node-1",
+            "execution_id": "execution-new",
+            "generation": 2,
+            "state": "active",
+        },
+        "expired-current": {
+            "node_id": "node-2",
+            "execution_id": "execution-current",
+            "generation": 3,
+            "state": "expired",
+        },
+    }
+
+    rows = build_expired_lease_rows(leases, {"node-2": "lease_expired_without_callback"})
+
+    assert [row.model_dump() for row in rows] == [
+        {
+            "lease_id": "expired-current",
+            "node_id": "node-2",
+            "reason": "lease_expired_without_callback",
+        }
+    ]

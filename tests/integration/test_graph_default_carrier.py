@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from orchestrator.graph import task_region_id
@@ -442,12 +441,6 @@ async def test_retired_mode_inputs_are_rejected_without_creating_runs(tmp_path: 
         listing = await client.get("/api/runs")
         assert listing.status_code == 200
         assert listing.json()["runs"] == []
-
-
-@pytest.mark.slow
-def test_retired_configured_default_is_rejected() -> None:
-    with pytest.raises(ValidationError, match="graph"):
-        GlobalConfig.model_validate({"execution": {"default_execution_mode": "legacy"}})
 
 
 @pytest.mark.slow

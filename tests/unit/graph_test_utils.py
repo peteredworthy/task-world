@@ -261,3 +261,10 @@ def event(
         timestamp=datetime(2026, 1, 1, tzinfo=timezone.utc),
         payload=canonical_event_payload(event_type, payload),
     )
+
+
+def node_created_event(events: list[EventEnvelope], node_id: str) -> EventEnvelope:
+    for event in events:
+        if event.event_type == "node_created" and event.payload.get("node_id") == node_id:
+            return event
+    raise AssertionError(f"missing node_created event for {node_id}")

@@ -123,31 +123,42 @@ class _FastForwardLivenessClock:
         return datetime.now(UTC) + timedelta(seconds=360)
 
 
-def _assert_reliable_plan_checkpoint_parity(events: list[Any]) -> None:
-    """Every durable split must reconstruct the same execution semantics."""
-    uninterrupted = build_projection(events)
-    active_ids = set(effective_active_node_ids_view(uninterrupted))
-    expected_active_edges = {
-        edge_id: edge
-        for edge_id, edge in edges_view(uninterrupted).items()
-        if edge.from_node_id in active_ids and edge.to_node_id in active_ids
-    }
-    expected_planner_completion = {
-        node_id: non_gap_planner_completion_contract_satisfied(uninterrupted, node_id)
-        for node_id, kind in node_kinds_view(uninterrupted).items()
-        if kind == "planner"
-        and (node_payload_view(uninterrupted, node_id) or {}).get("role") != "gap_planner"
-    }
-    expected = (
-        effective_active_node_ids_view(uninterrupted),
-        expected_active_edges,
-        input_bindings_view(uninterrupted),
-        task_region_snapshot_authority_view(uninterrupted),
-        ready_nodes_view(uninterrupted),
-        expected_planner_completion,
-        completion_decision_passed(uninterrupted),
-        list(iter_final_invariant_blockers(events, uninterrupted)),
+_FULL_TAIL_EVERY = 25
+
+
+def _execution_semantics(events: list[Any], projection: Any) -> tuple[Any, ...]:
+    active_ids = set(effective_active_node_ids_view(projection))
+    return (
+        effective_active_node_ids_view(projection),
+        {
+            edge_id: edge
+            for edge_id, edge in edges_view(projection).items()
+            if edge.from_node_id in active_ids and edge.to_node_id in active_ids
+        },
+        input_bindings_view(projection),
+        task_region_snapshot_authority_view(projection),
+        ready_nodes_view(projection),
+        {
+            node_id: non_gap_planner_completion_contract_satisfied(projection, node_id)
+            for node_id, kind in node_kinds_view(projection).items()
+            if kind == "planner"
+            and (node_payload_view(projection, node_id) or {}).get("role") != "gap_planner"
+        },
+        completion_decision_passed(projection),
+        list(iter_final_invariant_blockers(events, projection)),
     )
+
+
+def _assert_reliable_plan_checkpoint_parity(events: list[Any]) -> None:
+    """Every durable split must reconstruct the same execution semantics.
+
+    A checkpoint restored at a split must equal the live projection, and must still equal
+    it after the next event. Such steps add up to the whole tail, so only every
+    ``_FULL_TAIL_EVERY``th split replays it: doing so at each one took most of the
+    test's time, because the work grew with the square of the run's length.
+    """
+    uninterrupted = build_projection(events)
+    expected = _execution_semantics(events, uninterrupted)
 
     # Seeding is one atomic command, so a production checkpoint cannot split
     # its node declarations from the routine-snapshot record they reference.
@@ -157,35 +168,19 @@ def _assert_reliable_plan_checkpoint_parity(events: list[Any]) -> None:
         if graph_event.event_type == "run_lifecycle_changed"
         and graph_event.payload.get("to_state") == "active"
     )
+    live = build_projection(events[:first_checkpoint_split])
     for split in range(first_checkpoint_split, len(events) + 1):
-        prefix = build_projection(events[:split])
-        restored = projection_from_checkpoint(deepcopy(projection_to_checkpoint(prefix)))
-        replayed = restored
-        for graph_event in events[split:]:
-            replayed = reduce_event(replayed, graph_event)
-        replayed_active_ids = set(effective_active_node_ids_view(replayed))
-        observed = (
-            effective_active_node_ids_view(replayed),
-            {
-                edge_id: edge
-                for edge_id, edge in edges_view(replayed).items()
-                if edge.from_node_id in replayed_active_ids
-                and edge.to_node_id in replayed_active_ids
-            },
-            input_bindings_view(replayed),
-            task_region_snapshot_authority_view(replayed),
-            ready_nodes_view(replayed),
-            {
-                node_id: non_gap_planner_completion_contract_satisfied(replayed, node_id)
-                for node_id, kind in node_kinds_view(replayed).items()
-                if kind == "planner"
-                and (node_payload_view(replayed, node_id) or {}).get("role") != "gap_planner"
-            },
-            completion_decision_passed(replayed),
-            list(iter_final_invariant_blockers(events, replayed)),
-        )
-        assert replayed == uninterrupted, split
-        assert observed == expected, split
+        restored = projection_from_checkpoint(deepcopy(projection_to_checkpoint(live)))
+        assert restored == live, split
+        if (split - first_checkpoint_split) % _FULL_TAIL_EVERY == 0 or split == len(events):
+            replayed = restored
+            for graph_event in events[split:]:
+                replayed = reduce_event(replayed, graph_event)
+            assert replayed == uninterrupted, split
+            assert _execution_semantics(events, replayed) == expected, split
+        if split < len(events):
+            live = reduce_event(live, events[split])
+            assert reduce_event(restored, events[split]) == live, split
 
 
 @pytest_asyncio.fixture(scope="module")

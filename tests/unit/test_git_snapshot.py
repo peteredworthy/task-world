@@ -839,30 +839,30 @@ def test_pathspec_batches_empty() -> None:
     assert _pathspec_batches([]) == []
 
 
-@pytest.mark.slow
 def test_snapshot_force_includes_many_paths_without_arg_overflow(tmp_path: Path) -> None:
-    """A worktree with thousands of force-included ignored files must snapshot
-    without overflowing git's argv (regression for the ARG_MAX/E2BIG boundary bug).
+    """Force-included paths that exceed one argv must still snapshot (E2BIG regression).
+
+    The paths are long, so that few files pass the platform's limit.
     """
     repo = _make_repo(tmp_path)
     # Ignore a cache dir and fill it with many files, mirroring an in-worktree .venv.
     (repo / ".gitignore").write_text("cache/\n", encoding="utf-8")
     _run_git(repo, "add", ".gitignore")
     _run_git(repo, "commit", "-q", "-m", "ignore cache")
-    cache = repo / "cache"
-    cache.mkdir()
-    n = 5000
+    folder = "/".join(["cache", *["d" * 200] * 3])
+    (repo / folder).mkdir(parents=True)
+    n = os.sysconf("SC_ARG_MAX") // len(folder) + 1
     force_paths = []
     for i in range(n):
-        rel = f"cache/f{i}.txt"
+        rel = f"{folder}/f{i}.txt"
         (repo / rel).write_text(str(i), encoding="utf-8")
         force_paths.append(rel)
 
     # Must not raise OSError/E2BIG and must capture the ignored files.
     result = snapshot(repo, "many force-included paths", force_include_paths=force_paths)
     listing = _run_git(repo, "ls-tree", "-r", "--name-only", result.commit_sha).stdout
-    assert "cache/f0.txt" in listing
-    assert f"cache/f{n - 1}.txt" in listing
+    assert f"{folder}/f0.txt" in listing
+    assert f"{folder}/f{n - 1}.txt" in listing
 
 
 def test_snapshot_paths_metadata_reads_every_path_from_the_prepared_tree(tmp_path: Path) -> None:

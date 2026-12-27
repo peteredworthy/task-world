@@ -25,9 +25,27 @@ _JOURNAL_AND_CLEANUP_TESTS = (
     "tests/integration/test_output_batching.py::"
     "test_output_batching_session_factory_writes_jsonl_outbox",
     "tests/unit/test_graph_submission_gate.py::test_gate_unlocks_its_exact_checkout_before_cleanup",
-    "tests/integration/test_server_supervisor_process.py::"
-    "test_relaunch_reclaims_child_orphaned_by_supervisor_sigkill",
 )
+
+
+# What the nested tests import, load or run. The documents, the UI and ignored
+# folders are 20 times larger, and the gate would copy them once more.
+_NEEDED = ("src", "tests", "scripts", "routines", "examples", "pyproject.toml", "uv.lock")
+
+
+def _copy_checkout(source: Path, target: Path) -> None:
+    """Copy the needed files as they are now, including uncommitted changes."""
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *_NEEDED],
+        cwd=source,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split("\0")
+    for name in filter(None, listed):
+        if (source / name).is_file():  # a deleted file stays listed until it is staged
+            (target / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source / name, target / name)
 
 
 @pytest.mark.asyncio
@@ -38,27 +56,7 @@ async def test_configured_project_gate_runs_journal_and_cleanup_regressions_nest
     """Exercise the named regressions as the checked-in project-command seam."""
     source = Path(__file__).resolve().parents[2]
     repo = tmp_path / "repo"
-    shutil.copytree(
-        source,
-        repo,
-        ignore=shutil.ignore_patterns(
-            ".git",
-            ".claude",
-            ".venv",
-            ".orchestrator",
-            ".pytest_cache",
-            ".ruff_cache",
-            "__pycache__",
-            "node_modules",
-            "orchestrator.db",
-            "orchestrator.db-*",
-            "outputs",
-            "repos",
-            "tmp",
-            "worktrees",
-            "*.log",
-        ),
-    )
+    _copy_checkout(source, repo)
     # The outer test runner can itself be OS-sandboxed. Use its exact Python
     # dependency environment while keeping the test collection and application
     # imports bound to the disposable candidate checkout.

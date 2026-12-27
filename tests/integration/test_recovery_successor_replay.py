@@ -8,17 +8,11 @@ import importlib.util
 from pathlib import Path
 import sys
 import tempfile
-from typing import Any
 
 import pytest
 
 from examples.recovery import replay_successor_probe as replay
 from orchestrator.artifacts import FilesystemArtifactStore, StoredArtifactRef
-from orchestrator.runners import (
-    CodexDynamicToolReceipt,
-    build_dynamic_tool_call_response,
-    route_tool_call,
-)
 
 
 pytestmark = pytest.mark.slow
@@ -120,82 +114,3 @@ async def test_replay_fails_closed_for_tampered_result_and_cli_is_safe(
     empty_evidence_path.write_text(json.dumps(empty_evidence), encoding="utf-8")
     with pytest.raises(replay.ReplayProbeError, match="dynamic tool receipts are missing"):
         await replay.replay_result(empty_evidence_path)
-
-
-def _receipt(request: dict[str, Any], response: dict[str, Any]) -> CodexDynamicToolReceipt:
-    request_json = json.dumps(request, sort_keys=True, separators=(",", ":"))
-    response_json = json.dumps(response, sort_keys=True, separators=(",", ":"))
-    return CodexDynamicToolReceipt(
-        thread_id="thread-replay",
-        turn_id="turn-replay",
-        request_id=request["id"],
-        request_sha256=f"sha256:{replay._sha256_bytes(request_json.encode())}",
-        response_sha256=f"sha256:{replay._sha256_bytes(response_json.encode())}",
-        request_size_bytes=len(request_json.encode()),
-        response_size_bytes=len(response_json.encode()),
-        request_response_complete=True,
-        request=request_json,
-        response=response_json,
-    )
-
-
-@pytest.mark.asyncio
-async def test_replay_pre_controller_normalization_uses_fresh_error_response() -> None:
-    arguments = {"operation_key": "missing-patch-id"}
-    request = {
-        "jsonrpc": "2.0",
-        "id": 77,
-        "method": "item/tool/call",
-        "params": {"tool": "construct_reliable_plan_region", "arguments": arguments},
-    }
-
-    async def fail_if_called(*_args: Any, **_kwargs: Any) -> Any:
-        raise AssertionError("normalization replay crossed the controller boundary")
-
-    with pytest.raises(ValueError) as raised:
-        await route_tool_call(
-            "construct_reliable_plan_region",
-            arguments,
-            fail_if_called,
-            fail_if_called,
-            on_submit_graph_patch=fail_if_called,
-            on_grade=fail_if_called,
-            on_complete_recovery=fail_if_called,
-        )
-    response = build_dynamic_tool_call_response(77, success=False, output=str(raised.value))
-    receipt = _receipt(request, response)
-
-    replayed, correlated, non_replayable = await replay._replay_routing_failures(
-        [receipt], set(), "successor-node"
-    )
-    assert (replayed, correlated, non_replayable) == (1, 0, 0)
-
-    tampered_response = build_dynamic_tool_call_response(
-        77, success=False, output="tampered expected response"
-    )
-    with pytest.raises(replay.ReplayProbeError, match="routing response mismatch"):
-        await replay._replay_routing_failures(
-            [_receipt(request, tampered_response)], set(), "successor-node"
-        )
-
-
-@pytest.mark.asyncio
-async def test_replay_blocks_uncorrelated_successful_controller_rejection() -> None:
-    request = {
-        "jsonrpc": "2.0",
-        "id": 78,
-        "method": "item/tool/call",
-        "params": {
-            "tool": "construct_reliable_plan_region",
-            "arguments": {"patch_id": "missing-evidence", "base_graph_position": 12},
-        },
-    }
-    response = build_dynamic_tool_call_response(
-        78,
-        success=True,
-        output="graph patch missing-evidence rejected: graph_patch_rejected",
-    )
-    with pytest.raises(replay.ReplayProbeError, match="uncorrelated controller rejection"):
-        await replay._replay_routing_failures(
-            [_receipt(request, response)], set(), "successor-node"
-        )

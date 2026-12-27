@@ -1966,7 +1966,6 @@ async def test_real_stdio_transport_reads_large_ndjson_lines_without_limit_overr
     assert second["method"] == "ping"
 
 
-@pytest.mark.slow
 async def test_real_stdio_transport_discards_oversized_lines_and_recovers() -> None:
     """recv() drops oversized non-delimited lines and continues with following frames."""
     payload = (
@@ -1977,7 +1976,9 @@ async def test_real_stdio_transport_discards_oversized_lines_and_recovers() -> N
         + json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"ok": True}}).encode()
         + b"\n"
     )
-    transport = RealStdioTransport(cast(Any, _ChunkedFakeProcess(payload=payload, chunk_size=1024)))
+    transport = RealStdioTransport(
+        cast(Any, _ChunkedFakeProcess(payload=payload, chunk_size=64 * 1024))
+    )
 
     second = await transport.recv()
 
