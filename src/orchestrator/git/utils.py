@@ -8,6 +8,7 @@ from pathlib import Path
 
 from orchestrator.git.errors import WorktreeCommitError, WorktreeResetError
 from orchestrator.git.process import git_command
+from orchestrator.git.sparse_checkout import NOTICE_LEFT_OUT_FILES_ON_DISK
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +63,7 @@ def _run_git_commit_command(
     timeout = _timeout_for_commit_command(args)
     try:
         result = subprocess.run(
-            [_git_executable(), *args],
+            [_git_executable(), *NOTICE_LEFT_OUT_FILES_ON_DISK, *args],
             cwd=worktree_path,
             capture_output=True,
             text=True,

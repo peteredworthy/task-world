@@ -48,6 +48,9 @@ class FileStatePath:
     content_hash: str | None = None
     repo_escape: bool = False
     symlink_escape: bool = False
+    # What a file is, when a sparse checkout left it off the disk and only the
+    # index holds it: ``file:<sha256>`` or ``symlink:<target>``.
+    left_out_content: str | None = None
 
 
 @dataclass(frozen=True)

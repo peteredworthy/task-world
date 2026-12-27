@@ -22,6 +22,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+# Repository config can have Git treat a left-out file as absent even when it is on
+# disk. Commands that use the checkout's own index need this to see such a file.
+NOTICE_LEFT_OUT_FILES_ON_DISK = ("-c", "sparse.expectFilesOutsideOfPatterns=false")
+
 # Run Git in a directory with these arguments, environment and standard input.
 RunGitBytes = Callable[[Path, list[str], dict[str, str], bytes], bytes]
 

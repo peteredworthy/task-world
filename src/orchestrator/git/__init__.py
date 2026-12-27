@@ -94,6 +94,7 @@ from orchestrator.git.snapshot import (
     PreparedSnapshot,
     prepare_snapshot,
     confirm_or_publish_snapshot,
+    read_blobs,
     publish_snapshot,
     ensure_snapshot_ref,
     verify_snapshot_ref,
@@ -107,6 +108,7 @@ from orchestrator.git.snapshot import (
     worktree_tree,
     worktree_tree_against_snapshot,
 )
+from orchestrator.git.sparse_checkout import NOTICE_LEFT_OUT_FILES_ON_DISK
 from orchestrator.git.testing import TestRunResult, TestRunner, TestSummary
 from orchestrator.git.utils import (
     GIT_ADD_TIMEOUT_SECONDS,
@@ -181,7 +183,9 @@ __all__ = [
     "SnapshotIndexCache",
     "SnapshotResult",
     "PreparedSnapshot",
+    "NOTICE_LEFT_OUT_FILES_ON_DISK",
     "prepare_snapshot",
+    "read_blobs",
     "confirm_or_publish_snapshot",
     "publish_snapshot",
     "ensure_snapshot_ref",

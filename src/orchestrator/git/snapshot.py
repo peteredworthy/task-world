@@ -9,7 +9,7 @@ import subprocess
 import tarfile
 import tempfile
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -417,8 +417,28 @@ def _blob_sha256_digests(
     worktree: Path, object_ids: list[str], env: dict[str, str]
 ) -> dict[str, str]:
     """SHA-256 of each blob's content, read through one binary `cat-file --batch`."""
+    return {
+        object_id: f"sha256:{hashlib.sha256(content).hexdigest()}"
+        for object_id, content in _each_blob(worktree, object_ids, env)
+    }
+
+
+def read_blobs(worktree_path: str | Path, object_ids: Iterable[str]) -> dict[str, bytes]:
+    """Read blobs by object ID in one Git process, or in none when there are none.
+
+    This is the content a tree holds under that ID. A replacement object, which
+    the repository's refs can define, never stands in for it.
+    """
+    env = {**_git_env(), "GIT_NO_REPLACE_OBJECTS": "1"}
+    path = _require_worktree_path(worktree_path)
+    return dict(_each_blob(path, sorted(set(object_ids)), env))
+
+
+def _each_blob(
+    worktree: Path, object_ids: list[str], env: dict[str, str]
+) -> Iterator[tuple[str, bytes]]:
     if not object_ids:
-        return {}
+        return
     try:
         result = subprocess.run(
             git_command(worktree, "cat-file", "--batch", executable=_git_executable()),
@@ -434,7 +454,6 @@ def _blob_sha256_digests(
     if result.returncode != 0:
         raise WorktreeError("Failed to inspect snapshot blobs")
     output = result.stdout
-    digests: dict[str, str] = {}
     position = 0
     for object_id in object_ids:
         header_end = output.find(b"\n", position)
@@ -445,9 +464,8 @@ def _blob_sha256_digests(
         content = output[header_end + 1 : header_end + 1 + size]
         if len(content) != size:
             raise WorktreeError(f"Snapshot blob {object_id} was truncated")
-        digests[object_id] = f"sha256:{hashlib.sha256(content).hexdigest()}"
+        yield object_id, content
         position = header_end + 1 + size + 1
-    return digests
 
 
 def ensure_snapshot_ref(

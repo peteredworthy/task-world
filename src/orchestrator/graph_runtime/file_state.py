@@ -13,11 +13,13 @@ from pathlib import Path
 from typing import cast
 
 from orchestrator.git import (
+    NOTICE_LEFT_OUT_FILES_ON_DISK,
     PreparedSnapshot,
     SnapshotResult,
     WorktreeError,
     delete_snapshot_ref,
     git_command,
+    read_blobs,
     snapshot,
 )
 from orchestrator.graph import (
@@ -35,6 +37,10 @@ from orchestrator.graph import (
     secret_name_matches,
 )
 from orchestrator.graph_runtime.candidate_inspection import capture_candidate_inspection
+
+
+_LINK_MODE = "120000"
+_FILE_MODES = frozenset({"100644", "100755", _LINK_MODE})
 
 
 @dataclass(frozen=True)
@@ -71,12 +77,22 @@ def collect_worktree_status(
     """Collect git worktree status plus metadata needed by the pure classifier."""
     path = Path(worktree_path)
     active_policy = policy or default_file_state_policy()
-    result = _run_git(path, ["status", "--porcelain=v2", "-z", "--ignored=matching"])
+    result = _run_git(
+        path,
+        [
+            *NOTICE_LEFT_OUT_FILES_ON_DISK,
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--ignored=matching",
+        ],
+    )
     tracked: list[FileStatePath] = []
     untracked: list[FileStatePath] = []
     ignored: list[FileStatePath] = []
     records = _porcelain_v2_records(result.stdout)
     ignored_roots = tuple(line[2:].rstrip("/") for line, _ in records if line.startswith("! "))
+    left_out = _changed_left_out_files(path, records)
     for line, original_path in records:
         prefix = line[0]
         if prefix == "?":
@@ -98,7 +114,11 @@ def collect_worktree_status(
             if prefix == "2" and original_path is None and "\t" in relpath:
                 relpath, original_path = relpath.split("\t", maxsplit=1)
             tracked.append(
-                _path_with_metadata(path, relpath, "tracked", active_policy, status=status)
+                _left_out_path_with_metadata(
+                    path, relpath, active_policy, status=status, left_out=left_out[relpath]
+                )
+                if relpath in left_out
+                else _path_with_metadata(path, relpath, "tracked", active_policy, status=status)
             )
             if prefix == "2" and status.startswith("R") and original_path is not None:
                 tracked.append(
@@ -387,6 +407,43 @@ def _tracked_status_and_path(line: str) -> tuple[str, str]:
     return "modified", line.rsplit(" ", maxsplit=1)[-1]
 
 
+@dataclass(frozen=True)
+class _LeftOutFile:
+    """A file that a sparse checkout left off the disk, as the index holds it."""
+
+    is_link: bool
+    content: bytes
+
+
+def _changed_left_out_files(
+    worktree_path: Path, records: list[tuple[str, str | None]]
+) -> dict[str, _LeftOutFile]:
+    """Read the changed files that only the index holds.
+
+    A snapshot takes these from the index, so the checks have to as well. No Git
+    process runs unless there is such a file.
+    """
+    found: dict[str, tuple[str, str]] = {}
+    for line, _ in records:
+        if line[0] not in {"1", "2"}:
+            continue
+        _, relpath = _tracked_status_and_path(line)
+        index_mode, worktree_mode = line.split(" ", 6)[4:6]
+        # For a left-out file Git repeats the index's mode as the worktree's. A
+        # deleted file has none. Anything else here is a submodule, not content.
+        if (
+            worktree_mode == index_mode
+            and index_mode in _FILE_MODES
+            and not os.path.lexists(worktree_path / relpath)
+        ):
+            found[relpath] = (index_mode, line.split(" ", 8)[7])
+    contents = read_blobs(worktree_path, (object_id for _, object_id in found.values()))
+    return {
+        relpath: _LeftOutFile(is_link=mode == _LINK_MODE, content=contents[object_id])
+        for relpath, (mode, object_id) in found.items()
+    }
+
+
 def _porcelain_v2_records(output: str) -> list[tuple[str, str | None]]:
     """Parse NUL-delimited porcelain-v2 records, including rename origins."""
     fields = output.split("\0")
@@ -443,6 +500,40 @@ def _path_with_metadata(
     )
 
 
+def _left_out_path_with_metadata(
+    worktree_path: Path,
+    relpath: str,
+    policy: FileStatePolicy,
+    *,
+    status: str,
+    left_out: _LeftOutFile,
+) -> FileStatePath:
+    """Give the classifier what ``_path_with_metadata`` would if the file were on disk."""
+    full_path = worktree_path / relpath
+    repo_escape = _repo_escape(worktree_path, relpath, full_path)
+    if left_out.is_link:
+        target = os.fsdecode(left_out.content)
+        return FileStatePath(
+            path=relpath,
+            kind="tracked",
+            status=status,
+            repo_escape=repo_escape,
+            symlink_escape=_resolves_outside(worktree_path, full_path.parent / target),
+            left_out_content=f"symlink:{target}",
+        )
+    return FileStatePath(
+        path=relpath,
+        kind="tracked",
+        status=status,
+        size_bytes=len(left_out.content),
+        entropy=(
+            _shannon_entropy(left_out.content) if secret_name_matches(relpath, policy) else None
+        ),
+        repo_escape=repo_escape,
+        left_out_content=f"file:sha256:{hashlib.sha256(left_out.content).hexdigest()}",
+    )
+
+
 def _status_since_baseline(
     worktree_path: str | Path,
     status: WorktreeStatus,
@@ -493,8 +584,11 @@ def _status_fingerprints(
     root = Path(worktree_path)
     fingerprints: dict[tuple[str, str], str] = {}
     for path in (*status.tracked_modified, *status.untracked, *status.ignored):
-        full_path = root / path.path
-        fingerprints[(path.kind, path.path)] = _path_fingerprint(full_path, path.status)
+        fingerprints[(path.kind, path.path)] = (
+            f"{path.left_out_content}:{path.status or ''}"
+            if path.left_out_content is not None
+            else _path_fingerprint(root / path.path, path.status)
+        )
     return fingerprints
 
 
@@ -627,8 +721,10 @@ def _repo_escape(worktree_path: Path, relpath: str, full_path: Path) -> bool:
 
 
 def _symlink_escape(worktree_path: Path, full_path: Path) -> bool:
-    if not full_path.is_symlink():
-        return False
+    return full_path.is_symlink() and _resolves_outside(worktree_path, full_path)
+
+
+def _resolves_outside(worktree_path: Path, full_path: Path) -> bool:
     try:
         full_path.resolve(strict=False).relative_to(worktree_path.resolve())
     except ValueError:
