@@ -1807,11 +1807,14 @@ def _prepare_submission_gate_workspace(
     checkout = root / "snapshot"
     runtime = root / "runtime"
     try:
-        result = _run_gate_git(
+        checkout.mkdir()
+        result = _run_gate_worktree_command(
             source_worktree,
-            ["worktree", "add", "--detach", str(checkout), commit_sha],
-            check=False,
+            ["add", "--detach", str(checkout), commit_sha],
             deadline=deadline,
+            # Git deletes this directory if it fails after it began the checkout,
+            # which can start repository filters. Still there and empty, nothing ran.
+            may_repeat=lambda: checkout.is_dir() and not any(checkout.iterdir()),
         )
         if result.returncode != 0:
             raise SubmissionQualityGateError(
@@ -2132,6 +2135,7 @@ def _run_gate_worktree_command(
     args: list[str],
     *,
     deadline: float,
+    may_repeat: Callable[[], bool] = lambda: True,
 ) -> subprocess.CompletedProcess[str]:
     """Run ``git worktree`` again after a failure that may have been a race.
 
@@ -2142,7 +2146,7 @@ def _run_gate_worktree_command(
     """
     result = _run_gate_git(source_worktree, ["worktree", *args], check=False, deadline=deadline)
     for delay in _WORKTREE_COMMAND_RETRY_DELAYS_SECONDS:
-        if result.returncode == 0:
+        if result.returncode == 0 or not may_repeat():
             break
         sleep(delay)
         result = _run_gate_git(source_worktree, ["worktree", *args], check=False, deadline=deadline)

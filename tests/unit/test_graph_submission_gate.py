@@ -1308,6 +1308,48 @@ async def test_workspace_cleanup_refuses_a_lasting_obstacle(
 
 
 @pytest.mark.asyncio
+async def test_workspace_creation_survives_another_worktree_vanishing(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "tracked.txt").write_text("tracked\n", encoding="utf-8")
+    commit, tree = _snapshot_identity(repo)
+
+    with _worktree_removed_while_git_reads_it(
+        repo, tmp_path / "other-gate", when=lambda: True
+    ) as removed:
+        workspace = await prepare_read_only_execution_workspace(
+            source_worktree=repo, snapshot_commit_sha=commit, snapshot_tree_sha=tree
+        )
+
+    assert removed.is_set()
+    assert (workspace.checkout / "tracked.txt").read_text(encoding="utf-8") == "tracked\n"
+    await cleanup_read_only_execution_workspace(source_worktree=repo, workspace=workspace)
+    assert _registered_worktrees(repo) == {repo.resolve()}
+
+
+@pytest.mark.asyncio
+async def test_workspace_creation_is_not_repeated_once_a_checkout_began(tmp_path: Path) -> None:
+    """A checkout can start repository filters, so its failure must stay unconfirmed."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    runs = tmp_path / "filter-runs"
+    (repo / "tracked.txt").write_text("tracked\n", encoding="utf-8")
+    (repo / ".gitattributes").write_text("tracked.txt filter=refuse\n", encoding="utf-8")
+    commit, tree = _snapshot_identity(repo)
+    git(["config", "filter.refuse.required", "true"], cwd=repo)
+    git(["config", "filter.refuse.smudge", f"echo run >> {shlex.quote(str(runs))}; false"], repo)
+
+    with pytest.raises(WorktreeSettlementError, match="quiescence is unconfirmed") as failure:
+        await prepare_read_only_execution_workspace(
+            source_worktree=repo, snapshot_commit_sha=commit, snapshot_tree_sha=tree
+        )
+
+    assert runs.read_text(encoding="utf-8") == "run\n"
+    retained = str(failure.value).split("for checkout ", 1)[1].split("/snapshot:", 1)[0]
+    shutil.rmtree(retained)
+
+
+@pytest.mark.asyncio
 async def test_cancelled_gate_kills_process_group_and_cleans_workspace(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
