@@ -187,6 +187,28 @@ def test_run_command_fails_when_the_server_refuses(
 
 
 @pytest.mark.parametrize(
+    "body",
+    [
+        {"error": "secret_in_run_history", "message": "a commit holds .env"},
+        {"detail": {"message": "a commit holds .env", "gates": []}},
+        {"detail": "a commit holds .env"},
+    ],
+    ids=["message", "structured-detail", "detail"],
+)
+def test_merge_back_says_why_the_server_refused(
+    server: LoopbackServer, body: dict[str, Any]
+) -> None:
+    server.reply("POST", "/api/runs/run-1/merge-back", body, status=409)
+
+    text = run_cli("runs", "merge-back", "run-1", "--url", server.url)
+    as_json = run_cli("runs", "merge-back", "run-1", "--url", server.url, json_output=True)
+
+    assert (text.exit_code, as_json.exit_code) == (1, 1)
+    assert "Error: a commit holds .env" in text.output
+    assert json.loads(as_json.output) == {"error": "a commit holds .env", "status": 409}
+
+
+@pytest.mark.parametrize(
     "command", ["pause", "cancel", "resume", "status", "branch-status", "back-merge", "merge-back"]
 )
 def test_run_command_fails_when_no_server_listens(command: str) -> None:

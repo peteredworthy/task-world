@@ -18,6 +18,8 @@ from orchestrator.graph import (
     FileStateTaxonomy,
     GraphProjection,
     GatekeeperTaxonomy,
+    cache_authority_binding,
+    file_state_policy_from_authority,
     pattern_library_view,
     project_pattern_library,
 )
@@ -128,6 +130,15 @@ def classification_policy_with_pattern_library(
 
 # Compatibility name for callers during the classification-only transition.
 policy_with_pattern_library = classification_policy_with_pattern_library
+
+
+def run_file_state_policy(projection: GraphProjection) -> FileStatePolicy:
+    """Return the policy compiled for the run, with the patterns it has learned since."""
+    return classification_policy_with_pattern_library(
+        [],
+        file_state_policy_from_authority(cache_authority_binding(projection).policy),
+        projection=projection,
+    )
 
 
 def metadata_from_file_state_record(

@@ -866,6 +866,18 @@ def back_merge_cmd(ctx: click.Context, run_id: str, url: str) -> None:
     asyncio.run(_back_merge())
 
 
+def _refusal_reason(error: httpx.HTTPStatusError) -> str:
+    """Return the server's own explanation, or the HTTP error if it gave none."""
+    try:
+        body: Any = error.response.json()
+    except ValueError:
+        return str(error)
+    for key in ("detail", "message"):
+        if isinstance(body, dict):
+            body = cast(dict[str, Any], body).get(key, body)
+    return body if isinstance(body, str) else str(error)
+
+
 @runs.command("merge-back")
 @click.argument("run_id")
 @click.option(
@@ -894,10 +906,11 @@ def merge_back_cmd(ctx: click.Context, run_id: str, strategy: str | None, url: s
                 result = response.json()
 
         except httpx.HTTPStatusError as e:
+            reason = _refusal_reason(e)
             if as_json:
-                click.echo(json.dumps({"error": str(e), "status": e.response.status_code}))
+                click.echo(json.dumps({"error": reason, "status": e.response.status_code}))
             else:
-                click.echo(f"Error: {e}", err=True)
+                click.echo(f"Error: {reason}", err=True)
             sys.exit(1)
         except Exception as e:
             if as_json:

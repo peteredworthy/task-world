@@ -159,6 +159,8 @@ from orchestrator.graph_runtime.graph_mcp_tools import build_graph_mcp_server
 from orchestrator.graph_runtime.graph_mcp_registry import GraphMcpExecutionRegistry
 from orchestrator.graph_runtime.errors import (
     CacheScanBudgetExceededError,
+    CommittedSecret,
+    CommittedSecretError,
     CompromisedFileStateError,
     DecisionAnswerBudgetExhaustedError,
     GraphExecutionBudgetExhaustedError,
@@ -194,6 +196,7 @@ from orchestrator.graph_runtime.gatekeeper import (
     ResidueMetadata,
     metadata_from_file_state_record,
     policy_with_pattern_library,
+    run_file_state_policy,
 )
 from orchestrator.graph_runtime.horizon_templates import (
     HORIZON_REGION_PURPOSES,
@@ -245,6 +248,7 @@ from orchestrator.graph_runtime.rejection_evidence import (
     replay_decision_answer_receipt,
     require_replayed_decision_receipt_before_retry,
 )
+from orchestrator.graph_runtime.run_history import refuse_committed_secrets
 from orchestrator.graph_runtime.run_budget import (
     GraphExecutionBudget,
     read_execution_budget_state,
@@ -552,6 +556,10 @@ __all__ = [
     "render_graph_node_prompt",
     "summarize_graph_node_prompt",
     "policy_with_pattern_library",
+    "run_file_state_policy",
+    "refuse_committed_secrets",
+    "CommittedSecret",
+    "CommittedSecretError",
     "recover",
     "reconcile_graph",
     "reconcile_runtime",

@@ -86,7 +86,7 @@ from orchestrator.git.seed import (
     classify_seed_staleness,
     resolve_branch_sha,
 )
-from orchestrator.git.objects import GitObjects, TreeChange, TreeEntry
+from orchestrator.git.objects import AddedCommit, GitObjects, TreeChange, TreeEntry
 from orchestrator.git.snapshot_index import SnapshotIndexCache
 from orchestrator.git.snapshot import (
     SelectiveRestoreResult,
@@ -170,6 +170,7 @@ __all__ = [
     "GitCommandError",
     "GitDiffOps",
     "GitError",
+    "AddedCommit",
     "GitObjects",
     "GIT_ADD_TIMEOUT_SECONDS",
     "GIT_COMMIT_TIMEOUT_SECONDS",

@@ -3,7 +3,7 @@
 Covers:
 - Gate computation in various states (all pass, conflicts fail, divergence fail)
 - Merge with squash creates single commit
-- Merge with merge strategy preserves history
+- Merge with merge strategy preserves history, and is refused if that history has a secret
 - 409 when gates are unmet or the run is not completed
 
 Each test gets its own FastAPI app and in-memory database; ``create_app`` is
@@ -17,6 +17,8 @@ worktree spawn dominates each test's cost, so gate states that share a setup
 are asserted in sequence over one run.
 """
 
+import base64
+import hashlib
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
@@ -302,3 +304,45 @@ async def test_merge_back_with_strategy_merge(
     log = _git(["log", "--oneline"], cwd=repo)
     lines = [ln for ln in log.strip().split("\n") if ln]
     assert len(lines) == 4
+
+
+async def test_merge_that_would_bring_a_secret_is_refused_and_a_squash_leaves_it_behind(
+    app_and_client: tuple[AsyncClient, Path, Any, DrainFn],
+) -> None:
+    """The run's final files are clean, but one of its commits still holds the key."""
+    client, repo, app, _ = app_and_client
+    run_data = await create_active_empty_graph_run(app, client, repo)
+    run_id = run_data["id"]
+    worktree_path = Path(run_data["worktree_path"])
+    key = "KEY=" + base64.b64encode(hashlib.sha512(b"not a real key").digest()).decode()
+    secret_commit = _commit_file(worktree_path, ".env", key + "\n", "Add settings")
+    _git(["rm", "-q", ".env"], cwd=worktree_path)
+    _commit_file(worktree_path, "feat.py", "x = 10\n", "Remove settings, add feature")
+    await complete_graph_run(app, client, run_id)
+    await finalize_graph_run(app, client, run_id, worktree_path)
+    before = _git(["rev-parse", "main"], cwd=repo)
+    # The refusal comes before anything in the main checkout is looked at or moved.
+    (repo / "README.md").write_text("edited in the main checkout\n")
+
+    refused = await client.post(
+        f"/api/runs/{run_id}/merge-back", json={"strategy": "merge", "dirty_action": "stash"}
+    )
+
+    assert refused.status_code == 409
+    assert refused.json()["error"] == "secret_in_run_history"
+    assert refused.json()["secrets"] == [
+        {"path": ".env", "commit": secret_commit, "in_result": False}
+    ]
+    assert "squash" in refused.json()["message"]
+    assert key not in refused.text
+    assert _git(["rev-parse", "main"], cwd=repo) == before
+    assert (repo / "README.md").read_text() == "edited in the main checkout\n"
+
+    merged = await client.post(
+        f"/api/runs/{run_id}/merge-back", json={"strategy": "squash", "dirty_action": "stash"}
+    )
+
+    assert merged.status_code == 200, merged.text
+    assert (repo / "feat.py").read_text() == "x = 10\n"
+    assert _git(["log", "--format=%s", "main", "--", ".env"], cwd=repo) == ""
+    assert secret_commit not in _git(["rev-list", "main"], cwd=repo)

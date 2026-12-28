@@ -561,7 +561,7 @@ def _path_with_metadata(
         size_bytes = full_path.stat().st_size
         if secret_name_matches(normalized, policy):
             data = full_path.read_bytes()
-            entropy = _shannon_entropy(data)
+            entropy = shannon_entropy(data)
         if declared_external_artifact(normalized, policy):
             content_hash = _sha256_file(full_path)
     return FileStatePath(
@@ -604,9 +604,7 @@ def stored_path_with_metadata(
         kind=kind,
         status=status,
         size_bytes=len(stored.content),
-        entropy=(
-            _shannon_entropy(stored.content) if secret_name_matches(relpath, policy) else None
-        ),
+        entropy=(shannon_entropy(stored.content) if secret_name_matches(relpath, policy) else None),
         content_hash=digest if declared_external_artifact(relpath, policy) else None,
         repo_escape=repo_escape,
         left_out_content=f"file:{digest}",
@@ -811,7 +809,7 @@ def _resolves_outside(worktree_path: Path, full_path: Path) -> bool:
     return False
 
 
-def _shannon_entropy(data: bytes) -> float:
+def shannon_entropy(data: bytes) -> float:
     if not data:
         return 0.0
     counts = {byte: data.count(byte) for byte in set(data)}

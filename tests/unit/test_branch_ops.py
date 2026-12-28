@@ -259,6 +259,46 @@ class TestMergeBack:
         # initial + 2 feature commits + 1 merge commit = 4
         assert len(log.strip().split("\n")) == 4
 
+    def test_refused_history_changes_nothing(self, git_repo: Path) -> None:
+        """The check sees the commits that would be merged, before anything has moved."""
+        run_branch = "orchestrator/run-test"
+        worktree = git_repo.parent / "worktree"
+        _git(["branch", run_branch], cwd=git_repo)
+        _git(["worktree", "add", "--detach", str(worktree), run_branch], cwd=git_repo)
+        last = _commit_file(worktree, "file1.py", "# file 1", "Add file 1")
+        (git_repo / "README.md").write_text("edited")
+        checked: list[tuple[str, str]] = []
+
+        def refuse(new: str, known: str) -> None:
+            checked.append((_git(["rev-parse", new], cwd=git_repo), known))
+            raise ValueError("refused")
+
+        def merge(strategy: str) -> str:
+            return merge_back(
+                git_repo,
+                run_branch,
+                "main",
+                strategy=strategy,
+                worktree_path=worktree,
+                dirty_action="commit",
+                check_history=refuse,
+            )
+
+        before = _checkout_state(git_repo)
+        with pytest.raises(ValueError, match="refused"):
+            merge("merge")
+
+        assert checked == [(last, "main")]
+        after = _checkout_state(git_repo)
+        # Only the run branch has caught up with its worktree.
+        assert after.pop("branches") != before.pop("branches")
+        assert after == before
+
+        # A squash adds no commit of the run.
+        merge("squash")
+        assert checked == [(last, "main")]
+        assert last not in _git(["rev-list", "main"], cwd=git_repo)
+
     def test_conflict_raises_error(self, git_repo: Path) -> None:
         """Merge-back raises MergeConflictError on conflict."""
         run_branch = "orchestrator/run-test"

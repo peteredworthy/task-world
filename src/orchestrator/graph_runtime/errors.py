@@ -1,6 +1,7 @@
 """Typed runtime errors for graph persistence and outbox dispatch."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from orchestrator.config import FailureCategory, FailureDiagnostic, FailureNextAction
@@ -50,6 +51,39 @@ class FinalAuditSnapshotDriftError(GraphRuntimeError):
 
 class FinalAuditSnapshotUnavailableError(GraphRuntimeError):
     """The final auditor's accepted source identity cannot be verified."""
+
+
+@dataclass(frozen=True)
+class CommittedSecret:
+    """A secret in a run's commits. ``in_result`` says whether the final files have it too."""
+
+    path: str
+    commit: str
+    in_result: bool
+
+
+class CommittedSecretError(GraphRuntimeError):
+    """Merging the run would add a secret to the source branch's history."""
+
+    _NAMED = 5
+
+    def __init__(self, run: str, source: str, secrets: Sequence[CommittedSecret]) -> None:
+        self.run = run
+        self.source = source
+        self.secrets = tuple(secrets)
+        named = [f"{item.path} (commit {item.commit[:9]})" for item in self.secrets[: self._NAMED]]
+        more = len(self.secrets) - len(named)
+        listed = ", ".join(named) + (f" and {more} more" if more else "")
+        remaining = list(dict.fromkeys(item.path for item in self.secrets if item.in_result))
+        advice = (
+            f"A squash would bring {', '.join(remaining[: self._NAMED])} as well, "
+            "because the run's final files still have it."
+            if remaining
+            else "Use the squash strategy instead: it leaves the run's commits behind."
+        )
+        super().__init__(
+            f"Merging {run} would add a secret to the history of {source}: {listed}. {advice}"
+        )
 
 
 class StaleProjectionError(GraphRuntimeError):

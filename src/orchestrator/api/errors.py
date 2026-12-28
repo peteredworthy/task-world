@@ -1,11 +1,12 @@
 """Error handler registration for the API."""
 
+from dataclasses import asdict
 from typing import cast
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from orchestrator.graph_runtime import GraphReadModelUnavailable
+from orchestrator.graph_runtime import CommittedSecretError, GraphReadModelUnavailable
 
 from orchestrator.runners.errors import (
     AgentCancelledError,
@@ -289,6 +290,19 @@ def register_error_handlers(app: FastAPI) -> None:
                 "source": exc.source,
                 "target": exc.target,
                 "conflicting_files": exc.conflicting_files,
+            },
+        )
+
+    @app.exception_handler(CommittedSecretError)
+    async def secret_in_run_history(  # type: ignore[reportUnusedFunction]
+        _request: Request, exc: CommittedSecretError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "error": "secret_in_run_history",
+                "message": str(exc),
+                "secrets": [asdict(secret) for secret in exc.secrets],
             },
         )
 

@@ -2,6 +2,7 @@
 
 import subprocess
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -442,6 +443,7 @@ def merge_back(
     strategy: str = "squash",
     worktree_path: Path | None = None,
     dirty_action: str | None = None,
+    check_history: Callable[[str, str], None] | None = None,
 ) -> str:
     """Merge run branch back into source branch.
 
@@ -457,6 +459,10 @@ def merge_back(
         dirty_action: How to handle dirty working tree. None = raise error,
             "stash" = stash tracked changes and leave untracked files in place,
             "commit" = auto-commit WIP.
+        check_history: Called with the run branch and the source branch before a "merge",
+            which adds the run's commits to the source branch. It raises to refuse them.
+            Nothing in the main checkout has changed by then. A "squash" adds no commit of
+            the run, so it is not checked.
 
     Returns:
         The resulting commit SHA
@@ -474,6 +480,8 @@ def merge_back(
     # Sync branch ref to worktree HEAD (worktrees may operate detached)
     if worktree_path and worktree_path.exists():
         sync_branch_to_worktree(main_repo_path, run_branch, worktree_path)
+    if check_history is not None and strategy != "squash":
+        check_history(run_branch, source_branch)
 
     branch = _run_git(["branch", "--show-current"], cwd=main_repo_path).stdout.strip()
 

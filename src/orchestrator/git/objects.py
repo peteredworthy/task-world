@@ -51,6 +51,14 @@ class TreeEntry:
 
 
 @dataclass(frozen=True)
+class AddedCommit:
+    """A commit that one branch has and another does not."""
+
+    commit_id: str
+    parents: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class TreeChange:
     """One path that two trees hold differently. A side without the path is None."""
 
@@ -93,8 +101,37 @@ class GitObjects:
 
     def head_tree(self) -> str | None:
         """Return the tree of the checked-out commit, or None before the first commit."""
-        ((_, found),) = self._ask(["HEAD^{tree}"])
+        return self.commit_tree("HEAD")
+
+    def commit_tree(self, commit: str) -> str | None:
+        """Return a commit's tree, or None if there is no such commit."""
+        ((_, found),) = self._ask([f"{commit}^{{tree}}"])
         return None if found is None else found[0]
+
+    def added_commits(self, new: str, known: str) -> tuple[AddedCommit, ...]:
+        """Return the commits reachable from ``new`` and not from ``known``, parents first.
+
+        This is the one read here that takes a Git process of its own.
+        """
+        # A grafts file hides commits as a replacement does, and is written as easily.
+        env = {**self._env, "GIT_GRAFT_FILE": os.devnull}
+        arguments = ("rev-list", "--parents", "--topo-order", "--reverse", new, f"^{known}", "--")
+        try:
+            listed = subprocess.run(
+                git_command(self._worktree, *arguments, executable=self._executable),
+                close_fds=False,
+                capture_output=True,
+                text=True,
+                timeout=READ_TIMEOUT_SECONDS,
+                env=env,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise WorktreeError(f"Failed to list the commits of {new}: {exc}") from exc
+        if listed.returncode != 0:
+            raise WorktreeError(f"Failed to list the commits of {new}: {listed.stderr}")
+        lines = [line.split() for line in listed.stdout.splitlines()]
+        return tuple(AddedCommit(line[0], tuple(line[1:])) for line in lines)
 
     def blobs(self, object_ids: Iterable[str]) -> Iterator[tuple[str, bytes]]:
         """Yield each blob's ID and content. Take all of them before the next read."""
@@ -162,7 +199,7 @@ class GitObjects:
             requests, answers = self._pipes()
             pending = wanted[start : start + _MAX_PENDING]
             try:
-                requests.write("".join(f"{name}\n" for name in pending).encode("ascii"))
+                requests.write("".join(f"{name}\n" for name in pending).encode())
                 requests.flush()
             except OSError as exc:
                 raise WorktreeError(f"Failed to read Git objects: {exc}") from exc
@@ -192,7 +229,7 @@ class GitObjects:
 
 def _read_answer(answers: IO[bytes], name: str) -> tuple[str, bytes] | None:
     header = answers.readline()
-    if header == f"{name} missing\n".encode("ascii"):
+    if header == f"{name} missing\n".encode():
         return None
     fields = header.split()
     if len(fields) != 3 or not header.endswith(b"\n"):

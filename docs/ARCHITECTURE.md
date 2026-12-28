@@ -306,6 +306,7 @@ task-world/
 │   │   ├── evaluation_oracle.py # Protected candidate checks and causal product verification
 │   │   ├── evaluation_probe.py # Disposable no-model proof through the frozen evaluation APIs
 │   │   ├── run_budget.py      # Durable effort/deadline admission and accounting
+│   │   ├── run_history.py     # Finds secrets in the commits that merging a run would add
 │   │   ├── reliable_plan_scenarios.py # Graph interaction-contract and joined decision-v1 qualification
 │   │   ├── joined_reliable_plan_driver.py # Disposable typed-case fixtures over GraphRunDriver
 │   │   ├── health_evidence_readers.py # Shared scalar history integrity and bounded health/evidence reads
@@ -1394,6 +1395,14 @@ Sealed reliable-plan assignments bypass this mutable settings resolution.
 | GET | `/api/runs/{id}/branch-status` | Run branch, final commit, accepted tree and merge disposition |
 | POST | `/api/runs/{id}/back-merge` | Pull source branch into run |
 | POST | `/api/runs/{id}/merge-back` | Merge run branch into source |
+
+A merge-back with the `merge` strategy adds the run's own commits to the source
+branch. A secret that an agent committed is still in them, also after its snapshot
+was refused or a later commit removed the file. Such a merge returns 409
+`secret_in_run_history` with the paths and commits, before the main checkout is
+touched. The rules are those of the snapshot check, so only files that look like
+secrets by name, or that the routine declares secret, are found. A `squash` leaves
+the run's commits behind and is not checked.
 
 The topology, final-blocker, and region routes share one archival publication
 position. Graph appends mark that generation dirty; background maintenance

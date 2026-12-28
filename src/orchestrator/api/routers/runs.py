@@ -8,6 +8,7 @@ from uuid import uuid4
 from tempfile import TemporaryDirectory
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
@@ -111,6 +112,8 @@ from orchestrator.graph_runtime import (
     GraphRunLifecycleView,
     read_graph_lifecycle_view,
     read_graph_execution_history,
+    refuse_committed_secrets,
+    run_file_state_policy,
     consume_reliable_plan_qualification,
     has_caller_supplied_reliable_plan_authorization,
     issue_reliable_plan_qualification,
@@ -1838,7 +1841,8 @@ async def merge_back_endpoint(
     """Merge run branch back into source branch.
 
     Allowed when run is COMPLETED. Performs a pre-flight readiness check;
-    returns 409 if any gate is unmet.
+    returns 409 if any gate is unmet, or if a "merge" would add a secret to the
+    source branch's history.
     """
     from orchestrator.api.routers.review import compute_readiness
     from orchestrator.git import get_branch_status, merge_back
@@ -1892,6 +1896,14 @@ async def merge_back_endpoint(
     strategy = (request.strategy if request and request.strategy else None) or run.merge_strategy
     dirty_action = request.dirty_action if request else None
     worktree_path = Path(run.worktree_path) if run.worktree_path else None
+    check_history = None
+    if strategy != "squash":
+        projection, _, _ = await graph_store.load_projection_with_tail(
+            run_id, persist_checkpoint=False
+        )
+        check_history = partial(
+            refuse_committed_secrets, repo_path, policy=run_file_state_policy(projection)
+        )
     sha = merge_back(
         repo_path,
         run_branch,
@@ -1899,6 +1911,7 @@ async def merge_back_endpoint(
         strategy=strategy,
         worktree_path=worktree_path,
         dirty_action=dirty_action,
+        check_history=check_history,
     )
     await emitter.emit(
         RunMergeBackCompleted(

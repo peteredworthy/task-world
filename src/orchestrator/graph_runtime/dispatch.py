@@ -121,7 +121,6 @@ from orchestrator.graph import (
     boundary_manifest_hash,
     cache_authority_binding,
     cache_authority_is_new_format,
-    file_state_policy_from_authority,
     derive_cache_roots,
     first_authorized_cache_root,
     cache_authority_hash,
@@ -218,7 +217,7 @@ from orchestrator.graph_runtime.file_state import (
 from orchestrator.graph_runtime.gatekeeper import (
     ResidueClassifier,
     metadata_from_file_state_record,
-    policy_with_pattern_library,
+    run_file_state_policy,
 )
 from orchestrator.graph_runtime.graph_mcp_registry import GraphMcpExecutionRegistry
 from orchestrator.graph_runtime.outbox import (
@@ -1857,11 +1856,7 @@ def _authority_file_state_policy(context: GraphDispatchContext) -> FileStatePoli
     binding = cache_authority_binding(context.graph_projection)
     if context.cache_authority_hash and binding.hash != context.cache_authority_hash:
         raise ValueError("dispatch cache authority binding changed before worktree access")
-    return policy_with_pattern_library(
-        [],
-        file_state_policy_from_authority(binding.policy),
-        projection=context.graph_projection,
-    )
+    return run_file_state_policy(context.graph_projection)
 
 
 def _authority_cache_policy(context: GraphDispatchContext) -> CacheAuthorityPolicy:
