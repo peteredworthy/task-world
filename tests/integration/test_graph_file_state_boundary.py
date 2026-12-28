@@ -18,6 +18,7 @@ from orchestrator.git import SnapshotIndexCache, prepare_snapshot, restore
 from orchestrator.graph import (
     FileStatePolicy,
     FileStateScanBudget,
+    execution_attempts_view,
     project_leases,
     project_node_states,
     project_residue_report,
@@ -51,6 +52,7 @@ from orchestrator.runners.types import (
     SubmitCallback,
 )
 from orchestrator.state import ActionEntryKind, ActionLog, ActionLogEntry
+from tests.git_repositories import git
 
 pytestmark = pytest.mark.slow
 
@@ -150,9 +152,10 @@ class BoundaryFixtureAgent(BoundaryCloseCapability):
 
 
 class SecretFixtureAgent(BoundaryCloseCapability):
-    def __init__(self) -> None:
+    def __init__(self, *, commits: bool = False) -> None:
         super().__init__()
         self.submissions = 0
+        self.commits = commits
 
     @property
     def info(self) -> AgentRunnerInfo:
@@ -184,6 +187,8 @@ class SecretFixtureAgent(BoundaryCloseCapability):
             secret.unlink(missing_ok=True)
             (worktree / "README.md").write_text("# recovered\n")
             (worktree / "residue.txt").write_text("safe residue\n")
+        if self.commits:
+            _commit_all(worktree, f"attempt {self.submissions}")
         await on_submit()
         return ExecutionResult(
             success=True,
@@ -522,6 +527,64 @@ async def test_secret_file_state_rejection_releases_lease_and_retries_clean_atte
 
 
 @pytest.mark.asyncio
+async def test_committed_secret_is_refused_recovered_and_retried_like_an_uncommitted_one(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, session_factory = file_db
+    repo = tmp_path / "repo-committed-secret"
+    _init_repo(repo)
+    run_id = "file-state-committed-secret"
+    controller = await _seed_active_run(session_factory, run_id)
+
+    def new_executor() -> GraphDispatchExecutor:
+        return GraphDispatchExecutor(
+            session_factory,
+            controller,
+            AgentFactory(agent),
+            worktree_path=repo,
+            artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+        )
+
+    agent = SecretFixtureAgent(commits=True)
+    executor = new_executor()
+    dispatcher = OutboxDispatcher(session_factory, executor, FixedClock())
+
+    await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    events = await _read_events(session_factory, run_id)
+    rejection = next(event for event in events if event.event_type == "file_state_rejected")
+    assert {
+        entry["path"]: entry["classification"]
+        for entry in rejection.payload["paths"]
+        if entry.get("rejected") is True
+    } == {"fake_key.pem": "secret"}
+    assert "fake_key.pem" not in _all_snapshot_tree_paths(repo)
+
+    await dispatcher.dispatch_pending(run_id=run_id, allowed_kinds=frozenset({"runner_recovery"}))
+    assert not (repo / "fake_key.pem").exists()
+    # Recovery restores files. The agent's commit stays on its branch.
+    assert "fake_key.pem" in _tree_paths(repo, "HEAD")
+
+    await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    events = await _read_events(session_factory, run_id)
+    accepted = next(event for event in events if event.event_type == "file_state_accepted")
+    assert project_node_states(events)["worker-step-1-task-1"] == "completed"
+    assert "fake_key.pem" not in _tree_paths(repo, str(accepted.payload["git"]["commit_sha"]))
+
+    # A restarted process knows the accepted baseline from the run's history alone.
+    (repo / "fake_key.pem").write_bytes(bytes(range(128)))
+    _commit_all(repo, "secret again")
+    restarted = new_executor()
+    projection = await controller.read_projection(run_id)
+    attempt = list(execution_attempts_view(projection).values())[-1]
+    context = await restarted._reattached_execution_context(run_id, attempt)
+    with pytest.raises(CompromisedFileStateError, match="rejected"):
+        await restarted._completion._services.capture_runner_boundary(context, label="recovery")
+
+
+@pytest.mark.asyncio
 async def test_rejected_submit_waits_for_in_process_writer_exit_before_recovery_capture(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
@@ -778,6 +841,14 @@ def _init_repo(path: Path) -> None:
         check=True,
         capture_output=True,
         text=True,
+    )
+
+
+def _commit_all(repo: Path, message: str) -> None:
+    git(["add", "-A"], cwd=repo)
+    git(
+        ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", message],
+        cwd=repo,
     )
 
 

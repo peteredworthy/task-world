@@ -51,6 +51,7 @@ from orchestrator.git import (
     SnapshotPathLimitError,
     SnapshotSubmoduleUnsupportedError,
     ensure_snapshot_ref,
+    open_git_objects,
     verify_snapshot_ref,
     restore_baseline_worktree,
     restore_paths,
@@ -124,7 +125,6 @@ from orchestrator.graph import (
     derive_cache_roots,
     first_authorized_cache_root,
     cache_authority_hash,
-    classify_file_state,
     run_state,
     thaw_json,
     safe_validation_diagnostics,
@@ -207,7 +207,9 @@ from orchestrator.graph_runtime.retry_policy import (
     graph_write_retry_disposition,
 )
 from orchestrator.graph_runtime.file_state import (
+    AcceptedTrees,
     FileStateBoundaryResult,
+    HiddenChanges,
     WorktreeFileStateBaseline,
     capture_worktree_file_state_baseline,
     capture_file_state_boundary,
@@ -237,6 +239,12 @@ from orchestrator.graph_runtime.process_ownership import (
     RunnerProcessOwner,
     join_tasks_through_cancellation,
     read_runner_process_identity,
+)
+from orchestrator.graph_runtime.snapshot_contents import (
+    accepted_trees,
+    hidden_changes,
+    refuse_rejected_content,
+    refuse_rejected_status,
 )
 from orchestrator.graph_runtime.snapshot_publication import SnapshotPublicationEffect
 from orchestrator.graph_runtime.snapshot_cleanup import SnapshotCleanupEffect
@@ -1345,6 +1353,7 @@ class RunnerBoundaryCapture:
     boundary_hash: str
     cache_roots: list[dict[str, str] | str]
     cache_status_evidence: list[dict[str, str]]
+    hidden: HiddenChanges = HiddenChanges()
 
 
 class GraphAgentFactory(Protocol):
@@ -2072,6 +2081,7 @@ class _DecisionSubmissionRuntimeAdapter:
         snapshot_id: str | None = None,
         force_include_paths: list[str] | None = None,
         observed_status: WorktreeStatus | None = None,
+        baseline: WorktreeFileStateBaseline | None = None,
     ) -> RunnerBoundaryCapture:
         return _capture_runner_boundary(
             worktree_path,
@@ -2081,6 +2091,7 @@ class _DecisionSubmissionRuntimeAdapter:
             snapshot_id=snapshot_id,
             force_include_paths=force_include_paths,
             observed_status=observed_status,
+            accepted=baseline.accepted if baseline is not None else AcceptedTrees(),
             snapshot_indexes=self._snapshot_indexes,
         )
 
@@ -2349,8 +2360,15 @@ class _GeneralSubmissionRuntimeAdapter:
     def authority_cache_policy(self, context: GeneralSubmissionContext) -> Any:
         return _authority_cache_policy(self._dispatch_context(context))
 
-    def capture_runner_boundary(self, *args: Any, **kwargs: Any) -> Any:
-        return _capture_runner_boundary(*args, snapshot_indexes=self._snapshot_indexes, **kwargs)
+    def capture_runner_boundary(
+        self, *args: Any, baseline: WorktreeFileStateBaseline | None = None, **kwargs: Any
+    ) -> Any:
+        return _capture_runner_boundary(
+            *args,
+            accepted=baseline.accepted if baseline is not None else AcceptedTrees(),
+            snapshot_indexes=self._snapshot_indexes,
+            **kwargs,
+        )
 
     def managed_snapshot_id(self, kind: str, execution_id: str) -> str:
         return _managed_snapshot_id(kind, execution_id)
@@ -2462,6 +2480,13 @@ class _CompletionRuntimeAdapter:
         force_include_paths: list[str] | None = None,
         observed_status: WorktreeStatus | None = None,
     ) -> RunnerBoundaryCapture:
+        baseline = self._file_state_baselines.get(context.execution_id)
+        accepted = (
+            baseline.accepted
+            if baseline is not None
+            # After a restart only the run's history still knows them.
+            else accepted_trees(await self._read_projection(context.run_id), context.execution_id)
+        )
         return await self._run_boundary(
             _capture_runner_boundary,
             context.worktree_path,
@@ -2471,6 +2496,7 @@ class _CompletionRuntimeAdapter:
             snapshot_id=_managed_snapshot_id(label, context.execution_id),
             force_include_paths=force_include_paths,
             observed_status=observed_status,
+            accepted=accepted,
             snapshot_indexes=self._snapshot_indexes,
             lock_held=True,
         )
@@ -4012,14 +4038,13 @@ class GraphDispatchExecutor(SideEffectExecutor):
                         cache_policy,
                         lock_held=True,
                     )
-                self._file_state_baselines[
-                    context.execution_id
-                ] = await self._run_worktree_boundary(
+                file_state_baseline: WorktreeFileStateBaseline = await self._run_worktree_boundary(
                     capture_worktree_file_state_baseline,
                     context.worktree_path,
                     policy,
                     lock_held=True,
                 )
+                accepted = accepted_trees(context.graph_projection, context.execution_id)
                 baseline = await self._run_worktree_boundary(
                     _capture_runner_boundary,
                     context.worktree_path,
@@ -4027,9 +4052,14 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     cache_policy,
                     "baseline",
                     snapshot_id=_managed_snapshot_id("baseline", context.execution_id),
-                    observed_status=self._file_state_baselines[context.execution_id].status,
+                    observed_status=file_state_baseline.status,
+                    accepted=accepted,
                     snapshot_indexes=self._snapshot_indexes,
                     lock_held=True,
+                )
+                self._file_state_baselines[context.execution_id] = replace(
+                    file_state_baseline,
+                    accepted=replace(accepted, baseline=baseline.snapshot.tree_sha),
                 )
             except asyncio.CancelledError:
                 try:
@@ -7856,6 +7886,7 @@ def _capture_runner_boundary(
     snapshot_id: str | None = None,
     force_include_paths: list[str] | None = None,
     observed_status: WorktreeStatus | None = None,
+    accepted: AcceptedTrees = AcceptedTrees(),
     snapshot_indexes: SnapshotIndexCache | None = None,
 ) -> RunnerBoundaryCapture:
     """Capture a restorable tree and canonical manifest while the repository lock is held.
@@ -7868,6 +7899,10 @@ def _capture_runner_boundary(
     ``observed_status`` is the status the caller has just read under the same
     lock. It only decides what to build; the status read after the build decides
     what is recorded and whether the capture is refused.
+
+    Status misses what the agent committed or hid from it, so the prepared tree is
+    also compared with ``accepted``. A capture that is given no accepted baseline
+    cannot tell a commit made by the agent from the content it started with.
     """
     # Preserve the former internal helper shape for direct unit callers. The
     # managed runtime always passes the immutable projected cache policy.
@@ -7883,56 +7918,69 @@ def _capture_runner_boundary(
     # worktree TOCTOU between manifest construction and publication.
     if snapshot_id is None:
         raise ValueError("managed runner boundary requires a deterministic snapshot id")
-    initial_status = (
-        observed_status if observed_status is not None else collect_worktree_status(root, policy)
-    )
-    initial_cache_roots = list(derive_cache_roots(initial_status, cache_policy))
-    initial_classification = classify_file_state(initial_status, policy)
-    if initial_classification.verdict == "rejected":
-        raise CompromisedFileStateError("boundary file-state contains rejected paths")
-    # A baseline is authority state, not a cache archive. Git's `add -f` on a
-    # directory recursively expands it, so force only individually approved
-    # non-cache ignored files the classifier has already examined.
-    approved_ignored_paths = sorted(
-        entry.path
-        for entry in initial_classification.paths
-        if entry.source == "ignored"
-        and not entry.rejected
-        and entry.classification != "tool_cache"
-        and (root / entry.path).is_file()
-        and not (root / entry.path).is_symlink()
-    )
-    captured = prepare_snapshot(
-        root,
-        f"graph runner {label} boundary",
-        snapshot_id=snapshot_id,
-        force_include_paths=(approved_ignored_paths if label in {"baseline", "checkpoint"} else [])
-        + (force_include_paths or []),
-        # Cache-root handling is deliberately narrower than full exclusion:
-        # preserve tracked source under a mixed root while dropping untracked
-        # and ignored cache residue without recursively enumerating it.
-        exclude_untracked_cache_paths=[cache_root.path for cache_root in initial_cache_roots],
-        # The source boundary still omits disposable cache roots. Recovery
-        # authority additionally retains only the existing server-generated
-        # manifest/settings, so restoring a cache ancestor cannot delete them.
-        preserve_worktree_metadata=label == "baseline",
-        index_cache=snapshot_indexes,
-    )
-    # This read is evidence of what the runner left, so it is never reused. A
-    # rejected path that appeared while the tree was being built stops here.
-    status = collect_worktree_status(root, policy)
-    if classify_file_state(status, policy).verdict == "rejected":
-        raise CompromisedFileStateError("boundary file-state contains rejected paths")
-    cache_roots = list(derive_cache_roots(status, cache_policy))
-    boundary_items = [
-        item
-        for item in (*status.tracked_modified, *status.untracked, *status.ignored)
-        if not any(
-            item.path == cache_root.path or item.path.startswith(f"{cache_root.path}/")
-            for cache_root in cache_roots
+    with open_git_objects(root) as objects:
+        initial_status = (
+            observed_status
+            if observed_status is not None
+            else collect_worktree_status(root, policy)
         )
-    ]
-    path_metadata = snapshot_paths_metadata(root, captured, [item.path for item in boundary_items])
+        initial_cache_roots = list(derive_cache_roots(initial_status, cache_policy))
+        initial_classification = refuse_rejected_status(
+            root, objects, initial_status, policy, accepted
+        )
+        # A baseline is authority state, not a cache archive. Git's `add -f` on a
+        # directory recursively expands it, so force only individually approved
+        # non-cache ignored files the classifier has already examined.
+        approved_ignored_paths = sorted(
+            entry.path
+            for entry in initial_classification.paths
+            if entry.source == "ignored"
+            and not entry.rejected
+            and entry.classification != "tool_cache"
+            and (root / entry.path).is_file()
+            and not (root / entry.path).is_symlink()
+        )
+        captured = prepare_snapshot(
+            root,
+            f"graph runner {label} boundary",
+            snapshot_id=snapshot_id,
+            force_include_paths=(
+                approved_ignored_paths if label in {"baseline", "checkpoint"} else []
+            )
+            + (force_include_paths or []),
+            # Cache-root handling is deliberately narrower than full exclusion:
+            # preserve tracked source under a mixed root while dropping untracked
+            # and ignored cache residue without recursively enumerating it.
+            exclude_untracked_cache_paths=[cache_root.path for cache_root in initial_cache_roots],
+            # The source boundary still omits disposable cache roots. Recovery
+            # authority additionally retains only the existing server-generated
+            # manifest/settings, so restoring a cache ancestor cannot delete them.
+            preserve_worktree_metadata=label == "baseline",
+            index_cache=snapshot_indexes,
+        )
+        # This read is evidence of what the runner left, so it is never reused. A
+        # rejected path that appeared while the tree was being built stops here.
+        status = collect_worktree_status(root, policy)
+        refuse_rejected_status(root, objects, status, policy, accepted)
+        refuse_rejected_content(root, objects, captured, status, policy, accepted)
+        hidden = hidden_changes(objects, captured, status, accepted)
+        cache_roots = list(derive_cache_roots(status, cache_policy))
+        boundary_items = [
+            item
+            for item in (
+                *status.tracked_modified,
+                *status.untracked,
+                *status.ignored,
+                *hidden.paths,
+            )
+            if not any(
+                item.path == cache_root.path or item.path.startswith(f"{cache_root.path}/")
+                for cache_root in cache_roots
+            )
+        ]
+        path_metadata = snapshot_paths_metadata(
+            objects, captured, [item.path for item in boundary_items]
+        )
     entries_by_path: dict[str, RunnerBoundaryEntry] = {}
     for item in boundary_items:
         metadata = path_metadata[item.path]
@@ -7966,6 +8014,7 @@ def _capture_runner_boundary(
             else [root.model_dump(mode="json") for root in cache_roots]
         ),
         cache_status_evidence=_cache_root_status_witnesses(status, cache_policy),
+        hidden=hidden,
     )
 
 

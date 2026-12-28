@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from orchestrator.config import FailureCategory, FailureDiagnostic, FailureNextAction
+from orchestrator.graph import FileStateClassification
 from orchestrator.runners import (
     AgentConfigError,
     AgentExecutionError,
@@ -76,7 +77,16 @@ class OutboxAppendError(GraphRuntimeError):
 
 
 class CompromisedFileStateError(GraphRuntimeError):
-    """Raised when runtime dispatch would consume a compromised file-state record."""
+    """Raised when runtime dispatch would consume a compromised file-state record.
+
+    ``classification`` names the rejected paths when a capture found them.
+    """
+
+    def __init__(
+        self, message: str, *, classification: FileStateClassification | None = None
+    ) -> None:
+        self.classification = classification
+        super().__init__(message)
 
 
 class CacheScanBudgetExceededError(GraphRuntimeError):

@@ -19,12 +19,12 @@ from orchestrator.git import (
     confirm_or_publish_snapshot,
     delete_snapshot_ref,
     ensure_snapshot_ref,
+    open_git_objects,
     prepare_snapshot,
     publish_snapshot,
     restore,
     restore_paths,
     snapshot,
-    snapshot_path_metadata,
     snapshot_paths_metadata,
 )
 from orchestrator.git.snapshot import (
@@ -886,10 +886,9 @@ def test_snapshot_force_includes_many_paths_without_arg_overflow(tmp_path: Path)
 
 
 def test_snapshot_paths_metadata_reads_every_path_from_the_prepared_tree(tmp_path: Path) -> None:
-    """One batched read gives each path what a single-path read gives it.
+    """A directory requested together with a file inside it still gets its own entry.
 
-    A directory requested together with a file inside it still gets its own
-    tree entry, and the fingerprints are SHA-256 of the committed content,
+    The fingerprints are SHA-256 of the committed content,
     never of the live worktree.
     """
     import hashlib
@@ -903,7 +902,10 @@ def test_snapshot_paths_metadata_reads_every_path_from_the_prepared_tree(tmp_pat
     (repo / "docs" / "a b.txt").write_text("changed after the snapshot\n")
     paths = ["docs", "docs/a b.txt", "docs/\u00e9t\u00e9.bin", "link", "absent.txt"]
 
-    metadata = snapshot_paths_metadata(repo, prepared, paths)
+    with open_git_objects(repo) as objects:
+        metadata = snapshot_paths_metadata(objects, prepared, paths)
+        with pytest.raises(WorktreeError, match="Invalid restore path"):
+            snapshot_paths_metadata(objects, prepared, ["docs/"])
 
     def digest(content: bytes) -> str:
         return f"sha256:{hashlib.sha256(content).hexdigest()}"
@@ -917,7 +919,3 @@ def test_snapshot_paths_metadata_reads_every_path_from_the_prepared_tree(tmp_pat
         "link": ("symlink", digest(b"docs/a b.txt")),
         "absent.txt": None,
     }
-    for path in paths:
-        assert snapshot_path_metadata(repo, prepared, path) == metadata[path]
-    with pytest.raises(WorktreeError, match="Invalid restore path"):
-        snapshot_paths_metadata(repo, prepared, ["docs/"])

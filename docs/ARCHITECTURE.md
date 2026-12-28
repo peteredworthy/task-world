@@ -219,6 +219,7 @@ task-world/
 │   │   ├── project_init.py    # Project initialization
 │   │   ├── utils.py           # Git utility functions
 │   │   ├── errors.py          # Git-specific error types
+│   │   ├── objects.py         # Object reads and tree comparison through one Git process
 │   │   ├── repos.py           # RepoInfo, BranchInfo, list_repos, get_repo, list_branches
 │   │   ├── diff/              # Diff generation (absorbed from diff_ops, cached_diff_ops, cache)
 │   │   │   ├── diff_ops.py    # Diff generation (branch/commit/task scopes)
@@ -312,6 +313,7 @@ task-world/
 │   │   ├── archival_readers.py # Session-owned bounded archival and patch-attempt reads
 │   │   ├── file_state_readers.py # Session-owned bounded file-state and artifact authorization reads
 	│   │   ├── maintained_writers.py # Transaction-scoped event-summary and artifact-reference writers
+│   │   ├── snapshot_contents.py # Checks a prepared snapshot against the trees a run has accepted
 │   │   ├── snapshot_publication.py # Outbox-owned exact snapshot-ref publication effect
 │   │   ├── snapshot_cleanup.py # Outbox-owned snapshot and managed-ref cleanup effect
 │   │   ├── runner_recovery.py # Outbox-owned runner baseline restoration and acknowledgement effect

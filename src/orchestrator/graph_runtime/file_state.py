@@ -7,7 +7,7 @@ import math
 import os
 import shutil
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fnmatch import fnmatch
 from pathlib import Path
 from typing import cast
@@ -63,11 +63,38 @@ class CleanupApplication:
 
 
 @dataclass(frozen=True)
+class AcceptedTrees:
+    """The trees whose content the run has already accepted.
+
+    ``baseline`` was captured before this execution's agent started. It is None while
+    that capture is being made, and HEAD stands in for it. ``earlier`` holds the
+    baselines of the run's other executions, because an execution may bring back a
+    file that another one deleted.
+    """
+
+    baseline: str | None = None
+    earlier: tuple[str, ...] = ()
+
+    @property
+    def trees(self) -> tuple[str, ...]:
+        return self.earlier if self.baseline is None else (self.baseline, *self.earlier)
+
+
+@dataclass(frozen=True)
+class HiddenChanges:
+    """Where a snapshot differs from HEAD although ``git status`` did not say so."""
+
+    paths: tuple[FileStatePath, ...] = ()
+    since_baseline: tuple[FileStatePath, ...] = ()
+
+
+@dataclass(frozen=True)
 class WorktreeFileStateBaseline:
     """The pre-execution status used to isolate an execution's file delta."""
 
     status: WorktreeStatus
     fingerprints: dict[tuple[str, str], str]
+    accepted: AcceptedTrees = AcceptedTrees()
 
 
 def collect_worktree_status(
@@ -114,8 +141,8 @@ def collect_worktree_status(
             if prefix == "2" and original_path is None and "\t" in relpath:
                 relpath, original_path = relpath.split("\t", maxsplit=1)
             tracked.append(
-                _left_out_path_with_metadata(
-                    path, relpath, active_policy, status=status, left_out=left_out[relpath]
+                stored_path_with_metadata(
+                    path, relpath, active_policy, status=status, stored=left_out[relpath]
                 )
                 if relpath in left_out
                 else _path_with_metadata(path, relpath, "tracked", active_policy, status=status)
@@ -161,21 +188,16 @@ def capture_file_state_boundary(
         status = _status_since_baseline(worktree_path, status, baseline)
     classification = classify_file_state(status, active_policy)
     if classification.verdict == "rejected":
-        rejection_record: dict[str, object] = {
-            "record_kind": "file_state_rejected",
-            "run_id": run_id,
-            "node_id": node_id,
-            "execution_id": execution_id,
-            "base_snapshot_id": base_snapshot_id,
-            "reason": "file_state_rejected",
-            "classifications": [entry.to_record() for entry in classification.paths],
-            "rejected_paths": [entry.to_record() for entry in classification.rejected_paths],
-            "residue": [entry.to_record() for entry in classification.residue],
-        }
         return FileStateBoundaryResult(
             classification=classification,
             output_record=None,
-            rejection_record=rejection_record,
+            rejection_record=file_state_rejection_record(
+                classification,
+                run_id=run_id,
+                node_id=node_id,
+                execution_id=execution_id,
+                base_snapshot_id=base_snapshot_id,
+            ),
             snapshot_result=None,
         )
 
@@ -203,6 +225,27 @@ def capture_file_state_boundary(
     )
 
 
+def file_state_rejection_record(
+    classification: FileStateClassification,
+    *,
+    run_id: str,
+    node_id: str,
+    execution_id: str,
+    base_snapshot_id: str,
+) -> dict[str, object]:
+    return {
+        "record_kind": "file_state_rejected",
+        "run_id": run_id,
+        "node_id": node_id,
+        "execution_id": execution_id,
+        "base_snapshot_id": base_snapshot_id,
+        "reason": "file_state_rejected",
+        "classifications": [entry.to_record() for entry in classification.paths],
+        "rejected_paths": [entry.to_record() for entry in classification.rejected_paths],
+        "residue": [entry.to_record() for entry in classification.residue],
+    }
+
+
 def file_state_output_record(
     boundary: FileStateBoundaryResult,
     snapshot: PreparedSnapshot | SnapshotResult,
@@ -212,12 +255,17 @@ def file_state_output_record(
     base_snapshot_id: str,
     worktree_path: str | Path | None = None,
     inspection_boundary_entries: list[dict[str, str]] | None = None,
+    hidden: HiddenChanges = HiddenChanges(),
 ) -> dict[str, object]:
-    """Bind an accepted classification to its already-prepared managed tree."""
+    """Bind an accepted classification to its already-prepared managed tree.
+
+    ``hidden`` holds the changes that only the capture of that tree could find.
+    """
     if boundary.classification.verdict == "rejected":
         raise WorktreeError("rejected file-state boundary cannot own a snapshot")
+    classification = _with_hidden(boundary.classification, hidden.since_baseline, hidden)
     record = _file_state_output_record(
-        classification=boundary.classification,
+        classification=classification,
         snapshot_result=SnapshotResult(**snapshot.__dict__),
         node_id=node_id,
         execution_id=execution_id,
@@ -228,9 +276,13 @@ def file_state_output_record(
             worktree_path,
             snapshot,
             (
-                boundary.inspection_classification or boundary.classification
+                _with_hidden(
+                    boundary.inspection_classification or boundary.classification,
+                    hidden.paths,
+                    hidden,
+                )
                 if inspection_boundary_entries is not None
-                else boundary.classification
+                else classification
             ),
             file_state_record_id=f"file-state-{execution_id}",
             boundary_entries=(
@@ -295,6 +347,26 @@ def apply_cleanup_requested(
         ),
         deleted_snapshot_ref=deleted,
     )
+
+
+def _with_hidden(
+    classification: FileStateClassification,
+    listed: tuple[FileStatePath, ...],
+    hidden: HiddenChanges,
+) -> FileStateClassification:
+    """Add changes whose content has been checked already.
+
+    An edit that status reported before the execution, and that has been hidden since,
+    looks restored in ``classification``. That entry goes.
+    """
+    if not hidden.paths:
+        return classification
+    unreported = {path.path for path in hidden.paths}
+    added = classify_file_state(
+        WorktreeStatus(tracked_modified=listed), default_file_state_policy()
+    ).paths
+    kept = (path for path in classification.paths if path.path not in unreported)
+    return replace(classification, paths=tuple(sorted((*kept, *added), key=lambda path: path.path)))
 
 
 def _file_state_record_payload(record: dict[str, object] | FileStateRecord) -> dict[str, object]:
@@ -399,17 +471,21 @@ def _cleanup_superseding_record(
     return record
 
 
+# How many fields come before the path in a changed, a renamed and an unmerged record.
+_FIELDS_BEFORE_PATH = {"1": 8, "2": 9, "u": 10}
+
+
 def _tracked_status_and_path(line: str) -> tuple[str, str]:
-    maxsplit = 9 if line.startswith("2 ") else 8
-    fields = line.split(" ", maxsplit=maxsplit)
-    if len(fields) >= maxsplit + 1:
-        return fields[1], fields[maxsplit]
-    return "modified", line.rsplit(" ", maxsplit=1)[-1]
+    path_field = _FIELDS_BEFORE_PATH[line[0]]
+    fields = line.split(" ", maxsplit=path_field)
+    if len(fields) <= path_field:
+        raise WorktreeError("malformed git porcelain-v2 record")
+    return fields[1], fields[path_field]
 
 
 @dataclass(frozen=True)
-class _LeftOutFile:
-    """A file that a sparse checkout left off the disk, as the index holds it."""
+class StoredFile:
+    """A file or link as Git holds it, which need not be what is on disk."""
 
     is_link: bool
     content: bytes
@@ -417,7 +493,7 @@ class _LeftOutFile:
 
 def _changed_left_out_files(
     worktree_path: Path, records: list[tuple[str, str | None]]
-) -> dict[str, _LeftOutFile]:
+) -> dict[str, StoredFile]:
     """Read the changed files that only the index holds.
 
     A snapshot takes these from the index, so the checks have to as well. No Git
@@ -439,7 +515,7 @@ def _changed_left_out_files(
             found[relpath] = (index_mode, line.split(" ", 8)[7])
     contents = read_blobs(worktree_path, (object_id for _, object_id in found.values()))
     return {
-        relpath: _LeftOutFile(is_link=mode == _LINK_MODE, content=contents[object_id])
+        relpath: StoredFile(is_link=mode == _LINK_MODE, content=contents[object_id])
         for relpath, (mode, object_id) in found.items()
     }
 
@@ -486,7 +562,7 @@ def _path_with_metadata(
         if secret_name_matches(normalized, policy):
             data = full_path.read_bytes()
             entropy = _shannon_entropy(data)
-        if _declared_external_artifact(normalized, policy):
+        if declared_external_artifact(normalized, policy):
             content_hash = _sha256_file(full_path)
     return FileStatePath(
         path=normalized,
@@ -500,37 +576,40 @@ def _path_with_metadata(
     )
 
 
-def _left_out_path_with_metadata(
+def stored_path_with_metadata(
     worktree_path: Path,
     relpath: str,
     policy: FileStatePolicy,
     *,
     status: str,
-    left_out: _LeftOutFile,
+    stored: StoredFile,
+    kind: FileStatePathKind = "tracked",
 ) -> FileStatePath:
     """Give the classifier what ``_path_with_metadata`` would if the file were on disk."""
     full_path = worktree_path / relpath
     repo_escape = _repo_escape(worktree_path, relpath, full_path)
-    if left_out.is_link:
-        target = os.fsdecode(left_out.content)
+    if stored.is_link:
+        target = os.fsdecode(stored.content)
         return FileStatePath(
             path=relpath,
-            kind="tracked",
+            kind=kind,
             status=status,
             repo_escape=repo_escape,
             symlink_escape=_resolves_outside(worktree_path, full_path.parent / target),
             left_out_content=f"symlink:{target}",
         )
+    digest = f"sha256:{hashlib.sha256(stored.content).hexdigest()}"
     return FileStatePath(
         path=relpath,
-        kind="tracked",
+        kind=kind,
         status=status,
-        size_bytes=len(left_out.content),
+        size_bytes=len(stored.content),
         entropy=(
-            _shannon_entropy(left_out.content) if secret_name_matches(relpath, policy) else None
+            _shannon_entropy(stored.content) if secret_name_matches(relpath, policy) else None
         ),
+        content_hash=digest if declared_external_artifact(relpath, policy) else None,
         repo_escape=repo_escape,
-        left_out_content=f"file:sha256:{hashlib.sha256(left_out.content).hexdigest()}",
+        left_out_content=f"file:{digest}",
     )
 
 
@@ -689,7 +768,7 @@ def _is_declared_tool_cache(path: str, kind: FileStatePathKind, policy: FileStat
     )
 
 
-def _declared_external_artifact(path: str, policy: FileStatePolicy) -> bool:
+def declared_external_artifact(path: str, policy: FileStatePolicy) -> bool:
     normalized = path.replace("\\", "/").strip("/")
     return any(
         declaration.classification == "external_artifact"
@@ -754,6 +833,8 @@ def _run_git(cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
         for key, value in os.environ.items()
         if key not in {"GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"}
     }
+    # A ref that replaces HEAD's tree would otherwise make an edit look committed.
+    env["GIT_NO_REPLACE_OBJECTS"] = "1"
     try:
         result = subprocess.run(
             git_command(cwd, *args, executable=_git_executable()),

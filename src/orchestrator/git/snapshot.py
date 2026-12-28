@@ -9,7 +9,7 @@ import subprocess
 import tarfile
 import tempfile
 import uuid
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +19,7 @@ from orchestrator.git.errors import (
     SnapshotSubmoduleUnsupportedError,
     WorktreeError,
 )
+from orchestrator.git.objects import GitObjects
 from orchestrator.git.process import git_command
 from orchestrator.git.snapshot_index import SnapshotIndexCache
 from orchestrator.git.sparse_checkout import (
@@ -225,7 +226,7 @@ def worktree_tree_against_snapshot(
         char not in "0123456789abcdef" for char in expected_commit_sha
     ):
         raise WorktreeError("Snapshot comparison requires a full Git commit identity")
-    env = {**_git_env(), "GIT_NO_REPLACE_OBJECTS": "1"}
+    env = _git_env()
     cache_roots = _canonical_cache_roots(exclude_untracked_cache_paths or [])
     cache_excludes = [f":(top,exclude,literal){root}" for root in cache_roots]
     _require_audit_tree_without_submodules(path, expected_commit_sha, env)
@@ -349,123 +350,62 @@ def confirm_or_publish_snapshot(
     return publish_snapshot(path, prepared)
 
 
-def snapshot_path_metadata(
-    worktree_path: str | Path,
-    prepared: PreparedSnapshot,
-    relative_path: str,
-) -> SnapshotPathMetadata | None:
-    """Read a literal path from an un-published prepared tree, never the live worktree."""
-    return snapshot_paths_metadata(worktree_path, prepared, [relative_path])[relative_path]
+def open_git_objects(worktree_path: str | Path) -> GitObjects:
+    """Read any number of the repository's objects in one Git process."""
+    return GitObjects(_require_worktree_path(worktree_path), _git_env(), _git_executable())
 
 
 def snapshot_paths_metadata(
-    worktree_path: str | Path,
-    prepared: PreparedSnapshot,
-    relative_paths: list[str],
+    objects: GitObjects, prepared: PreparedSnapshot, relative_paths: list[str]
 ) -> dict[str, SnapshotPathMetadata | None]:
     """Read literal paths from an un-published prepared tree, never the live worktree.
 
-    One `ls-tree` per argv-sized batch of paths and one `cat-file --batch` for
-    every blob, instead of two git processes per path: a 400-file change took
-    about 15 s per runner boundary that way. A path absent from the tree, or
-    neither a blob nor a tree, maps to None.
+    A path absent from the tree, or neither a blob nor a tree, maps to None.
     """
-    path = _require_worktree_path(worktree_path)
-    wanted = list(dict.fromkeys(_validate_restore_path(item) for item in relative_paths))
-    env = _git_env()
-    listed: dict[str, tuple[str, str, str, str]] = {}
-    # `-r -t` lists a requested directory's own tree entry even when another
-    # requested path lies inside it; plain `ls-tree` would list only the child.
-    for batch in _pathspec_batches([_literal_pathspec(item) for item in wanted]):
-        output = _run_git(
-            path, ["ls-tree", "-r", "-t", "-z", prepared.commit_sha, "--", *batch], env
-        ).stdout
-        for entry in output.split("\0"):
-            header, _, tree_path = entry.partition("\t")
-            fields = header.split(" ")
-            if len(fields) == 3:
-                mode, object_type, object_id = fields
-                listed[tree_path] = (mode, object_type, object_id, entry)
-    blob_digests = _blob_sha256_digests(
-        path,
-        sorted({object_id for _, kind, object_id, _ in listed.values() if kind == "blob"}),
-        env,
-    )
+    entries = {
+        path: objects.entry(prepared.tree_sha, _validate_restore_path(path))
+        for path in relative_paths
+    }
+    blob_ids = {entry.object_id for entry in entries.values() if entry and entry.is_content}
+    digests = {
+        object_id: f"sha256:{hashlib.sha256(content).hexdigest()}"
+        for object_id, content in objects.blobs(sorted(blob_ids))
+    }
     metadata: dict[str, SnapshotPathMetadata | None] = {}
-    for relative_path in wanted:
-        found = listed.get(relative_path)
-        if found is None:
-            metadata[relative_path] = None
-            continue
-        mode, object_type, object_id, entry = found
-        if object_type == "blob":
-            metadata[relative_path] = SnapshotPathMetadata(
-                file_type="symlink" if mode == "120000" else "file",
-                fingerprint=blob_digests[object_id],
-            )
-        elif object_type == "tree":
-            metadata[relative_path] = SnapshotPathMetadata(
+    for path, entry in entries.items():
+        if entry is None or not (entry.is_content or entry.is_tree):
+            metadata[path] = None
+        elif entry.is_tree:
+            listed = f"{entry.mode} tree {entry.object_id}\t{path}"
+            metadata[path] = SnapshotPathMetadata(
                 file_type="directory",
-                fingerprint=f"sha256:{hashlib.sha256(entry.encode()).hexdigest()}",
+                fingerprint=f"sha256:{hashlib.sha256(listed.encode()).hexdigest()}",
             )
         else:
-            metadata[relative_path] = None
+            metadata[path] = SnapshotPathMetadata(
+                file_type="symlink" if entry.is_link else "file",
+                fingerprint=digests[entry.object_id],
+            )
     return metadata
 
 
-def _blob_sha256_digests(
-    worktree: Path, object_ids: list[str], env: dict[str, str]
-) -> dict[str, str]:
-    """SHA-256 of each blob's content, read through one binary `cat-file --batch`."""
-    return {
-        object_id: f"sha256:{hashlib.sha256(content).hexdigest()}"
-        for object_id, content in _each_blob(worktree, object_ids, env)
-    }
-
-
 def read_blobs(worktree_path: str | Path, object_ids: Iterable[str]) -> dict[str, bytes]:
-    """Read blobs by object ID in one Git process, or in none when there are none.
+    """Read blobs by object ID in one Git process, or in none when there are none."""
+    with open_git_objects(worktree_path) as objects:
+        return dict(objects.blobs(sorted(set(object_ids))))
 
-    This is the content a tree holds under that ID. A replacement object, which
-    the repository's refs can define, never stands in for it.
-    """
-    env = {**_git_env(), "GIT_NO_REPLACE_OBJECTS": "1"}
+
+def staged_object_id(worktree_path: str | Path, relative_path: str) -> str | None:
+    """Return the ID that staging a file or link now would give it, without staging it."""
     path = _require_worktree_path(worktree_path)
-    return dict(_each_blob(path, sorted(set(object_ids)), env))
-
-
-def _each_blob(
-    worktree: Path, object_ids: list[str], env: dict[str, str]
-) -> Iterator[tuple[str, bytes]]:
-    if not object_ids:
-        return
-    try:
-        result = subprocess.run(
-            git_command(worktree, "cat-file", "--batch", executable=_git_executable()),
-            close_fds=False,
-            input="".join(f"{object_id}\n" for object_id in object_ids).encode("ascii"),
-            capture_output=True,
-            timeout=300,
-            env=env,
-            check=False,
-        )
-    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
-        raise WorktreeError(f"Failed to inspect snapshot blobs: {exc}") from exc
-    if result.returncode != 0:
-        raise WorktreeError("Failed to inspect snapshot blobs")
-    output = result.stdout
-    position = 0
-    for object_id in object_ids:
-        header_end = output.find(b"\n", position)
-        header = output[position:header_end].split(b" ")
-        if header_end < 0 or len(header) != 3 or header[0].decode("ascii") != object_id:
-            raise WorktreeError(f"Failed to inspect snapshot blob {object_id}")
-        size = int(header[2])
-        content = output[header_end + 1 : header_end + 1 + size]
-        if len(content) != size:
-            raise WorktreeError(f"Snapshot blob {object_id} was truncated")
-        yield object_id, content
-        position = header_end + 1 + size + 1
+    target = path / relative_path
+    if target.is_symlink():
+        args, stdin = ["hash-object", "--no-filters", "--stdin"], os.fsencode(target.readlink())
+    elif target.is_file():
+        args, stdin = ["hash-object", "--", relative_path], b""
+    else:
+        return None
+    return _run_git_bytes(path, args, _git_env(), stdin).decode("ascii").strip()
 
 
 def ensure_snapshot_ref(
@@ -530,7 +470,7 @@ def verify_snapshot_ref(
     ref = f"{SNAPSHOT_REF_PREFIX}/{snapshot_id}"
     if expected_ref != ref:
         raise WorktreeError("Snapshot verification ref does not match its snapshot id")
-    env = {**_git_env(), "GIT_NO_REPLACE_OBJECTS": "1"}
+    env = _git_env()
     observed = _read_snapshot_ref(path, ref, env)
     if observed is None:
         raise WorktreeError("Snapshot verification ref does not exist")
@@ -844,6 +784,9 @@ def _git_env() -> dict[str, str]:
         if key not in {"GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"}
     }
     env["PRE_COMMIT_ALLOW_NO_CONFIG"] = "1"
+    # Refs can define an object to use in place of another, and an agent can write
+    # refs. A snapshot must hold, and restore, what its own objects say.
+    env["GIT_NO_REPLACE_OBJECTS"] = "1"
     return env
 
 

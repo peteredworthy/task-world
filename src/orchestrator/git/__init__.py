@@ -86,6 +86,7 @@ from orchestrator.git.seed import (
     classify_seed_staleness,
     resolve_branch_sha,
 )
+from orchestrator.git.objects import GitObjects, TreeChange, TreeEntry
 from orchestrator.git.snapshot_index import SnapshotIndexCache
 from orchestrator.git.snapshot import (
     SelectiveRestoreResult,
@@ -96,15 +97,16 @@ from orchestrator.git.snapshot import (
     confirm_or_publish_snapshot,
     read_blobs,
     publish_snapshot,
+    open_git_objects,
     ensure_snapshot_ref,
     verify_snapshot_ref,
     delete_snapshot_ref,
     restore,
     restore_paths,
     restore_baseline_worktree,
-    snapshot_path_metadata,
     snapshot_paths_metadata,
     snapshot,
+    staged_object_id,
     worktree_tree,
     worktree_tree_against_snapshot,
 )
@@ -168,6 +170,7 @@ __all__ = [
     "GitCommandError",
     "GitDiffOps",
     "GitError",
+    "GitObjects",
     "GIT_ADD_TIMEOUT_SECONDS",
     "GIT_COMMIT_TIMEOUT_SECONDS",
     "GIT_QUICK_TIMEOUT_SECONDS",
@@ -188,10 +191,13 @@ __all__ = [
     "read_blobs",
     "confirm_or_publish_snapshot",
     "publish_snapshot",
+    "open_git_objects",
     "ensure_snapshot_ref",
     "verify_snapshot_ref",
     "SelectiveRestoreResult",
     "SnapshotPathMetadata",
+    "TreeChange",
+    "TreeEntry",
     "TestRunResult",
     "TestRunner",
     "TestSummary",
@@ -250,8 +256,8 @@ __all__ = [
     "restore_paths",
     "restore_baseline_worktree",
     "snapshot",
-    "snapshot_path_metadata",
     "snapshot_paths_metadata",
+    "staged_object_id",
     "worktree_tree",
     "worktree_tree_against_snapshot",
 ]

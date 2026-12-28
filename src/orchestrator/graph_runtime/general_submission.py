@@ -10,7 +10,7 @@ import hashlib
 import inspect
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import datetime
-from typing import Any, Protocol, cast
+from typing import Any, NoReturn, Protocol, cast
 
 from orchestrator.artifacts import ArtifactStore
 from orchestrator.config import FailureDiagnostic
@@ -46,6 +46,7 @@ from orchestrator.graph_runtime.errors import (
 from orchestrator.graph_runtime.file_state import (
     capture_file_state_boundary,
     file_state_output_record,
+    file_state_rejection_record,
 )
 from orchestrator.graph_runtime.gate_ownership import GateOwnership
 from orchestrator.graph_runtime.submission_gate import (
@@ -310,55 +311,36 @@ class GeneralSubmissionOrchestrator:
             lock_held=True,
         )
         if boundary.rejection_record is not None:
-            payload: dict[str, object] = {
-                "output_records": [],
-                "file_state_rejected": boundary.rejection_record,
-            }
-            result = await self.runtime.handle_command_retry_stale(
-                context.run_id,
-                observed_position,
-                "stage_runner_submission",
-                {
-                    "node_id": context.node_id,
-                    "execution_id": context.execution_id,
-                    "lease_id": context.lease_id,
-                    "lease_generation": context.lease_generation,
-                    "base_snapshot_id": context.base_snapshot_id,
-                    "observed_graph_position": observed_position,
-                    "idempotency_key": f"{context.dispatch_event_id}:{context.execution_id}:file-state-rejected",
-                    "payload_hash": _payload_hash(payload),
-                    "payload": payload,
-                    "staged_snapshot_id": context.base_snapshot_id,
-                    "staged_snapshot_ref": f"refs/orchestrator/snapshots/{context.base_snapshot_id}",
-                    "staged_commit_sha": "0" * 40,
-                    "staged_tree_sha": "0" * 40,
-                    "boundary_hash": boundary_manifest_hash(
-                        "0" * 40, [], [], context.cache_authority_hash
-                    ),
-                    "boundary_entries": [],
-                    "cache_authority_hash": context.cache_authority_hash,
-                    "cache_roots": [],
-                    "cache_status_evidence": [],
-                    "complete_node": False,
-                },
-            )
-            if any(event.event_type == "file_state_rejected" for event in result.events):
-                raise CompromisedFileStateError(
-                    "runner file-state boundary rejected; recovery awaits runner exit"
-                )
-            raise ValueError("submit callback rejected: file-state boundary rejected")
+            await self._reject_file_state(context, observed_position, boundary.rejection_record)
         payload: dict[str, object] = {"output_records": submitted}
-        staged = await self.runtime.run_worktree_boundary(
-            self.runtime.capture_runner_boundary,
-            context.worktree_path,
-            self.runtime.authority_file_state_policy(context),
-            self.runtime.authority_cache_policy(context),
-            "submission",
-            snapshot_id=self.runtime.managed_snapshot_id("staged", context.execution_id),
-            force_include_paths=list(boundary.force_include_paths),
-            observed_status=boundary.observed_status,
-            lock_held=True,
-        )
+        try:
+            staged = await self.runtime.run_worktree_boundary(
+                self.runtime.capture_runner_boundary,
+                context.worktree_path,
+                self.runtime.authority_file_state_policy(context),
+                self.runtime.authority_cache_policy(context),
+                "submission",
+                snapshot_id=self.runtime.managed_snapshot_id("staged", context.execution_id),
+                force_include_paths=list(boundary.force_include_paths),
+                observed_status=boundary.observed_status,
+                baseline=self.runtime.file_state_baselines.get(context.execution_id),
+                lock_held=True,
+            )
+        except CompromisedFileStateError as exc:
+            if exc.classification is None:
+                raise
+            # Only the prepared tree shows what the agent committed or hid from status.
+            await self._reject_file_state(
+                context,
+                observed_position,
+                file_state_rejection_record(
+                    exc.classification,
+                    run_id=context.run_id,
+                    node_id=context.node_id,
+                    execution_id=context.execution_id,
+                    base_snapshot_id=context.base_snapshot_id,
+                ),
+            )
         validation_witness: dict[str, Any] | None = None
         if quality_gate and self.runtime.requires_submission_quality_gate(context):
             baseline = await self.runtime.load_submission_gate_baseline(context)
@@ -425,6 +407,7 @@ class GeneralSubmissionOrchestrator:
                 base_snapshot_id=context.base_snapshot_id,
                 worktree_path=context.worktree_path,
                 inspection_boundary_entries=staged.entries,
+                hidden=staged.hidden,
                 lock_held=True,
             )
         )
@@ -492,6 +475,51 @@ class GeneralSubmissionOrchestrator:
             execution_id=context.execution_id,
             graph_position=result.projection_position,
         )
+
+    async def _reject_file_state(
+        self,
+        context: GeneralSubmissionContext,
+        observed_position: int,
+        rejection_record: dict[str, object],
+    ) -> NoReturn:
+        """Record which paths were rejected, then refuse the submission."""
+        payload: dict[str, object] = {
+            "output_records": [],
+            "file_state_rejected": rejection_record,
+        }
+        result = await self.runtime.handle_command_retry_stale(
+            context.run_id,
+            observed_position,
+            "stage_runner_submission",
+            {
+                "node_id": context.node_id,
+                "execution_id": context.execution_id,
+                "lease_id": context.lease_id,
+                "lease_generation": context.lease_generation,
+                "base_snapshot_id": context.base_snapshot_id,
+                "observed_graph_position": observed_position,
+                "idempotency_key": f"{context.dispatch_event_id}:{context.execution_id}:file-state-rejected",
+                "payload_hash": _payload_hash(payload),
+                "payload": payload,
+                "staged_snapshot_id": context.base_snapshot_id,
+                "staged_snapshot_ref": f"refs/orchestrator/snapshots/{context.base_snapshot_id}",
+                "staged_commit_sha": "0" * 40,
+                "staged_tree_sha": "0" * 40,
+                "boundary_hash": boundary_manifest_hash(
+                    "0" * 40, [], [], context.cache_authority_hash
+                ),
+                "boundary_entries": [],
+                "cache_authority_hash": context.cache_authority_hash,
+                "cache_roots": [],
+                "cache_status_evidence": [],
+                "complete_node": False,
+            },
+        )
+        if any(event.event_type == "file_state_rejected" for event in result.events):
+            raise CompromisedFileStateError(
+                "runner file-state boundary rejected; recovery awaits runner exit"
+            )
+        raise ValueError("submit callback rejected: file-state boundary rejected")
 
 
 def _is_callback_conflict(events: Sequence[EventEnvelope]) -> bool:

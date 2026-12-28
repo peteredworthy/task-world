@@ -62,6 +62,7 @@ from orchestrator.graph_runtime.errors import (
     validate_submission_execution_identity,
 )
 from orchestrator.graph_runtime.file_state import (
+    HiddenChanges,
     WorktreeFileStateBaseline,
     capture_file_state_boundary,
     file_state_output_record,
@@ -136,6 +137,8 @@ class RunnerBoundaryResult(Protocol):
     def cache_roots(self) -> list[dict[str, str] | str]: ...
     @property
     def cache_status_evidence(self) -> list[dict[str, str]]: ...
+    @property
+    def hidden(self) -> HiddenChanges: ...
 
 
 class WorktreeBoundary(Protocol):
@@ -235,6 +238,7 @@ class DecisionSubmissionRuntime[Context: DecisionSubmissionContext](Protocol):
         snapshot_id: str | None = None,
         force_include_paths: list[str] | None = None,
         observed_status: WorktreeStatus | None = None,
+        baseline: WorktreeFileStateBaseline | None = None,
     ) -> RunnerBoundaryResult: ...
     def managed_snapshot_id(self, kind: str, execution_id: str) -> str: ...
     def callback_conflict_reason(self, events: list[EventEnvelope]) -> str | None: ...
@@ -784,6 +788,7 @@ class DecisionSubmissionOrchestrator[Context: DecisionSubmissionContext]:
             snapshot_id=self.runtime.managed_snapshot_id("staged", context.execution_id),
             force_include_paths=list(boundary.force_include_paths),
             observed_status=boundary.observed_status,
+            baseline=self.runtime.file_state_baselines.get(context.execution_id),
             lock_held=True,
         )
 
@@ -883,6 +888,7 @@ class DecisionSubmissionOrchestrator[Context: DecisionSubmissionContext]:
                         base_snapshot_id=context.base_snapshot_id,
                         worktree_path=context.worktree_path,
                         inspection_boundary_entries=staged.entries,
+                        hidden=staged.hidden,
                         lock_held=True,
                     )
                 )
