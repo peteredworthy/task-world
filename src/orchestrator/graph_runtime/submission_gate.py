@@ -16,7 +16,7 @@ import tempfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from time import perf_counter
+from time import perf_counter, sleep
 from typing import Protocol, Any, Literal, cast
 
 import yaml
@@ -52,6 +52,7 @@ SUBMISSION_GATE_TIMEOUT_SECONDS = 180.0
 PROJECT_SUBMISSION_GATE_TIMEOUT_SECONDS = 600.0
 SUBMISSION_GATE_WORKSPACE_SETUP_TIMEOUT_SECONDS = 15.0
 SUBMISSION_GATE_WORKSPACE_CLEANUP_TIMEOUT_SECONDS = 15.0
+_WORKTREE_COMMAND_RETRY_DELAYS_SECONDS = (0.05, 0.1, 0.2, 0.4)
 SUBMISSION_GATE_MAX_COMMANDS = 8
 SUBMISSION_GATE_MAX_COMMAND_CHARS = 8_192
 SUBMISSION_GATE_MAX_FAILED_TEST_IDS = 64
@@ -2082,30 +2083,16 @@ def _cleanup_submission_gate_workspace(
     removal_error = ""
     deadline = perf_counter() + SUBMISSION_GATE_WORKSPACE_CLEANUP_TIMEOUT_SECONDS
     if workspace.checkout.exists():
-        result = _run_gate_git(
+        # The second --force covers a gate that ran `git worktree lock`. Only
+        # this exact disposable checkout is removed; never prune unrelated
+        # repository registrations.
+        result = _run_gate_worktree_command(
             source_worktree,
-            ["worktree", "remove", "--force", str(workspace.checkout)],
-            check=False,
+            ["remove", "--force", "--force", str(workspace.checkout)],
             deadline=deadline,
         )
         if result.returncode != 0:
-            # A gate can invoke `git worktree lock`; unlock only this exact
-            # disposable checkout and retry the supported removal. Never prune
-            # unrelated repository registrations.
-            _run_gate_git(
-                source_worktree,
-                ["worktree", "unlock", str(workspace.checkout)],
-                check=False,
-                deadline=deadline,
-            )
-            retry = _run_gate_git(
-                source_worktree,
-                ["worktree", "remove", "--force", str(workspace.checkout)],
-                check=False,
-                deadline=deadline,
-            )
-            if retry.returncode != 0:
-                removal_error = retry.stderr.strip() or result.stderr.strip()
+            removal_error = result.stderr.strip()
     registered = _gate_worktree_is_registered(
         source_worktree,
         workspace.checkout,
@@ -2128,12 +2115,7 @@ def _gate_worktree_is_registered(
     *,
     deadline: float,
 ) -> bool:
-    result = _run_gate_git(
-        source_worktree,
-        ["worktree", "list", "--porcelain"],
-        check=False,
-        deadline=deadline,
-    )
+    result = _run_gate_worktree_command(source_worktree, ["list", "--porcelain"], deadline=deadline)
     if result.returncode != 0:
         raise SubmissionQualityGateError(
             f"submission quality gate could not verify workspace cleanup: {result.stderr.strip()}"
@@ -2143,6 +2125,28 @@ def _gate_worktree_is_registered(
         line.startswith("worktree ") and Path(line.removeprefix("worktree ")).resolve() == expected
         for line in result.stdout.splitlines()
     )
+
+
+def _run_gate_worktree_command(
+    source_worktree: Path,
+    args: list[str],
+    *,
+    deadline: float,
+) -> subprocess.CompletedProcess[str]:
+    """Run ``git worktree`` again after a failure that may have been a race.
+
+    Every such command first reads the entry of each worktree in the repository,
+    and dies if another gate, run or person adds or removes one at that moment.
+    That failure is gone on a later attempt. Any other failure is still there on
+    the last attempt, whose result is returned for the caller to refuse.
+    """
+    result = _run_gate_git(source_worktree, ["worktree", *args], check=False, deadline=deadline)
+    for delay in _WORKTREE_COMMAND_RETRY_DELAYS_SECONDS:
+        if result.returncode == 0:
+            break
+        sleep(delay)
+        result = _run_gate_git(source_worktree, ["worktree", *args], check=False, deadline=deadline)
+    return result
 
 
 def _run_gate_git(

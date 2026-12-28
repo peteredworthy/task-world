@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 import hashlib
 import json
 import os
@@ -12,6 +14,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 from time import perf_counter
 from typing import Literal
 from zipfile import ZipFile
@@ -37,6 +40,7 @@ from orchestrator.graph_runtime import (
     submission_gate_commands_from_baseline,
     submission_gate_failure_fingerprint,
 )
+from orchestrator.graph_runtime.errors import WorktreeSettlementError
 from tests.git_repositories import git, start_repo
 from tests.unit.graph_test_utils import event
 
@@ -1185,6 +1189,122 @@ async def test_concurrent_gate_workspaces_are_unique_and_fully_removed(tmp_path:
     assert first_home != second_home
     assert first_home.exists() is False
     assert second_home.exists() is False
+
+
+def _registered_worktrees(repo: Path) -> set[Path]:
+    return {
+        Path(line.removeprefix("worktree ")).resolve()
+        for line in git(["worktree", "list", "--porcelain"], cwd=repo).splitlines()
+        if line.startswith("worktree ")
+    }
+
+
+@contextmanager
+def _worktree_removed_while_git_reads_it(
+    repo: Path, other: Path, *, when: Callable[[], bool]
+) -> Iterator[threading.Event]:
+    """Register ``other`` and remove its entry inside a read of it by another Git command.
+
+    Git blocks on a FIFO in the entry until the thread answers, so the removal
+    cannot fall before or after the read. Like Git, the removal also takes
+    ``.git/worktrees`` when no other entry is left. Reads that start while
+    ``when`` is false get the normal answer.
+    """
+    git(["worktree", "add", "--detach", str(other)], cwd=repo)
+    entry = repo / ".git" / "worktrees" / other.name
+    common_dir = entry / "commondir"
+    answer = common_dir.read_bytes()
+    common_dir.unlink()
+    os.mkfifo(common_dir)
+    removed, stopped = threading.Event(), threading.Event()
+
+    def answer_reads() -> None:
+        while not removed.is_set():
+            writer = os.open(common_dir, os.O_WRONLY)
+            try:
+                if stopped.is_set():
+                    return
+                if when():
+                    shutil.rmtree(entry)
+                    with suppress(OSError):
+                        entry.parent.rmdir()
+                    removed.set()
+                else:
+                    # The next reader needs its own FIFO, or it could share this one.
+                    common_dir.unlink()
+                    os.mkfifo(common_dir)
+                os.write(writer, answer)
+            finally:
+                os.close(writer)
+
+    thread = threading.Thread(target=answer_reads, daemon=True)
+    thread.start()
+    try:
+        yield removed
+    finally:
+        stopped.set()
+        if not removed.is_set():
+            os.close(os.open(common_dir, os.O_RDONLY | os.O_NONBLOCK))
+        thread.join(timeout=5)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("step", ["removal", "verification"])
+async def test_workspace_cleanup_survives_another_worktree_vanishing(
+    tmp_path: Path, step: str
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    commit, tree = _snapshot_identity(repo)
+    workspace = await prepare_read_only_execution_workspace(
+        source_worktree=repo, snapshot_commit_sha=commit, snapshot_tree_sha=tree
+    )
+
+    with _worktree_removed_while_git_reads_it(
+        repo,
+        tmp_path / "other-gate",
+        when=lambda: workspace.checkout.exists() is (step == "removal"),
+    ) as removed:
+        await cleanup_read_only_execution_workspace(source_worktree=repo, workspace=workspace)
+
+    assert removed.is_set()
+    assert not workspace.root.exists()
+    assert _registered_worktrees(repo) == {repo.resolve()}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("obstacle", "message"),
+    [
+        ("checkout deleted but registered", "Git still registers disposable checkout"),
+        ("another entry stays unreadable", "could not verify workspace cleanup: fatal: "),
+    ],
+)
+async def test_workspace_cleanup_refuses_a_lasting_obstacle(
+    tmp_path: Path, obstacle: str, message: str
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    commit, tree = _snapshot_identity(repo)
+    workspace = await prepare_read_only_execution_workspace(
+        source_worktree=repo, snapshot_commit_sha=commit, snapshot_tree_sha=tree
+    )
+    other = tmp_path / "other"
+    git(["worktree", "add", "--detach", str(other)], cwd=repo)
+    common_dir = repo / ".git" / "worktrees" / other.name / "commondir"
+    answer = common_dir.read_bytes()
+    try:
+        if obstacle == "checkout deleted but registered":
+            shutil.rmtree(workspace.checkout)
+        else:
+            common_dir.write_bytes(b"")
+        with pytest.raises(WorktreeSettlementError, match=message):
+            await cleanup_read_only_execution_workspace(source_worktree=repo, workspace=workspace)
+        common_dir.write_bytes(answer)
+        assert workspace.root.exists()
+        assert workspace.checkout.resolve() in _registered_worktrees(repo)
+    finally:
+        shutil.rmtree(workspace.root, ignore_errors=True)
 
 
 @pytest.mark.asyncio
