@@ -347,6 +347,13 @@ with `launchctl kickstart gui/$(id -u)/local.task-world.nightly-tests`. Remove i
 with `launchctl bootout gui/$(id -u)/local.task-world.nightly-tests` and delete
 `~/Library/LaunchAgents/local.task-world.nightly-tests.plist`.
 
+**Time limits.** A test that passes its `pytest-timeout` limit fails with `Timeout`,
+whatever it does afterwards: `tests/time_limits.py` repeats the interrupt until the
+test ends. The interrupt is raised inside the code that happens to run, so the run's
+events can show it as a product failure, such as `ProjectionCheckpointCodecError:
+immutable projection serialization failed: Failed in _serialize_frozen_map`. Look for
+what made the test slow, not for a defect in the interrupted code.
+
 **Managed Task World checks.** When the execution prompt declares
 `make test-host` as Task World's host validation command, use
 `make test-builder` in the builder workspace. This runs the default, graph

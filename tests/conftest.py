@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 import pytest
 from dotenv import load_dotenv
 
+from tests import time_limits
 from tests.git_repositories import GIT_GLOBAL_CONFIG
 from tests.qualification_audit import audit_qualification_nodes
 from tests.scheduling import CostRecorder, LongestFirstScheduling, load_costs, work_unit
@@ -211,7 +212,8 @@ def pytest_xdist_make_scheduler(
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Record test costs, and let --run-slow/--run-e2e relax the default markers."""
+    """Enforce time limits, record test costs and let --run-slow/--run-e2e relax the markers."""
+    config.pluginmanager.register(time_limits)
     if config.getoption("--record-test-costs") and not hasattr(config, "workerinput"):
         config.pluginmanager.register(CostRecorder())
     default_markexpr = "not slow and not e2e"
