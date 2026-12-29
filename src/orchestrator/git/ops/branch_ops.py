@@ -16,6 +16,7 @@ from orchestrator.git.errors import (
     MergeConflictError,
 )
 from orchestrator.git.identity import git_commit_environment
+from orchestrator.git.process import run_branch_command
 
 
 def _run_git(
@@ -45,6 +46,16 @@ def _run_git_with_identity(args: list[str], cwd: Path) -> subprocess.CompletedPr
     A merge asks for a committer even when it only stages its result.
     """
     return _run_git(args, cwd, env=git_commit_environment(cwd))
+
+
+def _run_git_reading_worktrees(args: list[str], cwd: Path) -> None:
+    """Run a git command that refuses a branch which another worktree uses."""
+    cmd = ["git"] + args
+    result = run_branch_command(
+        lambda: subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    )
+    if result.returncode:
+        raise GitCommandError(" ".join(cmd), result.returncode, result.stderr)
 
 
 def _branch_exists(repo_path: Path, branch: str) -> bool:
@@ -288,7 +299,7 @@ def sync_branch_to_worktree(repo_path: Path, branch: str, worktree_path: Path) -
     wt_head = _run_git(["rev-parse", "HEAD"], cwd=worktree_path).stdout.strip()
     branch_sha = _run_git(["rev-parse", branch], cwd=repo_path).stdout.strip()
     if wt_head != branch_sha:
-        _run_git(["branch", "-f", branch, wt_head], cwd=repo_path)
+        _run_git_reading_worktrees(["branch", "-f", branch, wt_head], cwd=repo_path)
 
 
 def merge_child_into_parent(
@@ -442,7 +453,11 @@ def _undo_merge_back(
     # A squash merge has no MERGE_HEAD, so `git merge --abort` would refuse. This also
     # discards staged changes: the user's own must already be stashed or committed.
     _run_git(["reset", "--merge"], cwd=repo_path)
-    _run_git(["switch", branch] if branch else ["switch", "--detach", commit], cwd=repo_path)
+    # Without the option, Git reads every other worktree's entry and dies if one vanishes
+    # meanwhile. It would also refuse a branch that another worktree uses as well, although
+    # this checkout was already on it.
+    target = ["--ignore-other-worktrees", branch] if branch else ["--detach", commit]
+    _run_git(["switch", *target], cwd=repo_path)
     if committed_index is not None:
         _run_git(["reset", "--soft", "HEAD~1"], cwd=repo_path)
         _run_git(["read-tree", committed_index], cwd=repo_path)
@@ -515,7 +530,7 @@ def merge_back(
     commit = _run_git(["rev-parse", "HEAD"], cwd=main_repo_path).stdout.strip()
 
     try:
-        _run_git(["checkout", source_branch], cwd=main_repo_path)
+        _run_git_reading_worktrees(["checkout", source_branch], cwd=main_repo_path)
         try:
             if strategy == "squash":
                 _run_git_with_identity(["merge", "--squash", run_branch], cwd=main_repo_path)

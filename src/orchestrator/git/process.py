@@ -1,4 +1,4 @@
-"""Start Git commands without copying the calling process, and repeat ``git worktree``."""
+"""Start Git commands without copying the calling process, and repeat those that met a race."""
 
 from __future__ import annotations
 
@@ -48,9 +48,41 @@ def run_worktree_command(
     ``attempt`` runs the command once without raising for its exit code. Pass
     ``checkout_never_began`` as ``may_repeat`` for ``git worktree add``.
     """
+    return _repeat_while(
+        lambda result: result.returncode == _GIT_DIED and may_repeat(), attempt, wait
+    )
+
+
+def run_branch_command(
+    attempt: Callable[[], subprocess.CompletedProcess[str]],
+    *,
+    wait: Callable[[float], None] = sleep,
+) -> subprocess.CompletedProcess[str]:
+    """Run ``git checkout <branch>`` or ``git branch -f`` again after the same race.
+
+    They read the entry of each worktree to refuse a branch that another one uses,
+    and die there before they change anything. The exit code does not tell that
+    apart: Git uses the same one for the refusal itself, for a lock that another
+    process holds, and for a filter that fails when files have already changed.
+    Those are returned at once.
+    """
+    return _repeat_while(_died_reading_worktrees, attempt, wait)
+
+
+def _died_reading_worktrees(result: subprocess.CompletedProcess[str]) -> bool:
+    """Tell whether Git's last line names the entries. It translates words, not paths."""
+    last_line = result.stderr.rstrip().rpartition("\n")[2]
+    return result.returncode == _GIT_DIED and ".git/worktrees" in last_line
+
+
+def _repeat_while(
+    met_a_race: Callable[[subprocess.CompletedProcess[_Output]], bool],
+    attempt: Callable[[], subprocess.CompletedProcess[_Output]],
+    wait: Callable[[float], None],
+) -> subprocess.CompletedProcess[_Output]:
     result = attempt()
     for delay in _WORKTREE_COMMAND_RETRY_DELAYS_SECONDS:
-        if result.returncode != _GIT_DIED or not may_repeat():
+        if not met_a_race(result):
             break
         wait(delay)
         result = attempt()

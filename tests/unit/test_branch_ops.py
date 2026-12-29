@@ -1,5 +1,6 @@
 """Integration tests for branch operations using real git repos."""
 
+import shlex
 import shutil
 from pathlib import Path
 from typing import Any
@@ -11,11 +12,13 @@ from orchestrator.git.errors import (
     BranchNotFoundError,
     BranchSafetyError,
     DirtyWorkingTreeError,
+    GitCommandError,
     GitError,
     MergeConflictError,
 )
 
 from tests.unit.git_helpers import _commit_file, _git
+from tests.worktree_races import unreadable_worktree, worktree_removed_while_git_reads_it
 
 
 @pytest.fixture
@@ -458,6 +461,178 @@ class TestMergeBack:
         with pytest.raises(GitError):
             merge_back(git_repo, run_branch, "main", dirty_action="stash")
         assert _checkout_state(git_repo) == before
+
+
+class TestMergeBackWhileOtherWorktreesChange:
+    """Other runs, gates and checks add and remove worktrees of the same repository."""
+
+    RUN_BRANCH = "orchestrator/run-test"
+
+    @pytest.fixture
+    def repo(self, git_repo: Path) -> Path:
+        """``topic`` is checked out, and ``main`` and the run branch have new commits."""
+        git_repo = git_repo.resolve()
+        _commit_file(git_repo, "shared.py", "x = 0\n", "Add shared")
+        _git(["branch", "topic"], cwd=git_repo)
+        _git(["checkout", "-b", self.RUN_BRANCH], cwd=git_repo)
+        _commit_file(git_repo, "feature.py", "# feature\n", "Add feature")
+        _git(["checkout", "main"], cwd=git_repo)
+        _commit_file(git_repo, "hotfix.py", "# hotfix\n", "Add hotfix")
+        _git(["checkout", "topic"], cwd=git_repo)
+        return git_repo
+
+    def _add_conflict(self, repo: Path) -> None:
+        for branch, content in ((self.RUN_BRANCH, "x = 'run'\n"), ("main", "x = 'main'\n")):
+            _git(["checkout", branch], cwd=repo)
+            _commit_file(repo, "shared.py", content, "Change shared")
+        _git(["checkout", "topic"], cwd=repo)
+
+    @pytest.mark.parametrize(
+        ("strategy", "checked_out"), [("squash", "topic"), ("merge", "detached")]
+    )
+    def test_source_branch_is_checked_out_while_another_worktree_vanishes(
+        self, repo: Path, tmp_path: Path, strategy: str, checked_out: str
+    ) -> None:
+        if checked_out == "detached":
+            _git(["checkout", "--detach"], cwd=repo)
+        _edit_without_committing(repo)
+
+        with worktree_removed_while_git_reads_it(
+            repo, tmp_path / "other", when=lambda: True
+        ) as removed:
+            merged = merge_back(
+                repo, self.RUN_BRANCH, "main", strategy=strategy, dirty_action="stash"
+            )
+
+        assert removed.is_set()
+        assert _git(["symbolic-ref", "--short", "HEAD"], cwd=repo) == "main"
+        assert _git(["rev-parse", "main"], cwd=repo) == merged
+        assert (repo / "feature.py").read_text() == "# feature\n"
+        assert (repo / "README.md").read_text() == "staged edit\nand a later one\n"
+        assert _git(["stash", "list"], cwd=repo) == ""
+
+    def test_run_branch_is_moved_to_its_worktree_while_another_vanishes(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        _git(["worktree", "add", "--detach", str(run), self.RUN_BRANCH], cwd=repo)
+        work = _commit_file(run, "late.py", "# late\n", "Work on a detached HEAD")
+        behind = _git(["rev-parse", self.RUN_BRANCH], cwd=repo)
+
+        def moving() -> bool:
+            return _git(["rev-parse", self.RUN_BRANCH], cwd=repo) == behind
+
+        with worktree_removed_while_git_reads_it(repo, tmp_path / "other", when=moving) as removed:
+            merge_back(repo, self.RUN_BRANCH, "main", worktree_path=run)
+
+        assert removed.is_set()
+        assert _git(["rev-parse", self.RUN_BRANCH], cwd=repo) == work
+        assert (repo / "late.py").read_text() == "# late\n"
+
+    @pytest.mark.parametrize("dirty_action", ["stash", "commit"])
+    def test_undo_returns_to_the_branch_while_another_worktree_vanishes(
+        self, repo: Path, tmp_path: Path, dirty_action: str
+    ) -> None:
+        self._add_conflict(repo)
+        _edit_without_committing(repo)
+        before = _checkout_state(repo)
+
+        def undoing() -> bool:
+            return (repo / ".git" / "HEAD").read_text() == "ref: refs/heads/main\n"
+
+        with (
+            worktree_removed_while_git_reads_it(repo, tmp_path / "other", when=undoing),
+            pytest.raises(MergeConflictError) as conflict,
+        ):
+            merge_back(repo, self.RUN_BRANCH, "main", dirty_action=dirty_action)
+
+        assert conflict.value.conflicting_files == ["shared.py"]
+        assert _checkout_state(repo) == before
+
+    def test_undo_returns_to_a_branch_that_another_worktree_also_uses(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        self._add_conflict(repo)
+        _git(["worktree", "add", "--force", str(tmp_path / "other"), "topic"], cwd=repo)
+        _edit_without_committing(repo)
+        before = _checkout_state(repo)
+
+        with pytest.raises(MergeConflictError):
+            merge_back(repo, self.RUN_BRANCH, "main", dirty_action="stash")
+
+        assert _checkout_state(repo) == before
+
+    def test_a_lasting_failure_is_reported_and_leaves_the_main_checkout_as_it_was(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        _edit_without_committing(repo)
+        before = _checkout_state(repo)
+
+        with (
+            unreadable_worktree(repo, tmp_path / "other"),
+            pytest.raises(GitCommandError, match="(?s)git checkout main.*other/commondir"),
+        ):
+            merge_back(repo, self.RUN_BRANCH, "main", dirty_action="stash")
+
+        assert _checkout_state(repo) == before
+
+    def test_a_source_branch_that_another_worktree_uses_is_refused(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        _git(["worktree", "add", str(tmp_path / "other"), "main"], cwd=repo)
+        before = _checkout_state(repo)
+
+        with pytest.raises(GitCommandError, match="'main' is already (used|checked out)"):
+            merge_back(repo, self.RUN_BRANCH, "main")
+
+        assert _checkout_state(repo) == before
+
+    def test_a_checkout_that_failed_after_it_began_is_not_repeated(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        """Git exits with the same code when a filter fails halfway."""
+        runs = tmp_path / "filter-runs"
+        _git(["checkout", "main"], cwd=repo)
+        _commit_file(repo, ".gitattributes", "hotfix.py filter=refuse\n", "Add a filter")
+        _git(["checkout", "topic"], cwd=repo)
+        _git(["config", "filter.refuse.required", "true"], cwd=repo)
+        smudge = f"echo run >> {shlex.quote(str(runs))}; false"
+        _git(["config", "filter.refuse.smudge", smudge], cwd=repo)
+
+        with pytest.raises(GitCommandError, match="smudge filter refuse failed"):
+            merge_back(repo, self.RUN_BRANCH, "main")
+
+        assert runs.read_text() == "run\n"
+        assert _git(["branch", "--show-current"], cwd=repo) == "topic"
+
+    @pytest.mark.parametrize(
+        ("strategy", "dirty_action"), [("squash", "stash"), ("merge", "commit")]
+    )
+    @pytest.mark.parametrize("conflict", [False, True])
+    def test_no_other_step_reads_another_worktree(
+        self, repo: Path, tmp_path: Path, strategy: str, dirty_action: str, conflict: bool
+    ) -> None:
+        """Only a merge-back that has to change branches meets the entries at all."""
+        if conflict:
+            self._add_conflict(repo)
+        _git(["checkout", "main"], cwd=repo)
+        _edit_without_committing(repo)
+        before = _checkout_state(repo)
+
+        with unreadable_worktree(repo, tmp_path / "other"):
+            if conflict:
+                with pytest.raises(MergeConflictError):
+                    merge_back(
+                        repo, self.RUN_BRANCH, "main", strategy=strategy, dirty_action=dirty_action
+                    )
+                assert _checkout_state(repo) == before
+            else:
+                merged = merge_back(
+                    repo, self.RUN_BRANCH, "main", strategy=strategy, dirty_action=dirty_action
+                )
+                assert _git(["rev-parse", "main"], cwd=repo) == merged
+                assert (repo / "feature.py").read_text() == "# feature\n"
+                assert (repo / "README.md").read_text() == "staged edit\nand a later one\n"
 
 
 class TestMergeChildIntoParent:

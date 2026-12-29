@@ -1,10 +1,12 @@
 """Checks and run worktrees survive other worktrees that appear or vanish.
 
-The gate's own tests for the same race are in ``test_graph_submission_gate.py``.
+The gate's own tests for the same race are in ``test_graph_submission_gate.py``, and those
+of merge-back in ``test_branch_ops.py``.
 """
 
 from __future__ import annotations
 
+import re
 import shlex
 import shutil
 import subprocess
@@ -18,6 +20,7 @@ from orchestrator.git import (
     GitCommandError,
     WorktreeManager,
     checkout_never_began,
+    run_branch_command,
     run_worktree_command,
     snapshot,
 )
@@ -28,7 +31,7 @@ from orchestrator.graph_runtime.check_execution import (
     CheckWorkspaceExecutionResult,
     CheckWorkspacePreparationError,
 )
-from tests.git_repositories import commit_file, git, init_repo
+from tests.git_repositories import GIT_BIN, GIT_ENV, commit_file, git, init_repo
 from tests.worktree_races import (
     registered_worktrees,
     unreadable_worktree,
@@ -77,6 +80,76 @@ def test_worktree_command_is_repeated_only_after_git_died(
 
     assert result is results[attempts - 1]
     assert waited == waits
+
+
+def _run_branch_command(
+    repo: Path, *args: str
+) -> tuple[subprocess.CompletedProcess[str], list[float]]:
+    waited: list[float] = []
+    result = run_branch_command(
+        lambda: subprocess.run(
+            [GIT_BIN, "-C", str(repo), *args], capture_output=True, text=True, env=GIT_ENV
+        ),
+        wait=waited.append,
+    )
+    return result, waited
+
+
+@pytest.mark.parametrize("command", [("checkout", "topic"), ("branch", "-f", "topic", "HEAD~1")])
+@pytest.mark.parametrize("last_entry", [True, False])
+def test_branch_command_is_repeated_after_another_worktree_vanished(
+    repo: Path, tmp_path: Path, command: tuple[str, ...], last_entry: bool
+) -> None:
+    git(["branch", "topic"], cwd=repo)
+    commit_file(repo, "work.txt", "done\n", "Work")
+    if not last_entry:
+        git(["worktree", "add", "--detach", str(tmp_path / "remaining")], cwd=repo)
+
+    with worktree_removed_while_git_reads_it(
+        repo, tmp_path / "other", when=lambda: True
+    ) as removed:
+        result, waited = _run_branch_command(repo, *command)
+
+    assert removed.is_set()
+    assert (result.returncode, waited) == (0, [0.05])
+
+
+@pytest.mark.parametrize("command", [("checkout", "topic"), ("branch", "-f", "topic", "HEAD")])
+def test_branch_command_gives_up_on_an_entry_that_stays_unreadable(
+    repo: Path, tmp_path: Path, command: tuple[str, ...]
+) -> None:
+    git(["branch", "topic"], cwd=repo)
+
+    with unreadable_worktree(repo, tmp_path / "other"):
+        result, waited = _run_branch_command(repo, *command)
+
+    assert (result.returncode, waited) == (128, [0.05, 0.1, 0.2, 0.4])
+    assert "other/commondir" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("command", "reason"),
+    [
+        (("checkout", "used"), "already (used|checked out)"),
+        (("branch", "-f", "used", "HEAD"), "(used by worktree|checked out)"),
+        (("checkout", "locked"), "index.lock.*File exists"),
+        (("checkout", "missing"), "did not match"),
+    ],
+)
+def test_branch_command_reports_a_refusal_without_waiting(
+    repo: Path, tmp_path: Path, command: tuple[str, ...], reason: str
+) -> None:
+    """The refusals name a worktree in a directory called ``worktrees`` too, as those of runs do."""
+    git(["branch", "locked"], cwd=repo)
+    git(["worktree", "add", "-b", "used", str(tmp_path / "worktrees" / "r1")], cwd=repo)
+    if command[1] == "locked":
+        (repo / ".git" / "index.lock").touch()
+
+    result, waited = _run_branch_command(repo, *command)
+
+    assert result.returncode != 0
+    assert re.search(reason, result.stderr)
+    assert waited == []
 
 
 def test_only_an_empty_directory_proves_that_a_checkout_never_began(tmp_path: Path) -> None:
