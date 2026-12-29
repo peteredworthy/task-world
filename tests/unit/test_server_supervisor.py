@@ -525,6 +525,38 @@ def test_reclaim_collector_does_not_signal_without_fresh_identity(
         collector.wait(timeout=2)
 
 
+class _DyingProcess:
+    """A killed process on Linux: running, without a command line, until it is a zombie."""
+
+    def __init__(self, reads_before_zombie: int) -> None:
+        self._reads_left = reads_before_zombie
+
+    def status(self) -> str:
+        self._reads_left -= 1
+        return psutil.STATUS_RUNNING if self._reads_left >= 0 else psutil.STATUS_ZOMBIE
+
+    def create_time(self) -> float:
+        return 1.0
+
+    def cmdline(self) -> list[str]:
+        return []
+
+
+@pytest.mark.parametrize(
+    ("reads_before_zombie", "outcome"),
+    [(0, "not_running"), (2, "not_running"), (6, "not_running"), (1000, "unavailable")],
+)
+def test_a_process_without_a_command_line_is_exiting_not_another_process(
+    reads_before_zombie: int, outcome: str
+) -> None:
+    process = _DyingProcess(reads_before_zombie)
+
+    inspection = inspect_process_identity(os.getpid(), open_process=lambda _pid: process)
+
+    assert inspection.outcome == outcome
+    assert inspection.identity is None
+
+
 @pytest.mark.parametrize("persistent", [False, True])
 def test_reclaim_collector_requires_exit_evidence_after_sigkill(
     tmp_path: Path, persistent: bool

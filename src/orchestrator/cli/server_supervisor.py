@@ -242,7 +242,13 @@ def process_is_alive(pid: int) -> bool:
     return True
 
 
-def inspect_process_identity(pid: int) -> ProcessIdentityInspection:
+class _ProcessExitingError(Exception):
+    """A process has given up its command line but is not yet reported as exited."""
+
+
+def inspect_process_identity(
+    pid: int, *, open_process: Callable[[int], psutil.Process] = psutil.Process
+) -> ProcessIdentityInspection:
     """Read PID identity from the kernel, including its non-reusable start time."""
     if pid <= 0:
         return ProcessIdentityInspection(
@@ -250,7 +256,7 @@ def inspect_process_identity(pid: int) -> ProcessIdentityInspection:
             detail=f"PID {pid} is not a valid process identifier",
         )
     try:
-        process = psutil.Process(pid)
+        process = open_process(pid)
         status = process.status()
         if status == psutil.STATUS_ZOMBIE:
             return ProcessIdentityInspection(
@@ -264,13 +270,17 @@ def inspect_process_identity(pid: int) -> ProcessIdentityInspection:
                 detail=f"PID {pid} has exited and is awaiting reaping",
             )
         command = tuple(process.cmdline())
+        if not command:
+            # Linux frees an exiting process's memory, and the command line with it,
+            # before it reports a zombie. That is not another process in its place.
+            raise _ProcessExitingError("its command line is gone")
         process_group_id = os.getpgid(pid)
     except (psutil.NoSuchProcess, psutil.ZombieProcess, ProcessLookupError):
         return ProcessIdentityInspection(
             outcome="not_running",
             detail=f"PID {pid} is no longer running",
         )
-    except (psutil.AccessDenied, SystemError) as exc:
+    except (psutil.AccessDenied, SystemError, _ProcessExitingError) as exc:
         # On macOS psutil can raise a bare SystemError for a process that is exiting.
         cause = exc.__cause__
         if cause is not None and type(cause).__name__ == "ZombieProcessError":
@@ -280,7 +290,7 @@ def inspect_process_identity(pid: int) -> ProcessIdentityInspection:
             )
         for _attempt in range(5):
             try:
-                if psutil.Process(pid).status() == psutil.STATUS_ZOMBIE:
+                if open_process(pid).status() == psutil.STATUS_ZOMBIE:
                     return ProcessIdentityInspection(
                         outcome="not_running",
                         detail=f"PID {pid} has exited and is awaiting reaping",
