@@ -13,7 +13,7 @@ import signal
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter, sleep
@@ -1909,6 +1909,8 @@ def _isolated_gate_environment(
                 virtual_environment / "bin",
                 source_worktree=source_worktree,
                 checkout=checkout,
+                tools=runtime / "tools",
+                host_path=source.get("PATH"),
             ),
             "PYTHONPATH": os.pathsep.join((str(checkout / "src"), str(checkout))),
             "PYTHONNOUSERSITE": "1",
@@ -2048,34 +2050,53 @@ def _attach_read_only_gate_dependencies(target: Path, source: Path, checkout: Pa
         destination.symlink_to(executable)
 
 
+_HOST_EXECUTABLE_DIRECTORIES = (
+    Path(sys.base_prefix) / ("Scripts" if os.name == "nt" else "bin"),
+    Path("/opt/homebrew/bin"),
+    Path("/opt/homebrew/sbin"),
+    Path("/usr/local/bin"),
+    Path("/usr/local/sbin"),
+    Path("/usr/bin"),
+    Path("/usr/sbin"),
+    Path("/bin"),
+    Path("/sbin"),
+)
+
+
 def _safe_gate_path(
     virtual_environment_bin: Path,
     *,
     source_worktree: Path,
     checkout: Path,
+    tools: Path,
+    host_path: str | None,
+    host_directories: Sequence[Path] = _HOST_EXECUTABLE_DIRECTORIES,
 ) -> str:
-    """Return deterministic launch paths with no project-relative executable dirs."""
-    candidates = [
-        virtual_environment_bin,
-        Path(sys.base_prefix) / ("Scripts" if os.name == "nt" else "bin"),
-        Path("/opt/homebrew/bin"),
-        Path("/opt/homebrew/sbin"),
-        Path("/usr/local/bin"),
-        Path("/usr/local/sbin"),
-        Path("/usr/bin"),
-        Path("/usr/sbin"),
-        Path("/bin"),
-        Path("/sbin"),
-    ]
+    """Return deterministic launch paths with no project-relative executable dirs.
+
+    Gate commands start with ``uv``, whose own installer puts it in the user's
+    home. If the fixed directories do not have it, ``tools`` gets a link to the
+    server's ``uv``, and to nothing else from the directory it is in.
+    """
     forbidden = (source_worktree.resolve(), checkout.resolve())
+
+    def is_project_relative(path: Path) -> bool:
+        return any(path.is_relative_to(root) for root in forbidden)
+
     retained: list[str] = []
-    for candidate in candidates:
+    for candidate in (virtual_environment_bin, *host_directories):
         resolved = candidate.resolve()
-        if not resolved.is_dir() or any(resolved.is_relative_to(root) for root in forbidden):
+        if not resolved.is_dir() or is_project_relative(resolved):
             continue
         rendered = str(resolved)
         if rendered not in retained:
             retained.append(rendered)
+    if shutil.which("uv", path=os.pathsep.join(retained)) is None:
+        host_uv = shutil.which("uv", path=host_path)
+        if host_uv is not None and not is_project_relative(Path(host_uv).resolve()):
+            tools.mkdir(parents=True, exist_ok=True)
+            (tools / "uv").symlink_to(Path(host_uv).resolve())
+            retained.append(str(tools))
     return os.pathsep.join(retained)
 
 

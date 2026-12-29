@@ -41,6 +41,7 @@ from orchestrator.graph_runtime import (
     submission_gate_failure_fingerprint,
 )
 from orchestrator.graph_runtime.errors import WorktreeSettlementError
+from orchestrator.graph_runtime.submission_gate import _safe_gate_path
 from tests.git_repositories import git, start_repo
 from tests.unit.graph_test_utils import event
 
@@ -1499,6 +1500,45 @@ async def test_gate_unlocks_its_exact_checkout_before_cleanup(tmp_path: Path) ->
         if line.startswith("worktree ")
     }
     assert registered_paths == {repo.resolve()}
+
+
+@pytest.mark.parametrize(
+    ("uv_directories", "found_in"),
+    [
+        ([], None),
+        (["home/.local/bin"], "tools"),
+        # The fixed directories come first, and then nothing is linked.
+        (["home/.local/bin", "system/bin"], "system/bin"),
+        # An agent can write to its worktree, so it could choose this program.
+        (["worktree/bin"], None),
+    ],
+)
+def test_gate_finds_the_uv_of_the_server_and_no_other_program_beside_it(
+    tmp_path: Path, uv_directories: list[str], found_in: str | None
+) -> None:
+    root = tmp_path.resolve()
+    for name in ("home/.local/bin", "system/bin", "worktree/bin", "checkout", "venv/bin"):
+        (root / name).mkdir(parents=True)
+    for name in uv_directories:
+        for program in ("uv", "beside-uv"):
+            (root / name / program).write_text(f"#!/bin/sh\necho {name}\n")
+            (root / name / program).chmod(0o755)
+
+    path = _safe_gate_path(
+        root / "venv/bin",
+        source_worktree=root / "worktree",
+        checkout=root / "checkout",
+        tools=root / "tools",
+        host_path=os.pathsep.join(str(root / name) for name in uv_directories),
+        host_directories=[root / "system/bin"],
+    )
+
+    found = shutil.which("uv", path=path)
+    assert found == (str(root / found_in / "uv") if found_in else None)
+    if found_in == "tools":
+        run = subprocess.run([found], capture_output=True, text=True, check=True)
+        assert run.stdout == "home/.local/bin\n"
+        assert shutil.which("beside-uv", path=path) is None
 
 
 @pytest.mark.asyncio
