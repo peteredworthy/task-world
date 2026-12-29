@@ -586,6 +586,14 @@ refs. Durable dispositions distinguish `restored_unwitnessed`,
 `restored_artifact_corrupt`, so missing/corrupt evidence is not mislabeled as a
 worktree-boundary mismatch.
 
+A boundary lists the same changes whether or not the agent committed them. What
+`git status` no longer reports after a commit comes from comparing the captured
+tree with the baseline tree, and from what the baseline itself listed. Write
+authority, recovery and candidate inspection all work from that list. Recovery
+restores files and leaves the agent's commits on the run branch. When a failed
+attempt changed more files than one event can list, recovery restores the whole
+baseline, which also removes ignored files such as installed dependencies.
+
 Before a worker starts, the runtime executes the same required commands declared
 by the routine's `auto_verify` contract plus the configured repository merge
 gate and records a tree-bound baseline. Submission reruns that contract against
