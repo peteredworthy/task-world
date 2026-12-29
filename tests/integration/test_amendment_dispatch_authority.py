@@ -59,8 +59,10 @@ _CAPTURED_LOCATION = re.compile(r"/Users/peter/code/task-world(/\.venv/bin/pytho
 
 def _on_this_machine(captured: str) -> str:
     checkout = str(Path(__file__).parents[2])
+    # Spelled as the product spells it: `sys.executable` may end in `python3`.
+    python = str(Path(sys.prefix).resolve() / "bin" / "python")
     return _CAPTURED_LOCATION.sub(
-        lambda found: shlex.quote(sys.executable if found[1] else checkout), captured
+        lambda found: shlex.quote(python if found[1] else checkout), captured
     )
 
 
