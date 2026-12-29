@@ -2,6 +2,7 @@ import asyncio
 import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pytest
 from pydantic import BaseModel
@@ -352,3 +353,53 @@ async def test_generic_lock_rejects_symlinked_parent_without_external_lock(tmp_p
     assert marker.read_text() == "unchanged"
     assert outside.stat().st_mode & 0o777 == 0o755
     assert list(outside.iterdir()) == [marker]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("link_target", "locks_in"),
+    [
+        pytest.param(None, "tmp/project", id="directory, as on Linux"),
+        pytest.param("private/tmp", "private/tmp/project", id="link of macOS"),
+        pytest.param("elsewhere", None, id="link to another place"),
+        pytest.param("./private/tmp", None, id="link spelled differently"),
+    ],
+)
+async def test_generic_lock_follows_only_the_temporary_directory_link_of_macos(
+    tmp_path: Path, link_target: str | None, locks_in: str | None
+) -> None:
+    system = tmp_path / "system"
+    for name in ("private/tmp", "elsewhere"):
+        (system / name / "project").mkdir(parents=True)
+    temporary_directory = system / "tmp"
+    if link_target is None:
+        (temporary_directory / "project").mkdir(parents=True)
+    else:
+        temporary_directory.symlink_to(link_target, target_is_directory=True)
+    root = temporary_directory / "project" / "artifacts"
+    lock = ArtifactRootLock(root, temporary_directory=temporary_directory)
+
+    if locks_in is None:
+        with pytest.raises(ValueError, match="not a safe directory"):
+            async with lock.publish():
+                pass
+    else:
+        async with lock.publish():
+            pass
+
+    locks = {str(path.parent.relative_to(system)) for path in system.rglob("*.lock")}
+    assert locks == ({locks_in} if locks_in else set())
+
+
+@pytest.mark.asyncio
+async def test_artifacts_can_be_stored_below_the_temporary_directory_of_this_platform() -> None:
+    with TemporaryDirectory(dir="/tmp", prefix="orchestrator-artifacts-") as directory:
+        store = FilesystemArtifactStore(Path(directory) / "artifacts")
+        async with store.publication():
+            ref = await store.put(b"output", media_type="text/plain")
+        assert await store.read(ref) == b"output"
+
+        (Path(directory) / "linked").symlink_to(directory, target_is_directory=True)
+        with pytest.raises(ValueError, match="not a safe directory"):
+            async with ArtifactRootLock(Path(directory) / "linked" / "artifacts").publish():
+                pass

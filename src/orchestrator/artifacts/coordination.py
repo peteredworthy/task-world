@@ -13,8 +13,10 @@ from typing import AsyncIterator
 class ArtifactRootLock:
     """Serialize publication and sweeping for one filesystem artifact root."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, *, temporary_directory: Path = Path("/tmp")) -> None:
+        """``temporary_directory`` may be a link to ``private/tmp`` beside it, as on macOS."""
         self._root = root
+        self._temporary_directory = temporary_directory
 
     @asynccontextmanager
     async def publish(self) -> AsyncIterator[None]:
@@ -33,7 +35,9 @@ class ArtifactRootLock:
 
     def _acquire(self) -> int:
         if self._root.parent.name != ".orchestrator":
-            parent_fd = _open_absolute_directory_no_follow(self._root.parent)
+            parent_fd = _open_absolute_directory_no_follow(
+                self._root.parent, self._temporary_directory
+            )
             try:
                 identifier = hashlib.sha256(str(self._root.resolve()).encode()).hexdigest()
                 fd = os.open(
@@ -92,17 +96,18 @@ class ArtifactRootLock:
             os.close(fd)
 
 
-def _open_absolute_directory_no_follow(path: Path) -> int:
-    """Open every absolute directory component without resolving symlinks."""
+def _open_absolute_directory_no_follow(path: Path, temporary_directory: Path) -> int:
+    """Open every absolute directory component without resolving symlinks.
+
+    The one link accepted is macOS's own, from ``/tmp`` to ``private/tmp``. On
+    Linux ``/tmp`` is a directory like any other.
+    """
     absolute = path.absolute()
-    if absolute.parts[:2] == ("/", "tmp"):
-        try:
-            trusted_target = os.readlink("/tmp")
-        except OSError as exc:
-            raise ValueError("generic artifact lock parent is not a safe directory") from exc
-        if trusted_target != "private/tmp":
-            raise ValueError("generic artifact lock parent is not a safe directory")
-        absolute = Path("/private/tmp").joinpath(*absolute.parts[2:])
+    if absolute.is_relative_to(temporary_directory) and _links_to(
+        temporary_directory, "private/tmp"
+    ):
+        below = absolute.relative_to(temporary_directory)
+        absolute = temporary_directory.parent / "private" / "tmp" / below
     fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         for component in absolute.parts[1:]:
@@ -118,3 +123,10 @@ def _open_absolute_directory_no_follow(path: Path) -> int:
     except BaseException:
         os.close(fd)
         raise
+
+
+def _links_to(path: Path, target: str) -> bool:
+    try:
+        return os.readlink(path) == target
+    except OSError:
+        return False
