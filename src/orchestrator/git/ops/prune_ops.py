@@ -17,23 +17,29 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from orchestrator.git.errors import GitCommandError
+from orchestrator.git.identity import git_commit_environment
 
 # Regex to parse unified diff @@ hunk headers.
 # Matches: @@ -old_start[,old_count] +new_start[,new_count] @@ [suffix]
 _HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)")
 
 
-def _run_git_sync(args: list[str], cwd: Path) -> str:
+def _run_git_sync(args: list[str], cwd: Path, *, env: dict[str, str] | None = None) -> str:
     """Run a git command synchronously and return stdout.
 
     Raises GitCommandError on non-zero exit.
     """
     cmd = ["git"] + args
     try:
-        result = subprocess.run(cmd, cwd=cwd, check=True, capture_output=True, text=True)
+        result = subprocess.run(cmd, cwd=cwd, check=True, capture_output=True, text=True, env=env)
         return result.stdout
     except subprocess.CalledProcessError as e:
         raise GitCommandError(" ".join(cmd), e.returncode, e.stderr) from e
+
+
+def _commit_sync(message: str, cwd: Path) -> None:
+    """Commit the staged changes, under the default identity where Git knows none."""
+    _run_git_sync(["commit", "-m", message], cwd, env=git_commit_environment(cwd))
 
 
 @dataclass
@@ -417,7 +423,7 @@ def _prune_hunks_sync(
             "Nothing staged after reverse patch — patch may have applied with no effect",
         )
 
-    _run_git_sync(["commit", "-m", message], cwd=worktree_path)
+    _commit_sync(message, worktree_path)
     commit_sha = _run_git_sync(["rev-parse", "HEAD"], cwd=worktree_path).strip()
 
     resulting_diff = _run_git_sync(["diff", f"{base_sha}..HEAD"], cwd=worktree_path)
@@ -475,7 +481,7 @@ def _prune_lines_sync(
             "Nothing staged after reverse patch — patch may have applied with no effect",
         )
 
-    _run_git_sync(["commit", "-m", message], cwd=worktree_path)
+    _commit_sync(message, worktree_path)
     commit_sha = _run_git_sync(["rev-parse", "HEAD"], cwd=worktree_path).strip()
 
     resulting_diff = _run_git_sync(["diff", f"{base_sha}..HEAD"], cwd=worktree_path)
@@ -561,10 +567,7 @@ def _revert_file_sync(worktree_path: Path, file_path: str, base_sha: str) -> str
             f"File '{file_path}' already matches base state — nothing to revert",
         )
 
-    _run_git_sync(
-        ["commit", "-m", f"prune: revert {file_path} to base state"],
-        cwd=worktree_path,
-    )
+    _commit_sync(f"prune: revert {file_path} to base state", worktree_path)
     return _run_git_sync(["rev-parse", "HEAD"], cwd=worktree_path).strip()
 
 
@@ -594,7 +597,7 @@ def _apply_prune_sync(
             "No changes staged for prune commit — selected files already match base state",
         )
 
-    _run_git_sync(["commit", "-m", message], cwd=worktree_path)
+    _commit_sync(message, worktree_path)
     commit_sha = _run_git_sync(["rev-parse", "HEAD"], cwd=worktree_path).strip()
 
     return commit_sha, stats

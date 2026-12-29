@@ -998,14 +998,14 @@ def _managed_refs(rows: list[GraphOutboxModel]) -> list[str]:
 def _replace_ref(repo: Path, ref: str, mutation: str) -> None:
     (repo / "replacement.txt").write_text(mutation + "\n")
     _git(repo, ["add", "replacement.txt"])
-    _git(
-        repo,
-        ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", mutation],
-    )
+    identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com"]
+    _git(repo, [*identity, "commit", "-m", mutation])
     replacement = _git(repo, ["rev-parse", "HEAD"])
     if mutation == "same-tree-other-commit":
         original_tree = _git(repo, ["rev-parse", f"{ref}^{{tree}}"])
-        replacement = _git(repo, ["commit-tree", original_tree, "-m", "same tree other commit"])
+        replacement = _git(
+            repo, [*identity, "commit-tree", original_tree, "-m", "same tree other commit"]
+        )
     _git(repo, ["update-ref", ref, replacement])
 
 

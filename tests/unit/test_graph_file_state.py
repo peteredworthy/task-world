@@ -33,6 +33,7 @@ from orchestrator.graph_runtime import (
 )
 from orchestrator.graph_runtime.dispatch import _capture_runner_boundary
 from orchestrator.git import publish_snapshot, restore_baseline_worktree, restore_paths
+from tests.git_repositories import commit_file, init_repo
 
 
 def _path(
@@ -871,25 +872,6 @@ def test_runtime_scan_budget_rejects_compiler_invalid_zero(field: str) -> None:
 
 def _init_file_state_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
-    repo.mkdir()
-    (repo / "README.md").write_text("initial\n", encoding="utf-8")
-    (repo / ".gitignore").write_text(".hypothesis/\nscratch/\n", encoding="utf-8")
-    subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True, text=True)
-    subprocess.run(["git", "add", "README.md", ".gitignore"], cwd=repo, check=True)
-    subprocess.run(
-        [
-            "git",
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.com",
-            "commit",
-            "-m",
-            "initial",
-        ],
-        cwd=repo,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    init_repo(repo, "initial\n")
+    commit_file(repo, ".gitignore", ".hypothesis/\nscratch/\n", "initial ignores")
     return repo

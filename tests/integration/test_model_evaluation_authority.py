@@ -81,6 +81,8 @@ def test_only_the_exact_frozen_commit_is_an_evaluation_source(tmp_path: Path) ->
     with pytest.raises(EvaluationAdmissionError, match="Needed a single revision"):
         inspect_frozen_evaluation_source(repository, "single-batch", "absent")
 
+    git(["config", "user.name", "Test"], cwd=repository)
+    git(["config", "user.email", "test@example.com"], cwd=repository)
     spec = repository / "CASE_SPEC.md"
     frozen = spec.read_bytes()
     for content, mode, reason in (

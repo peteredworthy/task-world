@@ -1,0 +1,5 @@
+# The global Git configuration of every test process, whoever runs the tests.
+# As on a new machine, it names no author, and Git must not guess one from the
+# account either. A test that commits needs an identity in its own repository.
+[user]
+	useConfigOnly = true

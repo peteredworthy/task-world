@@ -19,6 +19,7 @@ from orchestrator.git.errors import (
     SnapshotSubmoduleUnsupportedError,
     WorktreeError,
 )
+from orchestrator.git.identity import missing_git_identity
 from orchestrator.git.objects import GitObjects
 from orchestrator.git.process import git_command
 from orchestrator.git.snapshot_index import SnapshotIndexCache
@@ -195,7 +196,7 @@ def prepare_snapshot(
         for batch in _pathspec_batches(_safe_pathspecs(exclude_paths or [])):
             _run_git(path, ["rm", "--cached", "-r", "--ignore-unmatch", "--", *batch], indexed_env)
         tree_sha = _run_git(path, ["write-tree"], indexed_env).stdout.strip()
-    commit_sha = _run_git(path, ["commit-tree", tree_sha, "-m", message], env).stdout.strip()
+    commit_sha = _commit_tree(path, tree_sha, message, env, _run_git)
     return PreparedSnapshot(
         id=snapshot_id,
         tree_sha=tree_sha,
@@ -563,7 +564,7 @@ def snapshot(
             ref=ref,
         )
 
-    commit_sha = git(path, ["commit-tree", tree_sha, "-m", message], env).stdout.strip()
+    commit_sha = _commit_tree(path, tree_sha, message, env, git)
     result_id = requested_id or uuid.uuid4().hex
     ref = f"{SNAPSHOT_REF_PREFIX}/{result_id}"
     git(path, ["update-ref", ref, commit_sha], env)
@@ -793,6 +794,24 @@ def _git_env() -> dict[str, str]:
 def _snapshot_index_env(env: dict[str, str], index_path: Path) -> dict[str, str]:
     """Select a snapshot's own index, and stage into it whatever the sparse settings say."""
     return {**without_sparse_checkout(env), "GIT_INDEX_FILE": str(index_path)}
+
+
+def _commit_tree(
+    cwd: Path, tree_sha: str, message: str, env: dict[str, str], run_git: GitRunner
+) -> str:
+    """Commit a tree, under the default identity where Git knows none.
+
+    Asking Git for an identity first would add processes to every capture. A
+    refused ``commit-tree`` changes nothing, so it can be repeated.
+    """
+    args = ["commit-tree", tree_sha, "-m", message]
+    try:
+        return run_git(cwd, args, env).stdout.strip()
+    except GitCommandError:
+        identity = missing_git_identity(cwd, env, executable=_git_executable())
+        if not identity:
+            raise
+        return run_git(cwd, args, {**env, **identity}).stdout.strip()
 
 
 def _run_git(cwd: Path, args: list[str], env: dict[str, str]) -> subprocess.CompletedProcess[str]:

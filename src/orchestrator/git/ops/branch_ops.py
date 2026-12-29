@@ -15,9 +15,12 @@ from orchestrator.git.errors import (
     GitError,
     MergeConflictError,
 )
+from orchestrator.git.identity import git_commit_environment
 
 
-def _run_git(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+def _run_git(
+    args: list[str], cwd: Path, *, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     """Run a git command and return the result.
 
     Raises GitCommandError on non-zero exit.
@@ -30,9 +33,18 @@ def _run_git(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
             check=True,
             capture_output=True,
             text=True,
+            env=env,
         )
     except subprocess.CalledProcessError as e:
         raise GitCommandError(" ".join(cmd), e.returncode, e.stderr) from e
+
+
+def _run_git_with_identity(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    """Run a git command that needs an identity, with the default one where Git knows none.
+
+    A merge asks for a committer even when it only stages its result.
+    """
+    return _run_git(args, cwd, env=git_commit_environment(cwd))
 
 
 def _branch_exists(repo_path: Path, branch: str) -> bool:
@@ -211,7 +223,7 @@ def back_merge(
     current_branch = current_result.stdout.strip()
 
     try:
-        _run_git(["merge", source_branch, "--no-edit"], cwd=repo_path)
+        _run_git_with_identity(["merge", source_branch, "--no-edit"], cwd=repo_path)
     except GitCommandError:
         # Check for conflicts
         conflicting = _get_conflict_files(repo_path)
@@ -261,7 +273,7 @@ def revert_back_merge(repo_path: Path, merge_sha: str) -> RevertBackMergeResult:
     """
     # -m 1 selects the first parent (the run branch before the back merge)
     # as the mainline, effectively undoing the merge.
-    _run_git(["revert", "--no-edit", "-m", "1", merge_sha], cwd=repo_path)
+    _run_git_with_identity(["revert", "--no-edit", "-m", "1", merge_sha], cwd=repo_path)
     new_head = _run_git(["rev-parse", "HEAD"], cwd=repo_path).stdout.strip()
     return RevertBackMergeResult(reverted_commit=merge_sha, new_head=new_head)
 
@@ -321,7 +333,9 @@ def merge_child_into_parent(
         raise DirtyWorkingTreeError(current_branch, dirty_files)
 
     try:
-        _run_git(["merge", "--no-ff", child_branch, "--no-edit"], cwd=parent_worktree_path)
+        _run_git_with_identity(
+            ["merge", "--no-ff", child_branch, "--no-edit"], cwd=parent_worktree_path
+        )
     except GitCommandError:
         conflict_files = _get_conflict_files(parent_worktree_path)
         if abort_on_conflict:
@@ -399,7 +413,7 @@ def _commit_all_changes(repo_path: Path, message: str) -> str:
     index_tree = _run_git(["write-tree"], cwd=repo_path).stdout.strip()
     try:
         _run_git(["add", "-A"], cwd=repo_path)
-        _run_git(["commit", "-m", message], cwd=repo_path)
+        _run_git_with_identity(["commit", "-m", message], cwd=repo_path)
     except GitCommandError:
         _run_git(["read-tree", index_tree], cwd=repo_path)
         raise
@@ -504,14 +518,16 @@ def merge_back(
         _run_git(["checkout", source_branch], cwd=main_repo_path)
         try:
             if strategy == "squash":
-                _run_git(["merge", "--squash", run_branch], cwd=main_repo_path)
+                _run_git_with_identity(["merge", "--squash", run_branch], cwd=main_repo_path)
                 # Squash merge requires an explicit commit
-                _run_git(
+                _run_git_with_identity(
                     ["commit", "-m", f"Squash merge from {run_branch}"],
                     cwd=main_repo_path,
                 )
             else:
-                _run_git(["merge", "--no-ff", run_branch, "--no-edit"], cwd=main_repo_path)
+                _run_git_with_identity(
+                    ["merge", "--no-ff", run_branch, "--no-edit"], cwd=main_repo_path
+                )
         except GitCommandError as e:
             conflicting = _get_conflict_files(main_repo_path)
             raise MergeConflictError(run_branch, source_branch, conflicting) from e

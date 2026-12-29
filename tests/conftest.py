@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 import pytest
 from dotenv import load_dotenv
 
+from tests.git_repositories import GIT_GLOBAL_CONFIG
 from tests.qualification_audit import audit_qualification_nodes
 from tests.scheduling import CostRecorder, LongestFirstScheduling, load_costs, work_unit
 
@@ -85,14 +86,18 @@ _GIT_ENV_VARS = (
 
 @pytest.fixture(autouse=True, scope="session")
 def _isolate_git_session_path() -> Generator[None, None, None]:
-    """Isolate module fixtures from hook Git state and the runner wrapper.
+    """Isolate module fixtures from hook Git state, the runner wrapper and user settings.
 
     A project-installed git wrapper is present in PATH and blocks `git init` in
     test repos during local execution. Hook-provided Git variables must also be
     removed before module-scoped fixtures create their disposable repositories.
+    The user's own Git configuration is left out, so that tests cannot rely on it.
     """
     previous_path = os.environ.get("PATH")
-    previous_git = {name: os.environ.pop(name, None) for name in _GIT_ENV_VARS}
+    previous_git = {
+        name: os.environ.pop(name, None) for name in (*_GIT_ENV_VARS, "GIT_CONFIG_GLOBAL")
+    }
+    os.environ["GIT_CONFIG_GLOBAL"] = str(GIT_GLOBAL_CONFIG)
     path_entries = [
         path
         for path in os.environ.get("PATH", "").split(os.pathsep)

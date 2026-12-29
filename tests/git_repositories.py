@@ -14,6 +14,8 @@ from pathlib import Path
 
 GIT_ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 GIT_ENV["PRE_COMMIT_ALLOW_NO_CONFIG"] = "1"
+GIT_GLOBAL_CONFIG = Path(__file__).with_name("gitconfig")
+GIT_ENV["GIT_CONFIG_GLOBAL"] = str(GIT_GLOBAL_CONFIG)
 _PATH_ENTRIES = [
     path
     for path in GIT_ENV.get("PATH", "").split(os.pathsep)

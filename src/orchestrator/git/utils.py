@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from orchestrator.git.errors import WorktreeCommitError, WorktreeResetError
+from orchestrator.git.identity import git_commit_environment
 from orchestrator.git.process import git_command
 from orchestrator.git.sparse_checkout import NOTICE_LEFT_OUT_FILES_ON_DISK
 
@@ -61,13 +62,19 @@ def _run_git_commit_command(
     worktree_path: Path, args: list[str]
 ) -> subprocess.CompletedProcess[str]:
     timeout = _timeout_for_commit_command(args)
+    executable = _git_executable()
     try:
         result = subprocess.run(
-            [_git_executable(), *NOTICE_LEFT_OUT_FILES_ON_DISK, *args],
+            [executable, *NOTICE_LEFT_OUT_FILES_ON_DISK, *args],
             cwd=worktree_path,
             capture_output=True,
             text=True,
             timeout=timeout,
+            env=(
+                git_commit_environment(worktree_path, executable=executable)
+                if args[:1] == ["commit"]
+                else None
+            ),
         )
     except FileNotFoundError as exc:
         raise WorktreeCommitError(str(worktree_path), str(exc)) from exc
