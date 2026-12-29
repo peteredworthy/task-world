@@ -70,7 +70,7 @@ from orchestrator.git.ops.prune_ops import (
     _parse_file_diff_hunks,  # pyright: ignore[reportPrivateUsage]
     _parse_hunk_header,  # pyright: ignore[reportPrivateUsage]
 )
-from orchestrator.git.process import git_command
+from orchestrator.git.process import checkout_never_began, git_command, run_worktree_command
 from orchestrator.git.project_init import InitializedProject, init_project
 from orchestrator.git.repos import (
     BranchInfo,
@@ -235,6 +235,8 @@ __all__ = [
     "get_repo",
     "get_task_diff",
     "git_command",
+    "checkout_never_began",
+    "run_worktree_command",
     "get_agent_cache_write_paths",
     "get_worktree_git_write_paths",
     "get_worktree_preparation_lock_path",

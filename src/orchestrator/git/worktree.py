@@ -8,7 +8,7 @@ import os
 import re
 import secrets
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -28,7 +28,7 @@ from orchestrator.git.errors import (
     WorktreeExistsError,
     WorktreeNotFoundError,
 )
-from orchestrator.git.process import git_command
+from orchestrator.git.process import checkout_never_began, git_command, run_worktree_command
 
 logger = logging.getLogger(__name__)
 
@@ -270,13 +270,17 @@ class WorktreeManager:
             logger.warning("Could not remove superseded worktree proof: %s", old_proof)
 
     def _record_pending_base(self, run_id: str, ref: str) -> None:
-        result = subprocess.run(
-            git_command(self._repo, "rev-parse", "--verify", f"{ref}^{{commit}}"),
-            close_fds=False,
-            check=True,
-            capture_output=True,
-            text=True,
-        )
+        cmd = ["git", "rev-parse", "--verify", f"{ref}^{{commit}}"]
+        try:
+            result = subprocess.run(
+                git_command(self._repo, *cmd[1:]),
+                close_fds=False,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        except subprocess.CalledProcessError as e:
+            raise GitCommandError(" ".join(cmd), e.returncode, e.stderr) from e
         self._update_pending(run_id, base_commit=result.stdout.strip())
 
     def _record_pending_metadata(self, run_id: str, path: Path, names: tuple[str, ...]) -> None:
@@ -447,12 +451,8 @@ class WorktreeManager:
                         if quarantine.exists() or registered is None or registered.branch != branch:
                             raise ValueError("pending checkout cannot be safely moved")
                         self._check_pending_checkout_clean(path, data)
-                        subprocess.run(
-                            ["git", "worktree", "move", str(path), str(quarantine)],
-                            cwd=self._repo,
-                            check=True,
-                            capture_output=True,
-                            text=True,
+                        self._run_worktree_command(
+                            "move", str(path), str(quarantine), may_repeat=path.exists
                         )
                     if quarantine.is_symlink() or not quarantine.is_dir():
                         raise ValueError("pending checkout quarantine is missing or unsafe")
@@ -827,25 +827,43 @@ class WorktreeManager:
         # sharing the same centralized worktree directory.
         worktree_path = self._reserve_short_path()
 
-        # Create worktree with new branch
-        cmd = [
-            "git",
-            "worktree",
-            "add",
-            "-b",
-            branch_name,
-            str(worktree_path),
-            base_branch,
-        ]
         with self._creating_worktree(run_id, worktree_path, branch_name):
-            try:
-                with _worktree_process_lock(self._coordination_path("repository")):
-                    self._record_pending_base(run_id, base_branch)
-                    subprocess.run(cmd, cwd=self._repo, check=True, capture_output=True, text=True)
-            except subprocess.CalledProcessError as e:
-                raise GitCommandError(" ".join(cmd), e.returncode, e.stderr) from e
+            with _worktree_process_lock(self._coordination_path("repository")):
+                self._add_worktree(run_id, worktree_path, branch_name, new_from=base_branch)
             info = self._finish_new_worktree(worktree_path, run_id, branch_name)
             return info
+
+    def _add_worktree(self, run_id: str, path: Path, branch: str, *, new_from: str | None) -> None:
+        """Check out ``branch`` at the reserved ``path``, creating it at ``new_from`` if given.
+
+        The branch is made first, as ``git worktree add -b`` does itself. That
+        command cannot be repeated: if it dies while it reads the other worktrees,
+        its branch already exists.
+        """
+        self._record_pending_base(run_id, new_from or branch)
+        if new_from is not None:
+            self._run_git("branch", branch, new_from)
+        self._run_worktree_command(
+            "add", str(path), branch, may_repeat=lambda: checkout_never_began(path)
+        )
+
+    def _run_git(self, *args: str) -> None:
+        cmd = ["git", *args]
+        try:
+            subprocess.run(cmd, cwd=self._repo, check=True, capture_output=True, text=True)
+        except subprocess.CalledProcessError as e:
+            raise GitCommandError(" ".join(cmd), e.returncode, e.stderr) from e
+
+    def _run_worktree_command(
+        self, *args: str, may_repeat: Callable[[], bool] = lambda: True
+    ) -> None:
+        cmd = ["git", "worktree", *args]
+        result = run_worktree_command(
+            lambda: subprocess.run(cmd, cwd=self._repo, capture_output=True, text=True),
+            may_repeat=may_repeat,
+        )
+        if result.returncode:
+            raise GitCommandError(" ".join(cmd), result.returncode, result.stderr)
 
     def checkout(self, run_id: str, commit: str, worktree_path: str | Path) -> None:
         """Checkout a commit in a worktree, keeping HEAD on the run's branch.
@@ -1017,39 +1035,24 @@ class WorktreeManager:
         with self._creating_worktree(
             run_id, new_path, branch_name, defer_completion=defer_completion
         ):
-            cmd = ["git", "worktree", "add"]
-            try:
-                # Do not hold the repo lock across environment setup.
-                with _worktree_process_lock(self._coordination_path("repository")):
+            # Do not hold the repo lock across environment setup.
+            with _worktree_process_lock(self._coordination_path("repository")):
+                subprocess.run(
+                    git_command(self._repo, "worktree", "prune"),
+                    close_fds=False,
+                    capture_output=True,
+                )
+                branch_exists = (
                     subprocess.run(
-                        git_command(self._repo, "worktree", "prune"),
+                        git_command(self._repo, "rev-parse", "--verify", branch_name),
                         close_fds=False,
                         capture_output=True,
-                    )
-                    branch_exists = (
-                        subprocess.run(
-                            git_command(self._repo, "rev-parse", "--verify", branch_name),
-                            close_fds=False,
-                            capture_output=True,
-                        ).returncode
-                        == 0
-                    )
-                    if branch_exists:
-                        cmd = ["git", "worktree", "add", str(new_path), branch_name]
-                    else:
-                        cmd = [
-                            "git",
-                            "worktree",
-                            "add",
-                            "-b",
-                            branch_name,
-                            str(new_path),
-                            base_branch,
-                        ]
-                    self._record_pending_base(run_id, branch_name if branch_exists else base_branch)
-                    subprocess.run(cmd, cwd=self._repo, check=True, capture_output=True, text=True)
-            except subprocess.CalledProcessError as e:
-                raise GitCommandError(" ".join(cmd), e.returncode, e.stderr) from e
+                    ).returncode
+                    == 0
+                )
+                self._add_worktree(
+                    run_id, new_path, branch_name, new_from=None if branch_exists else base_branch
+                )
             info = self._finish_new_worktree(new_path, run_id, branch_name)
             return info
 
@@ -1068,21 +1071,7 @@ class WorktreeManager:
         if not wt_path.exists():
             raise WorktreeNotFoundError("(path)", str(wt_path))
 
-        cmd: list[str] = ["git", "worktree", "remove"]
-        if force:
-            cmd.append("--force")
-        cmd.append(str(wt_path))
-
-        try:
-            subprocess.run(
-                cmd,
-                cwd=self._repo,
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-        except subprocess.CalledProcessError as e:
-            raise GitCommandError(" ".join(cmd), e.returncode, e.stderr) from e
+        self._run_worktree_command("remove", *(["--force"] if force else []), str(wt_path))
 
     def delete(self, run_id: str, force: bool = False) -> None:
         """
@@ -1126,16 +1115,13 @@ class WorktreeManager:
             GitCommandError: If git command fails
         """
         cmd = ["git", "worktree", "list", "--porcelain"]
-        try:
-            result = subprocess.run(
-                git_command(self._repo, "worktree", "list", "--porcelain"),
-                close_fds=False,
-                capture_output=True,
-                text=True,
-                check=True,
+        result = run_worktree_command(
+            lambda: subprocess.run(
+                git_command(self._repo, *cmd[1:]), close_fds=False, capture_output=True, text=True
             )
-        except subprocess.CalledProcessError as e:
-            raise GitCommandError(" ".join(cmd), e.returncode, e.stderr) from e
+        )
+        if result.returncode:
+            raise GitCommandError(" ".join(cmd), result.returncode, result.stderr)
 
         worktrees: list[WorktreeInfo] = []
         current: dict[str, str | Path] = {}

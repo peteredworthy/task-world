@@ -1,10 +1,18 @@
-"""Start Git commands without copying the calling process."""
+"""Start Git commands without copying the calling process, and repeat ``git worktree``."""
 
 from __future__ import annotations
 
 import os
 import shutil
+import subprocess
+from collections.abc import Callable
 from pathlib import Path
+from time import sleep
+from typing import TypeVar
+
+_Output = TypeVar("_Output", str, bytes)
+_WORKTREE_COMMAND_RETRY_DELAYS_SECONDS = (0.05, 0.1, 0.2, 0.4)
+_GIT_DIED = 128
 
 
 def git_command(cwd: str | Path, *args: str, executable: str | None = None) -> list[str]:
@@ -20,3 +28,40 @@ def git_command(cwd: str | Path, *args: str, executable: str | None = None) -> l
     """
     os.stat(os.path.join(cwd, "."))
     return [executable or shutil.which("git") or "git", "-C", os.fspath(cwd), *args]
+
+
+def run_worktree_command(
+    attempt: Callable[[], subprocess.CompletedProcess[_Output]],
+    *,
+    may_repeat: Callable[[], bool] = lambda: True,
+    wait: Callable[[float], None] = sleep,
+) -> subprocess.CompletedProcess[_Output]:
+    """Run ``git worktree`` again after a failure that may have been a race.
+
+    Every such command except ``prune`` first reads the entry of each worktree in
+    the repository, and dies if another gate, check, run or person adds or removes
+    one at that moment. That failure is gone on a later attempt. Any other failure
+    is still there on the last attempt, whose result is returned for the caller to
+    refuse. A removal that fails after it began exits with another code and is not
+    repeated, so the caller gets Git's reason for it.
+
+    ``attempt`` runs the command once without raising for its exit code. Pass
+    ``checkout_never_began`` as ``may_repeat`` for ``git worktree add``.
+    """
+    result = attempt()
+    for delay in _WORKTREE_COMMAND_RETRY_DELAYS_SECONDS:
+        if result.returncode != _GIT_DIED or not may_repeat():
+            break
+        wait(delay)
+        result = attempt()
+    return result
+
+
+def checkout_never_began(checkout: Path) -> bool:
+    """Tell whether a failed ``git worktree add`` stopped before it began its checkout.
+
+    A checkout can start repository filters that outlive it. The caller must have
+    made ``checkout`` as an empty directory: Git deletes it if it fails after it
+    began, and leaves it empty if it died while it read the other worktrees.
+    """
+    return checkout.is_dir() and not any(checkout.iterdir())

@@ -26,6 +26,7 @@ from time import perf_counter
 from typing import Any, Literal, cast
 
 from orchestrator.artifacts import ArtifactStore
+from orchestrator.git import checkout_never_began, run_worktree_command
 from orchestrator.graph import StoredArtifactRef
 from orchestrator.graph_runtime.check_ownership import (
     CheckWorkspaceOwnership,
@@ -39,7 +40,6 @@ from orchestrator.graph_runtime.owned_workspace_paths import (
 )
 from orchestrator.graph_runtime.snapshot_checkout import (
     SnapshotCheckoutError,
-    read_snapshot_git_records,
     resolve_snapshot_objects,
     snapshot_git_command,
     snapshot_git_environment,
@@ -58,6 +58,7 @@ CHECK_OUTPUT_EXTERNALIZE_BYTES = 16_384
 CHECK_OUTPUT_TAIL_CHARS = 4_000
 MAX_CHECK_OUTPUT_CHARS = 20_000
 CHECK_DEPENDENCY_TIMEOUT_SECONDS = 180.0
+CHECK_WORKTREE_COMMAND_TIMEOUT_SECONDS = 30.0
 SNAPSHOT_REF_PATTERN = re.compile(r"^refs/orchestrator/snapshots/(?!.*\.\.)[A-Za-z0-9._-]+$")
 
 WorktreeBoundary = Callable[..., Awaitable[Any]]
@@ -793,20 +794,13 @@ def _prepare_check_execution_worktree(
         checkout or Path(tempfile.mkdtemp(prefix="orchestrator-check-snapshot-")).resolve()
     )
     try:
-        result = subprocess.run(
-            snapshot_git_command(
-                request.source_worktree_path,
-                "worktree",
-                "add",
-                "--detach",
-                tempdir,
-                request.expected_commit_sha,
-            ),
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-            env=snapshot_git_environment(),
+        if checkout is not None:
+            checkout.mkdir()
+        result = _run_check_worktree_command(
+            request.source_worktree_path,
+            ["add", "--detach", tempdir, request.expected_commit_sha],
+            deadline=perf_counter() + CHECK_WORKTREE_COMMAND_TIMEOUT_SECONDS,
+            may_repeat=lambda: checkout_never_began(Path(tempdir)),
         )
     except Exception as exc:
         raise CheckWorkspacePreparationError(
@@ -882,40 +876,28 @@ def _cleanup_check_execution_worktree(
 ) -> None:
     if tempdir is None:
         return
-    deadline = perf_counter() + 30
-    environment = snapshot_git_environment()
+    deadline = perf_counter() + CHECK_WORKTREE_COMMAND_TIMEOUT_SECONDS
     try:
-        result = subprocess.run(
-            snapshot_git_command(source_worktree_path, "worktree", "remove", "--force", tempdir),
-            close_fds=False,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-            env=environment,
+        result = _run_check_worktree_command(
+            source_worktree_path, ["remove", "--force", tempdir], deadline=deadline
         )
         if result.returncode:
             raise CheckWorkspaceCleanupError(
                 f"check snapshot cleanup failed for {tempdir}: {result.stderr.strip()}"
             )
-        registered = False
-
-        def inspect_registration(entry: bytes) -> None:
-            nonlocal registered
-            if (
-                entry.startswith(b"worktree ")
-                and Path(os.fsdecode(entry[9:])).resolve() == Path(tempdir).resolve()
-            ):
-                registered = True
-
-        read_snapshot_git_records(
-            Path(source_worktree_path),
-            ("worktree", "list", "--porcelain", "-z"),
-            environment,
-            deadline,
-            max_bytes=8 * 1024 * 1024,
-            max_items=1_000_000,
-            consume=inspect_registration,
+        listing = _run_check_worktree_command(
+            source_worktree_path, ["list", "--porcelain", "-z"], deadline=deadline, text=False
+        )
+        if listing.returncode:
+            raise CheckWorkspaceCleanupError(
+                f"check snapshot cleanup is unconfirmed for {tempdir}: "
+                f"{os.fsdecode(listing.stderr).strip()}"
+            )
+        expected = Path(tempdir).resolve()
+        registered = any(
+            entry.startswith(b"worktree ")
+            and Path(os.fsdecode(entry.removeprefix(b"worktree "))).resolve() == expected
+            for entry in listing.stdout.split(b"\0")
         )
         if registered or Path(tempdir).exists():
             raise CheckWorkspaceCleanupError(f"check snapshot cleanup is unconfirmed for {tempdir}")
@@ -925,6 +907,32 @@ def _cleanup_check_execution_worktree(
         raise CheckWorkspaceCleanupError(
             f"check snapshot cleanup is unconfirmed for {tempdir}: {exc}"
         ) from exc
+
+
+def _run_check_worktree_command(
+    source_worktree_path: str,
+    args: list[str],
+    *,
+    deadline: float,
+    may_repeat: Callable[[], bool] = lambda: True,
+    text: bool = True,
+) -> subprocess.CompletedProcess[Any]:
+    def attempt() -> subprocess.CompletedProcess[Any]:
+        remaining = deadline - perf_counter()
+        if remaining <= 0:
+            raise TimeoutError(f"git worktree {args[0]} exceeded its time limit")
+        return subprocess.run(
+            snapshot_git_command(source_worktree_path, "worktree", *args),
+            # A checkout can run long filters; see ``git_command``.
+            close_fds=args[0] == "add",
+            capture_output=True,
+            text=text,
+            timeout=remaining,
+            check=False,
+            env=snapshot_git_environment(),
+        )
+
+    return run_worktree_command(attempt, may_repeat=may_repeat)
 
 
 async def _provision_check_dependencies(

@@ -793,3 +793,68 @@ async def test_unexpected_snapshot_verification_error_retains_checkout(tmp_path:
             subprocess.run(
                 ["git", "worktree", "remove", "--force", str(checkout)], cwd=repo, check=True
             )
+
+
+@pytest.mark.asyncio
+async def test_graph_check_with_a_durable_owner_survives_another_worktree_vanishing(
+    tmp_path: Path,
+) -> None:
+    """One lost race while Git creates the owned checkout must not fence the run."""
+    from orchestrator.db import create_engine, create_session_factory, init_db
+    from orchestrator.graph_runtime import GraphController, GraphDispatchExecutor, OutboxDispatcher
+    from tests.integration.test_graph_run_driver import (
+        AgentFactory,
+        FixedClock,
+        SequentialIds,
+        _create_graph_run,
+        _events,
+        _routine,
+    )
+    from tests.worktree_races import registered_worktrees, worktree_removed_while_git_reads_it
+
+    repo, captured = _repository(tmp_path)
+    engine = create_engine(tmp_path / "check-race.db")
+    await init_db(engine)
+    sessions = create_session_factory(engine)
+    run_id = "check-worktree-race"
+    await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
+    checkout_path = tmp_path / "checkout-path"
+    await _append_check_graph(
+        sessions, run_id, captured, f"pwd -P > {shlex.quote(str(checkout_path))}"
+    )
+    clock = FixedClock()
+    controller = GraphController(sessions, clock, SequentialIds(), auto_dispatch=False)
+    executor = GraphDispatchExecutor(
+        sessions,
+        controller,
+        AgentFactory({}, []),
+        worktree_path=repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+    )
+    try:
+        with worktree_removed_while_git_reads_it(
+            repo, tmp_path / "other", when=lambda: True
+        ) as removed:
+            await controller.handle_command(
+                run_id,
+                await controller.current_position(run_id),
+                "schedule_tick",
+                {"lease_seconds": 60, "max_grants": 1, "base_snapshot_id": "routine-snapshot"},
+            )
+            await OutboxDispatcher(sessions, executor, clock).dispatch_pending(run_id=run_id)
+            await asyncio.wait_for(executor.wait_for_all(), timeout=20)
+
+        assert removed.is_set()
+        results = [
+            event.payload["value"]["status"]
+            for event in await _events(sessions, run_id)
+            if event.event_type == "output_record_accepted"
+            and event.payload.get("producer_node_id") == "check-1"
+        ]
+        assert results == ["passed"]
+        checkout = Path(checkout_path.read_text().strip())
+        assert checkout.name == "snapshot" and not checkout.parent.exists()
+        assert registered_worktrees(repo) == {repo.resolve()}
+        await executor.reconcile_semantic_workspaces(run_id)
+    finally:
+        await engine.dispose()

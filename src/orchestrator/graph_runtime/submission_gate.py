@@ -16,13 +16,13 @@ import tempfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from time import perf_counter, sleep
+from time import perf_counter
 from typing import Protocol, Any, Literal, cast
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from orchestrator.git import git_command
+from orchestrator.git import checkout_never_began, git_command, run_worktree_command
 from orchestrator.graph import (
     MAX_EVENT_ENVELOPE_BYTES,
     GraphProjection,
@@ -52,7 +52,6 @@ SUBMISSION_GATE_TIMEOUT_SECONDS = 180.0
 PROJECT_SUBMISSION_GATE_TIMEOUT_SECONDS = 600.0
 SUBMISSION_GATE_WORKSPACE_SETUP_TIMEOUT_SECONDS = 15.0
 SUBMISSION_GATE_WORKSPACE_CLEANUP_TIMEOUT_SECONDS = 15.0
-_WORKTREE_COMMAND_RETRY_DELAYS_SECONDS = (0.05, 0.1, 0.2, 0.4)
 SUBMISSION_GATE_MAX_COMMANDS = 8
 SUBMISSION_GATE_MAX_COMMAND_CHARS = 8_192
 SUBMISSION_GATE_MAX_FAILED_TEST_IDS = 64
@@ -1812,9 +1811,7 @@ def _prepare_submission_gate_workspace(
             source_worktree,
             ["add", "--detach", str(checkout), commit_sha],
             deadline=deadline,
-            # Git deletes this directory if it fails after it began the checkout,
-            # which can start repository filters. Still there and empty, nothing ran.
-            may_repeat=lambda: checkout.is_dir() and not any(checkout.iterdir()),
+            may_repeat=lambda: checkout_never_began(checkout),
         )
         if result.returncode != 0:
             raise SubmissionQualityGateError(
@@ -2137,20 +2134,10 @@ def _run_gate_worktree_command(
     deadline: float,
     may_repeat: Callable[[], bool] = lambda: True,
 ) -> subprocess.CompletedProcess[str]:
-    """Run ``git worktree`` again after a failure that may have been a race.
-
-    Every such command first reads the entry of each worktree in the repository,
-    and dies if another gate, run or person adds or removes one at that moment.
-    That failure is gone on a later attempt. Any other failure is still there on
-    the last attempt, whose result is returned for the caller to refuse.
-    """
-    result = _run_gate_git(source_worktree, ["worktree", *args], check=False, deadline=deadline)
-    for delay in _WORKTREE_COMMAND_RETRY_DELAYS_SECONDS:
-        if result.returncode == 0 or not may_repeat():
-            break
-        sleep(delay)
-        result = _run_gate_git(source_worktree, ["worktree", *args], check=False, deadline=deadline)
-    return result
+    return run_worktree_command(
+        lambda: _run_gate_git(source_worktree, ["worktree", *args], check=False, deadline=deadline),
+        may_repeat=may_repeat,
+    )
 
 
 def _run_gate_git(
