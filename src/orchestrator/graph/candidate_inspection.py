@@ -186,7 +186,9 @@ class CandidateInspection(BaseModel):
             raise ValueError("inspection staged source scope does not match inspected paths")
         for entry in self.entries:
             authority = authorities[entry.path]
-            expected_type = "missing" if entry.file_type == "absent" else entry.file_type
+            # A boundary has no type for a submodule, and lists it as missing.
+            no_file = entry.file_type in {"absent", "submodule"}
+            expected_type = "missing" if no_file else entry.file_type
             if expected_type != authority.file_type:
                 raise ValueError("inspection staged source file type differs from its manifest")
             if entry.content_complete:

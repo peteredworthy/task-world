@@ -187,7 +187,8 @@ def capture_candidate_inspection(
         raise WorktreeError("candidate inspection prepared tree does not match its commit")
     for entry in inspected:
         found = listed.get(entry.path)
-        if found is None:
+        # A folder that replaced a file. The files in it have entries of their own.
+        if found is None or found[1] == "tree":
             observed.append(
                 CandidateInspectionEntry(
                     path=entry.path,

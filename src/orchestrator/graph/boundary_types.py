@@ -25,6 +25,8 @@ SNAPSHOT_REF_PREFIX = "refs/orchestrator/snapshots/"
 # This is deliberately an envelope limit, rather than a payload-only limit, so
 # producers and consumers agree on the exact bytes that cross the boundary.
 MAX_EVENT_ENVELOPE_BYTES = 32 * 1024
+# The event that completes a recovery names every path twice, next to its own fields.
+MAX_RECOVERY_EVENT_PATH_BYTES = (MAX_EVENT_ENVELOPE_BYTES - 4 * 1024) // 2
 
 
 class BoundaryValidationError(ValueError):
@@ -172,6 +174,14 @@ def validate_recovery_paths(*values: list[str]) -> None:
     encoded = dumps(flattened, separators=(",", ":"), ensure_ascii=True).encode()
     if len(encoded) > MAX_RECOVERY_PATH_BYTES:
         raise BoundaryValidationError(f"recovery paths exceed {MAX_RECOVERY_PATH_BYTES} bytes")
+
+
+def require_recordable_recovery(paths: list[str]) -> None:
+    """Refuse to request a recovery that no event could record as completed."""
+    if len(dumps(paths, ensure_ascii=False).encode()) > MAX_RECOVERY_EVENT_PATH_BYTES:
+        raise BoundaryValidationError(
+            f"recovery paths exceed the {MAX_RECOVERY_EVENT_PATH_BYTES} bytes an event can list"
+        )
 
 
 def boundary_manifest_hash(

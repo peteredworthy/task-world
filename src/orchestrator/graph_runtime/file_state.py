@@ -30,6 +30,7 @@ from orchestrator.graph import (
     FileStatePath,
     FileStatePathKind,
     FileStatePolicy,
+    PathClassification,
     WorktreeStatus,
     RunnerBoundaryEntry,
     classify_file_state,
@@ -69,11 +70,13 @@ class AcceptedTrees:
     ``baseline`` was captured before this execution's agent started. It is None while
     that capture is being made, and HEAD stands in for it. ``earlier`` holds the
     baselines of the run's other executions, because an execution may bring back a
-    file that another one deleted.
+    file that another one deleted. ``listed`` is what the capture of ``baseline``
+    listed: the changes that were already there, not yet committed.
     """
 
     baseline: str | None = None
     earlier: tuple[str, ...] = ()
+    listed: tuple[RunnerBoundaryEntry, ...] = ()
 
     @property
     def trees(self) -> tuple[str, ...]:
@@ -82,10 +85,16 @@ class AcceptedTrees:
 
 @dataclass(frozen=True)
 class HiddenChanges:
-    """Where a snapshot differs from HEAD although ``git status`` did not say so."""
+    """What ``git status`` left out, described as it would have been in the status.
+
+    ``classified`` has the same paths in the same order. ``changed`` and ``unchanged``
+    tell for any path of the snapshot whether it still holds what the baseline held.
+    """
 
     paths: tuple[FileStatePath, ...] = ()
-    since_baseline: tuple[FileStatePath, ...] = ()
+    classified: tuple[PathClassification, ...] = ()
+    changed: frozenset[str] = frozenset()
+    unchanged: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -145,11 +154,11 @@ def collect_worktree_status(
                     path, relpath, active_policy, status=status, stored=left_out[relpath]
                 )
                 if relpath in left_out
-                else _path_with_metadata(path, relpath, "tracked", active_policy, status=status)
+                else path_with_metadata(path, relpath, "tracked", active_policy, status=status)
             )
             if prefix == "2" and status.startswith("R") and original_path is not None:
                 tracked.append(
-                    _path_with_metadata(
+                    path_with_metadata(
                         path,
                         original_path,
                         "tracked",
@@ -263,7 +272,7 @@ def file_state_output_record(
     """
     if boundary.classification.verdict == "rejected":
         raise WorktreeError("rejected file-state boundary cannot own a snapshot")
-    classification = _with_hidden(boundary.classification, hidden.since_baseline, hidden)
+    classification = _changed_since_baseline(boundary.classification, hidden)
     record = _file_state_output_record(
         classification=classification,
         snapshot_result=SnapshotResult(**snapshot.__dict__),
@@ -272,14 +281,14 @@ def file_state_output_record(
         base_snapshot_id=base_snapshot_id,
     )
     if worktree_path is not None:
+        listed = {entry["path"] for entry in inspection_boundary_entries or ()}
         inspection = capture_candidate_inspection(
             worktree_path,
             snapshot,
             (
                 _with_hidden(
                     boundary.inspection_classification or boundary.classification,
-                    hidden.paths,
-                    hidden,
+                    tuple(path for path in hidden.classified if path.path in listed),
                 )
                 if inspection_boundary_entries is not None
                 else classification
@@ -349,24 +358,30 @@ def apply_cleanup_requested(
     )
 
 
-def _with_hidden(
-    classification: FileStateClassification,
-    listed: tuple[FileStatePath, ...],
-    hidden: HiddenChanges,
+def _changed_since_baseline(
+    classification: FileStateClassification, hidden: HiddenChanges
 ) -> FileStateClassification:
-    """Add changes whose content has been checked already.
+    """Correct a comparison of two statuses by the content of the two snapshots.
 
-    An edit that status reported before the execution, and that has been hidden since,
-    looks restored in ``classification``. That entry goes.
+    Committing or staging a file changes its status and not the file. One that was
+    there before the execution then looks changed, or as if it were gone.
     """
-    if not hidden.paths:
+    kept = tuple(path for path in classification.paths if path.path not in hidden.unchanged)
+    return _with_hidden(
+        replace(classification, paths=kept),
+        tuple(path for path in hidden.classified if path.path in hidden.changed),
+    )
+
+
+def _with_hidden(
+    classification: FileStateClassification, hidden: tuple[PathClassification, ...]
+) -> FileStateClassification:
+    """Add changes that status left out. They replace what the status made of their absence."""
+    if not hidden:
         return classification
-    unreported = {path.path for path in hidden.paths}
-    added = classify_file_state(
-        WorktreeStatus(tracked_modified=listed), default_file_state_policy()
-    ).paths
-    kept = (path for path in classification.paths if path.path not in unreported)
-    return replace(classification, paths=tuple(sorted((*kept, *added), key=lambda path: path.path)))
+    paths = {path.path for path in hidden}
+    kept = (path for path in classification.paths if path.path not in paths)
+    return replace(classification, paths=tuple(sorted((*kept, *hidden), key=lambda p: p.path)))
 
 
 def _file_state_record_payload(record: dict[str, object] | FileStateRecord) -> dict[str, object]:
@@ -540,7 +555,7 @@ def _porcelain_v2_records(output: str) -> list[tuple[str, str | None]]:
     return records
 
 
-def _path_with_metadata(
+def path_with_metadata(
     worktree_path: Path,
     relpath: str,
     kind: str,
@@ -585,7 +600,7 @@ def stored_path_with_metadata(
     stored: StoredFile,
     kind: FileStatePathKind = "tracked",
 ) -> FileStatePath:
-    """Give the classifier what ``_path_with_metadata`` would if the file were on disk."""
+    """Give the classifier what ``path_with_metadata`` would if the file were on disk."""
     full_path = worktree_path / relpath
     repo_escape = _repo_escape(worktree_path, relpath, full_path)
     if stored.is_link:
@@ -692,12 +707,12 @@ def _paths_with_metadata(
         return []
     full_path = worktree_path / normalized
     if not full_path.is_dir() or full_path.is_symlink():
-        return [_path_with_metadata(worktree_path, normalized, kind, policy)]
+        return [path_with_metadata(worktree_path, normalized, kind, policy)]
     # A recognized cache is an opaque boundary. Preserve evidence for the root
     # itself (including a root symlink's escape metadata), but never enumerate,
     # stat, hash, read, or budget any descendant.
     if _is_declared_tool_cache(normalized, kind, policy):
-        return [_path_with_metadata(worktree_path, normalized, kind, policy)]
+        return [path_with_metadata(worktree_path, normalized, kind, policy)]
 
     # Git may report an untracked or ignored directory as one status entry. The
     # boundary must classify every file so nested secret-like paths cannot be
@@ -713,7 +728,7 @@ def _paths_with_metadata(
                 continue
             if not _is_declared_tool_cache(relative, kind, policy):
                 continue
-            paths.append(_path_with_metadata(worktree_path, relative, kind, policy))
+            paths.append(path_with_metadata(worktree_path, relative, kind, policy))
             # Prune before os.walk can observe anything below the cache root.
             dirs.remove(dirname)
         # Symlinked directories appear in `dirs` but are never descended
@@ -723,7 +738,7 @@ def _paths_with_metadata(
             dir_path = Path(root) / dirname
             if dir_path.is_symlink():
                 paths.append(
-                    _path_with_metadata(
+                    path_with_metadata(
                         worktree_path,
                         dir_path.relative_to(worktree_path).as_posix(),
                         kind,
@@ -736,7 +751,7 @@ def _paths_with_metadata(
             if _path_is_within_roots(relative, excluded_roots):
                 continue
             paths.append(
-                _path_with_metadata(
+                path_with_metadata(
                     worktree_path,
                     relative,
                     kind,

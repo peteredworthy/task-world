@@ -18,6 +18,7 @@ from orchestrator.artifacts import ArtifactIntegrityError
 from orchestrator.db import is_retriable_sqlite_write_conflict
 from orchestrator.git import PreparedSnapshot, SnapshotPathLimitError
 from orchestrator.graph import (
+    BoundaryValidationError,
     BuilderCheckpointReason,
     DecisionSubmissionEnvelope,
     EventEnvelope,
@@ -562,7 +563,38 @@ class GraphCompletionCoordinator:
         await self._services.ensure_previous_writer_gone(context.run_id, context.execution_id)
         try:
             capture = await self._services.capture_runner_boundary(context, label="recovery")
-        except (CacheScanBudgetExceededError, CompromisedFileStateError, SnapshotPathLimitError):
+            result = await self._command(
+                context.run_id,
+                "request_runner_recovery",
+                {
+                    "execution_id": context.execution_id,
+                    "node_id": context.node_id,
+                    "lease_id": context.lease_id,
+                    "lease_generation": context.lease_generation,
+                    "reason": reason,
+                    "error_detail": error_detail,
+                    "first_error_detail": first_error_detail,
+                    "recovery_snapshot_id": capture.snapshot.id,
+                    "recovery_snapshot_ref": capture.snapshot.ref,
+                    "recovery_commit_sha": capture.snapshot.commit_sha,
+                    "max_attempts": self._runtime_death_max_attempts(context) or 0,
+                    "retry_after_recovery": retry_after_recovery,
+                    "final_tree_sha": capture.snapshot.tree_sha,
+                    "boundary_hash": capture.boundary_hash,
+                    "boundary_entries": capture.entries,
+                    "cache_authority_hash": context.cache_authority_hash,
+                    "observed_cache_roots": capture.cache_roots,
+                    "cache_status_evidence": capture.cache_status_evidence,
+                },
+            )
+        except (
+            BoundaryValidationError,
+            CacheScanBudgetExceededError,
+            CompromisedFileStateError,
+            SnapshotPathLimitError,
+        ):
+            # Also when an agent changed more files than one event can list. The
+            # whole baseline is then restored, which needs no list.
             await self._request_budget_exhaustion_recovery(
                 context,
                 reason,
@@ -571,30 +603,6 @@ class GraphCompletionCoordinator:
                 retry_after_recovery=retry_after_recovery,
             )
             return
-        result = await self._command(
-            context.run_id,
-            "request_runner_recovery",
-            {
-                "execution_id": context.execution_id,
-                "node_id": context.node_id,
-                "lease_id": context.lease_id,
-                "lease_generation": context.lease_generation,
-                "reason": reason,
-                "error_detail": error_detail,
-                "first_error_detail": first_error_detail,
-                "recovery_snapshot_id": capture.snapshot.id,
-                "recovery_snapshot_ref": capture.snapshot.ref,
-                "recovery_commit_sha": capture.snapshot.commit_sha,
-                "max_attempts": self._runtime_death_max_attempts(context) or 0,
-                "retry_after_recovery": retry_after_recovery,
-                "final_tree_sha": capture.snapshot.tree_sha,
-                "boundary_hash": capture.boundary_hash,
-                "boundary_entries": capture.entries,
-                "cache_authority_hash": context.cache_authority_hash,
-                "observed_cache_roots": capture.cache_roots,
-                "cache_status_evidence": capture.cache_status_evidence,
-            },
-        )
         if self._services.callback_conflict_reason(result.events) is None and publish_snapshot_ref:
             await self._services.publish_snapshot(context.worktree_path, capture.snapshot)
 

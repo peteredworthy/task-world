@@ -15,15 +15,25 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from orchestrator.git import GitObjects, PreparedSnapshot, TreeEntry, staged_object_id
+from orchestrator.git import (
+    GitObjects,
+    PreparedSnapshot,
+    TreeChange,
+    TreeEntry,
+    staged_object_id,
+)
+from orchestrator.git.worktree import WORKTREE_METADATA_PATHS
 from orchestrator.graph import (
     FileStateClassification,
     FileStatePath,
     FileStatePathKind,
     FileStatePolicy,
     GraphProjection,
+    PathClassification,
+    RunnerBoundaryEntry,
     WorktreeStatus,
     classify_file_state,
+    default_file_state_policy,
     execution_attempts_view,
     secret_name_matches,
 )
@@ -33,19 +43,25 @@ from orchestrator.graph_runtime.file_state import (
     HiddenChanges,
     StoredFile,
     declared_external_artifact,
+    path_with_metadata,
     stored_path_with_metadata,
 )
 
 
 def accepted_trees(projection: GraphProjection, execution_id: str) -> AcceptedTrees:
     """Read from the run's history which trees it has accepted as a baseline."""
+    attempts = execution_attempts_view(projection)
     trees = {
         attempt_id: attempt.baseline_tree_sha
-        for attempt_id, attempt in execution_attempts_view(projection).items()
+        for attempt_id, attempt in attempts.items()
         if attempt.baseline_tree_sha is not None
     }
     own = trees.pop(execution_id, None)
-    return AcceptedTrees(baseline=own, earlier=tuple(dict.fromkeys(trees.values())))
+    return AcceptedTrees(
+        baseline=own,
+        earlier=tuple(dict.fromkeys(trees.values())),
+        listed=attempts[execution_id].baseline_entries if own is not None else (),
+    )
 
 
 def refuse_rejected_status(
@@ -140,34 +156,95 @@ def refuse_rejected_content(
 
 
 def hidden_changes(
+    worktree: Path,
     objects: GitObjects,
     snapshot: PreparedSnapshot,
     status: WorktreeStatus,
+    policy: FileStatePolicy,
     accepted: AcceptedTrees,
 ) -> HiddenChanges:
-    """Find where the snapshot differs from HEAD without status having reported it."""
-    changes = objects.changes(objects.head_tree(), snapshot.tree_sha)
+    """Find what status would also have reported if the agent had only edited files.
+
+    A commit takes files out of the status, and not only those that the agent changed:
+    the run commits at its end, so the files of earlier executions are in it as well.
+    Those are listed as the baseline listed them, and a commit then changes nothing.
+    """
+    tree = snapshot.tree_sha
+    since_head = objects.changes(objects.head_tree(), tree)
+    since_baseline = (
+        since_head if accepted.baseline is None else objects.changes(accepted.baseline, tree)
+    )
+    listed = {entry.path: entry for entry in accepted.listed}
     reported = {item.path for item in _reported(status)}
-    unreported = [path for path in changes if path not in reported]
-    if not unreported:
-        return HiddenChanges()
     # Status reports a tool cache by its folder, and a nested repository by its files.
+    # It does not mention the files in a folder that replaced a tracked file.
     folders = {folder for path in reported for folder in _folders(path)}
-    hidden = tuple(
-        FileStatePath(
-            path=path,
-            kind="tracked",
-            status=".D" if changes[path].new is None else ".M" if changes[path].old else ".A",
-        )
-        for path in unreported
-        if path not in folders and reported.isdisjoint(_folders(path))
-    )
-    if accepted.baseline is None:
-        return HiddenChanges(paths=hidden, since_baseline=hidden)
-    changed = objects.changes(accepted.baseline, snapshot.tree_sha)
+    covering = {item.path for item in (*status.untracked, *status.ignored)}
+    paths: list[FileStatePath] = []
+    for path in sorted({*since_head, *since_baseline, *listed} - reported - folders):
+        if not covering.isdisjoint(_folders(path)):
+            continue
+        before = listed.get(path)
+        if path not in since_baseline and before is not None:
+            if before.kind != "tracked" and objects.entry(tree, path) is None:
+                # Never in Git and gone, like a deleted link that Git ignored.
+                continue
+            kind, code = before.kind, before.status if before.kind == "tracked" else None
+        else:
+            change = since_baseline.get(path) or since_head[path]
+            if change.new is None and before is None and path in WORKTREE_METADATA_PATHS:
+                # Only a baseline holds these files. No agent put them there.
+                continue
+            kind, code = _status_of_change(path, change, before, policy)
+        paths.append(path_with_metadata(worktree, path, kind, policy, status=code))
+
+    def is_unchanged(path: str) -> bool:
+        entry = objects.entry(tree, path)
+        if entry is None:
+            # Absent as in the baseline: deleted before, or in no snapshot, like a cache.
+            return path in listed and listed[path].kind == "tracked"
+        return not entry.is_tree
+
     return HiddenChanges(
-        paths=hidden, since_baseline=tuple(item for item in hidden if item.path in changed)
+        paths=tuple(paths),
+        classified=tuple(_classify_accepted(path, policy) for path in paths),
+        changed=frozenset(since_baseline),
+        unchanged=frozenset(
+            filter(is_unchanged, {*reported, *listed} - since_baseline.keys())
+            if accepted.baseline is not None
+            else ()
+        ),
     )
+
+
+def _status_of_change(
+    path: str, change: TreeChange, before: RunnerBoundaryEntry | None, policy: FileStatePolicy
+) -> tuple[FileStatePathKind, str | None]:
+    """Return the kind and code that an uncommitted change would have in the status."""
+    kind: FileStatePathKind = "untracked" if change.old is None else "tracked"
+    if before is not None:
+        kind = before.kind
+    if change.new is None:
+        return kind, ".D" if kind == "tracked" else "deleted"
+    if kind == "tracked":
+        return kind, ".M"
+    (found,) = classify_file_state(
+        WorktreeStatus(untracked=(FileStatePath(path=path, kind=kind),)), policy
+    ).paths
+    # A snapshot leaves caches out, unless they were added to Git.
+    return ("tracked", ".A") if found.classification == "tool_cache" else (kind, None)
+
+
+def _classify_accepted(path: FileStatePath, policy: FileStatePolicy) -> PathClassification:
+    """Classify a path whose content has passed the checks."""
+    (found,) = classify_file_state(WorktreeStatus(tracked_modified=(path,)), policy).paths
+    if found.rejected:
+        # An earlier baseline held this content, so the rule does not apply to it.
+        bare = FileStatePath(path=path.path, kind=path.kind, status=path.status)
+        (found,) = classify_file_state(
+            WorktreeStatus(tracked_modified=(bare,)), default_file_state_policy()
+        ).paths
+    return found
 
 
 def _reported(status: WorktreeStatus) -> tuple[FileStatePath, ...]:

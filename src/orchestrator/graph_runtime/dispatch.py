@@ -4054,7 +4054,13 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 )
                 self._file_state_baselines[context.execution_id] = replace(
                     file_state_baseline,
-                    accepted=replace(accepted, baseline=baseline.snapshot.tree_sha),
+                    accepted=replace(
+                        accepted,
+                        baseline=baseline.snapshot.tree_sha,
+                        listed=tuple(
+                            RunnerBoundaryEntry.model_validate(entry) for entry in baseline.entries
+                        ),
+                    ),
                 )
             except asyncio.CancelledError:
                 try:
@@ -7886,10 +7892,11 @@ def _capture_runner_boundary(
 ) -> RunnerBoundaryCapture:
     """Capture a restorable tree and canonical manifest while the repository lock is held.
 
-    The manifest intentionally describes the dirty/status boundary, while the
-    snapshot contains the complete tree needed to restore a modified or deleted
-    path.  This permits selective restore without claiming unrelated clean paths
-    as execution output.
+    The manifest intentionally describes only changed paths, while the snapshot
+    contains the complete tree needed to restore a modified or deleted path.  This
+    permits selective restore without claiming unrelated clean paths as execution
+    output.  Changed paths are those in the status, and those that would be in it if
+    the agent had committed nothing.
 
     ``observed_status`` is the status the caller has just read under the same
     lock. It only decides what to build; the status read after the build decides
@@ -7958,7 +7965,7 @@ def _capture_runner_boundary(
         status = collect_worktree_status(root, policy)
         refuse_rejected_status(root, objects, status, policy, accepted)
         refuse_rejected_content(root, objects, captured, status, policy, accepted)
-        hidden = hidden_changes(objects, captured, status, accepted)
+        hidden = hidden_changes(root, objects, captured, status, policy, accepted)
         cache_roots = list(derive_cache_roots(status, cache_policy))
         boundary_items = [
             item
@@ -7979,7 +7986,8 @@ def _capture_runner_boundary(
     entries_by_path: dict[str, RunnerBoundaryEntry] = {}
     for item in boundary_items:
         metadata = path_metadata[item.path]
-        if metadata is None:
+        # In Git a folder is no entry of its own, so here it replaced a file.
+        if metadata is None or (metadata.file_type == "directory" and item.kind == "tracked"):
             file_type = "missing"
             material = b"missing"
             fingerprint = f"sha256:{hashlib.sha256(material).hexdigest()}"
