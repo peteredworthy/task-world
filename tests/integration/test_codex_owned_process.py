@@ -17,9 +17,10 @@ from orchestrator.runners import (
 
 
 async def _owned_process(ignore_term: bool = True) -> asyncio.subprocess.Process:
-    source = "import signal,time\n"
+    source = "import os,signal,time\n"
     if ignore_term:
-        source += "signal.signal(signal.SIGTERM,lambda *_: print('TERM',flush=True))\n"
+        # Not print(): the signal may interrupt the print below, which then refuses another.
+        source += "signal.signal(signal.SIGTERM,lambda *_: os.write(1,b'TERM\\n'))\n"
     source += "print('READY',flush=True)\ntime.sleep(120)\n"
     process = await asyncio.create_subprocess_exec(
         sys.executable,

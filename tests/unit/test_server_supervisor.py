@@ -738,7 +738,8 @@ from pathlib import Path
 
 def replace_process(_signum, _frame):
     Path(sys.argv[2]).write_text("execed", encoding="utf-8")
-    print("execed", flush=True)
+    # Not print(): the signal may interrupt the print below, which then refuses another.
+    os.write(1, b"execed\\n")
     os.execv(sys.executable, [sys.executable, "-c", "import time; time.sleep(60)"])
 
 signal.signal(signal.SIGTERM, replace_process)
