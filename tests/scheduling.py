@@ -21,6 +21,16 @@ COSTS_FILE = Path(__file__).with_name("test_costs.json")
 _LISTED_SECONDS = 2.0
 
 
+def worker_count(cpus: int) -> int:
+    """Return how many workers ``-n auto`` starts on a machine with ``cpus`` CPUs.
+
+    With many CPUs, two stay free for the controller and the system: on a 10-CPU
+    Mac, 8 workers finish sooner than 10. On a small machine two are too much to
+    give up. GitHub's have 4, so its jobs would run at half speed.
+    """
+    return cpus - 2 if cpus >= 8 else max(1, cpus)
+
+
 def load_costs() -> dict[str, float]:
     return json.loads(COSTS_FILE.read_text())
 

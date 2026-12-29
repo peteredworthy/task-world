@@ -1,6 +1,11 @@
 """Long tests get their own unit of work; everything else stays with its file."""
 
-from tests.scheduling import updated_costs, work_unit
+from tests.scheduling import updated_costs, work_unit, worker_count
+
+
+def test_only_a_large_machine_keeps_two_cpus_free() -> None:
+    assert [worker_count(cpus) for cpus in (1, 2, 4, 7)] == [1, 2, 4, 7]
+    assert [worker_count(cpus) for cpus in (8, 10, 16)] == [6, 8, 14]
 
 
 def test_work_unit_is_the_group_the_listed_test_or_the_file() -> None:

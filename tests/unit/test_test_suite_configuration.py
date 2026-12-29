@@ -22,3 +22,16 @@ def test_default_and_precommit_suites_use_adaptive_workers() -> None:
         hook for repo in precommit["repos"] for hook in repo["hooks"] if hook["id"] == "pytest"
     )
     assert "-n 2" not in pytest_hook["entry"]
+
+
+def test_ci_runs_the_graph_cases_that_its_default_job_leaves_out() -> None:
+    workflow = yaml.safe_load(
+        (PROJECT_ROOT / ".github" / "workflows" / "required-tests.yml").read_text()
+    )
+    commands = {
+        job["name"]: job["command"]
+        for job in workflow["jobs"]["test"]["strategy"]["matrix"]["include"]
+    }
+
+    assert "not graph_qualification" in commands["default"]
+    assert commands["graph-qualification"] == "make test-graph-qualification"

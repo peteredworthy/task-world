@@ -18,7 +18,13 @@ from dotenv import load_dotenv
 from tests import time_limits
 from tests.git_repositories import GIT_GLOBAL_CONFIG
 from tests.qualification_audit import audit_qualification_nodes
-from tests.scheduling import CostRecorder, LongestFirstScheduling, load_costs, work_unit
+from tests.scheduling import (
+    CostRecorder,
+    LongestFirstScheduling,
+    load_costs,
+    work_unit,
+    worker_count,
+)
 
 if TYPE_CHECKING:
     from xdist.remote import Producer
@@ -62,15 +68,8 @@ _put_real_git_before_shim()
 
 
 def pytest_xdist_auto_num_workers(config: pytest.Config) -> int:
-    """Return optimal worker count for this machine.
-
-    pytest-xdist's -n auto uses cpu_count() workers, which on a 10-CPU
-    machine spawns 10 workers + 1 controller = 11 processes — causing CPU
-    over-subscription and ~1.5s overhead from context switching.
-    Using cpu_count - 2 keeps one CPU free for the controller and OS,
-    improving throughput by ~1.5s on a 10-CPU M1 Mac.
-    """
-    return max(1, multiprocessing.cpu_count() - 2)
+    """Choose the number of workers for ``-n auto``."""
+    return worker_count(multiprocessing.cpu_count())
 
 
 _GIT_ENV_VARS = (

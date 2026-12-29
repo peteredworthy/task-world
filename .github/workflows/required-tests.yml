@@ -16,23 +16,33 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Lint, types, architecture contracts, the default suite, and UI.
+          # Python lint, types, and architecture contracts.
+          - name: checks
+            command: |
+              uv run ruff check .
+              uv run ruff format --check .
+              uv run pyright
+              uv run python scripts/check_graph_projection_boundaries.py
+              uv run python scripts/check_module_imports.py
+              uv run python scripts/check_signal_routing.py
+              uv run python scripts/export_enums.py --check
+          # UI lint, types, and tests.
+          - name: ui
+            command: make test-ui
+          # The default suite, without the graph qualification cases: they take
+          # half of its time, and the next job runs all of them.
           - name: default
-            checks: true
-            command: uv run pytest && make test-ui
+            command: uv run pytest -m "not slow and not e2e and not graph_qualification"
           # Deterministic graph cases, including the slow and e2e ones.
           - name: graph-qualification
-            checks: false
             command: make test-graph-qualification
           # Every other opt-in slow/e2e test, in parallel.
           - name: slow
-            checks: false
             command: make test-slow
           # A real Codex process with scripted models: task units through
           # `codex app-server` (tier A), connected apps kept from the model,
           # and the Codex CLI graph test.
           - name: codex-e2e
-            checks: false
             codex: true
             command: make test-codex-e2e
     env:
@@ -56,15 +66,5 @@ jobs:
         if: matrix.codex
         # The version tier A was qualified against.
         run: npm install --global @openai/codex@0.172.0
-      - name: Check Python types, style, and architecture contracts
-        if: matrix.checks
-        run: |
-          uv run ruff check .
-          uv run ruff format --check .
-          uv run pyright
-          uv run python scripts/check_graph_projection_boundaries.py
-          uv run python scripts/check_module_imports.py
-          uv run python scripts/check_signal_routing.py
-          uv run python scripts/export_enums.py --check
-      - name: Run ${{ matrix.name }} tests
+      - name: Run ${{ matrix.name }}
         run: ${{ matrix.command }}
