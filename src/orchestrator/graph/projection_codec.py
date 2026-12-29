@@ -14,6 +14,7 @@ from functools import cache
 from hashlib import sha256
 from json import dumps
 from pathlib import Path
+import re
 from typing import Any, cast
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, field_validator
@@ -35,8 +36,12 @@ from orchestrator.graph.cache_authority import (
 from orchestrator.graph.projection_models import GraphProjection
 
 
-class ProjectionCheckpointCodecError(ValueError):
-    """A serialization failure while writing a disposable checkpoint."""
+class ProjectionCheckpointCodecError(RuntimeError):
+    """A serialization failure while writing a disposable checkpoint.
+
+    The state comes from events that were already accepted. This is not a ``ValueError``,
+    because a submission reports those to the agent as an answer that it must correct.
+    """
 
 
 PROJECTION_CHECKPOINT_SCHEMA_VERSION = 37
@@ -97,6 +102,25 @@ class ProjectionCheckpointIntegrityError(ValueError):
         super().__init__("; ".join(f"{item.path}: {item.reason}" for item in diagnostics))
 
 
+_FAILED_SERIALIZER = re.compile(r"Error calling function `(\w+)`: (\w+)")
+_UNKNOWN_TYPE = re.compile(r"Unable to serialize unknown type: <class '([\w.<>]+)'>")
+
+
+def _serialization_failure_reason(error: PydanticSerializationError) -> str:
+    """Name what stopped a serialization without quoting the graph state.
+
+    Pydantic replaces every exception that leaves a Python serializer, also one that
+    only interrupts it, such as Ctrl-C or the time limit of a test. The original is
+    gone by then, and the text that remains can quote the state.
+    """
+    text = str(error)
+    if match := _FAILED_SERIALIZER.match(text):
+        return f"{match[2]} in {match[1]}"
+    if match := _UNKNOWN_TYPE.match(text):
+        return f"cannot serialize type {match[1]}"
+    return "unrecognized Pydantic error"
+
+
 def _projection_state_to_checkpoint(projection: GraphProjection) -> dict[str, Any]:
     """Serialize grouped state without adding codec metadata to the state."""
     try:
@@ -128,7 +152,9 @@ def _projection_state_to_checkpoint(projection: GraphProjection) -> dict[str, An
             state.setdefault(group, {})
         return state
     except PydanticSerializationError as error:
-        raise ProjectionCheckpointCodecError("immutable projection serialization failed") from error
+        raise ProjectionCheckpointCodecError(
+            f"immutable projection serialization failed: {_serialization_failure_reason(error)}"
+        ) from error
 
 
 def _canonical_checkpoint_bytes(
@@ -151,7 +177,9 @@ def _canonical_checkpoint_bytes(
             sort_keys=True,
         ).encode("utf-8")
     except (TypeError, ValueError) as error:
-        raise ProjectionCheckpointCodecError("checkpoint is not canonical JSON") from error
+        raise ProjectionCheckpointCodecError(
+            f"checkpoint is not canonical JSON: {type(error).__name__}"
+        ) from error
 
 
 def _checkpoint_checksum(

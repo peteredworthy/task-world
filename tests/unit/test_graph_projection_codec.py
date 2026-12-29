@@ -6,7 +6,7 @@ from json import dumps
 from typing import cast
 
 import pytest
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ValidationError, field_serializer
 from pydantic_core import PydanticSerializationError
 
 from orchestrator.graph import (
@@ -22,7 +22,19 @@ class SerializationFailure(BaseModel):
     value: object
 
     def model_dump(self, **kwargs: object) -> dict[str, object]:
-        raise PydanticSerializationError("real serializer failure")
+        raise PydanticSerializationError(f"real serializer failure for {self.value}")
+
+
+class InterruptedSerializer(BaseModel):
+    """State whose serializer stops with ``error``, as a time limit or Ctrl-C makes it do."""
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    error: BaseException
+
+    @field_serializer("error")
+    def serialize_error(self, error: BaseException) -> str:
+        raise error
 
 
 class UnrelatedSerializationFailure(BaseModel):
@@ -294,6 +306,33 @@ def test_schema_mismatch_is_rejected() -> None:
 def test_writer_wraps_only_pydantic_serialization_errors() -> None:
     with pytest.raises(ProjectionCheckpointCodecError, match="serialization failed"):
         projection_to_checkpoint(cast(GraphProjection, SerializationFailure(value=object())))
+
+
+@pytest.mark.parametrize(
+    ("state", "reason"),
+    [
+        (InterruptedSerializer(error=KeyboardInterrupt()), "KeyboardInterrupt in serialize_error"),
+        (InterruptedSerializer(error=ValueError("token-123")), "ValueError in serialize_error"),
+        (InterruptedSerializer(error=RecursionError("token-123")), "RecursionError in"),
+        (SerializationFailure.model_construct(value="token-123"), "unrecognized Pydantic error"),
+    ],
+)
+def test_writer_names_the_reason_without_quoting_the_state(state: BaseModel, reason: str) -> None:
+    with pytest.raises(ProjectionCheckpointCodecError) as failed:
+        projection_to_checkpoint(cast(GraphProjection, state))
+
+    assert reason in str(failed.value)
+    assert "token-123" not in str(failed.value)
+
+
+def test_writer_names_a_type_that_it_cannot_serialize() -> None:
+    projection = final_projection_fixture()
+    broken = projection.model_copy(
+        update={"scheduling": projection.scheduling.model_copy(update={"ready_node_ids": object()})}
+    )
+
+    with pytest.raises(ProjectionCheckpointCodecError, match="cannot serialize type object$"):
+        projection_to_checkpoint(broken)
 
 
 def test_writer_propagates_unrelated_serialization_errors() -> None:

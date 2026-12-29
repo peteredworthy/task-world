@@ -146,7 +146,7 @@ package_graph.node_states_view(projection)
 
 
 def test_disposable_checkpoint_integrity_api_is_public() -> None:
-    assert issubclass(ProjectionCheckpointCodecError, ValueError)
+    assert not issubclass(ProjectionCheckpointCodecError, ValueError)
     assert ProjectionIntegrityDiagnostic(path="projection", reason="invalid").path == "projection"
     assert callable(validate_projection_critical_invariants)
 

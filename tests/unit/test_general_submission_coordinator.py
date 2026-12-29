@@ -14,6 +14,7 @@ from orchestrator.graph import (
     MAX_CALLBACK_BYTES,
     DecisionAnswerRejectionValue,
     GraphProjection,
+    ProjectionCheckpointCodecError,
     canonical_callback_payload_bytes,
     initial_projection,
 )
@@ -190,7 +191,7 @@ class _DecisionSubmission:
 
 
 class _RejectedGeneralSubmission:
-    def __init__(self, error: ValueError) -> None:
+    def __init__(self, error: Exception) -> None:
         self.error = error
         self.accepted_records = 0
 
@@ -626,6 +627,23 @@ async def test_receipt_committed_between_coordinator_and_general_reads_skips_clo
     assert acknowledgement == staged
     assert runtime.close_delivery_states == []
     assert runner.close_requests == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_save_is_not_reported_as_a_rejected_answer() -> None:
+    failed_save = ProjectionCheckpointCodecError("serialization failed")
+    state = _State()
+    coordinator = ExecutionSubmissionCoordinator(
+        _Runtime(), _DecisionSubmission(), _RejectedGeneralSubmission(failed_save)
+    )
+
+    with pytest.raises(ProjectionCheckpointCodecError) as raised:
+        await coordinator.submit(_context(), state, _TerminalRunner(), None, managed=True)
+
+    assert raised.value is failed_save
+    assert state.latest_submission_rejection is None
+    assert state.submission_rejection_categories == set()
+    assert state.submitted_callback is False
 
 
 @pytest.mark.asyncio

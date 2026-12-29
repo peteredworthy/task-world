@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from orchestrator.config import FailureCategory, FailureDiagnostic, FailureNextAction
-from orchestrator.graph import FileStateClassification
+from orchestrator.graph import FileStateClassification, ProjectionCheckpointCodecError
 from orchestrator.runners import (
     AgentConfigError,
     AgentExecutionError,
@@ -339,6 +339,15 @@ def classify_failure(
             "runner_environment_blocked",
             "The runner environment is unavailable or blocked.",
             "resolve_environment",
+            False,
+            refs,
+        )
+    if isinstance(error, ProjectionCheckpointCodecError):
+        return _diagnostic(
+            "execution",
+            "graph_state_save_failed",
+            "The orchestrator could not save the graph state, so the execution stopped.",
+            "retry_or_recover",
             False,
             refs,
         )

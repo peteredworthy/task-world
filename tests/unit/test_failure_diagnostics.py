@@ -7,7 +7,11 @@ from typing import Any, cast
 import pytest
 
 from orchestrator.config import FailureDiagnostic
-from orchestrator.graph import boundary_manifest_hash, build_projection
+from orchestrator.graph import (
+    ProjectionCheckpointCodecError,
+    boundary_manifest_hash,
+    build_projection,
+)
 from orchestrator.graph_runtime import (
     DecisionBindingConflictError,
     StaleProjectionError,
@@ -82,6 +86,12 @@ def _gate_result(category: str) -> SubmissionGateCommandResult:
         ),
         (
             AgentExecutionError("cli_subprocess", "process failed"),
+            "execution",
+            "retry_or_recover",
+            False,
+        ),
+        (
+            ProjectionCheckpointCodecError("serialization failed"),
             "execution",
             "retry_or_recover",
             False,
