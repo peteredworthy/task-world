@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+import re
+import shlex
 import subprocess
+import sys
 from typing import Any
 
 import pytest
@@ -48,6 +52,16 @@ from tests.integration.test_amendment_dispatch_causality import (
 
 
 pytestmark = pytest.mark.graph_qualification
+
+# The checks in the capture name the Python and the checkout of the machine it was made on.
+_CAPTURED_LOCATION = re.compile(r"/Users/peter/code/task-world(/\.venv/bin/python)?")
+
+
+def _on_this_machine(captured: str) -> str:
+    checkout = str(Path(__file__).parents[2])
+    return _CAPTURED_LOCATION.sub(
+        lambda found: shlex.quote(sys.executable if found[1] else checkout), captured
+    )
 
 
 class _MustNotStartFactory:
@@ -204,7 +218,12 @@ async def test_captured_invalid_amendment_horizon_fails_causally_without_outbox_
 async def test_verified_refinement_dispatches_rework_and_honestly_fails_wrong_checkout_assumption(
     tmp_path: Path,
 ) -> None:
-    events = _verified_refinement_events()
+    events = tuple(
+        event.model_copy(
+            update={"payload": json.loads(_on_this_machine(json.dumps(event.payload)))}
+        )
+        for event in _verified_refinement_events()
+    )
     engine, sessions, controller = await _load(tmp_path, len(events), events=events)
     worktree = tmp_path / "worktree"
     _init_repo(worktree)
@@ -285,11 +304,12 @@ async def test_verified_refinement_dispatches_rework_and_honestly_fails_wrong_ch
             if isinstance(record, CheckResultRecord) and record.producer_node_id in check_ids
         ]
         assert len(receipts) == 2
-        exact_check = incident["amendment_answer"]["amendment"]["refinements"][0]["checks"][0][
-            "command_definition"
-        ]["cmd"]
+        refinement = incident["amendment_answer"]["amendment"]["refinements"][0]
+        exact_check = _on_this_machine(refinement["checks"][0]["command_definition"]["cmd"])
         inspection = next(record for record in receipts if record.value.command_text == exact_check)
+        # The check ran and refused the checkout. It was not merely impossible to start.
         assert inspection.value.status == "failed"
+        assert inspection.value.classification == "failed"
         assert "orchestrator-check-snapshot" in inspection.value.environment_policy["cwd"]
         assert (
             next(record for record in receipts if record is not inspection).value.status == "passed"
