@@ -388,28 +388,36 @@ async def test_restarted_server_lists_the_same_changes(start_run: StartRun) -> N
 
 @pytest.mark.asyncio
 async def test_changes_that_no_recovery_event_can_list_are_undone(start_run: StartRun) -> None:
-    await _fail_with_many_files(start_run, files=60)
+    # The request would fit into an event. The completion names every path twice.
+    await _undo_many_files(start_run, files=30)
 
 
 @pytest.mark.asyncio
 async def test_changes_that_no_boundary_can_list_are_undone(start_run: StartRun) -> None:
-    await _fail_with_many_files(start_run, files=500)
+    await _undo_many_files(start_run, files=500)
 
 
-async def _fail_with_many_files(start_run: StartRun, *, files: int) -> None:
+@pytest.mark.asyncio
+async def test_many_changes_after_submitting_are_undone(start_run: StartRun) -> None:
+    await _undo_many_files(start_run, files=30, submit_first=True)
+
+
+async def _undo_many_files(start_run: StartRun, *, files: int, submit_first: bool = False) -> None:
     """An event holds 32 KiB and a boundary 256 KiB. Long paths fill both quickly."""
     folder = Path("src", *(letter * 200 for letter in "abc"))
     found: list[dict[str, str]] = []
 
-    async def fails(repo: Path, submit: SubmitCallback) -> bool:
+    async def works(repo: Path, submit: SubmitCallback) -> bool:
         found.append(_files(repo))
+        if submit_first:
+            await submit()
         (repo / folder).mkdir(parents=True)
         for number in range(files):
             (repo / folder / f"{number}.py").write_text("changed\n")
         _commit_all(repo)
-        return False
+        return submit_first
 
-    run = await start_run(fails)
+    run = await start_run(works)
     await run.execute_next()
     await run.recover()
 

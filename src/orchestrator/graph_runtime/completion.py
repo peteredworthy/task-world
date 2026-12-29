@@ -44,7 +44,6 @@ from orchestrator.graph_runtime.errors import (
     CacheScanBudgetExceededError,
     CompromisedFileStateError,
     DecisionBindingConflictError,
-    GraphEventEnvelopeTooLargeError,
     RecoveryEventError,
 )
 from orchestrator.graph_runtime.file_state import FileStateBoundaryResult, WorktreeFileStateBaseline
@@ -592,7 +591,6 @@ class GraphCompletionCoordinator:
             BoundaryValidationError,
             CacheScanBudgetExceededError,
             CompromisedFileStateError,
-            GraphEventEnvelopeTooLargeError,
             SnapshotPathLimitError,
         ):
             # Also when an agent changed more files than one event can list. The

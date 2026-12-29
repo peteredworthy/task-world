@@ -69,6 +69,7 @@ from orchestrator.graph.boundary_types import (
     MAX_SUBMISSION_REJECTIONS_PER_ATTEMPT,
     derive_recovery_paths,
     recovery_proof_hash,
+    require_recordable_recovery,
     validate_callback_json,
 )
 from orchestrator.graph.callbacks import callback_payload_identity
@@ -1836,6 +1837,7 @@ def handle_witness_runner_completion(
             "witness_runner_completion",
             "boundary mismatch has no manifest delta",
         )
+    require_recordable_recovery(recovery_paths)
     recovery_id = f"recovery:{payload.execution_id}:{attempt.staged_boundary_hash}"
     return [
         witnessed,
@@ -2017,6 +2019,7 @@ def handle_request_runner_recovery(
             return _conflict(make_event, "request_runner_recovery", "recovery request conflicts")
         return _conflict(make_event, "request_runner_recovery", "execution is already terminal")
     paths = _request_recovery_paths(attempt, payload)
+    require_recordable_recovery(paths)
     # A runner which made no observable filesystem change still needs its lease
     # released through the durable recovery completion path.  Restoring no paths
     # is an idempotent proof of that cleanup.
